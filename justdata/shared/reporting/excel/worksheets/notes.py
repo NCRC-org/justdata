@@ -58,7 +58,9 @@ def _create_notes_sheet(
     total_units: str,
     construction_method: str,
     not_reverse: str,
-    single_bank_mode: bool = False
+    single_bank_mode: bool = False,
+    baseline_years_hmda: Optional[List[int]] = None,
+    baseline_years_sb: Optional[List[int]] = None
 ):
     """Create Notes sheet with methodology and data sources."""
     ws = wb.create_sheet("Notes", 0)
@@ -175,8 +177,12 @@ def _create_notes_sheet(
     row += 1
 
     ws.cell(row, 1, "Baseline Years for Goals Calculations:")
-    hmda_num_years = len(years_hmda) if years_hmda else 2
-    ws.cell(row, 2, f"Baseline formulas use data from years {hmda_years_str} ({hmda_num_years}-year average).")
+    goal_hmda = baseline_years_hmda or years_hmda
+    goal_sb = baseline_years_sb or years_sb
+    goal_hmda_str = ", ".join(map(str, goal_hmda)) if goal_hmda else "N/A"
+    goal_sb_str = ", ".join(map(str, goal_sb)) if goal_sb else "N/A"
+    ws.cell(row, 2, f"Mortgage goals use HMDA years {goal_hmda_str} ({len(goal_hmda) if goal_hmda else 0}-year average). "
+                    f"Small business goals use years {goal_sb_str} ({len(goal_sb) if goal_sb else 0}-year average).")
     row += 2
 
     # Small Business Methodology Section

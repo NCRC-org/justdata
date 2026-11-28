@@ -52,6 +52,9 @@ def _create_sb_goals_sheet(wb: Workbook, sb_goals_data: pd.DataFrame, years_sb: 
         cell.font = HEADER_FONT
         cell.border = BORDER_THIN
 
+    # Goals annualize over the baseline years actually chosen (default 2023-2024).
+    num_years = len(years_sb) if years_sb else 2
+
     # Row 2: Multipliers
     multipliers = [None, None, 1.2, 5, 5, None]
     for col_idx, val in enumerate(multipliers, 1):
@@ -90,12 +93,12 @@ def _create_sb_goals_sheet(wb: Workbook, sb_goals_data: pd.DataFrame, years_sb: 
 
                 ws.cell(row, 3, val)  # Base Value
                 # NCRC Proposal (computed) - multipliers: C2=1.2, D2=5, E2=5
-                ncrc_proposal = ((val / 2) * 1.2 * 5) if val else 0
+                ncrc_proposal = ((val / num_years) * 1.2 * 5) if val else 0
                 ws.cell(row, 4, ncrc_proposal)  # NCRC Proposal
 
                 # Baseline and Total Increase only for avg loan amount metrics
                 if 'Avg' in metric:
-                    baseline = (val / 2) * 5 if val else 0
+                    baseline = (val / num_years) * 5 if val else 0
                     ws.cell(row, 5, baseline)
                     ws.cell(row, 6, ncrc_proposal - baseline)
 
@@ -136,11 +139,11 @@ def _create_sb_goals_sheet(wb: Workbook, sb_goals_data: pd.DataFrame, years_sb: 
 
                     ws.cell(row, 3, val)
                     # NCRC Proposal (computed)
-                    ncrc_proposal = ((val / 2) * 1.2 * 5) if val else 0
+                    ncrc_proposal = ((val / num_years) * 1.2 * 5) if val else 0
                     ws.cell(row, 4, ncrc_proposal)
 
                     if 'Avg' in metric:
-                        baseline = (val / 2) * 5 if val else 0
+                        baseline = (val / num_years) * 5 if val else 0
                         ws.cell(row, 5, baseline)
                         ws.cell(row, 6, ncrc_proposal - baseline)
 
