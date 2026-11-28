@@ -43,7 +43,7 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # BranchSight 2: bank Net Change matched on RSSD, not the name, plus the
 # Acquired column and opened, closed and acquired for the narrative (T4,
 # 2026-11-20).
-REPORT_REVISIONS = {'bizsight': 3, 'lendsight': 4, 'branchsight': 2}
+REPORT_REVISIONS = {'bizsight': 3, 'lendsight': 4, 'branchsight': 2, 'mergermeter': 1}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 
@@ -159,6 +159,7 @@ def normalize_parameters(app_name: str, params: Dict[str, Any]) -> Dict[str, Any
             normalized['years'] = _normalize_years(params.get('years'))
     
     elif app_name.lower() == 'mergermeter':
+        normalized['revision'] = REPORT_REVISIONS['mergermeter']
         normalized['acquirer_lei'] = (params.get('acquirer_lei') or '').strip().upper()
         normalized['acquirer_rssd'] = (params.get('acquirer_rssd') or '').strip()
         normalized['target_lei'] = (params.get('target_lei') or '').strip().upper()
