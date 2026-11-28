@@ -820,7 +820,11 @@ grouped_branches AS (
 -- For Non-MSA areas (cbsa_code = 'N/A'), group by state name
 SELECT 
     group_key as cbsa_code,
-    group_name as cbsa_name,
+    -- One row per CBSA code. The crosswalk carries two names for some codes
+    -- (Connecticut counties vs planning regions; one 'Rural <state>' name per
+    -- state under 99999), and grouping on the name split those CBSAs into
+    -- rows that the subject-to-market merge on cbsa_code then duplicated.
+    MIN(group_name) as cbsa_name,
     COUNT(*) as total_branches,
     COUNTIF(br_lmi = 1) as branches_in_lmict,
     SAFE_DIVIDE(COUNTIF(br_lmi = 1), COUNT(*)) * 100 as pct_lmict,
@@ -833,7 +837,7 @@ SELECT
     -- Count branches that are MMCT only (not LMI)
     COUNTIF(br_lmi = 0 AND cr_minority = 1) as branches_mmct_only
 FROM grouped_branches
-GROUP BY group_key, group_name
+GROUP BY group_key
 ORDER BY group_key
 """
     
@@ -942,7 +946,11 @@ grouped_branches AS (
 -- Aggregate by CBSA for market (all other banks)
 SELECT 
     group_key as cbsa_code,
-    group_name as cbsa_name,
+    -- One row per CBSA code. The crosswalk carries two names for some codes
+    -- (Connecticut counties vs planning regions; one 'Rural <state>' name per
+    -- state under 99999), and grouping on the name split those CBSAs into
+    -- rows that the subject-to-market merge on cbsa_code then duplicated.
+    MIN(group_name) as cbsa_name,
     COUNT(*) as total_branches,
     COUNTIF(br_lmi = 1) as branches_in_lmict,
     SAFE_DIVIDE(COUNTIF(br_lmi = 1), COUNT(*)) * 100 as pct_lmict,
@@ -955,7 +963,7 @@ SELECT
     -- Count branches that are MMCT only (not LMI)
     COUNTIF(br_lmi = 0 AND cr_minority = 1) as branches_mmct_only
 FROM grouped_branches
-GROUP BY group_key, group_name
+GROUP BY group_key
 ORDER BY group_key
 """
     
