@@ -91,7 +91,7 @@ def get_county_deposit_data(
             CAST(b.rssd AS STRING) as rssd,
             b.bank_name,
             SUM(b.deposits_000s * 1000) as total_deposits  -- Convert from thousands to actual amount
-        FROM `justdata-ncrc.branchsight.sod` b
+        FROM (SELECT * FROM `justdata-ncrc.branchsight.sod` UNION ALL SELECT * FROM `justdata-ncrc.branchsight.sod_legacy`) b
         LEFT JOIN `justdata-ncrc.shared.cbsa_to_county` c
             ON CAST(b.geoid5 AS STRING) = CAST(c.geoid5 AS STRING)
         WHERE CAST(b.year AS STRING) = '{year}'
