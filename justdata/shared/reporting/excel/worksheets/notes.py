@@ -29,6 +29,7 @@ from justdata.shared.reporting.excel.computations import (
     _write_sb_metric,
     _write_sb_metric_new_format,
 )
+from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 from justdata.shared.reporting.excel.helpers import (
     _create_empty_mortgage_sheet,
     _create_empty_sb_sheet,
@@ -102,7 +103,7 @@ def _create_notes_sheet(
     ws.cell(row, 2, "https://www.ffiec.gov/cra/sbl/default.aspx")
     row += 1
 
-    ws.cell(row, 1, "Branch Data (SOD25):")
+    ws.cell(row, 1, f"Branch Data (FDIC SOD {SOD_LATEST_YEAR}):")
     ws.cell(row, 2, "https://www.fdic.gov/resources/bankers/summary-of-deposits/")
     row += 2
 
