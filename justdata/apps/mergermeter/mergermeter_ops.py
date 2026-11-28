@@ -1106,7 +1106,7 @@ def _perform_analysis(job_id, form_data):
                         SUM(fh.is_lmib) as lmib_loans,
                         SUM(CASE WHEN fh.is_lmib = 1 THEN fh.loan_amount ELSE 0 END) as lmib_amount,
                         SUM(fh.is_mmct) as mmct_loans,
-                        SUM(CASE WHEN fh.is_mmct = 1 AND fh.is_lmib = 1 THEN 1 ELSE 0 END) as minb_loans,
+                        SUM(CASE WHEN fh.is_hispanic = 1 OR fh.is_black = 1 OR fh.is_asian = 1 OR fh.is_native_american = 1 OR fh.is_hopi = 1 THEN 1 ELSE 0 END) as minb_loans,
                         SUM(CASE WHEN fh.is_asian = 1 THEN 1 ELSE 0 END) as asian_loans,
                         SUM(CASE WHEN fh.is_black = 1 THEN 1 ELSE 0 END) as black_loans,
                         SUM(CASE WHEN fh.is_native_american = 1 THEN 1 ELSE 0 END) as native_american_loans,
