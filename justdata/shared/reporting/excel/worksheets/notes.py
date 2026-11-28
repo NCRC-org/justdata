@@ -103,7 +103,7 @@ def _create_notes_sheet(
     ws.cell(row, 2, "https://www.ffiec.gov/cra/sbl/default.aspx")
     row += 1
 
-    ws.cell(row, 1, "Branch Data (SOD25):")
+    ws.cell(row, 1, f"Branch Data (FDIC SOD {SOD_LATEST_YEAR}):")
     ws.cell(row, 2, "https://www.fdic.gov/resources/bankers/summary-of-deposits/")
     row += 2
 
@@ -119,7 +119,12 @@ def _create_notes_sheet(
     row += 1
     ws.cell(row, 1, f"Small Business Years Analyzed: {sb_years_str}")
     row += 1
-    ws.cell(row, 1, f"Branch Data Year: {SOD_LATEST_YEAR}")
+    ws.cell(row, 1, f"Branch Data Year: FDIC Summary of Deposits {SOD_LATEST_YEAR} (June 30 branch locations)")
+    row += 1
+    ws.cell(row, 1, "Assessment Areas:")
+    ws.cell(row, 2, f"Assessment areas generated from branches use the counties where the bank had at least one "
+                    f"branch in FDIC Summary of Deposits {SOD_LATEST_YEAR}. Assessment areas entered or uploaded "
+                    f"by the user are used as provided.")
     row += 2
 
     # Filters Applied section
