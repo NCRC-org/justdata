@@ -1221,12 +1221,12 @@ def _perform_analysis(job_id, form_data):
                         COALESCE(d.numsbrev_under_1m, 0) as loans_rev_under_1m,
                         COALESCE(d.amtsbrev_under_1m, 0) * 1000 as amount_rev_under_1m
                     FROM `justdata-ncrc.bizsight.sb_county_summary` d
-                    INNER JOIN `justdata-ncrc.bizsight.sb_lenders` l
-                        ON d.respondent_id = l.sb_resid
-                        AND CAST(d.year AS STRING) = l.sb_year
+                    -- Filter on the loan table's own respondent ID. A join to
+                    -- sb_lenders on year dropped every year missing from that
+                    -- roster (2023 is not loaded), shrinking the goals base.
                     WHERE CAST(d.year AS STRING) IN ('{years_list}')
                         AND LPAD(CAST(d.geoid5 AS STRING), 5, '0') IN ('{geoid5_list}')
-                        AND l.sb_resid IN ('{id_list}')
+                        AND d.respondent_id IN ('{id_list}')
                 )
                 SELECT
                     csm.state_name,
