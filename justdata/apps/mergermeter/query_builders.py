@@ -10,6 +10,7 @@ When USE_SUMMARY_TABLES is enabled:
 """
 
 import os
+from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 
 # Configuration for hybrid routing
 SUMMARY_PROJECT_ID = os.getenv('JUSTDATA_PROJECT_ID', 'justdata-ncrc')
@@ -713,7 +714,7 @@ ORDER BY year, state_code, cbsa_code
 def build_branch_query(
     subject_rssd: str,
     assessment_area_geoids: list,
-    year: int = 2025
+    year: int = SOD_LATEST_YEAR
 ) -> str:
     """
     Build branch query for a subject bank by assessment area.
@@ -721,7 +722,7 @@ def build_branch_query(
     Args:
         subject_rssd: Bank's RSSD ID (string)
         assessment_area_geoids: List of GEOID5 codes (5-digit strings) for assessment area counties
-        year: Year for branch data (default: 2025)
+        year: SOD year for branch data (default: SOD_LATEST_YEAR)
     
     Returns:
         SQL query string ready for BigQuery
@@ -845,7 +846,7 @@ ORDER BY group_key
 def build_branch_market_query(
     subject_rssd: str,
     assessment_area_geoids: list,
-    year: int = 2025
+    year: int = SOD_LATEST_YEAR
 ) -> str:
     """
     Build branch query for all OTHER banks (market) in the same CBSAs as the subject bank.
@@ -853,7 +854,7 @@ def build_branch_market_query(
     Args:
         subject_rssd: Subject bank's RSSD ID (string) - will be excluded
         assessment_area_geoids: List of GEOID5 codes (5-digit strings) for assessment area counties
-        year: Year for branch data (default: 2025)
+        year: SOD year for branch data (default: SOD_LATEST_YEAR)
     
     Returns:
         SQL query string ready for BigQuery that returns aggregated branch data for all other banks
@@ -971,7 +972,7 @@ ORDER BY group_key
 def build_branch_details_query(
     subject_rssd: str,
     assessment_area_geoids: list,
-    year: int = 2025
+    year: int = SOD_LATEST_YEAR
 ) -> str:
     """
     Build query for individual branch details (address, city, state, zip, etc.).
@@ -979,7 +980,7 @@ def build_branch_details_query(
     Args:
         subject_rssd: Bank's RSSD ID (string)
         assessment_area_geoids: List of GEOID5 codes (5-digit strings) for assessment area counties
-        year: Year for branch data (default: 2025)
+        year: SOD year for branch data (default: SOD_LATEST_YEAR)
     
     Returns:
         SQL query string ready for BigQuery that returns individual branch records

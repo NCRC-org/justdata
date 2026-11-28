@@ -24,6 +24,7 @@ from .config import TEMPLATES_DIR, STATIC_DIR, OUTPUT_DIR, PROJECT_ID
 from .version import __version__
 # Import functions from mergermeter modules
 from .branch_assessment_area_generator import generate_assessment_areas_from_branches as _generate_assessment_areas
+from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 
 # Get shared templates directory
 REPO_ROOT = Path(__file__).parent.parent.parent.absolute()
@@ -573,7 +574,7 @@ def api_generate_assessment_areas():
         data = request.get_json()
         rssd = data.get('rssd', '').strip()
         bank_type = data.get('bank_type', 'acquirer')
-        year = int(data.get('year', 2025))
+        year = int(data.get('year', SOD_LATEST_YEAR))
         
         if not rssd:
             return jsonify({
@@ -951,7 +952,7 @@ def api_generate():
             rssd_a = (bank_a.get('rssd') or '').strip()
             if rssd_a:
                 try:
-                    areas_a = _generate_assessment_areas(rssd=rssd_a, year=2025, method='deposits', min_share=0.01)
+                    areas_a = _generate_assessment_areas(rssd=rssd_a, year=SOD_LATEST_YEAR, method='deposits', min_share=0.01)
                     if areas_a:
                         acquirer_areas = areas_a
                 except Exception as e:
@@ -961,7 +962,7 @@ def api_generate():
                 rssd_b = (bank_b.get('rssd') or '').strip()
                 if rssd_b:
                     try:
-                        areas_b = _generate_assessment_areas(rssd=rssd_b, year=2025, method='deposits', min_share=0.01)
+                        areas_b = _generate_assessment_areas(rssd=rssd_b, year=SOD_LATEST_YEAR, method='deposits', min_share=0.01)
                         if areas_b:
                             target_areas = areas_b
                     except Exception as e:
