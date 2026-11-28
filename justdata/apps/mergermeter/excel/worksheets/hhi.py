@@ -7,6 +7,8 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+from justdata.shared.core.sod_years import SOD_LATEST_YEAR
+
 logger = logging.getLogger(__name__)
 
 
@@ -22,7 +24,7 @@ def _add_empty_hhi_sheet(wb: Workbook, bank_a_name: str, bank_b_name: str, bank_
 
     # Title
     ws.merge_cells('A1:G1')
-    cell = ws.cell(1, 1, "HHI Analysis - Deposit Market Concentration")
+    cell = ws.cell(1, 1, f"HHI Analysis - Deposit Market Concentration (FDIC Summary of Deposits {SOD_LATEST_YEAR})")
     cell.font = title_font
     cell.alignment = Alignment(horizontal="center")
 
@@ -85,7 +87,7 @@ def _add_hhi_sheet(wb: Workbook, hhi_data: pd.DataFrame, bank_a_name: str, bank_
     # Title
     row = 1
     ws.merge_cells(f'A{row}:{get_column_letter(len(hhi_filtered.columns))}{row}')
-    cell = ws.cell(row, 1, f"HHI Analysis - Counties with {bank_a_name} and {bank_b_name} Branches")
+    cell = ws.cell(row, 1, f"HHI Analysis - Counties with {bank_a_name} and {bank_b_name} Branches (FDIC Summary of Deposits {SOD_LATEST_YEAR})")
     cell.font = Font(bold=True, size=12)
     cell.alignment = Alignment(horizontal="center")
     row += 2
