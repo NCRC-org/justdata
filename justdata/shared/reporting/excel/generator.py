@@ -130,7 +130,9 @@ def create_merger_excel(
         loan_purpose, action_taken,
         occupancy_type, total_units,
         construction_method, not_reverse,
-        single_bank_mode=single_bank_mode
+        single_bank_mode=single_bank_mode,
+        baseline_years_hmda=baseline_years_hmda,
+        baseline_years_sb=baseline_years_sb
     )
 
     # Create Assessment Areas sheet

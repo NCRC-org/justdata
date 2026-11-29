@@ -31,6 +31,7 @@ from justdata.apps.mergermeter.version import __version__
 
 # GCS storage for persistent file storage across Cloud Run instances
 from justdata.shared.utils.gcs_storage import upload_json, download_json
+from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 
 # Load unified environment configuration (primary method - works for both local and Render)
 ensure_unified_env_loaded(verbose=True)
@@ -563,7 +564,7 @@ def _perform_analysis(job_id, form_data):
         update_progress(job_id, {'percent': 10, 'step': 'Mapping counties to GEOIDs...', 'done': False, 'error': None})
 
         # Map counties to GEOIDs and enrich with metadata
-        map_counties_to_geoids, enrich_counties_with_metadata = _import_local_module('county_mapper', 'map_counties_to_geoids', 'enrich_counties_with_metadata')
+        map_counties_to_geoids, enrich_counties_with_metadata, expand_connecticut_geoids = _import_local_module('county_mapper', 'map_counties_to_geoids', 'enrich_counties_with_metadata', 'expand_connecticut_geoids')
 
         # If using national data, get all US counties from BigQuery
         if use_national_data:
@@ -607,6 +608,13 @@ def _perform_analysis(job_id, form_data):
         else:
             acquirer_geoids, acquirer_unmapped = map_counties_to_geoids(acquirer_counties)
             target_geoids, target_unmapped = map_counties_to_geoids(target_counties)
+
+            # Expand any Connecticut geoid to both the legacy-county and planning-region
+            # vintage, since NCRC's tables aren't all vintage-consistent for CT (e.g.
+            # bizsight.sb_county_summary is legacy-coded through 2023, planning-region-coded
+            # from 2024) -- a single-vintage filter list silently drops CT for the other years.
+            acquirer_geoids = expand_connecticut_geoids(acquirer_geoids)
+            target_geoids = expand_connecticut_geoids(target_geoids)
 
             # Enrich counties with full metadata (state_name, county_name, geoid5, cbsa_code, cbsa_name)
             acquirer_counties_enriched = enrich_counties_with_metadata(acquirer_counties, acquirer_geoids)
@@ -802,12 +810,12 @@ def _perform_analysis(job_id, form_data):
         bank_a_branch_details = pd.DataFrame()
         if acquirer_rssd and acquirer_geoids:
             # Get subject bank aggregated branch data
-            query = build_branch_query(acquirer_rssd, acquirer_geoids, year=2025)
+            query = build_branch_query(acquirer_rssd, acquirer_geoids, year=SOD_LATEST_YEAR)
             results = execute_query(client, query)
             subject_branch = pd.DataFrame(results) if results else pd.DataFrame()
             
             # Get market (all other banks) aggregated branch data
-            query_market = build_branch_market_query(acquirer_rssd, acquirer_geoids, year=2025)
+            query_market = build_branch_market_query(acquirer_rssd, acquirer_geoids, year=SOD_LATEST_YEAR)
             results_market = execute_query(client, query_market)
             market_branch = pd.DataFrame(results_market) if results_market else pd.DataFrame()
             
@@ -858,7 +866,7 @@ def _perform_analysis(job_id, form_data):
                 bank_a_branch['pct_mmct'] = 0
             
             # Get individual branch details
-            query_details = build_branch_details_query(acquirer_rssd, acquirer_geoids, year=2025)
+            query_details = build_branch_details_query(acquirer_rssd, acquirer_geoids, year=SOD_LATEST_YEAR)
             results_details = execute_query(client, query_details)
             if results_details:
                 bank_a_branch_details = pd.DataFrame(results_details)
@@ -870,12 +878,12 @@ def _perform_analysis(job_id, form_data):
         bank_b_branch_details = pd.DataFrame()
         if target_rssd and target_geoids:
             # Get subject bank aggregated branch data
-            query = build_branch_query(target_rssd, target_geoids, year=2025)
+            query = build_branch_query(target_rssd, target_geoids, year=SOD_LATEST_YEAR)
             results = execute_query(client, query)
             subject_branch = pd.DataFrame(results) if results else pd.DataFrame()
             
             # Get market (all other banks) aggregated branch data
-            query_market = build_branch_market_query(target_rssd, target_geoids, year=2025)
+            query_market = build_branch_market_query(target_rssd, target_geoids, year=SOD_LATEST_YEAR)
             results_market = execute_query(client, query_market)
             market_branch = pd.DataFrame(results_market) if results_market else pd.DataFrame()
             
@@ -926,7 +934,7 @@ def _perform_analysis(job_id, form_data):
                 bank_b_branch['pct_mmct'] = 0
             
             # Get individual branch details
-            query_details = build_branch_details_query(target_rssd, target_geoids, year=2025)
+            query_details = build_branch_details_query(target_rssd, target_geoids, year=SOD_LATEST_YEAR)
             results_details = execute_query(client, query_details)
             if results_details:
                 bank_b_branch_details = pd.DataFrame(results_details)
@@ -943,7 +951,7 @@ def _perform_analysis(job_id, form_data):
                     county_geoids=all_geoids,
                     acquirer_rssd=acquirer_rssd,
                     target_rssd=target_rssd,
-                    year=2025
+                    year=SOD_LATEST_YEAR
                 )
                 print(f"[HHI] HHI calculation completed - {len(hhi_df)} counties with data")
             except Exception as e:
@@ -1099,7 +1107,7 @@ def _perform_analysis(job_id, form_data):
                         SUM(fh.is_lmib) as lmib_loans,
                         SUM(CASE WHEN fh.is_lmib = 1 THEN fh.loan_amount ELSE 0 END) as lmib_amount,
                         SUM(fh.is_mmct) as mmct_loans,
-                        SUM(CASE WHEN fh.is_mmct = 1 AND fh.is_lmib = 1 THEN 1 ELSE 0 END) as minb_loans,
+                        SUM(CASE WHEN fh.is_hispanic = 1 OR fh.is_black = 1 OR fh.is_asian = 1 OR fh.is_native_american = 1 OR fh.is_hopi = 1 THEN 1 ELSE 0 END) as minb_loans,
                         SUM(CASE WHEN fh.is_asian = 1 THEN 1 ELSE 0 END) as asian_loans,
                         SUM(CASE WHEN fh.is_black = 1 THEN 1 ELSE 0 END) as black_loans,
                         SUM(CASE WHEN fh.is_native_american = 1 THEN 1 ELSE 0 END) as native_american_loans,
@@ -1221,12 +1229,12 @@ def _perform_analysis(job_id, form_data):
                         COALESCE(d.numsbrev_under_1m, 0) as loans_rev_under_1m,
                         COALESCE(d.amtsbrev_under_1m, 0) * 1000 as amount_rev_under_1m
                     FROM `justdata-ncrc.bizsight.sb_county_summary` d
-                    INNER JOIN `justdata-ncrc.bizsight.sb_lenders` l
-                        ON d.respondent_id = l.sb_resid
-                        AND CAST(d.year AS STRING) = l.sb_year
+                    -- Filter on the loan table's own respondent ID. A join to
+                    -- sb_lenders on year dropped every year missing from that
+                    -- roster (2023 is not loaded), shrinking the goals base.
                     WHERE CAST(d.year AS STRING) IN ('{years_list}')
                         AND LPAD(CAST(d.geoid5 AS STRING), 5, '0') IN ('{geoid5_list}')
-                        AND l.sb_resid IN ('{id_list}')
+                        AND d.respondent_id IN ('{id_list}')
                 )
                 SELECT
                     csm.state_name,
@@ -1678,7 +1686,7 @@ def generate_assessment_areas_from_branches():
         rssd = data.get('rssd', '').strip()
         lei = data.get('lei', '').strip()  # LEI needed for 'loans' method
         bank_type = data.get('bank_type', 'acquirer')  # 'acquirer' or 'target'
-        year = int(data.get('year', 2025))
+        year = int(data.get('year', SOD_LATEST_YEAR))
         method = data.get('method', 'all_branches')  # 'all_branches', 'deposits', or 'loans'
         min_share = float(data.get('min_share', 0.01))  # Minimum share threshold (default 1%)
         

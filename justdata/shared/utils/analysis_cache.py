@@ -133,6 +133,9 @@ def normalize_parameters(app_name: str, params: Dict[str, Any]) -> Dict[str, Any
         normalized['total_units'] = (params.get('total_units') or '1-4').strip()
         normalized['construction_method'] = (params.get('construction_method') or '1').strip()
         normalized['not_reverse'] = (params.get('not_reverse') or '1').strip()
+        # Bump when a fix changes MergerMeter's workbook, so cached reports
+        # built before the fix are not served. 2: goals ~MINB definition. 3: SOD 2026.
+        normalized['revision'] = 3
     
     elif app_name.lower() == 'lendsight':
         counties = params.get('counties', '')

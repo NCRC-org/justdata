@@ -10,6 +10,7 @@ When USE_SUMMARY_TABLES is enabled:
 """
 
 import os
+from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 
 # Configuration for hybrid routing
 SUMMARY_PROJECT_ID = os.getenv('JUSTDATA_PROJECT_ID', 'justdata-ncrc')
@@ -713,7 +714,7 @@ ORDER BY year, state_code, cbsa_code
 def build_branch_query(
     subject_rssd: str,
     assessment_area_geoids: list,
-    year: int = 2025
+    year: int = SOD_LATEST_YEAR
 ) -> str:
     """
     Build branch query for a subject bank by assessment area.
@@ -721,7 +722,7 @@ def build_branch_query(
     Args:
         subject_rssd: Bank's RSSD ID (string)
         assessment_area_geoids: List of GEOID5 codes (5-digit strings) for assessment area counties
-        year: Year for branch data (default: 2025)
+        year: SOD year for branch data (default: SOD_LATEST_YEAR)
     
     Returns:
         SQL query string ready for BigQuery
@@ -769,7 +770,7 @@ filtered_branches AS (
         b.br_lmi,
         b.br_minority as cr_minority,
         b.uninumbr
-    FROM `justdata-ncrc.branchsight.sod` b
+    FROM (SELECT * FROM `justdata-ncrc.branchsight.sod` UNION ALL SELECT * FROM `justdata-ncrc.branchsight.sod_legacy`) b
     LEFT JOIN cbsa_crosswalk c
         ON CAST(b.geoid5 AS STRING) = c.county_code
     WHERE CAST(b.year AS STRING) = '{year}'
@@ -818,7 +819,11 @@ grouped_branches AS (
 -- For Non-MSA areas (cbsa_code = 'N/A'), group by state name
 SELECT 
     group_key as cbsa_code,
-    group_name as cbsa_name,
+    -- One row per CBSA code. The crosswalk carries two names for some codes
+    -- (Connecticut counties vs planning regions; one 'Rural <state>' name per
+    -- state under 99999), and grouping on the name split those CBSAs into
+    -- rows that the subject-to-market merge on cbsa_code then duplicated.
+    MIN(group_name) as cbsa_name,
     COUNT(*) as total_branches,
     COUNTIF(br_lmi = 1) as branches_in_lmict,
     SAFE_DIVIDE(COUNTIF(br_lmi = 1), COUNT(*)) * 100 as pct_lmict,
@@ -831,7 +836,7 @@ SELECT
     -- Count branches that are MMCT only (not LMI)
     COUNTIF(br_lmi = 0 AND cr_minority = 1) as branches_mmct_only
 FROM grouped_branches
-GROUP BY group_key, group_name
+GROUP BY group_key
 ORDER BY group_key
 """
     
@@ -841,7 +846,7 @@ ORDER BY group_key
 def build_branch_market_query(
     subject_rssd: str,
     assessment_area_geoids: list,
-    year: int = 2025
+    year: int = SOD_LATEST_YEAR
 ) -> str:
     """
     Build branch query for all OTHER banks (market) in the same CBSAs as the subject bank.
@@ -849,7 +854,7 @@ def build_branch_market_query(
     Args:
         subject_rssd: Subject bank's RSSD ID (string) - will be excluded
         assessment_area_geoids: List of GEOID5 codes (5-digit strings) for assessment area counties
-        year: Year for branch data (default: 2025)
+        year: SOD year for branch data (default: SOD_LATEST_YEAR)
     
     Returns:
         SQL query string ready for BigQuery that returns aggregated branch data for all other banks
@@ -892,7 +897,7 @@ filtered_branches AS (
         b.br_lmi,
         b.br_minority as cr_minority,
         b.uninumbr
-    FROM `justdata-ncrc.branchsight.sod` b
+    FROM (SELECT * FROM `justdata-ncrc.branchsight.sod` UNION ALL SELECT * FROM `justdata-ncrc.branchsight.sod_legacy`) b
     LEFT JOIN cbsa_crosswalk c
         ON CAST(b.geoid5 AS STRING) = c.county_code
     WHERE CAST(b.year AS STRING) = '{year}'
@@ -940,7 +945,11 @@ grouped_branches AS (
 -- Aggregate by CBSA for market (all other banks)
 SELECT 
     group_key as cbsa_code,
-    group_name as cbsa_name,
+    -- One row per CBSA code. The crosswalk carries two names for some codes
+    -- (Connecticut counties vs planning regions; one 'Rural <state>' name per
+    -- state under 99999), and grouping on the name split those CBSAs into
+    -- rows that the subject-to-market merge on cbsa_code then duplicated.
+    MIN(group_name) as cbsa_name,
     COUNT(*) as total_branches,
     COUNTIF(br_lmi = 1) as branches_in_lmict,
     SAFE_DIVIDE(COUNTIF(br_lmi = 1), COUNT(*)) * 100 as pct_lmict,
@@ -953,7 +962,7 @@ SELECT
     -- Count branches that are MMCT only (not LMI)
     COUNTIF(br_lmi = 0 AND cr_minority = 1) as branches_mmct_only
 FROM grouped_branches
-GROUP BY group_key, group_name
+GROUP BY group_key
 ORDER BY group_key
 """
     
@@ -963,7 +972,7 @@ ORDER BY group_key
 def build_branch_details_query(
     subject_rssd: str,
     assessment_area_geoids: list,
-    year: int = 2025
+    year: int = SOD_LATEST_YEAR
 ) -> str:
     """
     Build query for individual branch details (address, city, state, zip, etc.).
@@ -971,7 +980,7 @@ def build_branch_details_query(
     Args:
         subject_rssd: Bank's RSSD ID (string)
         assessment_area_geoids: List of GEOID5 codes (5-digit strings) for assessment area counties
-        year: Year for branch data (default: 2025)
+        year: SOD year for branch data (default: SOD_LATEST_YEAR)
     
     Returns:
         SQL query string ready for BigQuery that returns individual branch records
@@ -1016,7 +1025,7 @@ filtered_branches AS (
         CAST(b.geoid5 AS STRING) as geoid5,
         c.county_state,
         b.uninumbr
-    FROM `justdata-ncrc.branchsight.sod` b
+    FROM (SELECT * FROM `justdata-ncrc.branchsight.sod` UNION ALL SELECT * FROM `justdata-ncrc.branchsight.sod_legacy`) b
     LEFT JOIN cbsa_crosswalk c
         ON CAST(b.geoid5 AS STRING) = c.county_code
     WHERE CAST(b.year AS STRING) = '{year}'
