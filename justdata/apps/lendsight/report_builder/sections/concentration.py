@@ -5,6 +5,21 @@ from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 import numpy as np
 
+from justdata.apps.lendsight.report_builder.formatting import lender_key
+
+def _amounts_by_lender(df: pd.DataFrame) -> pd.DataFrame:
+    """total_loan_amount summed per lender (LEI), with the name to show."""
+    key = lender_key(df)
+    frame = df.copy()
+    frame['total_loan_amount'] = pd.to_numeric(frame['total_loan_amount'], errors='coerce').fillna(0)
+    out = frame.groupby(key, as_index=False)['total_loan_amount'].sum()
+    if key != 'lender_name':
+        names = (frame.drop_duplicates(key).set_index(key)['lender_name']
+                 if 'lender_name' in frame.columns else pd.Series(dtype=str))
+        out['lender_name'] = out[key].map(names).fillna(out[key].astype(str))
+    return out
+
+
 def calculate_mortgage_hhi(df: pd.DataFrame) -> Dict[str, Any]:
     """
     Calculate Herfindahl-Hirschman Index (HHI) for mortgage loan amounts in the latest year.
@@ -27,8 +42,8 @@ def calculate_mortgage_hhi(df: pd.DataFrame) -> Dict[str, Any]:
     latest_year = df['year'].max()
     latest_year_df = df[df['year'] == latest_year].copy()
     
-    # Aggregate loan amounts by lender (across all counties)
-    lender_loans = latest_year_df.groupby('lender_name')['total_loan_amount'].sum().reset_index()
+    # Aggregate loan amounts by lender (LEI) across all counties
+    lender_loans = _amounts_by_lender(latest_year_df)
     lender_loans = lender_loans[lender_loans['total_loan_amount'] > 0]  # Remove lenders with zero loans
     
     if lender_loans.empty:
@@ -151,7 +166,7 @@ def calculate_mortgage_hhi_for_year(df: pd.DataFrame, year: int) -> Dict[str, An
     Returns:
         Dictionary with HHI value, concentration level, year, and metadata
     """
-    if 'total_loan_amount' not in df.columns or 'lender_name' not in df.columns:
+    if 'total_loan_amount' not in df.columns or ('lender_name' not in df.columns and 'lei' not in df.columns):
         return {
             'hhi': None,
             'concentration_level': 'Not Available',
@@ -160,8 +175,8 @@ def calculate_mortgage_hhi_for_year(df: pd.DataFrame, year: int) -> Dict[str, An
             'top_lenders': []
         }
     
-    # Aggregate loan amounts by lender (across all counties)
-    lender_loans = df.groupby('lender_name')['total_loan_amount'].sum().reset_index()
+    # Aggregate loan amounts by lender (LEI) across all counties
+    lender_loans = _amounts_by_lender(df)
     lender_loans = lender_loans[lender_loans['total_loan_amount'] > 0]  # Remove lenders with zero loans
     
     if lender_loans.empty:
@@ -238,7 +253,7 @@ def statewide_market_concentration(rows: List[Dict[str, Any]], years: List[int],
 
 HHI_METHOD_SENTENCE = (
     "HHI is the sum of the squared market shares (0 to 10,000) of every lender's total "
-    "loan amount, computed for the selected counties and, separately, for all counties "
+    "loan amount, with lenders identified by LEI, computed for the selected counties and, separately, for all counties "
     "in the state, from the same HMDA loans (same filters, loan purposes and years)."
 )
 

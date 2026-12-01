@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 import numpy as np
 from justdata.shared.utils.no_data import fmt_share
+from justdata.apps.lendsight.report_builder.formatting import lender_key
 
 def create_mortgage_summary_table(df: pd.DataFrame, counties: List[str], years: List[int]) -> pd.DataFrame:
     """
@@ -84,13 +85,11 @@ def create_lender_summary(df: pd.DataFrame, years: List[int] = None) -> pd.DataF
     
     lender_data = []
     
-    # Get all unique lenders
-    all_lenders = latest_year_df['lender_name'].unique()
-    
-    for lender_name in all_lenders:
-        # Latest year data for this lender
-        lender_latest = latest_year_df[latest_year_df['lender_name'] == lender_name]
-        lender_first = first_year_df[first_year_df['lender_name'] == lender_name] if first_year != latest_year else lender_latest
+    # One row per lender, keyed by LEI (the name is only for display)
+    key = lender_key(latest_year_df)
+    for lender_id, lender_latest in latest_year_df.groupby(key, sort=False):
+        lender_name = lender_latest['lender_name'].iloc[0]
+        lender_first = first_year_df[first_year_df[key] == lender_id] if first_year != latest_year else lender_latest
         
         # Sum originations
         total_originations_latest = int(lender_latest['total_originations'].sum())
@@ -166,7 +165,7 @@ def create_mortgage_county_summary(df: pd.DataFrame, counties: List[str] = None,
         both = int(county_df[(county_df['lmib_originations'] > 0) & (county_df['mmct_originations'] > 0)]['total_originations'].sum())
         
         # Count unique lenders
-        num_lenders = county_df['lender_name'].nunique()
+        num_lenders = county_df[lender_key(county_df)].nunique()
         
         # Calculate percentages
         lmib_pct = round((lmib / total_originations * 100), 1) if total_originations > 0 else None
