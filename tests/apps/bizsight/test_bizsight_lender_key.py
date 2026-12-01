@@ -109,6 +109,12 @@ def test_county_hhi_counts_every_lender_once():
     assert by_id != expected
 
 
+def test_missing_headquarters_as_nan_falls_back_to_the_id():
+    from justdata.shared.reporting.lender_identity import place
+    assert place(float('nan'), float('nan')) is None
+    assert place('LUBBOCK', 'tx') == 'Lubbock, TX'
+
+
 def test_statewide_hhi_sums_by_key_not_name():
     rows = [{'year': 2024, 'lender_key': k, 'lender_name': 'SAME NAME', 'amt': 50.0}
             for k in ('1-0000025103', '3-0000025103')]
