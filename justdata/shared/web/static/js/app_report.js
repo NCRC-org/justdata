@@ -34,7 +34,10 @@
 
   function formatNarrative(content) {
     return String(content || '').split('\n\n').map(function (para) {
-      var lines = para.split('\n').filter(function (l) { return l.trim() && l.trim().indexOf('##') !== 0; });
+      // Markdown headings (#, ##, ...) are never shown: the report supplies its
+      // own section titles, and a stray "# Market Concentration Analysis"
+      // otherwise prints as raw text.
+      var lines = para.split('\n').filter(function (l) { return l.trim() && !/^#{1,6}\s/.test(l.trim()); });
       if (!lines.length) return '';
       var html = '', inList = false;
       lines.forEach(function (line) {

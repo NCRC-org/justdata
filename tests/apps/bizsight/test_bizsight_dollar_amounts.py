@@ -138,3 +138,49 @@ def test_no_unit_suffix_or_thousands_wording_left():
         assert '$000s' not in text, p
     template = (ROOT / 'justdata/apps/bizsight/templates/bizsight_analysis.html').read_text()
     assert template.index('bs_money.js') < template.index('bs_report.js')
+
+
+# ---- #289 merged with T6: LendSight's year-by-year table draws BizSight's ----
+# county tables. Dollar cells are formatted at their own scale ("$25K",
+# "$1.2M"), which the table cannot parse, so BizSight hands it the whole
+# dollars for the trend line. LendSight passes no hook and is unchanged.
+
+LS_TABLES = ROOT / "justdata/shared/web/static/js/lendsight/ls_tables.js"
+
+
+def _unified(rows, with_trend):
+    script = f"""
+globalThis.window = globalThis;
+window.AppReport = {{ esc: function (s) {{ return String(s); }} }};
+require({json.dumps(str(LS_TABLES))});
+function fakeTable() {{
+  return {{ classList: {{ add: function () {{}} }}, tHead: {{ innerHTML: '' }}, tBodies: [{{ innerHTML: '' }}] }};
+}}
+var rows = {json.dumps(rows)};
+var raw = {{ 'Total loan amount': [25000, 1200000] }};
+var t = fakeTable();
+window.LendSight.tables.unified(t, rows, {with_trend and "{ trend: function (row) { return raw[row.Metric] || null; } }" or "{}"});
+console.log(JSON.stringify(t.tBodies[0].innerHTML));
+"""
+    return json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_scaled_dollar_rows_keep_their_trend_line():
+    rows = [{"Metric": "Total loan amount", "2023": "$25K", "2024": "$1.2M", "Change": "+4700.0%"}]
+    assert "ls-spark" not in _unified(rows, with_trend=False)  # why the hook exists
+    html = _unified(rows, with_trend=True)
+    assert "ls-spark is-up" in html and "$25K" in html and "$1.2M" in html
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_lendsight_rows_without_the_hook_are_unchanged():
+    rows = [{"Metric": "Total Loans", "2023": "5,789", "2024": "6,012", "Change": "+3.9%"}]
+    assert "ls-spark is-up" in _unified(rows, with_trend=False)
+
+
+def test_county_table_total_row_and_trend_use_the_new_label():
+    js = (JS / "bs_report.js").read_text()
+    assert "variable === 'Total loan amount'" in js
+    assert "Total Loan Amount" not in js
+    assert "trend: function (row)" in js

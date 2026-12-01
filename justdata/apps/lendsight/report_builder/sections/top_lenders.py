@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 import numpy as np
 
-from justdata.apps.lendsight.report_builder.formatting import map_lender_type
+from justdata.apps.lendsight.report_builder.formatting import lender_key, map_lender_type
 
 def create_top_lenders_detailed_table(df: pd.DataFrame, years: List[int]) -> pd.DataFrame:
     """
@@ -107,8 +107,9 @@ def create_top_lenders_detailed_table(df: pd.DataFrame, years: List[int]) -> pd.
     
     # Aggregate by lender (using latest year data only for the table)
     lender_data = []
-    for lender_name in latest_year_df['lender_name'].unique():
-        lender_df = latest_year_df[latest_year_df['lender_name'] == lender_name]
+    key = lender_key(latest_year_df)
+    for _, lender_df in latest_year_df.groupby(key, sort=False):
+        lender_name = lender_df['lender_name'].iloc[0]
         
         total = int(lender_df['total_originations'].sum())
         loans_with_demo = int(lender_df['loans_with_demographic_data'].sum()) if 'loans_with_demographic_data' in lender_df.columns else total

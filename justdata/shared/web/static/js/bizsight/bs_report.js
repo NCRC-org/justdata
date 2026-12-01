@@ -114,24 +114,35 @@
     return fmtInt(v);
   }
 
+  /** Change first to last year, in LendSight's format: shares in pp (one decimal), totals in %. */
   function countyChange(variable, a, b) {
     a = num(a); b = num(b);
     if (a === null || b === null) return NO_DATA;
-    if (variable.indexOf('%') >= 0) { var pp = b - a; return (pp >= 0 ? '+' : '') + pp.toFixed(2) + ' pp'; }
+    if (variable.indexOf('%') >= 0) { var pp = b - a; return (pp >= 0 ? '+' : '') + pp.toFixed(1) + 'pp'; }
     if (!a) return NO_DATA;
     var pc = (b - a) / a * 100;
     return (pc >= 0 ? '+' : '') + pc.toFixed(1) + '%';
   }
 
+  function isCountyTotal(variable) { return variable === 'Total Loans' || variable === 'Total loan amount'; }
+
+  /** Drawn by LendSight's year-by-year table (shading, trend line, colored change), so the apps match. */
   function countyTable(table, rows, years) {
     var first = years[0], last = years[years.length - 1];
-    table.tHead.innerHTML = '<tr><th scope="col">Variable</th>' + years.map(function (y) { return '<th scope="col" class="num">' + y + '</th>'; }).join('') +
-      '<th scope="col" class="num">Change (' + first + '→' + last + ')</th></tr>';
-    table.tBodies[0].innerHTML = rows.map(function (r) {
+    var raw = {};
+    var data = rows.map(function (r) {
       var v = r.Variable || r.variable || '';
-      return '<tr><th scope="row">' + esc(v) + '</th>' + years.map(function (y) { return '<td class="num">' + esc(countyValue(v, r[y])) + '</td>'; }).join('') +
-        '<td class="num">' + esc(countyChange(v, r[first], r[last])) + '</td></tr>';
-    }).join('');
+      var row = { Metric: v };
+      years.forEach(function (y) { row[y] = countyValue(v, r[y]); });
+      row.Change = countyChange(v, r[first], r[last]);
+      // Dollar cells are formatted at their own scale, so the trend line reads the whole dollars.
+      if (isAmount(v)) raw[v] = years.map(function (y) { return num(r[y]); });
+      return row;
+    });
+    root.LendSight.tables.unified(table, data, {
+      metricLabel: 'Variable', isTotal: isCountyTotal,
+      trend: function (row) { return raw[row.Metric] || null; }
+    });
   }
 
   // ---- Section 3: comparison ------------------------------------------------
@@ -199,9 +210,11 @@
     var present = values.filter(function (v) { return v !== null; });
     return C.ready().then(function () {
       C.draw($('bsHhiChart'), {
-        type: 'line',
+        // Bars, as in LendSight and BranchSight.
+        type: 'bar',
         data: { labels: data.map(function (d) { return String(Math.round(d.year)); }),
-                datasets: [{ label: 'HHI', data: values, borderColor: blue, backgroundColor: blue, tension: 0, spanGaps: false, pointRadius: 4 }] },
+                // A missing year stays an empty slot, never a zero bar.
+                datasets: [{ label: 'HHI', data: values, backgroundColor: blue, borderColor: blue, borderWidth: 1, spanGaps: false }] },
         options: {
           responsive: true, maintainAspectRatio: false,
           plugins: {

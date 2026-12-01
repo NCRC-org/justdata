@@ -37,8 +37,6 @@
   var BANK_CHANGE_NOTE = "Net change counts all of a bank's branches. Acquired shows how many came from another institution. " +
     "Acquired and transferred show branches that moved between institutions.";
 
-  function trendClass(v) { var n = num(v); return n > 0 ? ' br-up' : n < 0 ? ' br-down' : ''; }
-
   function fill(attr, value) {
     Array.prototype.forEach.call(document.querySelectorAll('[data-br="' + attr + '"]'), function (el) { el.textContent = value; });
   }
@@ -109,13 +107,16 @@
 
   function summaryTable(rows, years, place) {
     var first = years[0], last = years[years.length - 1];
-    var table = $('brSummaryTable');
-    table.tHead.innerHTML = '<tr><th scope="col">Variable</th>' + years.map(function (y) { return '<th scope="col" class="num">' + y + '</th>'; }).join('') +
-      '<th scope="col" class="num">Net Change</th></tr>';
-    table.tBodies[0].innerHTML = rows.map(function (r) {
-      return '<tr><th scope="row">' + esc(r.Variable) + '</th>' + years.map(function (y) { return '<td class="num">' + esc(fmtInt(r[y])) + '</td>'; }).join('') +
-        '<td class="num' + trendClass(r['Net Change']) + '">' + esc(signed(r['Net Change'])) + '</td></tr>';
-    }).join('');
+    // Drawn by LendSight's year-by-year table (trend line, colored change), so the apps match.
+    var data = rows.map(function (r) {
+      var row = { Metric: r.Variable };
+      years.forEach(function (y) { row[y] = fmtInt(r[y]); });
+      row.Change = signed(r['Net Change']);
+      return row;
+    });
+    root.LendSight.tables.unified($('brSummaryTable'), data, {
+      metricLabel: 'Variable', isTotal: function (m) { return m === 'Total Branches'; }
+    });
     $('brSummaryIntro').innerHTML = '<p>' + esc(
       'This table presents the yearly summary of bank branch activity in ' + place + ' from ' + first + ' to ' + last + '. ' +
       'The data shows total branch counts, as well as branches located in Low-to-Moderate Income (LMI) census tracts, ' +
