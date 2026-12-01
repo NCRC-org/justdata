@@ -104,7 +104,7 @@ def _from_name(name: str, state_hint=None) -> Tuple[str, Optional[str]]:
 def counties_of(app: str, params) -> List[Tuple[str, Optional[str]]]:
     """[(label, fips)] for one request's parameters, whichever shape the app logs.
 
-    BizSight logs county_data.geoid5; LendSight a 'County, State' string plus a
+    BizSight logs county_data.geoid5 (its cache key, a bare geoid5); LendSight a 'County, State' string plus a
     state FIPS; BranchSight a list of names plus a state name.
     """
     if isinstance(params, str):
@@ -119,6 +119,9 @@ def counties_of(app: str, params) -> List[Tuple[str, Optional[str]]]:
         fips = str(data["geoid5"]).zfill(5)
         label = _county_index()["by_fips"].get(fips) or data.get("name") or fips
         return [(label, fips)]
+    if params.get("geoid5"):   # BizSight's cache key holds the county as a bare geoid5
+        fips = str(params["geoid5"]).zfill(5)
+        return [(_county_index()["by_fips"].get(fips) or fips, fips)]
     counties = params.get("counties")
     if counties is None:
         return []
@@ -185,14 +188,43 @@ def _when(ts: datetime) -> str:
     return f"{months[et.month]} {et.day}, {hour}:{et.minute:02d} {ampm}"
 
 
-def summarize(usage: List[dict], cache: List[dict], refusals: int, built_by: Dict[str, str]) -> dict:
+def cache_row(row: dict, built_by: Dict[str, str]) -> Optional[dict]:
+    """One stored report as the page shows it, or None if it is not a Sight app's."""
+    app = row.get("app_name")
+    if app not in SIGHT_APPS:
+        return None
+    params = row.get("parameters")
+    if isinstance(params, str):
+        try:
+            params = json.loads(params)
+        except ValueError:
+            params = {}
+    params = params or {}
+    current = REPORT_REVISIONS.get(app)
+    revision = params.get("revision")
+    is_stale = current is not None and revision is not None and int(revision) < current
+    return {
+        "app": APP_LABELS[app], "county": "; ".join(label for label, _ in counties_of(app, params)) or "—",
+        "years": years_of(params) or "—", "built": _when(row.get("created_at")),
+        "by": built_by.get(row.get("cache_key")) or GROUP_LABELS.get(group_of(row.get("created_by_user_type") or ""), "—"),
+        "opens": row.get("access_count") or 0, "last": _when(row.get("last_accessed")),
+        "stale": is_stale,
+        "state": "Old version, rebuilds on next request" if is_stale else "Current",
+        "state_class": "is-stale" if is_stale else "is-current",
+    }
+
+
+def summarize(usage: List[dict], cache: List[dict], refusals: int, built_by: Dict[str, str],
+              stored: Optional[dict] = None) -> dict:
     """Everything the page shows, from plain rows.
 
     usage rows: timestamp, user_email, user_type, app_name, parameters (dict or
     JSON), cache_hit, response_time_ms, bigquery_cost_usd, ai_cost_usd,
     error_message, cache_key. cache rows: cache_key, app_name, parameters,
     created_at, created_by_user_type, last_accessed, access_count, expires_at.
-    built_by: cache_key -> email of the request that built it.
+    built_by: cache_key -> email of the request that built it. stored: the
+    counts for the whole cache (stored_reports.summarize_stored); `cache` is
+    only the newest few rows. Without it the counts come from `cache` itself.
     """
     feed, people, counties = [], {}, {}
     by_app = {a: {"built": 0, "cached": 0, "failed": 0, "bq": 0.0, "ai": 0.0, "ms": []} for a in SIGHT_APPS}
@@ -259,31 +291,8 @@ def summarize(usage: List[dict], cache: List[dict], refusals: int, built_by: Dic
                             **{a: c["counts"].get(a, 0) for a in SIGHT_APPS}})
     county_rows.sort(key=lambda c: (-c["total"], c["label"]))
 
-    cache_rows = []
-    stale = 0
-    for row in cache:
-        app = row.get("app_name")
-        if app not in SIGHT_APPS:
-            continue
-        params = row.get("parameters")
-        if isinstance(params, str):
-            try:
-                params = json.loads(params)
-            except ValueError:
-                params = {}
-        params = params or {}
-        current = REPORT_REVISIONS.get(app)
-        revision = params.get("revision")
-        is_stale = current is not None and revision is not None and int(revision) < current
-        stale += is_stale
-        cache_rows.append({
-            "app": APP_LABELS[app], "county": "; ".join(label for label, _ in counties_of(app, params)) or "—",
-            "years": years_of(params) or "—", "built": _when(row.get("created_at")),
-            "by": built_by.get(row.get("cache_key")) or GROUP_LABELS.get(group_of(row.get("created_by_user_type") or ""), "—"),
-            "opens": row.get("access_count") or 0, "last": _when(row.get("last_accessed")),
-            "state": "Old version, rebuilds on next request" if is_stale else "Current",
-            "state_class": "is-stale" if is_stale else "is-current",
-        })
+    cache_rows = [r for r in (cache_row(row, built_by) for row in cache) if r]
+    stale = sum(r["stale"] for r in cache_rows)
 
     costs = []
     totals = {"built": 0, "cached": 0, "bq": 0.0, "ai": 0.0}
@@ -325,7 +334,8 @@ def summarize(usage: List[dict], cache: List[dict], refusals: int, built_by: Dic
          "detail": ("Median: " + " · ".join(medians)) if medians else "No reports yet."},
     ]
     return {"health": health, "feed": feed, "people": people_rows, "counties": county_rows,
-            "cache": cache_rows, "cache_stale": stale, "costs": costs}
+            "cache": cache_rows, "cache_stale": stale, "costs": costs,
+            "stored": stored or {"total": len(cache_rows), "stale": stale, "apps": [], "oldest": "", "newest": ""}}
 
 
 def dataset() -> str:
@@ -334,6 +344,7 @@ def dataset() -> str:
 
 def load_monitor(since: date, groups: Iterable[str], apps: Iterable[str]) -> dict:
     """Query the deploy's own logs and summarize. Every value is a query parameter."""
+    from . import stored_reports
     from .bq.client import get_bigquery_client, run_query
 
     client = get_bigquery_client()
@@ -348,30 +359,15 @@ def load_monitor(since: date, groups: Iterable[str], apps: Iterable[str]) -> dic
         ORDER BY timestamp DESC
         LIMIT 5000
     """
-    cache_sql = f"""
-        SELECT cache_key, app_name, TO_JSON_STRING(parameters_json) AS parameters, created_at,
-               created_by_user_type, last_accessed, access_count, expires_at
-        FROM `{ds}.analysis_cache`
-        WHERE app_name IN UNNEST(@apps)
-        ORDER BY created_at DESC
-        LIMIT 1000
-    """
-    builder_sql = f"""
-        SELECT cache_key, ARRAY_AGG(user_email ORDER BY timestamp LIMIT 1)[OFFSET(0)] AS email
-        FROM `{ds}.usage_log`
-        WHERE NOT cache_hit AND error_message IS NULL AND cache_key IS NOT NULL AND user_email IS NOT NULL
-          AND app_name IN UNNEST(@apps)
-        GROUP BY cache_key
-    """
     refusal_sql = f"""
         SELECT COUNT(*) AS n FROM `{ds}.signin_refusals`
         WHERE refused_at >= TIMESTAMP(@since, 'America/New_York')
     """
     usage = [dict(r.items()) for r in run_query(client, usage_sql, values).result()]
-    cache = [dict(r.items()) for r in run_query(client, cache_sql, values).result()]
-    built_by = {r["cache_key"]: r["email"] for r in run_query(client, builder_sql, values).result()}
+    newest = stored_reports.load_page(client, ds, list(apps), size=stored_reports.PREVIEW)
+    stored = stored_reports.load_summary(client, ds, list(apps))
     try:
         refusals = next(iter(run_query(client, refusal_sql, values).result()))["n"]
     except Exception:  # the table is created by the first refusal
         refusals = 0
-    return summarize(usage, cache, refusals, built_by)
+    return summarize(usage, newest["raw"], refusals, newest["built_by"], stored=stored)

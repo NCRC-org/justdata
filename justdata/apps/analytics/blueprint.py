@@ -112,6 +112,59 @@ def monitor_csv():
                     headers={'Content-Disposition': f'attachment; filename=tester_monitor_{since.isoformat()}.csv'})
 
 
+def _stored_filters():
+    """apps, app, q, version, page from the query string for the stored-reports pages."""
+    from .monitor import SIGHT_APPS
+    from .stored_reports import VERSIONS
+    app = request.args.get('app', '')
+    app = app if app in SIGHT_APPS else ''
+    version = request.args.get('version', 'all')
+    return (([app] if app else list(SIGHT_APPS)), app, request.args.get('q', '').strip()[:80],
+            version if version in VERSIONS else 'all', max(request.args.get('page', 1, type=int) or 1, 1))
+
+
+@analytics_bp.route('/stored-reports')
+@login_required
+@require_access('analytics', 'full')
+def stored_reports():
+    """Search, filter and page through the report cache (Tester Monitor, option 3 and 4)."""
+    from . import stored_reports as sr
+    from .bq.client import get_bigquery_client
+    from .monitor import APP_LABELS, dataset
+    apps, app, q, version, page_no = _stored_filters()
+    page, rows, error = None, [], None
+    try:
+        page = sr.load_page(get_bigquery_client(), f"justdata-ncrc.{dataset()}", apps, q, version, page_no)
+        rows = sr.rows_of(page)
+    except Exception as e:
+        print(f"[WARN] Stored reports: {e}")
+        error = 'The stored reports could not be loaded. Try again in a minute.'
+    breadcrumbs = [{'name': 'Analytics', 'url': '/analytics'},
+                   {'name': 'Stored reports', 'url': '/analytics/stored-reports'}]
+    return render_template('analytics/stored_reports.html', page=page, rows=rows, error=error, app=app, q=q,
+                           version=version, app_labels=APP_LABELS, csv_max=sr.CSV_MAX, **get_context(breadcrumbs))
+
+
+@analytics_bp.route('/stored-reports.csv')
+@login_required
+@require_access('analytics', 'full')
+def stored_reports_csv():
+    """The filtered stored reports as CSV, up to CSV_MAX rows."""
+    import csv as _csv
+    from . import stored_reports as sr
+    from .bq.client import get_bigquery_client
+    from .monitor import dataset
+    apps, _, q, version, _ = _stored_filters()
+    page = sr.load_page(get_bigquery_client(), f"justdata-ncrc.{dataset()}", apps, q, version, 1, sr.CSV_MAX)
+    out = io.StringIO()
+    writer = _csv.writer(out)
+    writer.writerow(['App', 'County', 'Years', 'Built (ET)', 'First built by', 'Opened', 'Last opened (ET)', 'Version'])
+    for r in sr.rows_of(page):
+        writer.writerow([r['app'], r['county'], r['years'], r['built'], r['by'], r['opens'], r['last'], r['state']])
+    return Response(out.getvalue(), mimetype='text/csv',
+                    headers={'Content-Disposition': 'attachment; filename=stored_reports.csv'})
+
+
 @analytics_bp.route('/legacy')
 @login_required
 @require_access('analytics', 'full')
