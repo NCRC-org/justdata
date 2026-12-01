@@ -40,7 +40,7 @@ def fakes(monkeypatch):
 
 def _sign_in(client, user_type, uid="acct-uid", signed_in_at=None):
     with client.session_transaction() as sess:
-        sess["firebase_user"] = {"uid": uid, "email": "pat@example.org", "name": "Pat Doe",
+        sess["firebase_user"] = {"tester_checked_at": 1, "uid": uid, "email": "pat@example.org", "name": "Pat Doe",
                                  "email_verified": True, "provider": "password",
                                  "signed_in_at": signed_in_at or int(time.time())}
         sess["user_type"] = user_type

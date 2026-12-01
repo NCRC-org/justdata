@@ -33,7 +33,7 @@ def _get(app, path, user_type):
     with client.session_transaction() as s:
         s["user_type"] = user_type
         if user_type != "public_anonymous":
-            s["firebase_user"] = {"uid": "t", "email": "t@example.org", "email_verified": True}
+            s["firebase_user"] = {"tester_checked_at": 1, "uid": "t", "email": "t@example.org", "email_verified": True}
     return client.get(path)
 
 

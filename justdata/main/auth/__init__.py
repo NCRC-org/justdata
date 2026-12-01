@@ -32,7 +32,7 @@ from typing import Optional, Literal, Dict, List, TYPE_CHECKING
 import firebase_admin
 from firebase_admin import credentials, auth as firebase_auth, firestore
 
-from justdata.main.auth.access_overlay import overlay_row
+from justdata.main.auth.access_overlay import overlay_row, testing_session_ok
 from justdata.main.auth.session_keys import clear_app_session
 from justdata.main.auth.session_revocation import is_revoked
 
@@ -751,6 +751,14 @@ def get_current_user() -> Optional[dict]:
             print(f"[AUTH DEBUG] No user found for {request.method} {request.path}")
             print(f"[AUTH DEBUG] Has Authorization header: {bool(auth_header)}")
             print(f"[AUTH DEBUG] Has firebase_user in session: {'firebase_user' in session}")
+
+    # Testing site: the user must have a session stamped by the tester check
+    # (spec 08 addendum). A token arriving with no such session is not enough.
+    if user and not testing_session_ok(user, session.get('firebase_user')):
+        print(f"[auth] testing session without tester check uid={user.get('uid')}")
+        if session.get('firebase_user'):
+            clear_session_user()
+        user = None
 
     g.current_user = user
     return user

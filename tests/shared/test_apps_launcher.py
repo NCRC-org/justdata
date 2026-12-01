@@ -34,7 +34,7 @@ def _get(app, path, user_type):
     client = app.test_client()
     with client.session_transaction() as s:
         s["user_type"] = user_type
-        s["firebase_user"] = {"uid": f"t-{user_type}", "email": "t@example.org", "email_verified": True}
+        s["firebase_user"] = {"tester_checked_at": 1, "uid": f"t-{user_type}", "email": "t@example.org", "email_verified": True}
     resp = client.get(path)
     assert resp.status_code == 200, (path, user_type)
     return resp.get_data(as_text=True)

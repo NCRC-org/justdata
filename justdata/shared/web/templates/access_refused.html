@@ -10,6 +10,9 @@
     {% if reason == 'unavailable' %}
     <h1>We couldn't check the tester list</h1>
     <p class="page-subtitle">Sign-in is paused for a moment. Your account is fine.</p>
+    {% elif staff %}
+    <h1>Your NCRC account isn't on the tester list yet</h1>
+    <p class="page-subtitle">The testing site admits NCRC staff the same way as outside testers.</p>
     {% else %}
     <h1>You're not on the tester list yet</h1>
     <p class="page-subtitle">JustData testing is open to invited testers.</p>
@@ -21,6 +24,10 @@
         {% if reason == 'unavailable' %}
         <p>Please try signing in again in a few minutes. If it keeps happening, email
             <a href="mailto:{{ ncrc_contact.email }}">{{ ncrc_contact.email }}</a>.</p>
+        {% elif staff %}
+        <p>The testing site admits NCRC staff through the tester list. Ask the JustData
+            team to add you, then sign in again the same way. Your access on justdata.org
+            doesn't change.</p>
         {% else %}
         <p>If you were invited to test JustData, email
             <a href="mailto:{{ ncrc_contact.email }}">{{ ncrc_contact.email }}</a>

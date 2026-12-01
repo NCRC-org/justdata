@@ -102,3 +102,20 @@ def testing_gate_admits(path: str, user_type: str, signed_in: bool = False) -> b
 def is_tester(user_type: str) -> bool:
     """A tester role on the testing deploy (can open the three tester apps)."""
     return is_testing_env() and user_type in TESTER_ROLES
+
+
+# Testing site: every session must have passed the tester check (spec 08
+# addendum, 2026-12-01). login.py stamps the session user when it admits
+# someone; a session without the stamp (opened before the check covered staff)
+# or a token for a different user than the stamped session is signed out.
+TESTER_STAMP = "tester_checked_at"
+
+
+def testing_session_ok(user: dict, session_user: dict) -> bool:
+    """On the testing deploy, True only if the stamped session belongs to
+    this user. Always True elsewhere."""
+    if not is_testing_env() or not user:
+        return True
+    stamped = session_user or {}
+    return bool(stamped.get(TESTER_STAMP)) and stamped.get("uid") == user.get("uid")
+

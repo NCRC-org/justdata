@@ -101,12 +101,14 @@ def test_rule_applies_to_password_accounts_only(unified_client, signin):
     assert resp.get_json()["user_type"] == "tester"
 
 
-def test_staff_skip_the_rule(unified_client, signin):
+def test_staff_password_accounts_need_a_verified_email_too(unified_client, signin):
+    """Spec 08 addendum (2026-12-01): on the testing site staff go through the
+    same rule as everyone; an unverified password account gets no session."""
     signin.user_doc = {"userType": "staff"}
     signin.email = "someone@ncrc.org"
     resp = _post_login(unified_client)
-    assert resp.status_code == 200
-    assert resp.get_json()["user_type"] == "staff"
+    assert resp.status_code == 403
+    assert resp.get_json()["code"] == "email_not_verified"
 
 
 def test_no_rule_off_the_testing_site(unified_client, signin, monkeypatch):

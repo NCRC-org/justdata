@@ -25,7 +25,7 @@ def _home(app, user_type, signed_in=True):
     with client.session_transaction() as s:
         s["user_type"] = user_type
         if signed_in:
-            s["firebase_user"] = {"uid": "t", "email": "t@example.org", "email_verified": True}
+            s["firebase_user"] = {"tester_checked_at": 1, "uid": "t", "email": "t@example.org", "email_verified": True}
     resp = client.get("/")
     assert resp.status_code == 200
     return resp.get_data(as_text=True)

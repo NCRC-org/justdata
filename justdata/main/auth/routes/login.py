@@ -32,10 +32,10 @@ from justdata.main.auth import (
     create_or_update_user_doc,
     determine_user_type,
     log_activity,
-    is_privileged_user,
     is_allowlisted_email,
+    ADMIN_EMAILS,
 )
-from justdata.main.auth.access_overlay import is_testing_env
+from justdata.main.auth.access_overlay import TESTER_STAMP, is_testing_env
 from justdata.main.auth.session_keys import clear_app_session
 from justdata.main.auth.session_revocation import is_revoked
 from justdata.main.auth.services.tester_access import UNAVAILABLE_REASONS, admit_or_refuse
@@ -131,8 +131,7 @@ def auth_login():
     # executive address, and on the testing site for anyone not staff,
     # before the tester list is checked.
     if auth_provider == 'password' and not email_verified and (
-            is_allowlisted_email(email)
-            or (is_testing_env() and not is_privileged_user(user_type))):
+            is_allowlisted_email(email) or is_testing_env()):
         clear_session_user()
         print(f"[auth] email not verified uid={uid}")
         return jsonify({
@@ -141,19 +140,28 @@ def auth_login():
             'redirect': '/verify-email',
         }), 403
 
-    # Testing site: HubSpot decides who is a tester (spec 08). A refusal keeps
-    # the Firebase account and the user record, and opens no session.
-    if is_testing_env() and not is_privileged_user(user_type):
-        admission, user_type = admit_or_refuse(uid, email, firestore_user, user_type)
+    # Testing site: every sign-in goes through the HubSpot tester check, staff
+    # included; an ncrc.org address alone admits no one (spec 08 addendum,
+    # 2026-12-01). The role still comes from the verified domain and the lists.
+    # A refusal keeps the Firebase account and the user record, and opens no
+    # session. The two ADMIN_EMAILS accounts are admitted on a verified email
+    # only when the check itself fails.
+    tester_checked_at = None
+    if is_testing_env():
+        admin_fallback = bool(email_verified) and email.lower() in {e.lower() for e in ADMIN_EMAILS}
+        admission, user_type = admit_or_refuse(uid, email, firestore_user, user_type,
+                                               admin_fallback=admin_fallback)
         if not admission.authorized:
             clear_session_user()
             reason = 'unavailable' if admission.reason in UNAVAILABLE_REASONS else 'not_listed'
+            staff = '&who=staff' if email.lower().endswith('@ncrc.org') else ''
             return jsonify({
                 'error': 'Not authorized for the testing site',
                 'code': 'tester_not_authorized',
                 'reason': reason,
-                'redirect': f'/access-refused?reason={reason}',
+                'redirect': f'/access-refused?reason={reason}{staff}',
             }), 403
+        tester_checked_at = int(time.time())
 
     # Store user in session
     user = {
@@ -165,6 +173,9 @@ def auth_login():
         'provider': auth_provider,
         'signed_in_at': int(time.time()),
     }
+    if tester_checked_at:
+        # Testing site: this session passed the tester check (see TESTER_STAMP).
+        user[TESTER_STAMP] = tester_checked_at
     # A new sign-in starts with no page state from whoever used this browser
     # before (BZ-022).
     clear_app_session()
