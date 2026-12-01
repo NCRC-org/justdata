@@ -224,6 +224,29 @@ def clean_mortgage_data(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def lender_key(df: pd.DataFrame) -> str:
+    """The column lenders are aggregated on: the LEI, never the name
+    (Workflow ticket, lender identity). Frames without an LEI column, such
+    as old cached rows, fall back to the name."""
+    return 'lei' if 'lei' in df.columns else 'lender_name'
+
+
+def apply_lender_names(df: pd.DataFrame, headquarters=None) -> pd.DataFrame:
+    """Give every row its lender's display name, keyed by LEI: the name from
+    the latest year, with the headquarters (or the LEI) added where two LEIs
+    in the report share a name."""
+    if 'lei' not in df.columns or 'lender_name' not in df.columns or df.empty:
+        return df
+    from justdata.shared.reporting.lender_identity import display_names
+    if headquarters is None:
+        from justdata.apps.lendsight.data_utils import lender_headquarters as headquarters
+    df = df.copy()
+    df['lei'] = df['lei'].astype(str)
+    names = display_names(df, 'lei', headquarters=headquarters, id_label='LEI')
+    df['lender_name'] = df['lei'].map(names).fillna(df['lender_name'])
+    return df
+
+
 def map_lender_type(lender_type: str) -> str:
     """
     Map lender type from lenders18 table to simplified display name.

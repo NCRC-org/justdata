@@ -654,3 +654,35 @@ def statewide_lender_amounts(state_fips: str, years: List[int], loan_purpose: li
     ])
     client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
     return [dict(row) for row in client.query(sql, job_config=job_config).result()]
+
+
+_HQ_CACHE: Dict[str, str] = {}
+
+
+def lender_headquarters(leis) -> Dict[str, str]:
+    """{lei: "City, ST"} from the HMDA panel (lendsight.lenders18, the
+    app's copy of hmda.lenders18), for telling same-named lenders apart.
+    A failed lookup returns what is cached; the report then shows the LEI."""
+    from google.cloud.bigquery import ArrayQueryParameter, QueryJobConfig
+    from justdata.shared.reporting.lender_identity import place
+    wanted = sorted({str(l) for l in leis if l and str(l) != 'nan'})
+    missing = [l for l in wanted if l not in _HQ_CACHE]
+    if missing:
+        sql = """
+        SELECT lei,
+            ANY_VALUE(respondent_city HAVING MAX activity_year) AS city,
+            ANY_VALUE(respondent_state HAVING MAX activity_year) AS state
+        FROM `justdata-ncrc.lendsight.lenders18`
+        WHERE lei IN UNNEST(@leis)
+        GROUP BY lei
+        """
+        try:
+            client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
+            job_config = QueryJobConfig(query_parameters=[ArrayQueryParameter('leis', 'STRING', missing)])
+            for row in client.query(sql, job_config=job_config).result():
+                where = place(row['city'], row['state'])
+                if where:
+                    _HQ_CACHE[str(row['lei'])] = where
+        except Exception as e:
+            print(f"[WARNING] Lender headquarters lookup failed for {len(missing)} LEIs: {type(e).__name__}")
+    return {l: _HQ_CACHE[l] for l in wanted if l in _HQ_CACHE}

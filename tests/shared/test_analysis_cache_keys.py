@@ -83,7 +83,8 @@ def test_lendsight_key_carries_its_report_revision():
     params = {'counties': 'Hillsborough County, Florida', 'years': '2021,2022,2023,2024,2025',
               'loan_purpose': ['purchase'], 'selection_type': 'county', 'state_code': '12'}
     # 4: no data is an em dash, not 0.0% or 0.0pp (2026-11-17)
-    assert normalize_parameters('lendsight', params)['revision'] == 4
+    # 5: lenders keyed by LEI, same-named LEIs suffixed (2026-12-01)
+    assert normalize_parameters('lendsight', params)['revision'] == 5
 
 
 MERGERMETER_FORM = {

@@ -1,8 +1,9 @@
 -- Statewide lender loan amounts for the HHI comparison (Workflow 13277160986)
 -- Same source table and filters as mortgage_report.sql, with the state in
 -- place of the county, so the statewide HHI is computed exactly as the
--- county one: total_loan_amount summed by lender_name per year and loan
--- purpose (report_builder/sections/concentration.py).
+-- county one: total_loan_amount summed by LEI per year and loan purpose
+-- (report_builder/sections/concentration.py). The LEI is returned so Python
+-- aggregates on it, never on the name.
 --
 -- Parameters:
 --   @state_fips: two-digit state FIPS code (first two digits of geoid5)
@@ -12,6 +13,7 @@
 SELECT
     h.activity_year AS year,
     h.loan_purpose,
+    h.lei,
     MAX(h.lender_name) AS lender_name,
     SUM(h.loan_amount) AS total_loan_amount
 FROM `justdata-ncrc.dataexplorer.de_hmda` h
