@@ -59,11 +59,64 @@ def get_context(breadcrumb_items=None):
 # Page Routes
 # ============================================
 
+def _monitor_filters():
+    """since (date), groups, apps from the query string, with the page's defaults."""
+    from datetime import date as _date
+    from .monitor import DEFAULT_GROUPS, DEFAULT_SINCE, ROLE_GROUPS, SIGHT_APPS
+    try:
+        since = _date.fromisoformat(request.args.get('since', ''))
+    except ValueError:
+        since = DEFAULT_SINCE
+    groups = [g for g in request.args.getlist('who') if g in ROLE_GROUPS] or list(DEFAULT_GROUPS)
+    app = request.args.get('app', '')
+    apps = [app] if app in SIGHT_APPS else list(SIGHT_APPS)
+    return since, groups, apps, app if app in SIGHT_APPS else ''
+
+
 @analytics_bp.route('/')
 @login_required
 @require_access('analytics', 'full')
 def dashboard():
-    """Main analytics dashboard."""
+    """Tester Monitor (Jay, 2026-12-01): who pulls which county in which Sight
+    app, and which reports are stored. The former dashboard is at /legacy."""
+    from .monitor import APP_LABELS, ROLE_GROUPS, load_monitor
+    since, groups, apps, app = _monitor_filters()
+    error = None
+    try:
+        data = load_monitor(since, groups, apps)
+    except Exception as e:  # BigQuery unavailable: show the page with the error
+        print(f"[WARN] Tester Monitor: {e}")
+        data, error = None, 'The usage data could not be loaded. Try Refresh in a minute.'
+    breadcrumbs = [{'name': 'Analytics', 'url': '/analytics'}]
+    return render_template('analytics/monitor.html', data=data, error=error, since=since.isoformat(),
+                           groups=groups, app=app, app_labels=APP_LABELS, group_names=list(ROLE_GROUPS),
+                           **get_context(breadcrumbs))
+
+
+@analytics_bp.route('/monitor.csv')
+@login_required
+@require_access('analytics', 'full')
+def monitor_csv():
+    """The report feed as CSV, with the page's filters."""
+    import csv as _csv
+    from .monitor import load_monitor
+    since, groups, apps, _ = _monitor_filters()
+    data = load_monitor(since, groups, apps)
+    out = io.StringIO()
+    writer = _csv.writer(out)
+    writer.writerow(['Time (ET)', 'Email', 'Role', 'App', 'County', 'Years', 'Result', 'Load time', 'Note'])
+    for r in data['feed']:
+        writer.writerow([r['when'], r['email'], r['role'], r['app'], r['county'], r['years'],
+                         r['result'], r['load'], r['note']])
+    return Response(out.getvalue(), mimetype='text/csv',
+                    headers={'Content-Disposition': f'attachment; filename=tester_monitor_{since.isoformat()}.csv'})
+
+
+@analytics_bp.route('/legacy')
+@login_required
+@require_access('analytics', 'full')
+def legacy_dashboard():
+    """The former analytics dashboard (GA4 and production usage), kept for reference."""
     # Trigger incremental sync on dashboard load (rate-limited to once per hour)
     try:
         sync_result = sync_new_events()
