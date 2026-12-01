@@ -212,7 +212,8 @@
         // Bars, as in LendSight and BranchSight.
         type: 'bar',
         data: { labels: data.map(function (d) { return String(Math.round(d.year)); }),
-                datasets: [{ label: 'HHI', data: values, backgroundColor: blue, borderColor: blue, borderWidth: 1 }] },
+                // A missing year stays an empty slot, never a zero bar.
+                datasets: [{ label: 'HHI', data: values, backgroundColor: blue, borderColor: blue, borderWidth: 1, spanGaps: false }] },
         options: {
           responsive: true, maintainAspectRatio: false,
           plugins: {
