@@ -66,8 +66,9 @@ def test_launcher_matches_drawer_and_landing_roster(platform_app, user_type):
     launcher = _launcher(_get(platform_app, "/apps", user_type))
     assert launcher == _drawer_items(user_type)
     landing = _get(platform_app, "/", user_type)
-    roster = landing[landing.index('id="roster"'):landing.index('id="cited"')]
-    names = re.findall(r'class="home-roster-name">([^<]+)<', roster)
+    # App cards, then the staff and admin tools band, in launcher order.
+    roster = landing[landing.index('id="apps"'):landing.index('id="cited"')]
+    names = re.findall(r'class="home-(?:app|roster)-name">([^<]+)<', roster)
     by_key = {i["key"]: i["name"] for g in _groups(user_type) for i in g["items"]}
     assert names == [by_key[k] for k, _ in launcher]
 
@@ -109,7 +110,7 @@ def test_staff_only_groups_are_rows_and_only_sight_apps_are_cards(platform_app):
     main = html[html.index('id="appsLauncher"'):]
     cards = re.findall(r'<article class="([^"]*)" data-card="(\w+)"', main)
     assert [k for _, k in cards] == ["lendsight", "bizsight", "branchsight"]
-    assert [k for cls, k in cards if "is-featured" in cls] == ["lendsight", "branchsight"]
+    assert [k for cls, k in cards if "is-featured" in cls] == []
     rows = re.findall(r'class="apps-row" data-card="(\w+)"', main)
     assert rows == ["mergermeter", "branchmapper", "analytics", "admin", "dotlender", "dataexplorer"]
     assert "Administrators only." in main
