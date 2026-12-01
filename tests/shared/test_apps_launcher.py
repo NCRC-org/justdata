@@ -89,10 +89,11 @@ def test_testers_see_four_open_tools_and_no_panel(platform_app, user_type):
 
 
 @pytest.mark.parametrize("user_type", ("staff", "senior_executive"))
-def test_plain_staff_get_no_rows_and_no_panel(platform_app, user_type):
-    """Both staff groups are admin-only since 2026-10-27 (spec 05 line 2)."""
+def test_plain_staff_get_staff_tool_rows_and_no_panel(platform_app, user_type):
+    """Staff see MergerMeter and BranchMapper as rows; Admin tools stay hidden (Jay, 2026-12-01)."""
     html = _get(platform_app, "/apps", user_type)
-    assert 'class="apps-rows"' not in html
+    main = html[html.index('id="appsLauncher"'):]
+    assert re.findall(r'class="apps-row" data-card="(\w+)"', main) == ["mergermeter", "branchmapper"]
     assert 'id="request-access"' not in html
     assert str(escape(HEADER_LINES["staff"])) in html
 
@@ -110,8 +111,8 @@ def test_staff_only_groups_are_rows_and_only_sight_apps_are_cards(platform_app):
     assert [k for _, k in cards] == ["lendsight", "bizsight", "branchsight"]
     assert [k for cls, k in cards if "is-featured" in cls] == ["lendsight", "branchsight"]
     rows = re.findall(r'class="apps-row" data-card="(\w+)"', main)
-    assert rows == ["mergermeter", "analytics", "admin", "branchmapper", "dotlender", "dataexplorer"]
-    assert "Being merged into a single branch and lending map tool. Available to administrators in the meantime." in main
+    assert rows == ["mergermeter", "branchmapper", "analytics", "admin", "dotlender", "dataexplorer"]
+    assert "Administrators only." in main
 
 
 def test_pending_request_replaces_the_button(platform_app, monkeypatch):

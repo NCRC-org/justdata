@@ -65,34 +65,32 @@ NAV_GROUPS = (
                  "Where are banks opening and closing branches, and how many serve "
                  "low- and moderate-income and majority-minority neighborhoods?"),
     )),
-    # Admin-only on every deploy (Jad, 2026-10-27, spec 05 line 2): ACCESS_MATRIX
-    # hides MergerMeter, Analytics and Administration from staff and
-    # senior_executive. MergerMeter was staff-only before (D2, 2026-10-07).
-    NavGroup("Admin tools", (
+    # Staff and senior executives (Jay, 2026-12-01): MergerMeter and BranchMapper.
+    # Who can open them is ACCESS_MATRIX; this group only presents them.
+    NavGroup("Staff tools", (
         AppEntry("mergermeter", "MergerMeter", "/mergermeter",
                  "What a proposed merger means for the markets it touches.",
                  ("HMDA", "CRA small business", "FDIC SOD"),
                  "What does a proposed merger mean for lending and branches in the communities it touches?"),
+        AppEntry("branchmapper", "BranchMapper", "/branchmapper",
+                 "Map a bank's branch network against neighborhood data.",
+                 ("FDIC SOD", "Census")),
+    ), staff_only=True),
+    # Admin-only on every deploy (Jay, 2026-12-01): Analytics, Administration and
+    # the test versions DotLender and DataExplorer. CommentMaker, JustPolicy,
+    # Redlining and MemberView are admin-only too and have no nav entry.
+    NavGroup("Admin tools", (
         AppEntry("analytics", "Analytics", "/analytics",
                  "Platform usage and performance."),
         AppEntry("admin", "Administration", "/admin/users",
                  "Users, access and configuration."),
-    ), staff_only=True),
-    # Being consolidated into one application named BranchMapper (L5 "JustData --
-    # App portfolio and consolidation"). Usable by staff meanwhile, but not
-    # presented as peer products. Admin-only since 2026-10-27 (spec 05 line 2).
-    NavGroup("In consolidation", (
-        AppEntry("branchmapper", "BranchMapper", "/branchmapper",
-                 "Map a bank's branch network against neighborhood data.",
-                 ("FDIC SOD", "Census")),
         AppEntry("dotlender", "DotLender", "/dotlender",
                  "HMDA dot-density lending map with PDF export.",
                  ("HMDA",)),
         AppEntry("dataexplorer", "DataExplorer", "/dataexplorer",
                  "Build your own query across platform datasets.",
                  ("HMDA", "CRA small business", "FDIC SOD", "Census ACS")),
-    ), staff_only=True,
-        note="Being merged into a single branch and lending map tool. Available to administrators in the meantime."),
+    ), staff_only=True, note="Administrators only."),
 )
 
 # /privacy and /terms are left out until their content exists (they 404).
