@@ -12,6 +12,7 @@ from pathlib import Path
 
 from justdata.shared.utils.report_time import download_stamp
 from justdata.main.auth import require_access, get_user_permissions, get_user_type, login_required, is_privileged_user
+from justdata.main.auth.export_gate import export_refusal
 from justdata.backend import (
     new_job_id, run_in_background, sse_response,
     identify_caller, lookup_cached_analysis, record_cache_hit, record_completion,
@@ -601,12 +602,10 @@ def download():
         if not report_data:
             return jsonify({'error': 'No report data available for export.'}), 400
         
-        # Check user permissions for export
-        user_permissions = get_user_permissions()
-        if not user_permissions.get('can_export', False):
-            return jsonify({
-                'error': 'Export functionality is not available for your account type.'
-            }), 403
+        # The role's export_formats decide, on the server (export_gate).
+        refusal = export_refusal(get_user_permissions(), format_type)
+        if refusal:
+            return jsonify({'error': refusal}), 403
         
         if format_type in ('excel', 'xlsx'):
             # The workbook alone ("Download Excel"); format=zip bundles it with the PDF.
