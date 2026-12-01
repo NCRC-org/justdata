@@ -1,27 +1,19 @@
-{# Every app the viewer can see, from the nav registry (nav_groups), so the
-   landing page, drawer, footer and launcher always agree. #}
-{% set roster_count = namespace(n=0) %}
-{% for group in nav_groups if group.label %}{% set roster_count.n = roster_count.n + group['items']|length %}{% endfor %}
+{# The staff-only registry groups (Staff tools, Admin tools), for staff and
+   admins only. nav_groups is resolved per viewer, so a group whose apps the
+   viewer cannot open is already gone: plain staff never see Admin tools. #}
+{% set staff_groups = nav_groups|selectattr('staff_only')|list %}
+{% if staff_groups %}
 <section id="roster" class="home-band home-band--muted" aria-labelledby="home-roster-h">
-    <div class="home-container home-grid">
-        <div class="home-roster-intro">
-            <p class="home-eyebrow">Inside the platform</p>
-            <h2 id="home-roster-h" class="home-h2">{{ count_words(roster_count.n)|capitalize }} tools, one set of public records</h2>
-            <p class="home-lead">Each tool answers a different question from the same federal datasets.</p>
-            {% if hero_cta == 'apps' %}<a href="/apps" class="btn btn-primary">Go to the launcher</a>{% endif %}
-        </div>
-        <div class="home-roster">
-            {% for group in nav_groups if group.label %}
-            <div class="home-roster-group">
+    <div class="home-container">
+        <h2 id="home-roster-h" class="home-h2">More tools for NCRC staff</h2>
+        <div class="home-roster-grid">
+            {% for group in staff_groups %}
+            <div class="home-roster">
                 <p class="home-roster-group-label">{{ group.label }}</p>
                 {% for item in group['items'] %}
-                <a href="{{ item.url }}" class="home-roster-row">
+                <a href="{{ item.url }}" class="home-roster-row" data-card="{{ item.key }}">
                     <span class="home-roster-name">{{ item.name }}</span>
                     <span class="home-roster-purpose">{{ item.purpose }}</span>
-                    <span class="home-roster-meta">
-                        {% for s in item.sources %}<span class="home-chip">{{ s }}</span>{% endfor %}
-                        {% if item.state == 'locked' %}<span class="home-chip home-chip--lock">{{ item.tag or 'Locked' }}</span>{% endif %}
-                    </span>
                 </a>
                 {% endfor %}
             </div>
@@ -29,3 +21,4 @@
         </div>
     </div>
 </section>
+{% endif %}

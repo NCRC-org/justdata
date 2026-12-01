@@ -18,7 +18,8 @@
         {% else %}
         <div class="apps-grid">
             {% for item in group_items %}
-            {% set featured = loop.first %}
+            {# The three report apps are one group now: equal cards in a row. #}
+            {% set featured = false %}
             {% include "partials/apps_card.html" %}
             {% endfor %}
         </div>

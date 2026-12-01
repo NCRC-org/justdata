@@ -48,7 +48,9 @@ NAV_GROUPS = (
         AppEntry("home", "Home", "/", "Platform overview"),
         AppEntry("apps", "All apps", "/apps", "Open any tool you have access to"),
     )),
-    NavGroup("Analyze lending", (
+    # One group for the three report apps (Jay, 2026-12-01), matching the
+    # landing page's app cards: drawer, launcher and footer read the same list.
+    NavGroup("Reports", (
         AppEntry("lendsight", "LendSight", "/lendsight",
                  "Mortgage lending by lender, geography and borrower.",
                  ("HMDA", "Census ACS"),
@@ -57,8 +59,6 @@ NAV_GROUPS = (
                  "Small business lending under CRA.",
                  ("CRA small business", "Census ACS"),
                  "How much small business credit reaches low- and moderate-income neighborhoods in a county?"),
-    )),
-    NavGroup("Analyze branches", (
         AppEntry("branchsight", "BranchSight", "/branchsight",
                  "Branch openings, closures and deposit share over time.",
                  ("FDIC SOD", "FFIEC census"),
