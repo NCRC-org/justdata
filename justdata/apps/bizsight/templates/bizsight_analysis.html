@@ -9,6 +9,7 @@
 {% block title %}BizSight - JustData{% endblock %}
 
 {% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/lendsight.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/bizsight.css') }}">
 {% endblock %}
 
@@ -25,6 +26,7 @@
     years: {{ analysis_years|tojson }}
   };
 </script>
+<script src="{{ url_for('static', filename='js/lendsight/ls_tables.js') }}"></script>
 <script src="{{ url_for('static', filename='js/bizsight/bs_report.js') }}"></script>
 <script src="{{ url_for('static', filename='js/bizsight/bs_page.js') }}"></script>
 {% endblock %}

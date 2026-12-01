@@ -119,24 +119,29 @@
     return fmtInt(v);
   }
 
+  /** Change first to last year, in LendSight's format: shares in pp (one decimal), totals in %. */
   function countyChange(variable, a, b) {
     a = num(a); b = num(b);
     if (a === null || b === null) return NO_DATA;
-    if (variable.indexOf('%') >= 0) { var pp = b - a; return (pp >= 0 ? '+' : '') + pp.toFixed(2) + ' pp'; }
+    if (variable.indexOf('%') >= 0) { var pp = b - a; return (pp >= 0 ? '+' : '') + pp.toFixed(1) + 'pp'; }
     if (!a) return NO_DATA;
     var pc = (b - a) / a * 100;
     return (pc >= 0 ? '+' : '') + pc.toFixed(1) + '%';
   }
 
+  function isCountyTotal(variable) { return variable === 'Total Loans' || variable.indexOf('Total Loan Amount') === 0; }
+
+  /** Drawn by LendSight's year-by-year table (shading, trend line, colored change), so the apps match. */
   function countyTable(table, rows, years) {
     var first = years[0], last = years[years.length - 1];
-    table.tHead.innerHTML = '<tr><th scope="col">Variable</th>' + years.map(function (y) { return '<th scope="col" class="num">' + y + '</th>'; }).join('') +
-      '<th scope="col" class="num">Change (' + first + '→' + last + ')</th></tr>';
-    table.tBodies[0].innerHTML = rows.map(function (r) {
+    var data = rows.map(function (r) {
       var v = r.Variable || r.variable || '';
-      return '<tr><th scope="row">' + esc(v) + '</th>' + years.map(function (y) { return '<td class="num">' + esc(countyValue(v, r[y])) + '</td>'; }).join('') +
-        '<td class="num">' + esc(countyChange(v, r[first], r[last])) + '</td></tr>';
-    }).join('');
+      var row = { Metric: v };
+      years.forEach(function (y) { row[y] = countyValue(v, r[y]); });
+      row.Change = countyChange(v, r[first], r[last]);
+      return row;
+    });
+    root.LendSight.tables.unified(table, data, { metricLabel: 'Variable', isTotal: isCountyTotal });
   }
 
   // ---- Section 3: comparison ------------------------------------------------
@@ -204,9 +209,10 @@
     var present = values.filter(function (v) { return v !== null; });
     return C.ready().then(function () {
       C.draw($('bsHhiChart'), {
-        type: 'line',
+        // Bars, as in LendSight and BranchSight.
+        type: 'bar',
         data: { labels: data.map(function (d) { return String(Math.round(d.year)); }),
-                datasets: [{ label: 'HHI', data: values, borderColor: blue, backgroundColor: blue, tension: 0, spanGaps: false, pointRadius: 4 }] },
+                datasets: [{ label: 'HHI', data: values, backgroundColor: blue, borderColor: blue, borderWidth: 1 }] },
         options: {
           responsive: true, maintainAspectRatio: false,
           plugins: {
@@ -246,7 +252,7 @@
     countyTable($('bsCountyNumberTable'), numberRows, years);
     countyTable($('bsCountyAmountTable'), amountRows, years);
     $('bsCountyNumberIntro').textContent = 'Table 1 presents the number of small business loans originated in ' + place + ' from ' + first + '-' + last + '. The data is broken down by loan size category and shows lending to businesses with revenue under $1 million. The rightmost column shows the percentage change comparing ' + last + ' to the ' + first + ' baseline.';
-    $('bsCountyAmountIntro').textContent = 'Table 2 shows the dollar amount of small business loans (in thousands) originated in ' + place + ' from ' + first + '-' + last + '. The breakdown by loan size category reveals patterns in how lending volume is distributed. Note that 2020 and 2021 data may be influenced by Paycheck Protection Program (PPP) lending activity.';
+    $('bsCountyAmountIntro').textContent = 'Table 2 shows the dollar amount of small business loans (total in millions of dollars) originated in ' + place + ' from ' + first + '-' + last + '. The breakdown by loan size category reveals patterns in how lending volume is distributed. Note that 2020 and 2021 data may be influenced by Paycheck Protection Program (PPP) lending activity.';
 
     var comp = res.comparison_table || [];
     comparisonTable($('bsComparisonNumberTable'), comp.filter(function (r) { return (r.Metric || '').indexOf('Amount') < 0; }));
@@ -257,7 +263,7 @@
       $('bsUnclassifiedNote').textContent = 'Excludes ' + fmtInt(unclassified) + ' loan' + (unclassified === 1 ? '' : 's') + ' with no tract classification.';
       $('bsUnclassifiedNote').hidden = false;
     }
-    $('bsComparisonAmountIntro').textContent = 'Table 2 compares the dollar amount of small business lending in ' + place + ' with state and national figures for ' + last + '. Loan amounts (in thousands) reveal how local lending volume compares to broader geographic benchmarks.';
+    $('bsComparisonAmountIntro').textContent = 'Table 2 compares the dollar amount of small business lending in ' + place + ' with state and national figures for ' + last + '. Loan amounts (totals in millions of dollars) reveal how local lending volume compares to broader geographic benchmarks.';
 
     var lenders = res.top_lenders_table || [];
     var byLoans = function (a, b) { return (num(b['Num Total']) || 0) - (num(a['Num Total']) || 0); };

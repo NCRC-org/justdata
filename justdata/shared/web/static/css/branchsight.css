@@ -4,5 +4,6 @@
 .br-table th, .br-table td { padding: 6px; }
 .br-table td { white-space: nowrap; }
 .br-table th[scope="row"] { white-space: normal; min-width: 10em; max-width: 18em; line-height: 1.3; }
-.br-up { color: var(--color-success-text); font-weight: var(--fw-semibold); }
+/* Increases in blue, decreases in red, as in LendSight and BizSight. */
+.br-up { color: var(--ncrc-blue-500); font-weight: var(--fw-semibold); }
 .br-down { color: var(--color-danger-text); font-weight: var(--fw-semibold); }
