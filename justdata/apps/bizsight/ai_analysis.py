@@ -34,6 +34,7 @@ class BizSightAnalyzer:
         - This is SMALL BUSINESS lending data (loans to businesses), not consumer/mortgage lending
         - Loan size categories: Under $100K, $100K-$250K, $250K-$1M
         - Data includes: Number of loans, dollar amounts, lender information
+        - Dollar amounts are already formatted (for example $25K, $361.2M, $26.3B). Quote them exactly as given; do not convert, rescale or recompute them.
         - Geographic breakdown: By census tract income level and minority population
         - Time period may include PPP (Paycheck Protection Program) effects in 2020-2021
 

@@ -141,6 +141,7 @@ def create_county_summary_table(df: pd.DataFrame, years: List[int]) -> pd.DataFr
             'numsb_under_1m': numsbrev_under_1m,
             'lmi_tract_pct': lmi_tract_pct,
             'amt_total': amt_total,
+            'lmi_tract_amount': lmi_tract_amount,
             'amt_under_100k': amt_under_100k,
             'amt_100k_250k': amt_100k_250k,
             'amt_250k_1m': amt_250k_1m,
@@ -164,12 +165,14 @@ def create_county_summary_table(df: pd.DataFrame, years: List[int]) -> pd.DataFr
         ('Loans $250K-$1M (% of Total)', 'num_250k_1m_pct', True),
         ('Loans to Businesses Under $1M Revenue (% of Total)', 'numsb_under_1m_pct', True),
         ('Loans to LMI Tracts (% of Classified Loans)', 'lmi_tract_pct', True),
-        ('Total Loan Amount (in millions)', 'amt_total', False),
+        ('Total loan amount', 'amt_total', False),
         ('Amount Under $100K (% of Total)', 'amt_under_100k_pct', True),
         ('Amount $100K-$250K (% of Total)', 'amt_100k_250k_pct', True),
         ('Amount $250K-$1M (% of Total)', 'amt_250k_1m_pct', True),
         ('Amount to Businesses Under $1M Revenue (% of Total)', 'amtsb_under_1m_pct', True),
-        ('Amount to LMI Tracts (% of Classified Amount)', 'amt_lmi_tract_pct', True)
+        ('Amount to LMI Tracts (% of Classified Amount)', 'amt_lmi_tract_pct', True),
+        # The header card's LMI figure is this row (BZ-031).
+        ('Amount to LMI Tracts', 'lmi_tract_amount', False)
     ]
     
     for var_name, var_key, is_pct in variables:
@@ -449,7 +452,7 @@ def create_comparison_table(county_df: pd.DataFrame, state_benchmarks: Dict, nat
             '% Change Since 2020': pct_change_upper_income_loans
         },
         {
-            'Metric': 'Total Loan Amount (in millions)',
+            'Metric': 'Total loan amount',
             'County (2024)': amt_total,
             'State (2024)': state_amount,
             'National (2024)': national_amount,
@@ -728,7 +731,6 @@ def create_top_lenders_table(df: pd.DataFrame, year: int = 2024) -> pd.DataFrame
             'Moderate Income %': moderate_income_pct,
             'Middle or Upper Income %': upper_income_pct,
             'Amt Total': amt_total,
-            'Amt Total (in $000s)': amt_total,  # Same value, will be formatted in frontend
             'Amt Under 100K': amt_under_100k,
             'Amt Under 100K %': amt_under_100k_pct,
             'Amt 100K 250K': amt_100k_250k,
@@ -758,7 +760,7 @@ def create_top_lenders_table(df: pd.DataFrame, year: int = 2024) -> pd.DataFrame
         total_loans_all_lenders = result_df['Num Total'].sum()
         total_amount_all_lenders = result_df['Amt Total'].sum()
         print(f"DEBUG: create_top_lenders_table: Total loans across all lenders: {total_loans_all_lenders:,}")
-        print(f"DEBUG: create_top_lenders_table: Total amount across all lenders: ${total_amount_all_lenders:,.0f} (in thousands)")
+        print(f"DEBUG: create_top_lenders_table: Total amount across all lenders (thousands): {total_amount_all_lenders:,.0f}")
         print(f"DEBUG: create_top_lenders_table: Number of unique lenders: {len(result_df)}")
         if len(result_df) > 0:
             top_lender = result_df.iloc[0]

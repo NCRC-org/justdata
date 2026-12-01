@@ -93,6 +93,9 @@
     var isDet = opts.isDetail || function () { return false; };
     var shorten = opts.shorten || function (m) { return m; };
     var bars = opts.mode === 'shareBar';
+    // Optional raw numbers for the trend line, when the cells show figures at
+    // different scales ("$25K", "$1.2M") that a plain parse cannot compare.
+    var trend = opts.trend || null;
 
     var hMin = Infinity, hMax = -Infinity, barMax = 0;
     data.forEach(function (row) {
@@ -141,6 +144,7 @@
         }
         cells += '<td class="' + yearClass(y) + (heat ? ' ls-heat' : '') + '"' + heat + '>' + esc(val) + '</td>';
       });
+      if (trend) { var raw = trend(row); if (raw) spark = raw.filter(function (n) { return typeof n === 'number' && isFinite(n); }); }
       cells += '<td class="is-latest">' + sparkline(spark) + '</td>';
       if (changeCol) cells += '<td class="num is-latest">' + changeCell(row[changeCol]) + '</td>';
       return '<tr class="' + cls + '">' + cells + '</tr>';

@@ -49,7 +49,9 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # the BigQuery path the deployed services use (BZ-005, 2026-11-24).
 # LendSight 5: lenders keyed by LEI in top lenders, both HHIs and lender
 # counts; same-named LEIs show their headquarters (2026-12-01).
-REPORT_REVISIONS = {'bizsight': 4, 'lendsight': 5, 'branchsight': 3}
+# BizSight 5: amounts stored in whole dollars, one formatter for every figure,
+# and the LMI card read from Table 2 (T6, BZ-031, 2026-12-01).
+REPORT_REVISIONS = {'bizsight': 5, 'lendsight': 5, 'branchsight': 3}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 
