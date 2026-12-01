@@ -360,8 +360,13 @@ FEATURE_PERMISSIONS = {
     }
 }
 
+# Testers export like members: the tester agreement lets them share PDF and
+# Excel reports inside their own organization. Outside the testing site a
+# tester opens no app (ACCESS_MATRIX above), so this flag has no effect there.
 FEATURE_PERMISSIONS['tester'] = {
     **FEATURE_PERMISSIONS['public_registered'],
+    'can_export': True,
+    'export_formats': ['excel', 'pdf'],
     'description': 'External tester - the three Sight apps on the testing site only',
 }
 

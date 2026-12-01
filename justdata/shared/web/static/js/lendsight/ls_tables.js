@@ -18,19 +18,27 @@
     return s.slice(-1) === '%' ? parseFloat(s) : NaN;
   }
 
+  /** A plain number from a cell: "5,789", "$183.1", "12" (NaN for text). */
+  function amount(v) {
+    if (v === null || v === undefined || v === '') return NaN;
+    var s = String(v).replace(/[$,\s]/g, '');
+    return /^-?\d+\.?\d*$/.test(s) ? parseFloat(s) : NaN;
+  }
+
   function parseChange(v) {
     if (v === null || v === undefined || v === '') return null;
     var s = String(v).trim();
     var m = s.match(/^([+-]?)(\d+\.?\d*)\s*(pp|%)?$/);
     if (!m) return null;   // the em dash or any other text: no change to show
     var n = parseFloat(m[2]);
-    return { value: m[1] === '-' ? -n : n, unit: m[3] || 'pp', display: s };
+    // A bare number (a count, as in BranchSight) keeps no unit.
+    return { value: m[1] === '-' ? -n : n, unit: m[3] || '', counted: !m[3], display: s };
   }
 
   function changeCell(v) {
     var c = parseChange(v);
     if (!c) return '<span class="ls-change">' + NO_DATA + '</span>';
-    if (Math.abs(c.value) < 0.05) return '<span class="ls-change">0.0' + esc(c.unit) + '</span>';
+    if (Math.abs(c.value) < 0.05) return '<span class="ls-change">' + (c.counted ? '0' : '0.0' + esc(c.unit)) + '</span>';
     var up = c.value > 0;
     return '<span class="ls-change ' + (up ? 'is-up' : 'is-down') + '">' +
       (up ? '&#9650; ' : '&#9660; ') + esc(c.display) + '</span>';
@@ -67,6 +75,8 @@
    */
   function unified(table, data, opts) {
     if (!table || !data || !data.length) return;
+    opts = opts || {};
+    table.classList.add('ls-table');
     var cols = Object.keys(data[0]);
     var METRIC = 'Metric', POP = 'Population Share (%)';
     var hasPop = cols.indexOf(POP) >= 0 && !opts.hidePopShare;
@@ -75,7 +85,10 @@
       return c !== METRIC && c !== POP && c.indexOf('Change') !== 0 && !isNaN(parseInt(c, 10));
     }).sort(function (a, b) { return a - b; });
     var latest = years[years.length - 1];
-    var has2022 = years.indexOf('2022') >= 0;
+    // The census boundary line only means something when an earlier year sits
+    // before 2022; a report that starts in 2022 has nothing to divide.
+    var has2022 = years.indexOf('2022') > 0;
+    var isTotal = opts.isTotal || function (m) { return m === 'Total Loans'; };
     var isAgg = opts.isAggregate || function () { return false; };
     var isDet = opts.isDetail || function () { return false; };
     var shorten = opts.shorten || function (m) { return m; };
@@ -83,7 +96,7 @@
 
     var hMin = Infinity, hMax = -Infinity, barMax = 0;
     data.forEach(function (row) {
-      if (row[METRIC] === 'Total Loans') return;
+      if (isTotal(row[METRIC])) return;
       years.forEach(function (y) { var v = pct(row[y]); if (!isNaN(v)) { hMin = Math.min(hMin, v); hMax = Math.max(hMax, v); } });
       if (bars) barMax = Math.max(barMax, pct(row[POP]) || 0, pct(row[latest]) || 0);
     });
@@ -107,7 +120,7 @@
 
     table.tBodies[0].innerHTML = data.map(function (row) {
       var metric = row[METRIC];
-      var total = metric === 'Total Loans';
+      var total = isTotal(metric);
       var cls = total ? 'ls-total' : isAgg(metric) ? 'ls-aggregate' : isDet(metric) ? 'ls-detail' : '';
       var cells = '<th scope="row">' + esc(shorten(metric)) + '</th>';
       if (hasPop) cells += '<td class="num ls-pop">' + esc(row[POP]) + '</td>';
@@ -121,8 +134,9 @@
         if (!total && !isNaN(p)) {
           spark.push(p);
           heat = ' style="--heat:' + (hMax === hMin ? 0 : (p - hMin) / (hMax - hMin)).toFixed(3) + '"';
-        } else if (total) {
-          var n = parseInt(String(val).replace(/,/g, ''), 10);
+        } else {
+          // Totals, counts and dollar amounts: a trend line, no shading.
+          var n = amount(val);
           if (!isNaN(n)) spark.push(n);
         }
         cells += '<td class="' + yearClass(y) + (heat ? ' ls-heat' : '') + '"' + heat + '>' + esc(val) + '</td>';
