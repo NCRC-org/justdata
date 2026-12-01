@@ -28,6 +28,7 @@ def test_counties_from_each_apps_parameters():
     # Cache keys hold LendSight's county lowercased with no state FIPS.
     assert counties_of("lendsight", {"counties": "alameda county, california"}) == [("Alameda County, CA", "06001")]
     assert counties_of("lendsight", '{"counties": "Cook County, Illinois"}') == [("Cook County, IL", "17031")]
+    assert counties_of("bizsight", {"geoid5": "17031", "revision": 2}) == [("Cook County, IL", "17031")]
     assert counties_of("lendsight", {}) == []
 
 
@@ -151,7 +152,8 @@ def test_csv_download(platform_app):
 
 @pytest.mark.parametrize("role", ["staff", "tester"])
 def test_only_admins(platform_app, role):
-    for path in ("/analytics/", "/analytics/monitor.csv", "/analytics/legacy"):
+    for path in ("/analytics/", "/analytics/monitor.csv", "/analytics/legacy",
+                 "/analytics/stored-reports", "/analytics/stored-reports.csv"):
         assert _client(platform_app, role).get(path).status_code in (302, 403), (role, path)
 
 
@@ -162,3 +164,116 @@ def test_load_failure_shows_a_message_not_an_error(platform_app, monkeypatch):
     resp = _client(platform_app, "admin").get("/analytics/")
     assert resp.status_code == 200 and "could not be loaded" in resp.get_data(as_text=True)
     assert "bq down" not in resp.get_data(as_text=True)
+
+
+# ---- Stored reports: summary, search, paging, export ----
+
+from justdata.apps.analytics import stored_reports as sr   # noqa: E402
+
+
+def test_stored_summary_counts_the_whole_cache():
+    cur = monitor.REPORT_REVISIONS["bizsight"]
+    old = T.replace(day=1, hour=12)
+    s = sr.summarize_stored([
+        {"app_name": "bizsight", "revision": cur, "n": 40, "oldest": old, "newest": T},
+        {"app_name": "bizsight", "revision": cur - 1, "n": 5, "oldest": old, "newest": old},
+        {"app_name": "bizsight", "revision": None, "n": 2, "oldest": old, "newest": old},   # unversioned: current
+        {"app_name": "mergermeter", "revision": 1, "n": 99, "oldest": old, "newest": T},    # not a Sight app
+    ])
+    assert s["total"] == 47 and s["stale"] == 5
+    assert s["apps"] == [{"app": "BizSight", "n": 47, "stale": 5}]
+    assert s["newest"] == "Dec. 1, 3:12 pm" and s["oldest"].startswith("Dec. 1")
+    assert sr.summarize_stored([]) == {"total": 0, "stale": 0, "apps": [], "oldest": "", "newest": ""}
+
+
+def test_search_matches_names_and_fips():
+    import re
+    pattern, capped = sr.search_pattern("Cook")
+    assert not capped and pattern
+    # LendSight/BranchSight store the name, BizSight only the FIPS code.
+    assert re.search(pattern, '{"counties":"cook county, illinois"}')
+    assert re.search(pattern, '{"geoid5":"17031","years":"2020"}')
+    assert not re.search(pattern, '{"geoid5":"117031"}')          # not inside a longer number
+    code, _ = sr.search_pattern("17031")
+    assert re.search(code, '{"county_data":{"geoid5":"17031"}}') and not re.search(code, '{"geoid5":"17032"}')
+    assert sr.search_pattern("   ") == (None, False)
+    # Regex characters typed in the box are text, not syntax.
+    pattern, _ = sr.search_pattern("a.b(")
+    assert re.search(pattern, "xa.b(y") and not re.search(pattern, "xaxb(y")
+    _, capped = sr.search_pattern("county")
+    assert capped
+
+
+def test_where_clause_binds_every_value():
+    where, values, _ = sr._where(["bizsight"], "x'; DROP TABLE t; --", "old")
+    assert "DROP" not in where and "bizsight" not in where
+    assert "@pattern" in where and "@apps" in where and "@sr0" in where
+    assert values["apps"] == ["bizsight"] and "drop table" in values["pattern"]
+    where_all, values_all, _ = sr._where(list(monitor.SIGHT_APPS), "", "all")
+    assert where_all == "app_name IN UNNEST(@apps)" and set(values_all) == {"apps"}
+    assert sr._where(["lendsight"], "", "current")[0].count("NOT COALESCE") == 1
+
+
+class _Rows:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def result(self):
+        return [type("R", (), {"items": lambda self, r=r: r.items(), "__getitem__": lambda self, k, r=r: r[k]})()
+                for r in self.rows]
+
+
+def test_load_page_pages_in_the_query(monkeypatch):
+    from justdata.apps.analytics.bq import client as bqc
+    calls = []
+
+    def fake_run(client, sql, values=None):
+        calls.append((sql, values))
+        if "analysis_cache" in sql:
+            return _Rows([{"cache_key": "k1", "app_name": "bizsight", "parameters": '{"geoid5":"17031"}',
+                           "created_at": T, "created_by_user_type": "tester", "last_accessed": None,
+                           "access_count": 0, "expires_at": None, "total": 61}])
+        return _Rows([{"cache_key": "k1", "email": "b@example.org"}])
+    monkeypatch.setattr(bqc, "run_query", fake_run)
+
+    page = sr.load_page(None, "justdata-ncrc.cache_testing", ["bizsight"], q="cook", version="current", page=3)
+    sql, values = calls[0]
+    assert "LIMIT @limit OFFSET @offset" in sql and values["limit"] == 25 and values["offset"] == 50
+    assert page["total"] == 61 and page["pages"] == 3 and page["page"] == 3
+    assert calls[1][1] == {"keys": ["k1"]}
+    row = sr.rows_of(page)[0]
+    assert row["county"] == "Cook County, IL" and row["by"] == "b@example.org"
+
+
+def test_stored_pages_and_export(platform_app, monkeypatch):
+    from justdata.apps.analytics.bq import client as bqc
+    seen = {}
+
+    def fake_page(client, ds, apps, q="", version="all", page=1, size=sr.PAGE_SIZE):
+        seen.update(ds=ds, apps=apps, q=q, version=version, page=page, size=size)
+        return {"raw": [{"cache_key": "k1", "app_name": "lendsight", "parameters": LS, "created_at": T,
+                         "created_by_user_type": "tester", "access_count": 2}],
+                "built_by": {}, "total": 61, "page": page, "size": size, "pages": 3, "capped": False}
+    monkeypatch.setattr(sr, "load_page", fake_page)
+    monkeypatch.setattr(bqc, "get_bigquery_client", lambda: None)
+
+    body = _client(platform_app, "admin").get("/analytics/stored-reports?app=lendsight&q=Richmond&page=2&version=old"
+                                              ).get_data(as_text=True)
+    assert seen == {"ds": "justdata-ncrc.cache_testing", "apps": ["lendsight"], "q": "Richmond",
+                    "version": "old", "page": 2, "size": 25}
+    assert "61 matches, page 2 of 3" in body and "Richmond city, VA" in body and "page=3" in body
+
+    _client(platform_app, "admin").get("/analytics/stored-reports?app=nope&version=bogus&page=-4")
+    assert seen["apps"] == ["lendsight", "bizsight", "branchsight"] and seen["version"] == "all" and seen["page"] == 1
+
+    resp = _client(platform_app, "admin").get("/analytics/stored-reports.csv?q=Richmond")
+    assert resp.mimetype == "text/csv" and seen["size"] == sr.CSV_MAX and seen["page"] == 1
+    text = resp.get_data(as_text=True)
+    assert text.splitlines()[0].startswith("App,County") and "Richmond city, VA" in text
+
+
+def test_monitor_shows_the_stored_summary_collapsed_at_the_bottom(platform_app):
+    body = _client(platform_app, "admin").get("/analytics/").get_data(as_text=True)
+    assert '<details class="tm-details">' in body and "<details class=\"tm-details\" open" not in body
+    assert body.index("What it costs") < body.index("Stored reports (the cache)")
+    assert "search all" in body

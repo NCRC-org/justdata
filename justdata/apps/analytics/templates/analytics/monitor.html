@@ -128,32 +128,6 @@
     </div>
   </section>
 
-  <section aria-labelledby="h-cache" class="tm-section">
-    <div class="tm-head"><h2 id="h-cache" class="tm-h2">Stored reports (the cache)</h2>
-      <span class="tm-note">{{ data.cache|length }} stored{% if data.cache_stale %}, {{ data.cache_stale }} from an older report version{% endif %}. All dates, not just since {{ since }}.</span></div>
-    <div class="tm-table-wrap">
-      <table class="tm-table">
-        <thead><tr><th>App</th><th>County</th><th>Years</th><th>Built</th><th>First built by</th><th class="num">Opened</th><th>Last opened</th><th>Version</th></tr></thead>
-        <tbody>
-          {% for k in data.cache %}
-          <tr>
-            <td class="tm-nowrap"><strong>{{ k.app }}</strong></td>
-            <td>{{ k.county }}</td>
-            <td class="tm-nowrap">{{ k.years }}</td>
-            <td class="tm-muted tm-nowrap">{{ k.built }}</td>
-            <td>{{ k.by }}</td>
-            <td class="num">{{ k.opens }}</td>
-            <td class="tm-muted tm-nowrap">{{ k.last }}</td>
-            <td><span class="tm-badge {{ k.state_class }}">{{ k.state }}</span></td>
-          </tr>
-          {% else %}
-          <tr><td colspan="8" class="tm-empty">Nothing stored.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </section>
-
   <section aria-labelledby="h-cost" class="tm-section">
     <div class="tm-head"><h2 id="h-cost" class="tm-h2">What it costs</h2>
       <span class="tm-note">This site only, from the cost each report logged. BranchSight does not log its cost yet.</span></div>
@@ -173,6 +147,23 @@
       </table>
     </div>
   </section>
+  <section aria-labelledby="h-cache" class="tm-section">
+    <div class="tm-head"><h2 id="h-cache" class="tm-h2">Stored reports (the cache)</h2>
+      <span class="tm-note">All dates, not just since {{ since }}.</span></div>
+    {% set st = data.stored %}
+    <details class="tm-details">
+      <summary>
+        <strong>{{ st.total }} stored</strong>{% if st.stale %}, {{ st.stale }} from an older report version{% endif %}
+        {% if st.apps %}<span class="tm-muted"> · {% for a in st.apps %}{{ a.app }} {{ a.n }}{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+        {% if st.newest %}<span class="tm-muted"> · newest {{ st.newest }}, oldest {{ st.oldest }}</span>{% endif %}
+      </summary>
+      <p class="tm-note tm-details-note">The {{ data.cache|length }} most recently stored. To look for one, <a href="{{ url_for('analytics.stored_reports') }}{% if app %}?app={{ app }}{% endif %}">search all {{ st.total }} stored reports</a>
+        or <a href="{{ url_for('analytics.stored_reports_csv') }}{% if app %}?app={{ app }}{% endif %}">download them as CSV</a>.</p>
+      {% set rows = data.cache %}
+      {% include "analytics/_stored_table.html" %}
+    </details>
+  </section>
+
   {% endif %}
 
   <footer class="tm-foot">Sources: this site's usage log, report cache and sign-in refusals. Production and staging activity is not included on the testing site.</footer>

@@ -43,3 +43,9 @@
 .tm-badge.is-current { background: #E3F4EA; color: #1D6B3A; }
 .tm-badge.is-stale { background: #FFF1D6; color: #7A4100; }
 .tm-foot { border-top: 1px solid var(--color-border, #C7CDD5); padding-top: 12px; font-size: 13px; color: var(--color-fg-muted, #4A5563); }
+.tm-details { background: #FFFFFF; border: 1px solid var(--color-divider, #E3E7EC); border-radius: 8px; }
+.tm-details > summary { padding: 12px 16px; cursor: pointer; font-size: 14px; }
+.tm-details[open] > summary { border-bottom: 1px solid var(--color-divider, #E3E7EC); }
+.tm-details .tm-table-wrap { border: 0; border-radius: 0 0 8px 8px; }
+.tm-details-note { margin: 0; padding: 10px 16px; }
+.tm-pager { display: flex; gap: 12px; align-items: center; justify-content: center; }
