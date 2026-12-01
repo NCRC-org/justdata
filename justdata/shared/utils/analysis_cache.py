@@ -45,7 +45,9 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # 2026-11-20).
 # BranchSight 3: HHI, market share and the top-bank lists aggregate by RSSD,
 # not the name; same-named banks show their headquarters (2026-11-24).
-REPORT_REVISIONS = {'bizsight': 3, 'lendsight': 4, 'branchsight': 3}
+# BizSight 4: the state and national "$100K-$250K" amount share is built on
+# the BigQuery path the deployed services use (BZ-005, 2026-11-24).
+REPORT_REVISIONS = {'bizsight': 4, 'lendsight': 4, 'branchsight': 3}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 
