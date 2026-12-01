@@ -30,14 +30,9 @@
 
   function fmtInt(v) { var n = num(v); return n === null ? NO_DATA : Math.round(n).toLocaleString(); }
   function fmtPct(v, digits) { var n = num(v); return n === null ? NO_DATA : n.toFixed(digits === undefined ? 1 : digits) + '%'; }
-  /** amounts in thousands of dollars */
-  function fmtThousands(v) { var n = num(v); return n === null ? NO_DATA : '$' + Math.round(n).toLocaleString(); }
-  function fmtDollars(v) {
-    var n = num(v);
-    if (n === null) return NO_DATA;
-    if (Math.abs(n) >= 1e6) return '$' + (n / 1e6).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + 'M';
-    return '$' + Math.round(n).toLocaleString();
-  }
+  // Amounts are whole dollars; one formatter for every figure (T6, bs_money.js).
+  var money = root.BizSightMoney.format;
+  function isAmount(label) { return label.indexOf('%') < 0 && /amount/i.test(label); }
 
   function yearsOf(rows) {
     var keys = Object.keys(rows[0] || {}).filter(function (k) { return /^\d{4}$/.test(k); });
@@ -63,24 +58,30 @@
   function summary(s, county, years) {
     var first = years[0], last = years[years.length - 1];
     function at(variable, year) { var r = rowFor(county, variable); return r ? num(r[year]) : null; }
-    var loans = num(s.total_loans), amount = num(s.total_loan_amount);       // amount in thousands
-    var loans0 = at('Total Loans', first), amount0 = at('Total Loan Amount (in millions)', first); // also thousands
-    var avg = loans && amount !== null ? amount * 1000 / loans : null;
-    var avg0 = loans0 && amount0 !== null ? amount0 * 1000 / loans0 : null;
+    var loans = num(s.total_loans), amount = num(s.total_loan_amount);
+    var loans0 = at('Total Loans', first), amount0 = at('Total loan amount', first);
+    var avg = loans && amount !== null ? amount / loans : null;
+    var avg0 = loans0 && amount0 !== null ? amount0 / loans0 : null;
     var sb = num(s.amtsb_under_1m);
     var sbPct0 = at('Amount to Businesses Under $1M Revenue (% of Total)', first);
     var sb0 = amount0 !== null && sbPct0 !== null ? amount0 * sbPct0 / 100 : null;
-    var lmi = num(s.lmi_tract_amount);
-    var lmi0 = num(s.lmi_tract_amount_first_year);
+    // BZ-031: the LMI card is Table 2's "Amount to LMI Tracts" row, and its
+    // label states the basis: the share is of dollars in tracts with an
+    // income level, the same share Table 2 shows.
+    var lmiRow = rowFor(county, 'Amount to LMI Tracts');
+    var lmi = lmiRow ? num(lmiRow[last]) : num(s.lmi_tract_amount);
+    var lmi0 = lmiRow ? num(lmiRow[first]) : num(s.lmi_tract_amount_first_year);
+    var lmiShare = at('Amount to LMI Tracts (% of Classified Amount)', last);
 
     var items = [
       { figure: fmtInt(loans), label: 'Small business loans, ' + last, note: changeNote(pctChange(loans, loans0), first) },
-      { figure: fmtDollars(amount === null ? null : amount * 1000), label: 'Amount of loans, ' + last, note: changeNote(pctChange(amount, amount0), first) },
-      { figure: fmtDollars(avg), label: 'Average loan amount, ' + last, note: changeNote(pctChange(avg, avg0), first) },
-      { figure: fmtDollars(sb === null ? null : sb * 1000), label: 'To businesses under $1M revenue, ' + last, note: changeNote(pctChange(sb, sb0), first) },
+      { figure: money(amount), label: 'Amount of loans, ' + last, note: changeNote(pctChange(amount, amount0), first) },
+      { figure: money(avg), label: 'Average loan amount, ' + last, note: changeNote(pctChange(avg, avg0), first) },
+      { figure: money(sb), label: 'To businesses under $1M revenue, ' + last, note: changeNote(pctChange(sb, sb0), first) },
       // A zero here is zero LMI-tract dollars, not proof the county has no
       // LMI tracts (BZ-039), so no note is drawn from it.
-      { figure: fmtDollars(lmi === null ? null : lmi * 1000), label: 'In LMI tracts, ' + last,
+      { figure: money(lmi),
+        label: 'In LMI tracts, ' + last + (lmiShare === null ? '' : ' (' + fmtPct(lmiShare) + ' of dollars in tracts with an income level)'),
         note: changeNote(pctChange(lmi, lmi0), first) }
     ];
     $('bsSummary').innerHTML = items.map(function (i) {
@@ -106,16 +107,10 @@
 
   // ---- Section 2: county summary -------------------------------------------
 
-  /** "Total Loan Amount (in millions)" holds thousands; shown in millions as before. */
-  function millions(v) {
-    var n = num(v);
-    return n === null ? NO_DATA : '$' + (n / 1000).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  }
-
   function countyValue(variable, v) {
     if (variable.indexOf('%') >= 0) return fmtPct(v);
     if (variable === 'Total Loans') return fmtInt(v);
-    if (variable.indexOf('Total Loan Amount') >= 0) return millions(v);
+    if (isAmount(variable)) return money(v);
     return fmtInt(v);
   }
 
@@ -144,7 +139,7 @@
   function comparisonValue(metric, v) {
     if (metric.indexOf('%') >= 0) return fmtPct(v);
     if (metric === 'Total Loans') return fmtInt(v);
-    if (metric.indexOf('Total Loan Amount') >= 0) { var n = num(v); return n === null ? NO_DATA : fmtDollars(n * 1000); }
+    if (isAmount(metric)) return money(v);
     return fmtInt(v);
   }
 
@@ -168,7 +163,7 @@
   function lenderColumns(kind) {
     var n = kind === 'number';
     return [{ key: 'Lender Name', label: 'Lender' },
-            { key: n ? 'Num Total' : 'Amt Total', label: n ? 'Total' : '$000s', numeric: true, format: n ? fmtInt : fmtThousands },
+            { key: n ? 'Num Total' : 'Amt Total', label: n ? 'Total' : 'Amount', numeric: true, format: n ? fmtInt : money },
             { key: (n ? 'Num' : 'Amt') + ' Under 100K %', label: '<100K', numeric: true, format: fmtPct },
             { key: (n ? 'Num' : 'Amt') + ' 100K 250K %', label: '100-250K', numeric: true, format: fmtPct },
             { key: (n ? 'Num' : 'Amt') + ' 250K 1M %', label: '250K-1M', numeric: true, format: fmtPct },
@@ -246,7 +241,7 @@
     countyTable($('bsCountyNumberTable'), numberRows, years);
     countyTable($('bsCountyAmountTable'), amountRows, years);
     $('bsCountyNumberIntro').textContent = 'Table 1 presents the number of small business loans originated in ' + place + ' from ' + first + '-' + last + '. The data is broken down by loan size category and shows lending to businesses with revenue under $1 million. The rightmost column shows the percentage change comparing ' + last + ' to the ' + first + ' baseline.';
-    $('bsCountyAmountIntro').textContent = 'Table 2 shows the dollar amount of small business loans (in thousands) originated in ' + place + ' from ' + first + '-' + last + '. The breakdown by loan size category reveals patterns in how lending volume is distributed. Note that 2020 and 2021 data may be influenced by Paycheck Protection Program (PPP) lending activity.';
+    $('bsCountyAmountIntro').textContent = 'Table 2 shows the dollar amount of small business loans originated in ' + place + ' from ' + first + '-' + last + '. The breakdown by loan size category reveals patterns in how lending volume is distributed. Note that 2020 and 2021 data may be influenced by Paycheck Protection Program (PPP) lending activity.';
 
     var comp = res.comparison_table || [];
     comparisonTable($('bsComparisonNumberTable'), comp.filter(function (r) { return (r.Metric || '').indexOf('Amount') < 0; }));
@@ -257,7 +252,7 @@
       $('bsUnclassifiedNote').textContent = 'Excludes ' + fmtInt(unclassified) + ' loan' + (unclassified === 1 ? '' : 's') + ' with no tract classification.';
       $('bsUnclassifiedNote').hidden = false;
     }
-    $('bsComparisonAmountIntro').textContent = 'Table 2 compares the dollar amount of small business lending in ' + place + ' with state and national figures for ' + last + '. Loan amounts (in thousands) reveal how local lending volume compares to broader geographic benchmarks.';
+    $('bsComparisonAmountIntro').textContent = 'Table 2 compares the dollar amount of small business lending in ' + place + ' with state and national figures for ' + last + '. Loan amounts reveal how local lending volume compares to broader geographic benchmarks.';
 
     var lenders = res.top_lenders_table || [];
     var byLoans = function (a, b) { return (num(b['Num Total']) || 0) - (num(a['Num Total']) || 0); };
@@ -265,7 +260,7 @@
     R.sortableTable($('bsLendersAmountTable'), lenders, lenderColumns('amount'), { topN: 10, expandButton: $('bsLendersAmountExpand'),
       defaultSort: function (a, b) { return (num(b['Amt Total']) || 0) - (num(a['Amt Total']) || 0); } });
     $('bsLendersNumberIntro').textContent = 'Table 1 ranks the top ' + Math.min(lenders.length, 10) + ' small business lenders in ' + place + ' by number of loans originated in ' + last + '. The table shows each lender\'s total loan count and the percentage distribution across loan size categories. The Small Biz column indicates the share of loans going to businesses with under $1 million in revenue.';
-    $('bsLendersAmountIntro').textContent = 'Table 2 shows the same top lenders ranked by loan amounts (in thousands of dollars) for ' + last + '. Comparing this table to Table 1 reveals differences in lending patterns - some lenders may originate many small loans while others focus on fewer, larger transactions.';
+    $('bsLendersAmountIntro').textContent = 'Table 2 shows the same top lenders ranked by loan amount for ' + last + '. Comparing this table to Table 1 reveals differences in lending patterns - some lenders may originate many small loans while others focus on fewer, larger transactions.';
 
     var ai = res.ai_insights || {};
     R.narrative($('bsCountyNumberNarrative'), ai.county_summary_number_discussion, true);

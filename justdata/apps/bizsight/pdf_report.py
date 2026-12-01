@@ -24,6 +24,7 @@ from datetime import datetime
 
 from justdata.shared.utils.report_time import analysis_date, analysis_stamp
 from justdata.shared.utils.no_data import NO_DATA, is_missing
+from justdata.apps.bizsight.money import format_money
 
 import pandas as pd
 from reportlab.platypus import (
@@ -293,26 +294,10 @@ def _fmt_pct(val):
         return str(val) if val else '\u2014'
 
 
-def _fmt_dollars(val):
-    """Format dollar amounts (in thousands) with comma separators."""
-    try:
-        v = float(val)
-        if v >= 1000:
-            return f'${v:,.0f}'
-        return f'${v:,.0f}'
-    except (ValueError, TypeError):
-        return str(val) if val else ''
-
-
-def _fmt_millions(val):
-    """Format dollar amount (in thousands) as millions; no data is the em dash."""
-    if is_missing(val):
-        return NO_DATA
-    try:
-        v = float(val) / 1000.0  # Convert from thousands to millions
-        return f'${v:,.1f}M'
-    except (ValueError, TypeError):
-        return str(val) if val else ''
+def _is_amount(label):
+    """A dollar row (not a share): "Total loan amount", "Amount to LMI Tracts"."""
+    label = str(label)
+    return '%' not in label and 'amount' in label.lower()
 
 
 def _safe_float(val, default=0.0):
@@ -360,7 +345,7 @@ def _build_county_summary_table(data_rows):
         cells = [Paragraph(variable, _METRIC_CELL)]
 
         is_total = 'total loans' in variable.lower()
-        is_amount = 'total loan amount' in variable.lower()
+        is_amount = _is_amount(variable)
         # Every share row, including the LMI rows (% of Classified ...)
         is_pct = '%' in variable
 
@@ -369,7 +354,7 @@ def _build_county_summary_table(data_rows):
             if is_total:
                 cells.append(_fmt_int(val))
             elif is_amount:
-                cells.append(_fmt_millions(val))
+                cells.append(format_money(val))
             elif is_pct:
                 cells.append(_fmt_pct(val))
             else:
@@ -452,7 +437,7 @@ def _build_comparison_table(data_rows):
         cells = [Paragraph(metric, _METRIC_CELL)]
 
         is_total = 'total loans' in metric.lower()
-        is_amount = 'total loan amount' in metric.lower()
+        is_amount = _is_amount(metric)
 
         for col in col_order[1:]:
             val = row.get(col, '')
@@ -470,7 +455,7 @@ def _build_comparison_table(data_rows):
             elif is_total:
                 cells.append(_fmt_int(val))
             elif is_amount:
-                cells.append(_fmt_millions(val))
+                cells.append(format_money(val))
             else:
                 cells.append(_fmt_pct(val))
 
@@ -524,7 +509,7 @@ def _build_top_lenders_table(data_rows, max_rows=20):
     _COL_DEFS = [
         ('Lender Name',     'Lender Name',    200),
         ('Num Total',       'Total Loans',     65),
-        ('Amt Total (in $000s)', 'Amt ($000s)', 70),
+        ('Amt Total',       'Amount',         70),
         ('Num Under 100K %', '<$100K %',       55),
         ('Num 100K 250K %',  '$100-250K %',    60),
         ('Num 250K 1M %',    '$250K-1M %',     60),
@@ -568,8 +553,8 @@ def _build_top_lenders_table(data_rows, max_rows=20):
                 cells.append(Paragraph(pdf_text(val), _lender_name))
             elif col == 'Num Total':
                 cells.append(_fmt_int(val))
-            elif col == 'Amt Total (in $000s)':
-                cells.append(_fmt_dollars(val))
+            elif col == 'Amt Total':
+                cells.append(format_money(val))
             else:
                 cells.append(_fmt_pct(val))
         table_data.append(cells)
@@ -694,7 +679,7 @@ def generate_bizsight_pdf(result_data, metadata):
                     key_findings_parts.append(
                         f'**{_fmt_int(latest)}** total small business loans reported in {year_cols[-1]}'
                     )
-            elif 'lmi tracts' in var.lower():
+            elif 'lmi tracts' in var.lower() and '%' in var:
                 year_cols = sorted([k for k in row.keys()
                                     if k != 'Variable' and str(k).strip().isdigit()])
                 if year_cols:

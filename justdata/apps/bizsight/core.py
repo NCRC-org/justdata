@@ -20,6 +20,7 @@ from justdata.apps.bizsight.utils.bigquery_client import BigQueryClient
 from justdata.shared.utils.progress_tracker import ProgressTracker
 from justdata.apps.bizsight.report_builder import create_top_lenders_table, create_county_summary_table, create_comparison_table, calculate_hhi_by_year, calculate_hhi_for_lenders, classified_totals, statewide_hhi_by_year, safe_int, safe_float
 from justdata.apps.bizsight.ai_analysis import BizSightAnalyzer
+from justdata.apps.bizsight.money import narrative_rows, report_to_dollars
 from justdata.shared.utils.error_ref import GENERIC_ERROR, user_error
 from justdata.shared.utils.perf import perf_stages, start_perf, timed
 
@@ -634,7 +635,7 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             lender_amounts = {}
             # Try different column names for amount
             amt_col = None
-            for col in ['Amt Total', 'Amt Total (in $000s)', 'amt_total']:
+            for col in ['Amt Total', 'amt_total']:
                 if col in top_lenders_df.columns:
                     amt_col = col
                     break
@@ -995,7 +996,7 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             'lmi_tract_amount': lmi_tract_amount_calculated,
             'lmi_tract_amount_first_year': lmi_tract_amount_first_year,
             'unclassified_loans': unclassified_loans,
-            'amtsb_under_1m': amtsb_under_1m,  # Use value extracted from aggregate data (in thousands)
+            'amtsb_under_1m': amtsb_under_1m,  # thousands here; report_to_dollars converts it
             'pct_amount_sb_under_1m': pct_amount_sb_under_1m,  # Percentage for JavaScript fallback
             # Income category percentages
             'pct_loans_low_income': (summary_low_income_loans / classified_loans * 100) if classified_loans > 0 else 0.0,
@@ -1049,6 +1050,11 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             'generated_at': datetime.now(timezone.utc).isoformat()
         }
         
+        # Every stored and exported amount is whole dollars from here on (T6);
+        # the source and the calculations above are in thousands.
+        county_summary_df, comparison_df, top_lenders_df, summary_table, tract_summary = report_to_dollars(
+            county_summary_df, comparison_df, top_lenders_df, summary_table, tract_summary)
+
         # Prepare report data
         report_data = {
             'tract_data': tract_summary,
@@ -1109,9 +1115,10 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
                 'county_name': county_name,
                 'state_name': county_data.get('state_name', ''),
                 'years': years,
-                'county_summary_table': county_summary_df.to_dict('records') if not county_summary_df.empty else [],
-                'comparison_table': comparison_df.to_dict('records') if not comparison_df.empty else [],
-                'top_lenders_table': top_lenders_df.to_dict('records') if not top_lenders_df.empty else [],
+                # Amounts reach the narrative already formatted (T6).
+                'county_summary_table': narrative_rows(county_summary_df.to_dict('records') if not county_summary_df.empty else [], 'Variable'),
+                'comparison_table': narrative_rows(comparison_df.to_dict('records') if not comparison_df.empty else [], 'Metric'),
+                'top_lenders_table': narrative_rows(top_lenders_df.to_dict('records') if not top_lenders_df.empty else []),
                 'hhi': {
                     'value': hhi_value,
                     'concentration_level': hhi_concentration,

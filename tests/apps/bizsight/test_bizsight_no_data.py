@@ -8,7 +8,8 @@ import pandas as pd
 from openpyxl import load_workbook
 
 from justdata.apps.bizsight.pdf_charts import render_hhi_chart
-from justdata.apps.bizsight.pdf_report import _build_county_summary_table, _fmt_int, _fmt_millions, _fmt_pct
+from justdata.apps.bizsight.money import format_money
+from justdata.apps.bizsight.pdf_report import _build_county_summary_table, _fmt_int, _fmt_pct
 from justdata.apps.bizsight.report_builder import create_comparison_table, create_county_summary_table, create_top_lenders_table
 from justdata.shared.utils.no_data import NO_DATA, dash_missing, pct_change, share
 from tests.apps.bizsight.test_bizsight_denominator import ROW
@@ -62,7 +63,7 @@ def test_missing_benchmark_share_is_none_not_zero():
 
 
 def test_pdf_cells_show_the_em_dash():
-    assert _fmt_int(None) == _fmt_pct(None) == _fmt_millions(None) == _fmt_pct(float('nan')) == NO_DATA
+    assert _fmt_int(None) == _fmt_pct(None) == format_money(None) == _fmt_pct(float('nan')) == NO_DATA
     rows = create_county_summary_table(_loving_like(), YEARS).to_dict('records')
     table, built = _build_county_summary_table(rows)
     assert built
@@ -117,7 +118,7 @@ def test_a_year_with_data_and_a_zero_count_shows_zero():
     table = create_county_summary_table(_with_a_zero_year(), YEARS).set_index('Variable')
     # Counts and amounts that exist are shown, zero included.
     assert table.loc['Total Loans', '2023'] == 0
-    assert table.loc['Total Loan Amount (in millions)', '2023'] == 0
+    assert table.loc['Total loan amount', '2023'] == 0
     # Only a share of zero (0 of 0) has no value.
     assert pd.isna(table.loc['Loans Under $100K (% of Total)', '2023'])
     # A zero numerator over a real total is a real 0.0 percent.
