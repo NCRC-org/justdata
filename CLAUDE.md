@@ -24,12 +24,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```
 feature/*, fix/*, refactor/*, chore/*, docs/*  -->  staging  -->  main
-                                              (1 approval)  (2 approvals)
+                                              (1 approval)  (1 approval)
 ```
 
 - Feature branches from `staging` using prefixes: `fix/`, `feature/`, `refactor/`, `chore/`, `docs/`
 - PR feature branch to `staging` (1 approval)
-- `staging` -- pre-production, auto-deploys `justdata-test` Cloud Run service, PR to `main` (2 approvals)
+- `staging` -- pre-production, auto-deploys `justdata-test` Cloud Run service, PR to `main` (1 approval)
 - `main` -- production, auto-deploys `justdata` Cloud Run service
 - No persistent developer branches. Old `jay_test`, `jad_test`, `test` branches are retired.
 
