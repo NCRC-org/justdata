@@ -415,17 +415,9 @@ def build_team_page():
         "Leads development of the JustData data platform and directs the research "
         "team\u2019s analytical work on lending, community investment, and economic equity.",
 
-        "<b>Bruce Mitchell, PhD</b> \u2014 Principal Researcher. Geographer. "
-        "Conducts original research on redlining, segregation, public health outcomes, "
-        "and neighborhood-level economic analysis.",
-
         "<b>Jad Edlebi</b> \u2014 GIS Data Engineer. Urban Planner. "
         "Manages data infrastructure, production systems, geospatial analysis, "
         "and platform deployment.",
-
-        "<b>Joseph Dean</b> \u2014 Researcher. Economist. "
-        "Focuses on racial economic equity, lending disparities, and quantitative "
-        "analysis of community investment patterns.",
     ]
 
     # Build text content: paragraphs + bios
