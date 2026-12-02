@@ -1404,6 +1404,17 @@ def run_lender_analysis(
             geography_scope=geography_scope  # Pass geography scope to conditionally build Table 3
         )
         
+        # Tier 1 lender background: FDIC records, SOD branches, CRA ratings and
+        # HMDA loan features. Each source fails on its own and never blocks the report.
+        if progress_tracker:
+            progress_tracker.update_progress('building_report', 88, 'Collecting lender background from federal records...')
+        try:
+            from justdata.apps.dataexplorer.lender_background import build_lender_background
+            report_data['lender_background'] = build_lender_background(client, lender_info, validated_years)
+        except Exception as e:
+            logger.warning(f"Lender background unavailable: {e}", exc_info=True)
+            report_data['lender_background'] = {'error': 'Lender background could not be retrieved.'}
+
         # Store metadata
         original_filters = wizard_data.get('filters', {})
         
