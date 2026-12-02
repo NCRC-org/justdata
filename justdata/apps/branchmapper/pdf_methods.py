@@ -17,6 +17,12 @@ from io import BytesIO
 from datetime import datetime
 import os
 
+from justdata.shared.core.sod_years import SOD_LATEST_YEAR
+
+# ACS 5-year vintage behind the census tract overlays (matches acs_year in
+# census_tract_utils.py and ACS_YEAR in scripts/generate_census_tileset.py).
+ACS_PERIOD = '2018 to 2022'
+
 # NCRC brand colors
 NCRC_BLUE = HexColor('#2fade3')
 BLACK = HexColor('#000000')
@@ -113,24 +119,33 @@ def generate_methods_pdf(geography='Selected area'):
     story.append(Paragraph(
         'Branch location and deposit data is sourced from the Federal Deposit Insurance '
         "Corporation's annual Summary of Deposits survey, conducted as of June 30 each year. "
-        'This survey covers all FDIC-insured depository institutions and their branch offices.',
+        'This survey covers all FDIC-insured depository institutions and their branch offices. '
+        f'This version of BranchMapper shows the June 30, {SOD_LATEST_YEAR} survey.',
         _body
     ))
 
     story.append(Paragraph('<b>Census tract demographics</b>', _subheading))
     story.append(Paragraph(
-        'Census tract characteristics including median family income, population by race and '
-        'ethnicity and tract income classifications are sourced from the Federal Financial '
-        'Institutions Examination Council (FFIEC) Census file, which incorporates American '
-        'Community Survey (ACS) 5-year estimates.',
+        'Census tract median family income and population by race and ethnicity come from the '
+        f'U.S. Census Bureau American Community Survey (ACS) 5-year estimates for {ACS_PERIOD}, '
+        'retrieved through the Census Bureau API. Tract boundaries come from the Census Bureau '
+        'TIGERweb service.',
         _body
     ))
 
-    story.append(Paragraph('<b>FDIC OSCR (Office of Supervisory Changes Report)</b>', _subheading))
+    story.append(Paragraph('<b>FDIC BankFind history (Recent Changes)</b>', _subheading))
     story.append(Paragraph(
-        'Branch openings, closings and relocations are sourced from the FDIC OSCR history '
-        'endpoint, which records structural changes reported by FDIC-insured institutions. '
-        'Change codes 711/713 represent branch openings; 721/722 represent closings.',
+        'Branch openings, closings and relocations come from the history data in the FDIC '
+        'BankFind Suite, which records structural changes reported by FDIC-insured institutions. '
+        'Change codes 711 and 713 represent branch openings. Codes 721 and 722 represent '
+        'closings. The FDIC updates this data weekly. The map page shows the date of the most '
+        'recent FDIC update.',
+        _body
+    ))
+
+    story.append(Paragraph('<b>Base map and search</b>', _subheading))
+    story.append(Paragraph(
+        'The base map and location search are provided by Mapbox.',
         _body
     ))
 
@@ -149,11 +164,14 @@ def generate_methods_pdf(geography='Selected area'):
         ('Deposits', 'Total deposits held at each branch location as reported in the FDIC '
          'Summary of Deposits, expressed in dollars.'),
         ('Census tract income overlay', 'When the Income overlay is active on the map, '
-         'census tracts are shaded by their FFIEC income classification: Low (dark), '
-         'Moderate (orange), Middle (light blue) and Upper (light/green).'),
-        ('Census tract minority overlay', 'When the Race overlay is active, census tracts '
-         'are shaded by minority population percentage, from light (low minority %) to dark '
-         '(high minority %).'),
+         'census tracts are shaded by tract median family income as a percentage of the state '
+         'median family income: Low (50% or less, darkest), Moderate (more than 50% to 80%), '
+         'Middle (more than 80% to 120%) and Upper (more than 120%, lightest).'),
+        ('Census tract minority overlay', 'When the Minority overlay is active, minority '
+         'population is every resident who is not non-Hispanic White. Tracts are shaded in four '
+         'groups (Highest, Above median, Below median and Lowest) based on quartiles of tract '
+         'minority percentage within the metro area of the selected county. Counties outside a '
+         'metro area use quartiles for the county.'),
     ]
     for term, definition in defs:
         story.append(Paragraph(f'<b>{term}:</b> {definition}', _body))
@@ -168,7 +186,7 @@ def generate_methods_pdf(geography='Selected area'):
         _body
     ))
     story.append(Paragraph(
-        '<b>OSCR event markers (Recent Changes mode):</b> Green circles indicate branch '
+        '<b>Recent Changes markers:</b> Green circles indicate branch '
         'openings. Red X markers indicate branch closings. Orange dotted lines connect '
         'relocated branches from their old location to their new location.',
         _body
@@ -183,8 +201,15 @@ def generate_methods_pdf(geography='Selected area'):
         'Branch geocoding uses addresses reported to the FDIC, which may contain minor '
         'positional inaccuracies.',
         'Census tract demographics reflect ACS 5-year estimates and may lag current conditions.',
-        'OSCR structural change data has a processing delay of approximately 2-4 weeks from '
-        'the effective date of the change.',
+        'The income overlay compares each tract with the state median family income. This can '
+        'differ from the FFIEC area median used for CRA low-to-moderate income designations, so '
+        'a tract may be shaded differently from its CRA classification.',
+        'A change appears in Recent Changes only after the FDIC processes it, which can be '
+        'several weeks or more after its effective date. The FDIC updates the data weekly.',
+        'Recent Changes date ranges filter on the date the FDIC processed a change, but the '
+        'map and export show the effective date. The "Since Last SOD" option starts on June 30 '
+        'and can include changes that took effect before that date and are already reflected '
+        'in the Summary of Deposits data.',
     ]
     for lim in limitations:
         story.append(Paragraph(lim, _bullet, bulletText='\u2022'))
@@ -193,8 +218,9 @@ def generate_methods_pdf(geography='Selected area'):
     story.append(Paragraph('Suggested citation', _heading))
     story.append(Paragraph(
         'National Community Reinvestment Coalition. (2026). BranchMapper: Interactive Branch '
-        'Mapping Tool. Washington, DC: NCRC. Data sources: FDIC Summary of Deposits; FFIEC '
-        'Census File.',
+        'Mapping Tool. Washington, DC: NCRC. Data sources: FDIC Summary of Deposits; FDIC BankFind '
+        f'history; U.S. Census Bureau American Community Survey 5-year estimates ({ACS_PERIOD}); '
+        'Census Bureau TIGERweb.',
         _body
     ))
 
