@@ -130,7 +130,8 @@
 
   <section aria-labelledby="h-cost" class="tm-section">
     <div class="tm-head"><h2 id="h-cost" class="tm-h2">What it costs</h2>
-      <span class="tm-note">This site only, from the cost each report logged. BranchSight does not log its cost yet.</span></div>
+      <span class="tm-note">This site only. Each new report logs its measured BigQuery cost (bytes billed at the on-demand price) and AI cost (tokens used). A cached report costs nothing.
+        {% if data.costs[-1].estimated %}{{ data.costs[-1].estimated }} new report{{ '' if data.costs[-1].estimated == 1 else 's' }} in this period ran before costs were measured and {{ 'is' if data.costs[-1].estimated == 1 else 'are' }} left out of the cost columns.{% endif %}</span></div>
     <div class="tm-table-wrap">
       <table class="tm-table">
         <thead><tr><th>App</th><th class="num">Built new</th><th class="num">From cache</th><th class="num">BigQuery</th><th class="num">AI</th><th class="num">Total</th><th class="num">Per new report</th></tr></thead>
