@@ -57,7 +57,10 @@
     var down = !zero && (signed.charAt(0) === '-' || isTrue(row[year + '_Diff_IsNegative']));
     if (neutral || zero || (!up && !down)) return '<td class="num de-diff"><span class="de-change">' + esc(s) + '</span></td>';
     var cls = up ? 'is-up' : (isTrue(row[year + '_Diff_Significant']) ? 'is-down' : 'is-flat');
-    return '<td class="num de-diff"><span class="de-change ' + cls + '">' + (up ? '&#9650; ' : '&#9660; ') + esc(s) + '</span></td>';
+    // Too few loans to test: show the gap, make no claim about it.
+    var untested = row[year + '_Diff_Tested'] === false;
+    return '<td class="num de-diff"><span class="de-change ' + cls + '">' + (up ? '&#9650; ' : '&#9660; ') + esc(s) +
+      (untested ? '<span class="de-nt" title="Too few loans to test">&dagger;</span>' : '') + '</span></td>';
   }
 
   function value(v, isTotal) {
@@ -70,19 +73,25 @@
     if (!rows || !rows.length) return '';
     var years = yearsOf(rows[0]);
     var notes = {};
+    // Earlier years carry de-y-old so narrow screens can show the latest year only.
+    var last = years[years.length - 1];
+    var yc = function (y) { return y === last ? '' : ' de-y-old'; };
     var head = '<thead><tr><th scope="col" rowspan="2" class="de-metric">Measure</th>' +
-      years.map(function (y) { return '<th scope="colgroup" colspan="3" class="num de-year">' + esc(y) + '</th>'; }).join('') +
-      '</tr><tr>' + years.map(function () { return '<th scope="col" class="num">Lender</th><th scope="col" class="num">Peers</th><th scope="col" class="num">Diff.</th>'; }).join('') + '</tr></thead>';
+      years.map(function (y) { return '<th scope="colgroup" colspan="3" class="num de-year' + yc(y) + '">' + esc(y) + '</th>'; }).join('') +
+      '</tr><tr>' + years.map(function (y) { return '<th scope="col" class="num' + yc(y) + '">Lender</th><th scope="col" class="num' + yc(y) + '">Peers</th><th scope="col" class="num' + yc(y) + '">Diff.</th>'; }).join('') + '</tr></thead>';
     var body = rows.map(function (r) {
       var sm = splitMetric(r.Metric || '');
       var isTotal = sm.label === 'Total Loans';
       if (!isTotal) sm.notes.forEach(function (n) { notes[n] = true; });
       var cells = years.map(function (y) {
-        return '<td class="num">' + value(r[y + '_Subject'], isTotal) + '</td><td class="num">' + value(r[y + '_Peer'], isTotal) + '</td>' +
-          (isTotal ? '<td class="num de-diff">' + DASH + '</td>' : diffCell(r, y, spec.neutral));
+        var c = diffCell(r, y, spec.neutral);
+        if (isTotal) c = '<td class="num de-diff">' + DASH + '</td>';
+        return '<td class="num' + yc(y) + '">' + value(r[y + '_Subject'], isTotal) + '</td><td class="num' + yc(y) + '">' + value(r[y + '_Peer'], isTotal) + '</td>' +
+          c.replace('class="num de-diff"', 'class="num de-diff' + yc(y) + '"');
       }).join('');
       return '<tr class="' + rowClass(spec.key, sm.label) + '"><th scope="row">' + esc(sm.label) + '</th>' + cells + '</tr>';
     }).join('');
+    var anyUntested = !spec.neutral && rows.some(function (r) { return years.some(function (y) { return r[y + '_Diff_Tested'] === false; }); });
     var defs = Object.keys(notes);
     var defText = defs.length ? (defs.join('; ').indexOf('two or more races') !== -1 ? ' <strong>Multi-racial definition:</strong> ' : ' <strong>Definitions:</strong> ') + esc(defs.join('; ')) + '.' : '';
     var yr = yearsAll.length ? ' <strong>Years:</strong> ' + esc(yearsAll[0]) + (yearsAll.length > 1 ? ' to ' + esc(yearsAll[yearsAll.length - 1]) : '') + '.' : '';
@@ -90,7 +99,10 @@
       '<div class="app-table-wrap"><table class="app-table de-compare">' + head + '<tbody>' + body + '</tbody></table></div>' +
       '<p class="app-caption"><strong>Source:</strong> HMDA, compiled and maintained in NCRC\'s curated databases. ' +
       (spec.neutral ? 'Averages per loan, weighted by originations. Interest rate differences are in percentage points; dollar differences are lender minus peers.'
-                    : 'Shares are percentages of originations; differences are lender minus peers, in percentage points.') + defText + yr + '</p>';
+                    : (spec.key === 'loans_by_race_ethnicity'
+                        ? 'Shares are of loans with race and ethnicity data (loans without it are left out of the base). '
+                        : 'Shares are of all originations. ') + 'Differences are lender minus peers, in percentage points.') + defText + yr +
+      (anyUntested ? ' <strong>&dagger;</strong> Too few loans to test whether the gap is statistically significant (fewer than 30 lender loans that year, or fewer than 5 expected loans in the group), so no claim is made.' : '') + '</p>';
   }
 
   function renderPurpose(section2, purpose, years) {

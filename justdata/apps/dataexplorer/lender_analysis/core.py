@@ -37,6 +37,24 @@ from justdata.apps.dataexplorer.lender_analysis.formatters import (
 logger = logging.getLogger(__name__)
 
 
+def _county_names(client, geoids):
+    """[{'geoid5', 'name'}] for the selected counties, looked up by code (target_counties
+    is de-duplicated with set() elsewhere, so it is not aligned with the codes)."""
+    from google.cloud import bigquery as _bq
+    codes = [str(g).zfill(5) for g in geoids or []]
+    names = {}
+    try:
+        sql = f"""SELECT CAST(geoid5 AS STRING) AS geoid5, ANY_VALUE(county_state) AS name
+                  FROM `{PROJECT_ID}.shared.cbsa_to_county`
+                  WHERE CAST(geoid5 AS STRING) IN UNNEST(@codes) GROUP BY 1"""
+        job = client.query(sql, job_config=_bq.QueryJobConfig(
+            query_parameters=[_bq.ArrayQueryParameter('codes', 'STRING', codes)]))
+        names = {str(r['geoid5']).zfill(5): r['name'] for r in job.result()}
+    except Exception as e:
+        logger.warning(f"Could not look up county names: {e}")
+    return [{'geoid5': g, 'name': names.get(g, g)} for g in codes]
+
+
 def _market_key(alias):
     """SQL for a geography market key. Metro counties use their CBSA code.
     Non-metro counties all share CBSA code 99999, so they are keyed by state
@@ -1197,7 +1215,14 @@ def run_lender_analysis(
             
             # Replace WHERE clause to query by LEI (matching Tableau's approach of filtering by lender)
             # Tableau filters by respondent_name, we filter by LEI (which is equivalent)
-            sql = sql_template.replace("WHERE c.county_state = @county", f"WHERE h.lei = '{escape_sql_string(subject_lei)}'")
+            # The LendSight template filters on h.county_state (it read c.county_state before
+            # the justdata-ncrc migration). Replace either form; if neither matched, the query
+            # kept "county_state = 'all'" and silently returned no rows, so the national
+            # totals, top metros and the Excel All Metros sheet fell back to the selected geography.
+            lei_where = f"WHERE h.lei = '{escape_sql_string(subject_lei)}'"
+            sql = sql_template.replace("WHERE h.county_state = @county", lei_where).replace("WHERE c.county_state = @county", lei_where)
+            if lei_where not in sql:
+                raise ValueError("All-metros query: county filter in the SQL template was not replaced")
             sql = sql.replace('@county', "'all'")
             # Check if using de_hmda table (activity_year is INT64, not STRING)
             if 'justdata.de_hmda' in sql or 'de_hmda' in sql:
@@ -1241,7 +1266,7 @@ def run_lender_analysis(
             
             # Remove any remaining county_state = ... clauses
             import re
-            sql = re.sub(r'\s+AND\s+c\.county_state\s*=\s*[^\s]+', '', sql, flags=re.IGNORECASE)
+            sql = re.sub(r'\s+AND\s+[ch]\.county_state\s*=\s*[^\s]+', '', sql, flags=re.IGNORECASE)
             
             logger.info(f"All metros query: Querying ALL loans for {subject_lei} with filters applied (matching Tableau's filtering logic)")
             # Log the full SQL query for comparison with Tableau
@@ -1412,7 +1437,8 @@ def run_lender_analysis(
             progress_tracker=progress_tracker,
             action_taken=query_filters.get('action_taken', ['1']),
             all_metros_data=all_metros_results,  # For top metros table - shows all metros, not just selected geography
-            geography_scope=geography_scope  # Pass geography scope to conditionally build Table 3
+            geography_scope=geography_scope,  # Pass geography scope to conditionally build Table 3
+            selected_counties=_county_names(client, target_county_geoids) if geography_scope == 'custom' else None
         )
         
         # Tier 1 lender background: FDIC records, SOD branches, CRA ratings and

@@ -31,6 +31,7 @@ WITH base AS (
     CAST(loan_type AS STRING) AS loan_type,
     CAST(occupancy_type AS STRING) AS occupancy_type,
     SAFE_CAST(total_units AS INT64) AS total_units_int,
+    CAST(total_units AS STRING) AS total_units_text,  -- 1-4 as digits; 5+ as bands '5-24', '25-49', '50-99', '100-149', '>149'
     CAST(construction_method AS STRING) AS construction_method,
     CAST(business_or_commercial_purpose AS STRING) AS business_purpose,
     CAST(reverse_mortgage AS STRING) AS reverse_mortgage,
@@ -77,7 +78,7 @@ SELECT
   COUNTIF(action_taken = '1' AND occupancy_type = '2') AS orig_second_residence,
   COUNTIF(action_taken = '1' AND occupancy_type = '3') AS orig_investment_property,
   COUNTIF(action_taken = '1' AND total_units_int BETWEEN 1 AND 4) AS orig_1_to_4_units,
-  COUNTIF(action_taken = '1' AND (total_units_int >= 5 OR total_units_int IS NULL)) AS orig_5plus_units,
+  COUNTIF(action_taken = '1' AND total_units_text IN ('5-24', '25-49', '50-99', '100-149', '>149')) AS orig_5plus_units,
   COUNTIF(action_taken = '1' AND construction_method = '2') AS orig_manufactured,
   COUNTIF(action_taken = '1' AND business_purpose = '1') AS orig_business_purpose,
   COUNTIF(action_taken = '1' AND reverse_mortgage = '1') AS orig_reverse_mortgage,

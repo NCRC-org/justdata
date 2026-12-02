@@ -34,13 +34,22 @@ from justdata.apps.lendsight.report_builder import (
 from justdata.apps.lendsight.hud_processor import get_hud_data_for_counties
 
 
+# A gap is only tested when there are enough loans to support a claim (Jay,
+# 2026-12-02): "If there aren't enough loans to test, then we don't make claims
+# about it." The lender needs MIN_LOANS_FOR_TEST loans in the year, and every
+# expected cell must be at least 5 (the chi-squared validity rule). Otherwise the
+# test returns None ("not tested"), never False ("not significant").
+MIN_LOANS_FOR_TEST = 30
+MIN_EXPECTED_CELL = 5
+
+
 def chi_squared_test_significant(
     subject_with: int,
     subject_total: int,
     peer_with: int,
     peer_total: int,
     alpha: float = 0.05
-) -> bool:
+):
     """
     Perform chi-squared test to determine if the difference between subject and peer is statistically significant.
     
@@ -52,10 +61,11 @@ def chi_squared_test_significant(
         alpha: Significance level (default 0.05)
         
     Returns:
-        True if difference is statistically significant, False otherwise
+        True if significant, False if tested and not significant, None if there
+        were too few loans to test (no claim is made either way)
     """
-    if subject_total == 0 or peer_total == 0:
-        return False
+    if subject_total < MIN_LOANS_FOR_TEST or peer_total == 0:
+        return None
     
     # Create 2x2 contingency table
     # Row 1: Subject (with, without)
@@ -73,23 +83,18 @@ def chi_squared_test_significant(
     # with a warning if expected frequencies are too low
     
     if not SCIPY_AVAILABLE:
-        # If scipy is not available, return False (not significant)
+        # If scipy is not available, nothing is tested
         logger.debug(f"Chi-squared test skipped: scipy not available. Would test: subject={subject_with}/{subject_total}, peer={peer_with}/{peer_total}")
-        return False
+        return None
     
     try:
         chi2, p_value, dof, expected = chi2_contingency(contingency_table)
-        
-        # Check expected frequencies
-        if np.any(expected < 5):
-            # If expected frequencies are too low, chi-squared may not be appropriate
-            # But we'll still use it with a note that results may be less reliable
-            pass
-        
-        return p_value < alpha
+        if np.any(expected < MIN_EXPECTED_CELL):
+            return None  # too few loans for a valid test: make no claim
+        return bool(p_value < alpha)
     except Exception as e:
         logger.warning(f"Error in chi-squared test: {e}")
-        return False
+        return None
 
 
 def calculate_peer_average(df: pd.DataFrame, metric_col: str, total_col: str = 'total_originations') -> float:
@@ -221,7 +226,7 @@ def create_lender_comparison_table(
             subject_total_count = 0
             peer_with_count = 0
             peer_total_count = 0
-            is_significant = False
+            is_significant = None
             
             if metric_format == 'percentage':
                 # Get raw counts for chi-squared test
@@ -271,7 +276,7 @@ def create_lender_comparison_table(
                 difference = float(subject_value) - float(peer_value)
                 if pd.isna(difference) or not isinstance(difference, (int, float)):
                     diff_str = 'N/A'
-                    is_significant = False
+                    is_significant = None
                 else:
                     diff_str = f"{difference:+.1f}pp"
                     # Add asterisk if significant and negative
@@ -304,6 +309,7 @@ def create_lender_comparison_table(
             else:
                 row[f'{year}_Diff'] = diff_str
                 row[f'{year}_Diff_Significant'] = is_significant
+                row[f'{year}_Diff_Tested'] = is_significant is not None
                 row[f'{year}_Diff_IsNegative'] = difference < 0 if isinstance(difference, (int, float)) and not pd.isna(difference) else False
                 # Debug logging
                 if diff_str == 'N/A' or diff_str == '':
@@ -521,7 +527,7 @@ def create_lender_neighborhood_demographics_comparison_table(
         subject_total_count = int(subject_year['total_originations'].sum()) if not subject_year.empty else 0
         peer_mmct_count = int(peer_year['mmct_originations'].sum()) if not peer_year.empty else 0
         peer_total_count = int(peer_year['total_originations'].sum()) if not peer_year.empty else 0
-        is_significant = False
+        is_significant = None
         if subject_total_count > 0 and peer_total_count > 0:
             is_significant = chi_squared_test_significant(
                 subject_mmct_count, subject_total_count,
@@ -536,6 +542,7 @@ def create_lender_neighborhood_demographics_comparison_table(
         mmct_row[f'{year}_Peer'] = f"{peer_pct:.1f}%"
         mmct_row[f'{year}_Diff'] = diff_str
         mmct_row[f'{year}_Diff_Significant'] = is_significant
+        mmct_row[f'{year}_Diff_Tested'] = is_significant is not None
         mmct_row[f'{year}_Diff_IsNegative'] = difference < 0
     rows.append(mmct_row)
     
@@ -577,7 +584,7 @@ def create_lender_neighborhood_demographics_comparison_table(
         difference = subject_pct - peer_pct
         
         # Chi-squared test for significance
-        is_significant = False
+        is_significant = None
         if subject_total > 0 and peer_total > 0:
             is_significant = chi_squared_test_significant(
                 subject_high, subject_total,
@@ -592,6 +599,7 @@ def create_lender_neighborhood_demographics_comparison_table(
         high_row[f'{year}_Peer'] = f"{peer_pct:.1f}%"
         high_row[f'{year}_Diff'] = diff_str
         high_row[f'{year}_Diff_Significant'] = is_significant
+        high_row[f'{year}_Diff_Tested'] = is_significant is not None
         high_row[f'{year}_Diff_IsNegative'] = difference < 0
     rows.append(high_row)
     
@@ -632,7 +640,7 @@ def create_lender_neighborhood_demographics_comparison_table(
         difference = subject_pct - peer_pct
         
         # Chi-squared test for significance
-        is_significant = False
+        is_significant = None
         if subject_total > 0 and peer_total > 0:
             is_significant = chi_squared_test_significant(
                 subject_middle, subject_total,
@@ -647,6 +655,7 @@ def create_lender_neighborhood_demographics_comparison_table(
         middle_row[f'{year}_Peer'] = f"{peer_pct:.1f}%"
         middle_row[f'{year}_Diff'] = diff_str
         middle_row[f'{year}_Diff_Significant'] = is_significant
+        middle_row[f'{year}_Diff_Tested'] = is_significant is not None
         middle_row[f'{year}_Diff_IsNegative'] = difference < 0
     rows.append(middle_row)
     
@@ -687,7 +696,7 @@ def create_lender_neighborhood_demographics_comparison_table(
         difference = subject_pct - peer_pct
         
         # Chi-squared test for significance
-        is_significant = False
+        is_significant = None
         if subject_total > 0 and peer_total > 0:
             is_significant = chi_squared_test_significant(
                 subject_moderate, subject_total,
@@ -702,6 +711,7 @@ def create_lender_neighborhood_demographics_comparison_table(
         moderate_row[f'{year}_Peer'] = f"{peer_pct:.1f}%"
         moderate_row[f'{year}_Diff'] = diff_str
         moderate_row[f'{year}_Diff_Significant'] = is_significant
+        moderate_row[f'{year}_Diff_Tested'] = is_significant is not None
         moderate_row[f'{year}_Diff_IsNegative'] = difference < 0
     rows.append(moderate_row)
     
@@ -742,7 +752,7 @@ def create_lender_neighborhood_demographics_comparison_table(
         difference = subject_pct - peer_pct
         
         # Chi-squared test for significance
-        is_significant = False
+        is_significant = None
         if subject_total > 0 and peer_total > 0:
             is_significant = chi_squared_test_significant(
                 subject_low, subject_total,
@@ -757,6 +767,7 @@ def create_lender_neighborhood_demographics_comparison_table(
         low_row[f'{year}_Peer'] = f"{peer_pct:.1f}%"
         low_row[f'{year}_Diff'] = diff_str
         low_row[f'{year}_Diff_Significant'] = is_significant
+        low_row[f'{year}_Diff_Tested'] = is_significant is not None
         low_row[f'{year}_Diff_IsNegative'] = difference < 0
     rows.append(low_row)
     
@@ -907,7 +918,8 @@ def build_lender_report(
     progress_tracker=None,
     action_taken: List[str] = None,
     all_metros_data: List[Dict[str, Any]] = None,  # Optional: All metros data for top metros table (not limited to selected geography)
-    geography_scope: str = None  # Optional: Geography scope ('custom', 'loan_cbsas', 'branch_cbsas', 'all_cbsas')
+    geography_scope: str = None,  # Optional: Geography scope ('custom', 'loan_cbsas', 'branch_cbsas', 'all_cbsas')
+    selected_counties: List[Dict[str, str]] = None  # Optional: [{'geoid5', 'name'}] for the custom county view
 ) -> Dict[str, Any]:
     """
     Build lender analysis report data structure.
@@ -1115,8 +1127,17 @@ def build_lender_report(
     # Section 1: Table 3 - Top Metros (CBSAs) by Loan Purpose
     # Skip this table if custom geography is selected (user selected specific counties, not metros)
     if geography_scope == 'custom':
-        logger.info("Skipping Section 1 Table 3 (Top Metros) - custom geography selected")
+        # Single-metro report: break the selected area down by county instead.
         report_data['top_metros'] = []
+        try:
+            from justdata.apps.dataexplorer.top_metros import build_county_view
+            national_total = None
+            if all_metros_data:
+                national_total = float(pd.DataFrame(all_metros_data)['total_originations'].astype(float).sum())
+            report_data['top_counties'] = build_county_view(subject_df, selected_counties or [], national_total)
+        except Exception as e:
+            logger.error(f"Error building county view: {e}", exc_info=True)
+            report_data['top_counties'] = None
     else:
         # Aggregate loans by CBSA and loan purpose
         if progress_tracker:

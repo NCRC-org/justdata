@@ -127,19 +127,41 @@
 
   // Metros at 1% or more of the lender's loans (up to 10), then grouped rows.
   // The rule lives on the server (top_metros.py); grouped rows stay at the bottom.
+  // Single-metro ("custom") reports: the selected area by county, every selected county listed.
+  function counties() {
+    var v = rd.top_counties;
+    if (!v || !v.rows || !v.rows.length) { $('deMetrosBlock').hidden = true; return; }
+    var n = function (x) { return (x === null || x === undefined) ? DASH : Number(x).toLocaleString('en-US'); };
+    var p = function (x) { return (x === null || x === undefined) ? DASH : Number(x).toFixed(1) + '%'; };
+    var area = (md.markets_analyzed || []).map(function (m) { return m.name; }).join('; ');
+    $('deMetrosHeading').textContent = 'Where the lender lends' + (area ? ' in ' + area : ', by county');
+    var t = $('deMetrosTable');
+    t.tHead.innerHTML = '<tr><th scope="col">County</th><th scope="col" class="num">Share of loans in this area</th><th scope="col" class="num">All loans</th>' +
+      '<th scope="col" class="num de-purpose">Home purchase</th><th scope="col" class="num de-purpose">Refinance</th><th scope="col" class="num de-purpose">Home equity</th></tr>';
+    t.tBodies[0].innerHTML = v.rows.map(function (r) {
+      return '<tr><th scope="row">' + esc(r.name) + '</th><td class="num">' + p(r.share_pct) + '</td><td class="num">' + n(r.all_loans) +
+        '</td><td class="num de-purpose">' + n(r.home_purchase) + '</td><td class="num de-purpose">' + n(r.refinance) + '</td><td class="num de-purpose">' + n(r.home_equity) + '</td></tr>';
+    }).join('');
+    var context = v.area_share_of_national_pct !== null && v.area_share_of_national_pct !== undefined
+      ? ' This area holds ' + p(v.area_share_of_national_pct) + ' of the lender’s loans nationwide (' + n(v.area_loans) + ' of ' + n(v.national_loans) + ').' : '';
+    $('deMetrosCaption').innerHTML = '<strong>Source:</strong> HMDA, ' + esc(yearsLabel(rd.years)) + ', with the filters listed above. Every county selected for this report is listed, ' +
+      'including counties where the lender made no loans.' + esc(context);
+  }
+
   function metros() {
+    if (md.geography_scope === 'custom') { counties(); return; }
     var rows = rd.top_metros || [];
-    if (md.geography_scope === 'custom' || !rows.length) { $('deMetrosBlock').hidden = true; return; }
+    if (!rows.length) { $('deMetrosBlock').hidden = true; return; }
     var n = function (v) { return (v === null || v === undefined) ? DASH : Number(v).toLocaleString('en-US'); };
     var p = function (v) { return (v === null || v === undefined) ? DASH : Number(v).toFixed(1) + '%'; };
     var t = $('deMetrosTable');
     t.tHead.innerHTML = '<tr><th scope="col">Metro</th><th scope="col" class="num">Share of loans</th><th scope="col" class="num">All loans</th>' +
-      '<th scope="col" class="num">Home purchase</th><th scope="col" class="num">Refinance</th><th scope="col" class="num">Home equity</th></tr>';
+      '<th scope="col" class="num de-purpose">Home purchase</th><th scope="col" class="num de-purpose">Refinance</th><th scope="col" class="num de-purpose">Home equity</th></tr>';
     t.tBodies[0].innerHTML = rows.map(function (r) {
       var grouped = r.row_type === 'other' || r.row_type === 'nonmetro';
       return '<tr' + (grouped ? ' class="de-grouped"' : '') + '><th scope="row">' + esc(r.cbsa_name) + '</th><td class="num">' + p(r.share_pct) +
-        '</td><td class="num">' + n(r.all_loans) + '</td><td class="num">' + n(r.home_purchase) + '</td><td class="num">' + n(r.refinance) +
-        '</td><td class="num">' + n(r.home_equity) + '</td></tr>';
+        '</td><td class="num">' + n(r.all_loans) + '</td><td class="num de-purpose">' + n(r.home_purchase) + '</td><td class="num de-purpose">' + n(r.refinance) +
+        '</td><td class="num de-purpose">' + n(r.home_equity) + '</td></tr>';
     }).join('');
     var hasOther = rows.some(function (r) { return r.row_type === 'other'; });
     var hasRural = rows.some(function (r) { return r.row_type === 'nonmetro'; });
