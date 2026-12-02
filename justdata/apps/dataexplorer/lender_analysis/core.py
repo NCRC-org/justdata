@@ -37,6 +37,17 @@ from justdata.apps.dataexplorer.lender_analysis.formatters import (
 logger = logging.getLogger(__name__)
 
 
+def _market_key(alias):
+    """SQL for a geography market key. Metro counties use their CBSA code.
+    Non-metro counties all share CBSA code 99999, so they are keyed by state
+    ('99999-55' is non-metro Wisconsin). Without this, >1% of a lender's loans
+    in rural Wisconsin pulled every non-metro county in the country into the
+    Loan CBSAs and Branch CBSAs geographies."""
+    p = f'{alias}.' if alias else ''
+    return (f"IF(CAST({p}cbsa_code AS STRING) = '99999', "
+            f"CONCAT('99999-', CAST({p}state_code AS STRING)), CAST({p}cbsa_code AS STRING))")
+
+
 def run_lender_analysis(
     wizard_data: Dict[str, Any],
     job_id: str = None,
@@ -427,7 +438,7 @@ def run_lender_analysis(
             # Step 2: Get branches by CBSA
             branches_by_cbsa_query = f"""
             SELECT 
-                CAST(c.cbsa_code AS STRING) as cbsa_code,
+                {_market_key('c')} as cbsa_code,
                 COUNT(*) as branch_count
             FROM `{PROJECT_ID}.branchsight.sod` b
             LEFT JOIN `{PROJECT_ID}.shared.cbsa_to_county` c
@@ -435,7 +446,7 @@ def run_lender_analysis(
             WHERE (b.rssd = '{escaped_rssd_unpadded}' OR b.rssd = '{escaped_rssd_padded}' OR b.rssd = '{escape_sql_string(rssd_original)}')
               AND CAST(b.year AS STRING) = '{branch_year}'
               AND c.cbsa_code IS NOT NULL
-            GROUP BY cbsa_code
+            GROUP BY 1
             HAVING (COUNT(*) / {total_branches}) > 0.01
             """
             branches_by_cbsa_result = execute_query(client, branches_by_cbsa_query)
@@ -455,7 +466,7 @@ def run_lender_analysis(
             SELECT DISTINCT
                 CAST(geoid5 AS STRING) as geoid5
             FROM `{PROJECT_ID}.shared.cbsa_to_county`
-            WHERE CAST(cbsa_code AS STRING) IN ('{cbsa_codes_str}')
+            WHERE {_market_key(None)} IN ('{cbsa_codes_str}')
               AND geoid5 IS NOT NULL
             """
             counties_result = execute_query(client, counties_in_cbsas_query)
@@ -537,7 +548,7 @@ def run_lender_analysis(
             years_int_str = ", ".join(map(str, validated_years))
             lender_loans_query = f"""
             SELECT
-                CAST(c.cbsa_code AS STRING) as cbsa_code,
+                {_market_key('c')} as cbsa_code,
                 COUNT(*) as lender_loans
             FROM `{PROJECT_ID}.shared.de_hmda` h
             LEFT JOIN `{PROJECT_ID}.shared.census` ct_tract
@@ -568,7 +579,7 @@ def run_lender_analysis(
               AND {loan_purpose_clause}
               AND {reverse_clause}
               AND c.cbsa_code IS NOT NULL
-            GROUP BY cbsa_code
+            GROUP BY 1
             """
             lender_loans_result = execute_query(client, lender_loans_query)
             logger.info(f"[loan_cbsas] Found {len(lender_loans_result)} CBSAs with lender loans")
@@ -661,7 +672,7 @@ def run_lender_analysis(
             counties_in_cbsas_query = f"""
             SELECT DISTINCT CAST(geoid5 AS STRING) as geoid5
             FROM `{PROJECT_ID}.shared.cbsa_to_county`
-            WHERE CAST(cbsa_code AS STRING) IN ('{cbsa_codes_str}')
+            WHERE {_market_key(None)} IN ('{cbsa_codes_str}')
               AND geoid5 IS NOT NULL
             """
             counties_result = execute_query(client, counties_in_cbsas_query)
@@ -1415,6 +1426,26 @@ def run_lender_analysis(
             logger.warning(f"Lender background unavailable: {e}", exc_info=True)
             report_data['lender_background'] = {'error': 'Lender background could not be retrieved.'}
 
+        # Metro areas (and non-metro counties by state) that make up the analysis
+        # geography, so the report can list them. LendingPatterns-style reports
+        # always state the geography; the old report only gave a county count.
+        markets_analyzed = []
+        try:
+            from google.cloud import bigquery as _bq
+            markets_sql = f"""
+                SELECT IF(cbsa_code = '99999' OR cbsa_code IS NULL, CONCAT(state, ' non-metro'), cbsa) AS market,
+                       COUNT(DISTINCT county_state) AS counties
+                FROM `{PROJECT_ID}.shared.cbsa_to_county`
+                WHERE county_state IN UNNEST(@counties)
+                GROUP BY market
+                ORDER BY market
+            """
+            job = client.query(markets_sql, job_config=_bq.QueryJobConfig(query_parameters=[
+                _bq.ArrayQueryParameter('counties', 'STRING', list(target_counties))]))
+            markets_analyzed = [{'name': r['market'], 'counties': int(r['counties'])} for r in job.result()]
+        except Exception as e:
+            logger.warning(f"Could not list markets analyzed: {e}")
+
         # Store metadata
         original_filters = wizard_data.get('filters', {})
         
@@ -1439,6 +1470,7 @@ def run_lender_analysis(
             'peer_min_percent': peer_min_percent,
             'peer_max_percent': peer_max_percent,
             'geography': f"{len(target_counties)} counties",  # Don't list all counties
+            'markets_analyzed': markets_analyzed,
             # Format geographic selection method: replace underscores, title case, then fix CBSAs capitalization
             'geographic_selection_method': geography_scope.replace('_', ' ').title().replace('Cbsas', 'CBSAs').replace('Cbsa', 'CBSA'),  # e.g., "All CBSAs", "Branch CBSAs", "Loan CBSAs"
             'geography_scope': geography_scope,

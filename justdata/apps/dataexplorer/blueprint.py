@@ -699,16 +699,21 @@ def show_report(job_id):
         report_data = result.get('report_data', {})
 
         if metadata.get('lender'):
-            breadcrumb_items = [
-                {'name': 'DataExplorer', 'url': '/dataexplorer'},
-                {'name': 'Lender Analysis', 'url': f'/dataexplorer/report/{job_id}'}
-            ]
-            return render_template('lender_report_template.html',
+            # Lender Report on the shared JustData framework (lender_report.html).
+            from justdata.shared.web.app_page import find_app
+            group_label, app_entry = find_app('dataexplorer')
+            years = report_data.get('years') or metadata.get('years') or []
+            vintage = f"HMDA {min(years)} to {max(years)}" if years else None
+            return render_template('lender_report.html',
                                  report_data=report_data,
                                  metadata=metadata,
+                                 job_id=job_id,
+                                 app=app_entry,
+                                 group_label=group_label,
+                                 data_vintage=vintage,
+                                 help_url=None,
                                  version=__version__,
-                                 app_name='DataExplorer',
-                                 breadcrumb_items=breadcrumb_items)
+                                 app_name='DataExplorer')
         else:
             breadcrumb_items = [
                 {'name': 'DataExplorer', 'url': '/dataexplorer'},

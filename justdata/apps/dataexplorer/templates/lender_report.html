@@ -1,0 +1,101 @@
+{#
+  DataExplorer Lender Report on the shared JustData framework (base_app.html,
+  tokens.css, app.css, AppReport). Same report data as the former
+  lender_report_template.html; the page is drawn by static/js/de_lender_*.js.
+  Context from blueprint.show_report: report_data, metadata, job_id, app,
+  group_label, data_vintage.
+#}
+{% extends "base_app.html" %}
+
+{% block title %}Lender Report: {{ (metadata.lender or {}).name or 'Lender' }} - DataExplorer{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('dataexplorer.static', filename='css/de_report.css') }}">
+{% endblock %}
+
+{% block main_class %} app-main{% endblock %}
+
+{% block content %}
+{% include "partials/app_header.html" %}
+<div class="app-container de-report" id="deReport">
+  <div class="app-results-toolbar de-toolbar">
+    <h2 class="app-results-title" id="deTitle">Lender Report</h2>
+    <div class="app-results-actions">
+      <a class="btn btn-ghost btn-sm" href="#deMethods">Methods</a>
+      <a class="btn btn-ghost btn-sm" href="{{ url_for('dataexplorer.index') }}">New analysis</a>
+      <button type="button" class="btn btn-secondary btn-sm" id="deExportXlsx">Download Excel</button>
+    </div>
+  </div>
+  <p class="de-status" id="deStatus" role="status" hidden></p>
+
+  <div class="app-summary" id="deSummary" aria-label="Summary for the most recent year"></div>
+
+  <section class="app-result-section" id="deInfo">
+    <h3>Lender information</h3>
+    <dl class="de-facts" id="deFacts"></dl>
+    <details class="app-details de-markets" id="deMarketsDetails" hidden>
+      <summary id="deMarketsSummary">Markets analyzed</summary>
+      <ul class="de-market-list" id="deMarketsList"></ul>
+    </details>
+  </section>
+
+  {% include "partials/_de_lender_background.html" %}
+
+  <section class="app-result-section" id="deSection1">
+    <h3>Section 1: Lending over time</h3>
+    <div class="de-chart-pair">
+      <figure class="app-figure">
+        <figcaption class="app-figure-title">Originations by loan purpose</figcaption>
+        <div class="app-chart de-chart"><canvas id="dePurposeChart" role="img" aria-label="Originations by loan purpose and year"></canvas></div>
+      </figure>
+      <figure class="app-figure">
+        <figcaption class="app-figure-title">Dollar volume by loan purpose</figcaption>
+        <div class="app-chart de-chart"><canvas id="deAmountChart" role="img" aria-label="Loan dollar volume by loan purpose and year"></canvas></div>
+      </figure>
+    </div>
+    <p class="app-caption"><strong>Source:</strong> HMDA, compiled and maintained in NCRC's curated databases. All of the lender's lending in the analysis geography, with the filters listed above.</p>
+
+    <div id="deMetrosBlock">
+      <h4 class="app-table-title">Where the lender lends</h4>
+      <div class="app-table-wrap"><table class="app-table" id="deMetrosTable"><thead></thead><tbody></tbody></table></div>
+      <p class="app-caption" id="deMetrosCaption"></p>
+    </div>
+  </section>
+
+  <section class="app-result-section" id="deSection2">
+    <h3>Section 2: Lender compared with peers</h3>
+    <p class="app-table-intro" id="deSection2Intro"></p>
+    <div class="de-tabs" role="tablist" aria-label="Loan purpose">
+      <button type="button" role="tab" class="de-tab" data-purpose="all" aria-selected="true">All loans</button>
+      <button type="button" role="tab" class="de-tab" data-purpose="purchase" aria-selected="false">Home purchase</button>
+      <button type="button" role="tab" class="de-tab" data-purpose="refinance" aria-selected="false">Refinance</button>
+      <button type="button" role="tab" class="de-tab" data-purpose="equity" aria-selected="false">Home equity</button>
+    </div>
+    <div id="deSection2Tables" role="tabpanel"></div>
+    <p class="de-legend"><span class="de-change is-up">&#9650; higher than peers</span> <span class="de-change is-down">&#9660; lower than peers</span> <span>* lower than peers and statistically significant (chi-squared, p &lt; 0.05)</span></p>
+  </section>
+
+  <section class="app-result-section de-methods" id="deMethods">
+    <h3>Methods and definitions</h3>
+    <div class="app-methods-body">
+      {% include "partials/_lender_report_methodology.html" %}
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="{{ url_for('static', filename='js/app_report.js') }}"></script>
+<script>
+  window.DE_LENDER = {
+    reportData: {{ report_data | tojson }},
+    metadata: {{ metadata | tojson }},
+    jobId: {{ job_id | tojson }}
+  };
+</script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_lender_background.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_lender_tables.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_lender_export.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_lender_report.js') }}"></script>
+{% endblock %}
