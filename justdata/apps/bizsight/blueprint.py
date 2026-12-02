@@ -269,8 +269,7 @@ def analyze():
                 print(f"[DEBUG] Progress marked complete for job_id: {job_id}")
 
                 record_completion('bizsight', cache_params, caller, job_id,
-                                  start_time, request_id,
-                                  costs={'bigquery': 2.0, 'ai': 0.3, 'total': 2.3})
+                                  start_time, request_id)
 
             except Exception as e:
                 error_msg, _ref = user_error(GENERIC_ERROR, exc=e, context=f'bizsight job={job_id}')

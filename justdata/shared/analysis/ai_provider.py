@@ -165,6 +165,13 @@ def log_ai_usage(
         'report_type': report_type or 'unknown'
     }
     
+    # Credit the run this call belongs to (a no-op outside an analysis).
+    try:
+        from justdata.shared.utils.query_context import add_ai_cost
+        add_ai_cost(total_cost)
+    except Exception:
+        pass
+
     # Add to buffer
     _ai_usage_buffer.append(usage_record)
     

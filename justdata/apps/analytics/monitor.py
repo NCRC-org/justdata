@@ -35,8 +35,25 @@ ROLE_GROUPS = {
 DEFAULT_GROUPS = ("testers", "staff")
 GROUP_LABELS = {"testers": "Tester", "staff": "Staff", "admins": "Admin"}
 
-# BranchSight does not record BigQuery or AI cost per request yet.
-COST_NOT_RECORDED = {"branchsight"}
+# Each report run now logs what it measurably cost: BigQuery bytes billed at the
+# on-demand price, plus AI tokens (shared/utils/query_context.py). Before that,
+# the apps logged flat guesses ($2.00 BigQuery and $0.30 AI per build, $3.00 and
+# $0.50 for MergerMeter), and BranchSight logged nothing. Those rows are not
+# costs, so they are left out of the cost table and counted as estimates.
+MEASURED_COSTS_FROM = datetime(2026, 12, 2, 6, 0, tzinfo=timezone.utc)
+_PLACEHOLDER_COSTS = {(2.0, 0.3), (3.0, 0.5)}
+
+
+def is_estimate(row: dict) -> bool:
+    """True for a request logged before costs were measured."""
+    ts = row.get("timestamp")
+    if isinstance(ts, datetime):
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        if ts < MEASURED_COSTS_FROM:
+            return True
+    pair = (round(row.get("bigquery_cost_usd") or 0.0, 6), round(row.get("ai_cost_usd") or 0.0, 6))
+    return pair in _PLACEHOLDER_COSTS
 
 _STATES = {
     "01": ("AL", "Alabama"), "02": ("AK", "Alaska"), "04": ("AZ", "Arizona"), "05": ("AR", "Arkansas"),
@@ -227,7 +244,8 @@ def summarize(usage: List[dict], cache: List[dict], refusals: int, built_by: Dic
     only the newest few rows. Without it the counts come from `cache` itself.
     """
     feed, people, counties = [], {}, {}
-    by_app = {a: {"built": 0, "cached": 0, "failed": 0, "bq": 0.0, "ai": 0.0, "ms": []} for a in SIGHT_APPS}
+    by_app = {a: {"built": 0, "cached": 0, "failed": 0, "bq": 0.0, "ai": 0.0, "ms": [],
+                  "measured_built": 0, "estimated": 0} for a in SIGHT_APPS}
     failures = []
     for row in usage:
         app = row.get("app_name")
@@ -248,8 +266,14 @@ def summarize(usage: List[dict], cache: List[dict], refusals: int, built_by: Dic
             stats["cached"] += 1
         else:
             stats["built"] += 1
-        stats["bq"] += row.get("bigquery_cost_usd") or 0.0
-        stats["ai"] += row.get("ai_cost_usd") or 0.0
+        if is_estimate(row):
+            if not hit and not failed:
+                stats["estimated"] += 1
+        else:
+            stats["bq"] += row.get("bigquery_cost_usd") or 0.0
+            stats["ai"] += row.get("ai_cost_usd") or 0.0
+            if not hit and not failed:
+                stats["measured_built"] += 1
         if row.get("response_time_ms") is not None and not failed:
             stats["ms"].append(row["response_time_ms"])
         feed.append({
@@ -295,24 +319,22 @@ def summarize(usage: List[dict], cache: List[dict], refusals: int, built_by: Dic
     stale = sum(r["stale"] for r in cache_rows)
 
     costs = []
-    totals = {"built": 0, "cached": 0, "bq": 0.0, "ai": 0.0}
+    totals = {"built": 0, "cached": 0, "bq": 0.0, "ai": 0.0, "measured_built": 0, "estimated": 0}
     for app in SIGHT_APPS:
         s = by_app[app]
-        recorded = app not in COST_NOT_RECORDED
         total = s["bq"] + s["ai"]
         costs.append({"app": APP_LABELS[app], "built": s["built"], "cached": s["cached"],
-                      "bq": _money(s["bq"]) if recorded else "not recorded",
-                      "ai": _money(s["ai"]) if recorded else "not recorded",
-                      "total": _money(total) if recorded else "not recorded",
-                      "per": _money(total / s["built"]) if recorded and s["built"] else "—"})
-        totals["built"] += s["built"]
-        totals["cached"] += s["cached"]
-        totals["bq"] += s["bq"]
-        totals["ai"] += s["ai"]
+                      "estimated": s["estimated"],
+                      "bq": _money(s["bq"]), "ai": _money(s["ai"]), "total": _money(total),
+                      "per": _money(total / s["measured_built"]) if s["measured_built"] else "—"})
+        for k in ("built", "cached", "bq", "ai", "measured_built", "estimated"):
+            totals[k] += s[k]
     t = totals["bq"] + totals["ai"]
     costs.append({"app": "All three", "built": totals["built"], "cached": totals["cached"],
+                  "estimated": totals["estimated"],
                   "bq": _money(totals["bq"]), "ai": _money(totals["ai"]), "total": _money(t),
-                  "per": _money(t / totals["built"]) if totals["built"] else "—", "is_total": True})
+                  "per": _money(t / totals["measured_built"]) if totals["measured_built"] else "—",
+                  "is_total": True})
 
     testers = {p["email"] for p in people_rows if p["role"] == "Tester"}
     medians = [f"{APP_LABELS[a]} {_seconds(median(by_app[a]['ms']))}" for a in SIGHT_APPS if by_app[a]["ms"]]

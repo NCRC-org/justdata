@@ -406,8 +406,7 @@ def analyze():
                     progress_tracker.complete(success=True)
                 
                 record_completion('lendsight', cache_params, caller, job_id,
-                                  start_time, request_id,
-                                  costs={'bigquery': 2.0, 'ai': 0.3, 'total': 2.3})
+                                  start_time, request_id)
 
             except Exception as e:
                 shown, _ref = user_error(GENERIC_ERROR, exc=e, context=f'lendsight job={job_id}')

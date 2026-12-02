@@ -12,6 +12,7 @@ from justdata.apps.analytics import monitor
 from justdata.apps.analytics.monitor import counties_of, summarize, user_types_for, years_of
 
 T = datetime(2026, 12, 1, 20, 12, tzinfo=timezone.utc)   # 3:12 pm ET
+T_MEASURED = datetime(2026, 12, 3, 15, 0, tzinfo=timezone.utc)   # after costs were measured
 
 LS = {"counties": "Richmond city, Virginia", "loan_purpose": ["purchase"], "selection_type": "county",
       "state_code": "51", "years": "2021,2022,2023,2024,2025"}
@@ -56,8 +57,8 @@ def _row(app, params, email="a@example.org", user_type="tester", hit=False, err=
 def test_summary_counts_people_counties_cache_and_costs():
     usage = [
         _row("lendsight", LS, hit=True, ms=1200, bq=0, ai=0),
-        _row("bizsight", BZ, email="b@example.org"),
-        _row("branchsight", BR, email="s@ncrc.org", user_type="staff", bq=0, ai=0),
+        _row("bizsight", BZ, email="b@example.org", ts=T_MEASURED),
+        _row("branchsight", BR, email="s@ncrc.org", user_type="staff", bq=0.04, ai=0.09, ts=T_MEASURED),
         _row("bizsight", BZ, err="Reference a3f9c2e1", ms=None),
         _row("mergermeter", {}, user_type="admin"),   # not a Sight app: ignored
     ]
@@ -92,9 +93,10 @@ def test_summary_counts_people_counties_cache_and_costs():
     assert s["cache_stale"] == 1
 
     costs = {c["app"]: c for c in s["costs"]}
-    assert costs["BizSight"]["built"] == 1 and costs["BizSight"]["total"] == "$0.60"
+    assert costs["BizSight"]["built"] == 1 and costs["BizSight"]["total"] == "$0.30"
     assert costs["LendSight"]["cached"] == 1
-    assert costs["BranchSight"]["bq"] == "not recorded"
+    assert costs["BranchSight"]["total"] == "$0.13" and costs["BranchSight"]["per"] == "$0.13"
+    assert costs["All three"]["estimated"] == 0
 
     health = {h["label"]: h for h in s["health"]}
     assert health["Refused sign-ins"]["value"] == "2" and health["Refused sign-ins"]["alert"]
@@ -277,3 +279,27 @@ def test_monitor_shows_the_stored_summary_collapsed_at_the_bottom(platform_app):
     assert '<details class="tm-details">' in body and "<details class=\"tm-details\" open" not in body
     assert body.index("What it costs") < body.index("Stored reports (the cache)")
     assert "search all" in body
+
+
+def test_requests_logged_before_costs_were_measured_are_not_summed():
+    usage = [
+        # The flat guesses the apps used to log, on a day before measurement.
+        _row("lendsight", LS, bq=2.0, ai=0.3, ts=T),
+        _row("lendsight", LS, bq=2.0, ai=0.3, ts=T, hit=True),
+        # The same placeholder pair is recognised even after the cutoff.
+        _row("bizsight", BZ, bq=2.0, ai=0.3, ts=T_MEASURED),
+        # A measured build.
+        _row("lendsight", LS, bq=0.011, ai=0.054, ts=T_MEASURED),
+    ]
+    s = summarize(usage, [], refusals=0, built_by={})
+    costs = {c["app"]: c for c in s["costs"]}
+    assert costs["LendSight"]["built"] == 2 and costs["LendSight"]["estimated"] == 1
+    assert costs["LendSight"]["bq"] == "$0.01" and costs["LendSight"]["per"] == "$0.07"
+    assert costs["BizSight"]["total"] == "$0.00" and costs["BizSight"]["estimated"] == 1
+    assert costs["All three"]["estimated"] == 2
+
+
+def test_is_estimate():
+    assert monitor.is_estimate(_row("lendsight", LS, bq=0.5, ai=0.1, ts=T))
+    assert monitor.is_estimate(_row("mergermeter", {}, bq=3.0, ai=0.5, ts=T_MEASURED))
+    assert not monitor.is_estimate(_row("lendsight", LS, bq=0.0, ai=0.0, ts=T_MEASURED))
