@@ -855,8 +855,217 @@
         }
         
         // Initialize report
+        // ------------------------------------------------------------------
+        // Lender Background (Tier 1): federal records only, no narrative.
+        // ------------------------------------------------------------------
+        function bgEsc(v) {
+            return String(v === null || v === undefined ? '' : v)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+        function bgNum(v) { return (v === null || v === undefined) ? '—' : Number(v).toLocaleString('en-US'); }
+        function bgPct(v) { return (v === null || v === undefined) ? '—' : `${Number(v).toFixed(1)}%`; }
+        function bgMillions(thousands) {
+            if (thousands === null || thousands === undefined) return '—';
+            return '$' + Math.round(Number(thousands) / 1000).toLocaleString('en-US');
+        }
+        function bgDate(iso) {
+            if (!iso) return '—';
+            const [y, m, d] = String(iso).split('-').map(Number);
+            if (!y || !m || !d) return bgEsc(iso);
+            const months = ['Jan.', 'Feb.', 'March', 'April', 'May', 'June', 'July', 'Aug.', 'Sept.', 'Oct.', 'Nov.', 'Dec.'];
+            return `${months[m - 1]} ${d}, ${y}`;
+        }
+        function bgOrdinal(n) {
+            if (n === null || n === undefined) return '—';
+            const s = ['th', 'st', 'nd', 'rd'], v = n % 100;
+            return n + (s[(v - 20) % 10] || s[v] || s[0]);
+        }
+        // Small numbers: below the threshold the server sends no percentage, so show "x of n".
+        function bgShareOf(count, total, pct) {
+            if (pct === null || pct === undefined) return `${bgNum(count)} of ${bgNum(total)}`;
+            return `${bgNum(count)} (${bgPct(pct)})`;
+        }
+        function bgEmpty(tbodyOrEl, cols, text) {
+            const html = `<tr><td colspan="${cols}" class="bg-empty">${bgEsc(text)}</td></tr>`;
+            if (tbodyOrEl.tagName === 'TBODY') tbodyOrEl.innerHTML = html; else tbodyOrEl.innerHTML = `<p class="bg-empty">${bgEsc(text)}</p>`;
+        }
+
+        function populateLenderBackground() {
+            const bg = reportData && reportData.lender_background;
+            if (!bg) return; // reports built before this section existed
+            document.getElementById('lenderBackgroundSection').style.display = 'block';
+            const lender = metadata.lender || {};
+            const notices = [];
+
+            if (bg.error) {
+                notices.push(`<div class="bg-notice bg-muted">${bgEsc(bg.error)}</div>`);
+            }
+            if (bg.not_fdic_insured) {
+                notices.push(`<div class="bg-notice bg-muted">This lender does not appear in FDIC institution records, which cover insured banks and savings institutions. Tables A through F apply only to FDIC-insured institutions. Mortgage companies and credit unions show HMDA loan features only.</div>`);
+            }
+            const acq = bg.acquisitions_in_window || [];
+            if (acq.length) {
+                const items = acq.map(e => `${bgDate(e.date)}: ${bgEsc(e.event.replace(/^Merger: |^FDIC-assisted merger: /, ''))}${e.other_institution ? ' (' + bgEsc(e.other_institution) + ')' : ''}`).join('; ');
+                notices.push(`<div class="bg-notice"><strong>Footprint change during the years analyzed (${bgEsc(bg.years_label)}).</strong> FDIC records show ${acq.length === 1 ? 'this event' : 'these events'}: ${items}. Lending before and after ${acq.length === 1 ? 'that date' : 'those dates'} may cover different branch networks and markets, so year-to-year changes in this report can reflect the combination.</div>`);
+            }
+            (bg.notes || []).forEach(n => notices.push(`<div class="bg-notice bg-muted">${bgEsc(n)}</div>`));
+            document.getElementById('bgNotices').innerHTML = notices.join('');
+
+            // Table A: Institution Profile
+            const inst = bg.institution;
+            const profileBody = document.querySelector('#bgProfileTable tbody');
+            if (inst) {
+                const rows = [
+                    ['FDIC legal name', inst.name],
+                    ['Headquarters', [inst.city, inst.state].filter(Boolean).join(', ')],
+                    ['Established', bgDate(inst.established)],
+                    ['FDIC insured since', bgDate(inst.insured_since)],
+                    ['Charter', inst.bank_class_label],
+                    ['Primary federal regulator', inst.regulator_label],
+                    ['Holding company', inst.holding_company || 'None reported'],
+                    ['Total assets', inst.total_assets_000s ? bgMillions(inst.total_assets_000s) + ' million' : '—'],
+                    ['Total deposits', inst.total_deposits_000s ? bgMillions(inst.total_deposits_000s) + ' million' : '—'],
+                    ['Domestic offices', bgNum(inst.domestic_offices)],
+                    ['FDIC certificate', inst.cert],
+                    ['RSSD ID', inst.rssd],
+                    ['Status', inst.active ? 'Active' : 'Inactive'],
+                ];
+                profileBody.innerHTML = rows.map(([k, v]) =>
+                    `<tr><td class="bg-label">${bgEsc(k)}</td><td style="text-align:left;">${String(v).startsWith('$') || k === 'Established' || k === 'FDIC insured since' ? v : bgEsc(v)}</td></tr>`).join('');
+                document.getElementById('bgProfileAsOf').textContent = inst.as_of ? `Financial figures as of ${bgDate(inst.as_of).replace(/<[^>]+>/g, '')}.` : '';
+            } else {
+                bgEmpty(profileBody, 2, lender.rssd ? 'No FDIC institution record was found for this lender\'s RSSD ID.' : 'No RSSD ID is on file for this lender, so FDIC records could not be matched.');
+            }
+
+            // Table B: Corporate History
+            const historyBody = document.querySelector('#bgHistoryTable tbody');
+            const history = bg.history || [];
+            if (history.length) {
+                historyBody.innerHTML = history.map(e => {
+                    const detail = e.other_institution
+                        ? `${bgEsc(e.other_institution)}${e.other_cert ? ' (FDIC cert ' + bgEsc(e.other_cert) + ')' : ''}`
+                        : bgEsc(e.detail || '');
+                    return `<tr><td style="text-align:left; white-space:nowrap;">${bgDate(e.date)}</td><td style="text-align:left;">${bgEsc(e.event)}</td><td style="text-align:left;">${detail}</td></tr>`;
+                }).join('');
+            } else {
+                bgEmpty(historyBody, 3, 'No FDIC structural history is available for this lender.');
+            }
+
+            // Table C: Financial Condition (metrics as rows, report dates as columns)
+            const fin = bg.financials || [];
+            const finTable = document.getElementById('bgFinancialsTable');
+            if (fin.length) {
+                const otherW = (66 / fin.length).toFixed(2);
+                finTable.querySelectorAll('colgroup').forEach(c => c.remove());
+                finTable.insertAdjacentHTML('afterbegin', '<colgroup><col style="width:34%">' + fin.map(() => `<col style="width:${otherW}%">`).join('') + '</colgroup>');
+                finTable.querySelector('thead').innerHTML = '<tr><th>Measure</th>' +
+                    fin.map(f => `<th class="bg-num">${bgDate(f.report_date)}</th>`).join('') + '</tr>';
+                const metrics = [
+                    ['Total assets ($M)', f => bgMillions(f.total_assets_000s)],
+                    ['Total deposits ($M)', f => bgMillions(f.total_deposits_000s)],
+                    ['Gross loans ($M)', f => bgMillions(f.gross_loans_000s)],
+                    ['Loans to deposits', f => bgPct(f.loans_to_deposits_pct)],
+                    ['1-4 family residential share of loans', f => bgPct(f.residential_share_of_loans_pct)],
+                    ['Commercial real estate to capital', f => bgPct(f.cre_to_capital_pct)],
+                ];
+                finTable.querySelector('tbody').innerHTML = metrics.map(([label, fn]) =>
+                    `<tr><td style="text-align:left;">${label}</td>${fin.map(f => `<td class="bg-num">${fn(f)}</td>`).join('')}</tr>`).join('');
+            } else {
+                bgEmpty(finTable.querySelector('tbody'), 2, 'No FDIC Call Report data is available for this lender.');
+            }
+
+            // Table D: Branch Network
+            const branchBody = document.querySelector('#bgBranchesTable tbody');
+            const branches = bg.branches || [];
+            if (branches.length) {
+                branchBody.innerHTML = branches.map(b =>
+                    `<tr><td style="text-align:left;">${bgEsc(b.year)}</td><td class="bg-num">${bgNum(b.branches)}</td><td class="bg-num">${bgMillions(b.deposits_000s)}</td>` +
+                    `<td class="bg-num">${bgShareOf(b.lmi_tract_branches, b.branches, b.lmi_tract_pct)}</td><td class="bg-num">${bgShareOf(b.minority_tract_branches, b.branches, b.minority_tract_pct)}</td></tr>`).join('');
+            } else {
+                bgEmpty(branchBody, 5, 'No branches are reported for this lender in the FDIC Summary of Deposits.');
+            }
+
+            // Table E: Deposits and Lending by Market
+            const markets = bg.markets;
+            const marketBody = document.querySelector('#bgMarketsTable tbody');
+            if (markets && markets.rows && markets.rows.length) {
+                marketBody.innerHTML = markets.rows.map(m =>
+                    `<tr><td style="text-align:left;">${bgEsc(m.market)}</td><td class="bg-num">${bgNum(m.branches)}</td><td class="bg-num">${bgPct(m.deposit_share_pct)}</td>` +
+                    `<td class="bg-num">${bgNum(m.originations)}</td><td class="bg-num">${bgPct(m.origination_share_pct)}</td></tr>`).join('');
+                document.getElementById('bgMarketsCaption').innerHTML =
+                    `<strong>Source:</strong> FDIC Summary of Deposits (${bgEsc(markets.sod_year)}) and HMDA (${bgEsc(markets.hmda_year)}). ` +
+                    `Up to 15 markets with the most deposits. Shares are of the bank's total deposits and of all its HMDA originations nationwide (every loan purpose, no other filters). ` +
+                    `Non-metro counties are grouped by state. This table is not limited to the geography selected for this report.` +
+                    (markets.rows.every(m => m.origination_share_pct === null || m.origination_share_pct === undefined) ? ` Origination shares are not shown because the bank made fewer than 30 HMDA originations that year.` : '');
+            } else {
+                bgEmpty(marketBody, 5, 'Market-level deposit and lending data is not available for this lender.');
+            }
+
+            // Table F: CRA Exam Ratings
+            const craBody = document.querySelector('#bgCraTable tbody');
+            const cra = bg.cra_ratings || [];
+            if (cra.length) {
+                craBody.innerHTML = cra.map(r => {
+                    const link = r.pdf_url && /^https:\/\//.test(r.pdf_url)
+                        ? `<a href="${bgEsc(r.pdf_url)}" target="_blank" rel="noopener">Open PDF</a>` : '—';
+                    return `<tr><td style="text-align:left;">${bgDate(r.exam_date)}</td><td style="text-align:left;">${bgEsc(r.agency_name)}</td>` +
+                        `<td style="text-align:left;">${bgEsc(r.rating_name)}</td><td style="text-align:left;">${bgEsc(r.exam_method_name)}</td><td style="text-align:left;">${link}</td></tr>`;
+                }).join('');
+            } else {
+                bgEmpty(craBody, 5, bg.institution ? 'No CRA exam ratings from 2020 onward were found for this institution.' : 'CRA ratings apply to FDIC-insured banks and savings institutions.');
+            }
+
+            // Table G: Loan Features and Application Outcomes
+            const lf = bg.loan_features;
+            const featBody = document.getElementById('bgFeaturesBody');
+            const featCaption = document.getElementById('bgFeaturesCaption');
+            if (!lf || !lf.available) {
+                featBody.innerHTML = '<p class="bg-empty">Loan feature data is not yet available. It will appear here once the HMDA loan features table is built.</p>';
+                featCaption.innerHTML = '';
+            } else if (!lf.has_data) {
+                featBody.innerHTML = `<p class="bg-empty">This lender reported no originations in ${bgEsc(lf.year)}.</p>`;
+                featCaption.innerHTML = '';
+            } else {
+                document.getElementById('bgFeaturesHeader').textContent = `Table G: Loan Features and Application Outcomes, ${lf.year}`;
+                const head = '<thead><tr><th>Measure</th><th class="bg-num">Count</th><th class="bg-num">Share</th>' +
+                    `<th class="bg-num">Median, ${bgEsc((lf.lender_type || 'same-type').toLowerCase())} lenders</th><th class="bg-num">Percentile</th></tr></thead>`;
+                let body = '';
+                if (bg.purpose_mix && bg.purpose_mix.length) {
+                    body += '<tr class="bg-group"><td colspan="5">Loan purpose (share of originations)</td></tr>';
+                    body += bg.purpose_mix.map(p => `<tr><td style="text-align:left;">${bgEsc(p.label)}</td><td class="bg-num">${bgNum(p.originations)}</td><td class="bg-num">${bgPct(p.pct)}</td><td class="bg-num">—</td><td class="bg-num">—</td></tr>`).join('');
+                }
+                let group = null;
+                (lf.features || []).forEach(f => {
+                    if (f.group !== group) { group = f.group; body += `<tr class="bg-group"><td colspan="5">${bgEsc(group)} (share of originations)</td></tr>`; }
+                    body += `<tr><td style="text-align:left;">${bgEsc(f.label)}</td><td class="bg-num">${bgNum(f.count)}</td><td class="bg-num">${bgPct(f.pct)}</td><td class="bg-num">${bgPct(f.peer_median_pct)}</td><td class="bg-num">${bgOrdinal(f.percentile)}</td></tr>`;
+                });
+                body += '<tr class="bg-group"><td colspan="5">Application outcomes</td></tr>';
+                (lf.outcomes || []).forEach(o => {
+                    body += `<tr><td style="text-align:left;">${bgEsc(o.label)}</td><td class="bg-num">${bgNum(o.count)}</td><td class="bg-num">${bgPct(o.pct)}</td><td class="bg-num">${bgPct(o.peer_median_pct)}</td><td class="bg-num">${bgOrdinal(o.percentile)}</td></tr>`;
+                });
+                const smallNote = lf.originations < lf.min_base_for_share
+                    ? `<div class="bg-notice bg-muted">This lender made ${bgNum(lf.originations)} originations in ${bgEsc(lf.year)}. That is too few for percentages to be meaningful, so the table shows counts only.</div>`
+                    : (lf.small_lender
+                        ? `<div class="bg-notice bg-muted">This lender made ${bgNum(lf.originations)} originations in ${bgEsc(lf.year)}, fewer than the ${bgNum(lf.peer_min_originations)} needed for a comparison with other lenders. Shares are shown without a median or percentile.</div>`
+                        : '');
+                const featCols = '<colgroup><col style="width:46%"><col style="width:12%"><col style="width:12%"><col style="width:18%"><col style="width:12%"></colgroup>';
+                featBody.innerHTML = smallNote + `<div class="table-container"><table class="data-table bg-table">${featCols}${head}<tbody>${body}</tbody></table></div>`;
+                featCaption.innerHTML =
+                    `<strong>Source:</strong> HMDA ${bgEsc(lf.year)}, all of this lender's originations nationwide (${bgNum(lf.originations)} originations, ${bgNum(lf.applications)} applications), every loan purpose and property type, not limited to this report's filters or geography. ` +
+                    `Median and percentile compare this lender with the ${bgNum(lf.peer_count)} other lenders of the same HMDA type that made at least ${bgNum(lf.peer_min_originations)} originations that year` +
+                    (lf.peer_count_reporting !== undefined ? `, or for fields a partial exemption can cover, the ${bgNum(lf.peer_count_reporting)} of them with at least ${bgNum(lf.peer_min_originations)} originations reporting the field` : '') +
+                    `. A higher percentile means a larger share than most of those lenders. ` +
+                    `Adjustable rate means an introductory rate period was reported. High rate spread uses the 1.5-point first lien and 3.5-point subordinate lien thresholds. ` +
+                    `Loan features that lenders under a HMDA partial exemption may report as exempt (open-end, interest-only, balloon, adjustable rate, prepayment penalty, negative amortization, rate spread, term and business purpose) are shares of originations that reported the field. Lenders below HMDA's open-end reporting threshold do not report lines of credit, which is why the median for open-end lending is often zero. ` +
+                    `To avoid misleading figures from small numbers, shares are not shown when fewer than ${bgNum(lf.min_base_for_share)} loans are involved, and a percentile is not shown when this lender has fewer than ${bgNum(lf.min_count_for_percentile)} loans with that feature.` +
+                    (lf.exempt_originations ? ` ${bgNum(lf.exempt_originations)} of this lender's originations were reported under a partial exemption.` : '');
+            }
+        }
+
         function initializeReport() {
             populateLenderInfo();
+            try { populateLenderBackground(); } catch (e) { console.error('[Lender Report] Lender background failed to render', e); }
             
             // Initialize Section 1 charts
             if (reportData && reportData.loan_purpose_over_time && reportData.loan_purpose_over_time.length > 0) {
