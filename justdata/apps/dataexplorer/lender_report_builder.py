@@ -1187,61 +1187,12 @@ def build_lender_report(
                     metros_df['cbsa_code'] = metros_df[county_col].apply(lambda x: get_cbsa_info(x)['code'])
                     metros_df['cbsa_name'] = metros_df[county_col].apply(lambda x: get_cbsa_info(x)['name'])
                     
-                    # Now aggregate by CBSA
-                    if 'cbsa_code' in metros_df.columns and metros_df['cbsa_code'].notna().any():
-                        # Calculate total loans across all years for ranking (excluding null CBSAs)
-                        cbsa_df = metros_df[metros_df['cbsa_code'].notna()].copy()
-                        if not cbsa_df.empty:
-                            total_loans_by_cbsa = cbsa_df.groupby('cbsa_code')['total_originations'].sum().sort_values(ascending=False)
-                            
-                            # Get top 10 CBSAs (or all if less than 10)
-                            top_cbsa_codes = total_loans_by_cbsa.head(10).index.tolist()
-                            
-                            if len(top_cbsa_codes) < 10:
-                                # Show all CBSAs if less than 10
-                                top_cbsa_codes = total_loans_by_cbsa.index.tolist()
-                            
-                            # Aggregate all loans by CBSA
-                            from justdata.apps.dataexplorer.report_builder import filter_df_by_loan_purpose
-                            all_df = filter_df_by_loan_purpose(cbsa_df, 'all')
-                            purchase_df = filter_df_by_loan_purpose(cbsa_df, 'purchase')
-                            refinance_df = filter_df_by_loan_purpose(cbsa_df, 'refinance')
-                            equity_df = filter_df_by_loan_purpose(cbsa_df, 'equity')
-                            
-                            # Aggregate by CBSA for all loans
-                            cbsa_agg = all_df[all_df['cbsa_code'].isin(top_cbsa_codes)].groupby('cbsa_code').agg({
-                                'total_originations': 'sum',
-                                'cbsa_name': 'first'  # Get name from first occurrence
-                            }).reset_index()
-                            
-                            # Sort by total loans descending
-                            cbsa_agg = cbsa_agg.sort_values('total_originations', ascending=False)
-                            
-                            # Format for display and fill in loan purpose columns
-                            metros_list = []
-                            for _, row in cbsa_agg.iterrows():
-                                cbsa_code = str(row['cbsa_code'])
-                                # Get purchase loans for this CBSA
-                                purchase_count = int(purchase_df[purchase_df['cbsa_code'] == cbsa_code]['total_originations'].sum()) if not purchase_df.empty else 0
-                                # Get refinance loans for this CBSA
-                                refinance_count = int(refinance_df[refinance_df['cbsa_code'] == cbsa_code]['total_originations'].sum()) if not refinance_df.empty else 0
-                                # Get equity loans for this CBSA
-                                equity_count = int(equity_df[equity_df['cbsa_code'] == cbsa_code]['total_originations'].sum()) if not equity_df.empty else 0
-                                
-                                metros_list.append({
-                                    'cbsa_code': cbsa_code,
-                                    'cbsa_name': str(row.get('cbsa_name', cbsa_code)),
-                                    'all_loans': int(row['total_originations']),
-                                    'home_purchase': purchase_count,
-                                    'refinance': refinance_count,
-                                    'home_equity': equity_count
-                                })
-                            
-                            report_data['top_metros'] = metros_list
-                        else:
-                            report_data['top_metros'] = []
-                    else:
-                        report_data['top_metros'] = []
+                    # Metros holding at least 1% of the lender's loans (the same rule
+                    # as the "Loan CBSAs" geography), up to 10, then one "All other
+                    # metros" row and one "Non-metro areas" row so no loans drop out.
+                    # The Excel "All Metros" sheet still lists every metro.
+                    from justdata.apps.dataexplorer.top_metros import build_top_metros
+                    report_data['top_metros'] = build_top_metros(metros_df)
                 else:
                     report_data['top_metros'] = []
             else:

@@ -1,0 +1,119 @@
+/**
+ * DataExplorer Lender Report, Section 2: subject lender against peers, by loan
+ * purpose. Rows, numbers and significance flags come from the server
+ * (lender_report_builder.py) unchanged. Display rules:
+ *   higher than peers: blue up arrow; lower and significant: red down arrow
+ *   with the server's asterisk; lower, not significant: neutral down arrow.
+ *   Loan cost differences carry no color (higher is not better or worse).
+ */
+(function (root) {
+  'use strict';
+
+  var esc = root.AppReport.esc;
+  var DASH = '—';
+
+  var TABLES = [
+    { key: 'loans_by_race_ethnicity', title: 'Loans by race and ethnicity' },
+    { key: 'loans_by_borrower_income', title: 'Loans by borrower income' },
+    { key: 'loans_by_neighborhood_income', title: 'Loans by neighborhood income' },
+    { key: 'loans_by_neighborhood_demographics', title: 'Loans by neighborhood demographics' },
+    { key: 'loans_by_loan_costs', title: 'Loan costs', neutral: true }
+  ];
+
+  function yearsOf(row) {
+    var ys = {};
+    Object.keys(row).forEach(function (c) { var m = c.match(/^(\d{4})_Subject$/); if (m) ys[m[1]] = true; });
+    return Object.keys(ys).sort();
+  }
+
+  // "Hispanic (%)" -> {label: "Hispanic", notes: []}; "LMI (≤80% of AMFI)" -> notes ["≤80% of AMFI"]
+  function splitMetric(metric) {
+    var notes = [], m, re = /\(([^)]+)\)/g;
+    while ((m = re.exec(metric)) !== null) { if (m[1].trim() !== '%') notes.push(m[1]); }
+    return { label: metric.replace(/\([^)]+\)/g, '').trim(), notes: notes };
+  }
+
+  function rowClass(tableKey, label) {
+    if (label === 'Total Loans') return 'de-total';
+    if (tableKey === 'loans_by_borrower_income' || tableKey === 'loans_by_neighborhood_income') {
+      if (label.indexOf('Low to Moderate Income') !== -1) return 'de-subtotal';
+      if ((label.indexOf('Low Income') !== -1 || label.indexOf('Moderate Income') !== -1)) return 'de-detail';
+    }
+    if (tableKey === 'loans_by_neighborhood_demographics') {
+      if (label.indexOf('Majority Minority') !== -1) return 'de-subtotal';
+      if (label.indexOf('High Minority') !== -1 || label.indexOf('Middle Minority') !== -1) return 'de-detail';
+    }
+    return '';
+  }
+
+  function isTrue(v) { return v === true || v === 'true'; }
+
+  function diffCell(row, year, neutral) {
+    var raw = row[year + '_Diff'];
+    if (raw === null || raw === undefined || raw === '' || raw === DASH || raw === 'N/A') return '<td class="num de-diff">' + DASH + '</td>';
+    var s = String(raw), signed = s.replace(/^\$/, '');
+    var zero = /^[+-]?\$?0(\.0+)?(pp)?\*?$/i.test(signed);
+    var up = !zero && signed.charAt(0) === '+';
+    var down = !zero && (signed.charAt(0) === '-' || isTrue(row[year + '_Diff_IsNegative']));
+    if (neutral || zero || (!up && !down)) return '<td class="num de-diff"><span class="de-change">' + esc(s) + '</span></td>';
+    var cls = up ? 'is-up' : (isTrue(row[year + '_Diff_Significant']) ? 'is-down' : 'is-flat');
+    return '<td class="num de-diff"><span class="de-change ' + cls + '">' + (up ? '&#9650; ' : '&#9660; ') + esc(s) + '</span></td>';
+  }
+
+  function value(v, isTotal) {
+    if (v === null || v === undefined || v === '' || v === 'N/A') return DASH;
+    var s = String(v);
+    return esc(isTotal ? s : s.replace('%', ''));
+  }
+
+  function tableHtml(spec, rows, idx, yearsAll) {
+    if (!rows || !rows.length) return '';
+    var years = yearsOf(rows[0]);
+    var notes = {};
+    var head = '<thead><tr><th scope="col" rowspan="2" class="de-metric">Measure</th>' +
+      years.map(function (y) { return '<th scope="colgroup" colspan="3" class="num de-year">' + esc(y) + '</th>'; }).join('') +
+      '</tr><tr>' + years.map(function () { return '<th scope="col" class="num">Lender</th><th scope="col" class="num">Peers</th><th scope="col" class="num">Diff.</th>'; }).join('') + '</tr></thead>';
+    var body = rows.map(function (r) {
+      var sm = splitMetric(r.Metric || '');
+      var isTotal = sm.label === 'Total Loans';
+      if (!isTotal) sm.notes.forEach(function (n) { notes[n] = true; });
+      var cells = years.map(function (y) {
+        return '<td class="num">' + value(r[y + '_Subject'], isTotal) + '</td><td class="num">' + value(r[y + '_Peer'], isTotal) + '</td>' +
+          (isTotal ? '<td class="num de-diff">' + DASH + '</td>' : diffCell(r, y, spec.neutral));
+      }).join('');
+      return '<tr class="' + rowClass(spec.key, sm.label) + '"><th scope="row">' + esc(sm.label) + '</th>' + cells + '</tr>';
+    }).join('');
+    var defs = Object.keys(notes);
+    var defText = defs.length ? (defs.join('; ').indexOf('two or more races') !== -1 ? ' <strong>Multi-racial definition:</strong> ' : ' <strong>Definitions:</strong> ') + esc(defs.join('; ')) + '.' : '';
+    var yr = yearsAll.length ? ' <strong>Years:</strong> ' + esc(yearsAll[0]) + (yearsAll.length > 1 ? ' to ' + esc(yearsAll[yearsAll.length - 1]) : '') + '.' : '';
+    return '<h4 class="app-table-title">Table ' + (idx + 1) + ': ' + esc(spec.title) + '</h4>' +
+      '<div class="app-table-wrap"><table class="app-table de-compare">' + head + '<tbody>' + body + '</tbody></table></div>' +
+      '<p class="app-caption"><strong>Source:</strong> HMDA, compiled and maintained in NCRC\'s curated databases. ' +
+      (spec.neutral ? 'Averages per loan, weighted by originations. Interest rate differences are in percentage points; dollar differences are lender minus peers.'
+                    : 'Shares are percentages of originations; differences are lender minus peers, in percentage points.') + defText + yr + '</p>';
+  }
+
+  function renderPurpose(section2, purpose, years) {
+    var data = (section2 && section2.by_purpose && section2.by_purpose[purpose]) || {};
+    var html = TABLES.map(function (spec, i) { return tableHtml(spec, data[spec.key], i, years); }).join('');
+    document.getElementById('deSection2Tables').innerHTML = html || '<p class="app-empty">No comparison data is available for this loan purpose.</p>';
+  }
+
+  function init(reportData, metadata) {
+    var s2 = reportData.section2, years = (s2 && s2.years) || reportData.years || [];
+    var peers = metadata.peer_count;
+    document.getElementById('deSection2Intro').textContent =
+      'Each table compares the lender with its peer group, year by year. Peers: ' + (metadata.peer_selection_method || 'see Methods') +
+      (peers !== undefined ? ' (' + Number(peers).toLocaleString('en-US') + ' lenders)' : '') + ', in the same geography and with the same filters.';
+    var tabs = document.querySelectorAll('.de-tab');
+    tabs.forEach(function (t) {
+      t.addEventListener('click', function () {
+        tabs.forEach(function (o) { o.setAttribute('aria-selected', o === t ? 'true' : 'false'); });
+        renderPurpose(s2, t.dataset.purpose, years);
+      });
+    });
+    renderPurpose(s2, 'all', years);
+  }
+
+  root.DELenderTables = { init: init };
+})(window);

@@ -1,0 +1,64 @@
+/* ==========================================================================
+   DataExplorer report pages on the shared standard (tokens.css + app.css).
+   Only what app.css does not cover. Tokens only; every selector is .de-.
+   Change colors follow LendSight: higher --ncrc-blue-500, lower and
+   significant --color-danger-text, otherwise muted.
+   ========================================================================== */
+
+.de-report { padding-top: var(--s-5); padding-bottom: var(--s-7); }
+.de-toolbar { margin-bottom: var(--s-5); }
+.de-status { font-size: var(--fs-body-sm); margin: 0 0 var(--s-4); padding: var(--s-2) var(--s-3); background: var(--color-bg-muted); border-left: 3px solid var(--color-bg-accent); }
+.de-status.is-error { border-left-color: var(--color-danger); color: var(--color-danger-text); }
+.de-muted { color: var(--color-fg-muted); }
+.de-nowrap { white-space: nowrap; }
+
+/* Lender information */
+.de-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s-3) var(--s-5); margin: 0; }
+.de-facts div { min-width: 0; }
+.de-facts dt { font-family: var(--font-display); font-size: var(--fs-eyebrow); letter-spacing: var(--ls-wide); text-transform: uppercase; color: var(--color-fg-muted); margin: 0; }
+.de-facts dd { margin: 2px 0 0; font-size: var(--fs-body-sm); overflow-wrap: anywhere; }
+.de-markets { margin-top: var(--s-4); }
+.de-market-list { columns: 3 220px; column-gap: var(--s-5); }
+.de-market-list li { break-inside: avoid; margin-bottom: 2px; }
+
+/* Tables */
+.de-kv th[scope="row"] { width: 30%; }
+.de-group th { border-bottom: 1px solid var(--color-divider); background: var(--color-bg-muted); font-family: var(--font-display); font-size: var(--fs-eyebrow); letter-spacing: var(--ls-wide); text-transform: uppercase; text-align: left; padding: var(--s-2) var(--s-3); }
+.de-hist-toggle td { text-align: center; background: var(--color-bg-muted); }
+.de-grouped th, .de-grouped td { color: var(--color-fg-muted); font-style: italic; background: var(--color-bg-muted); }
+
+/* Section 1 charts */
+.de-chart-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--s-5); }
+.de-chart { height: 300px; }
+
+/* Section 2 purpose tabs */
+.de-tabs { display: flex; gap: var(--s-1); flex-wrap: wrap; border-bottom: 2px solid var(--color-border-strong); margin: var(--s-4) 0 0; }
+.de-tab { font-family: var(--font-display); font-size: var(--fs-eyebrow); letter-spacing: var(--ls-wide); text-transform: uppercase; background: transparent; border: 0; border-bottom: 3px solid transparent; padding: var(--s-2) var(--s-3); margin-bottom: -2px; cursor: pointer; color: var(--color-fg-muted); }
+.de-tab[aria-selected="true"] { color: var(--ncrc-blue-500); border-bottom-color: var(--ncrc-blue-500); }
+.de-tab:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+
+/* Section 2 comparison tables */
+.de-compare { font-size: 13px; }
+.de-compare th, .de-compare td { padding: 6px 8px; }
+.de-compare th.de-year { text-align: center; border-left: 2px solid var(--color-border-strong); }
+.de-compare th[scope="row"] { white-space: normal; min-width: 12em; }
+.de-compare tr.de-total th, .de-compare tr.de-total td { font-weight: var(--fw-semibold); background: var(--color-bg-muted); }
+.de-compare tr.de-subtotal th, .de-compare tr.de-subtotal td { font-weight: var(--fw-semibold); }
+.de-compare tr.de-detail th { padding-left: var(--s-6); position: relative; font-weight: var(--fw-regular); }
+.de-compare tr.de-detail th::before { content: ""; position: absolute; left: var(--s-3); top: 0; bottom: 0; width: 2px; background: var(--ncrc-cyan-100); }
+.de-change { white-space: nowrap; font-weight: var(--fw-semibold); color: var(--color-fg-muted); }
+.de-change.is-up { color: var(--ncrc-blue-500); }
+.de-change.is-down { color: var(--color-danger-text); }
+.de-change.is-flat { color: var(--color-fg-muted); }
+.de-legend { display: flex; flex-wrap: wrap; gap: var(--s-4); font-size: var(--fs-caption); color: var(--color-fg-muted); margin: var(--s-3) 0 0; }
+
+/* Methods: the shared partial carries its own h2; the section heading replaces it */
+.de-methods .methods-card > h2 { display: none; }
+.de-methods .methods-card h3 { font-family: var(--font-display); font-size: var(--fs-h4); letter-spacing: var(--ls-wide); text-transform: uppercase; margin: var(--s-5) 0 var(--s-2); }
+.de-methods .methods-card p, .de-methods .methods-card li { font-size: var(--fs-body-sm); max-width: 90ch; }
+.de-methods .contingency-table { border-collapse: collapse; font-size: var(--fs-body-sm); margin: var(--s-2) 0; }
+.de-methods .contingency-table th, .de-methods .contingency-table td { border: 1px solid var(--color-divider); padding: var(--s-1) var(--s-3); }
+
+@media (max-width: 1024px) {
+  .de-compare { font-size: 12px; }
+}

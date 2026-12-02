@@ -1,0 +1,168 @@
+/**
+ * DataExplorer Lender Report page: header facts, summary tiles, Section 1
+ * charts and top metros, then hands off to DELenderBackground (Lender
+ * Background), DELenderTables (Section 2) and DELenderExport (Excel).
+ * Data is injected by lender_report.html as window.DE_LENDER.
+ *
+ * Chart colors follow LendSight (ls_charts.js): home purchase --ncrc-blue-500,
+ * refinance --ncrc-cyan-500, home equity --ncrc-gold.
+ */
+(function (root) {
+  'use strict';
+
+  var R = root.AppReport, esc = R.esc, C = R.charts;
+  var DASH = '—';
+  var cfg = root.DE_LENDER || {};
+  var rd = cfg.reportData || {}, md = cfg.metadata || {};
+
+  var PURPOSES = [
+    { key: 'Home Purchase', color: '--ncrc-blue-500' },
+    { key: 'Refinance', color: '--ncrc-cyan-500' },
+    { key: 'Home Equity', color: '--ncrc-gold' }
+  ];
+  var CODES = {
+    action_taken: { 1: 'Originations', 2: 'Approved but not accepted', 3: 'Denied', 4: 'Withdrawn', 5: 'File closed', 6: 'Purchased' },
+    occupancy_type: { 1: 'Owner-occupied', 2: 'Second residence', 3: 'Investment' },
+    construction_method: { 1: 'Site-built', 2: 'Manufactured' },
+    loan_type: { 1: 'Conventional', 2: 'FHA', 3: 'VA', 4: 'USDA' }
+  };
+
+  function $(id) { return document.getElementById(id); }
+  function yearsLabel(ys) { ys = (ys || []).slice().sort(); return ys.length ? (ys.length > 1 ? ys[0] + ' to ' + ys[ys.length - 1] : String(ys[0])) : DASH; }
+  function codes(field, list) { return [].concat(list || []).map(function (c) { return (CODES[field] || {})[c] || c; }).join(', '); }
+
+  function filtersText(f) {
+    if (!f) return DASH;
+    var parts = [];
+    if (f.action_taken) parts.push('Action: ' + codes('action_taken', f.action_taken));
+    if (f.occupancy_type) parts.push('Occupancy: ' + codes('occupancy_type', f.occupancy_type));
+    if (f.total_units) parts.push('Units: ' + [].concat(f.total_units).join(', '));
+    if (f.construction_method) parts.push('Construction: ' + codes('construction_method', f.construction_method));
+    if (f.loan_type) parts.push('Loan type: ' + codes('loan_type', f.loan_type));
+    if (f.reverse_mortgage) parts.push('Reverse mortgages ' + f.reverse_mortgage);
+    return parts.join('; ');
+  }
+
+  function facts() {
+    var l = md.lender || rd.lender_info || {};
+    var parent = l.direct_parent || (l.gleif_data && l.gleif_data.direct_parent);
+    var rssd = l.rssd ? String(l.rssd).replace(/^0+/, '') : null;
+    var rows = [
+      ['Lender', l.name],
+      ['Type', l.type_name || l.type],
+      ['Location', [l.city, l.state].filter(Boolean).join(', ')],
+      ['Parent', parent ? (parent.name || parent.legal_name || '') + (parent.lei ? ' (LEI ' + parent.lei + ')' : '') : null],
+      ['LEI', l.lei], ['RSSD', rssd],
+      ['Years analyzed', yearsLabel(rd.years || md.years)],
+      ['Peers', (md.peer_selection_method || DASH) + (md.peer_count !== undefined ? ', ' + Number(md.peer_count).toLocaleString('en-US') + ' lenders' : '')],
+      ['Geography', (md.geographic_selection_method || DASH) + (md.geography ? ', ' + md.geography : '')],
+      ['HMDA filters', filtersText(md.hmda_filters)]
+    ];
+    $('deFacts').innerHTML = rows.filter(function (r) { return r[1]; }).map(function (r) {
+      return '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>';
+    }).join('');
+    $('deTitle').textContent = (l.name || 'Lender') + ', ' + yearsLabel(rd.years || md.years);
+
+    var markets = md.markets_analyzed || [];
+    if (markets.length) {
+      $('deMarketsDetails').hidden = false;
+      $('deMarketsSummary').textContent = 'Markets analyzed (' + markets.length + ')';
+      $('deMarketsList').innerHTML = markets.map(function (m) {
+        return '<li>' + esc(m.name) + ' <span class="de-muted">(' + m.counties + ' ' + (m.counties === 1 ? 'county' : 'counties') + ')</span></li>';
+      }).join('');
+    }
+  }
+
+  // Summary tiles: latest year, lender against peers, from the Section 2 "all loans" tables.
+  function summary() {
+    var all = (rd.section2 && rd.section2.by_purpose && rd.section2.by_purpose.all) || {};
+    var years = (rd.section2 && rd.section2.years) || rd.years || [];
+    var y = years.length ? years[years.length - 1] : null;
+    if (!y) { $('deSummary').hidden = true; return; }
+    var find = function (table, starts) { return (all[table] || []).filter(function (r) { return String(r.Metric || '').indexOf(starts) === 0; })[0]; };
+    var tiles = [];
+    var total = find('loans_by_race_ethnicity', 'Total Loans');
+    if (total) tiles.push({ fig: total[y + '_Subject'], label: 'Originations, ' + y, note: 'In the analysis geography' });
+    [['loans_by_borrower_income', 'Low to Moderate Income Borrowers', 'To LMI borrowers'],
+     ['loans_by_neighborhood_income', 'Low to Moderate Income Census Tracts', 'In LMI census tracts'],
+     ['loans_by_neighborhood_demographics', 'Majority Minority', 'In majority-minority tracts']].forEach(function (t) {
+      var r = find(t[0], t[1]);
+      if (r) tiles.push({ fig: r[y + '_Subject'], label: t[2] + ', ' + y, note: 'Peers: ' + (r[y + '_Peer'] || DASH) });
+    });
+    $('deSummary').innerHTML = tiles.map(function (t) {
+      return '<div><p class="app-summary-figure">' + esc(t.fig || DASH) + '</p><p class="app-summary-label">' + esc(t.label) + '</p><p class="app-summary-note">' + esc(t.note) + '</p></div>';
+    }).join('');
+  }
+
+  function compactDollars(v) {
+    var a = Math.abs(v);
+    if (a >= 1e9) return '$' + (v / 1e9).toFixed(1) + 'B';
+    if (a >= 1e6) return '$' + (v / 1e6).toFixed(0) + 'M';
+    if (a >= 1e3) return '$' + (v / 1e3).toFixed(0) + 'K';
+    return '$' + v;
+  }
+
+  function barChart(canvas, rows, dollars) {
+    if (!rows || !rows.length) { canvas.closest('figure').hidden = true; return; }
+    var ys = rows.map(function (r) { return String(r.year); });
+    var sets = PURPOSES.filter(function (p) { return rows.some(function (r) { return r[p.key]; }); }).map(function (p) {
+      return { label: p.key, data: rows.map(function (r) { return r[p.key] || 0; }), backgroundColor: C.token(p.color), borderWidth: 0, maxBarThickness: 48 };
+    });
+    C.draw(canvas, {
+      type: 'bar',
+      data: { labels: ys, datasets: sets },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'bottom', labels: { boxWidth: 12 } },
+          tooltip: { callbacks: { label: function (c) { return c.dataset.label + ': ' + (dollars ? '$' + Math.round(c.parsed.y).toLocaleString('en-US') : c.parsed.y.toLocaleString('en-US')); } } }
+        },
+        scales: {
+          x: { grid: { display: false } },
+          y: { beginAtZero: true, grid: { color: C.token('--ncrc-neutral-100') }, ticks: { callback: function (v) { return dollars ? compactDollars(v) : Number(v).toLocaleString('en-US'); } } }
+        }
+      }
+    });
+  }
+
+  // Metros at 1% or more of the lender's loans (up to 10), then grouped rows.
+  // The rule lives on the server (top_metros.py); grouped rows stay at the bottom.
+  function metros() {
+    var rows = rd.top_metros || [];
+    if (md.geography_scope === 'custom' || !rows.length) { $('deMetrosBlock').hidden = true; return; }
+    var n = function (v) { return (v === null || v === undefined) ? DASH : Number(v).toLocaleString('en-US'); };
+    var p = function (v) { return (v === null || v === undefined) ? DASH : Number(v).toFixed(1) + '%'; };
+    var t = $('deMetrosTable');
+    t.tHead.innerHTML = '<tr><th scope="col">Metro</th><th scope="col" class="num">Share of loans</th><th scope="col" class="num">All loans</th>' +
+      '<th scope="col" class="num">Home purchase</th><th scope="col" class="num">Refinance</th><th scope="col" class="num">Home equity</th></tr>';
+    t.tBodies[0].innerHTML = rows.map(function (r) {
+      var grouped = r.row_type === 'other' || r.row_type === 'nonmetro';
+      return '<tr' + (grouped ? ' class="de-grouped"' : '') + '><th scope="row">' + esc(r.cbsa_name) + '</th><td class="num">' + p(r.share_pct) +
+        '</td><td class="num">' + n(r.all_loans) + '</td><td class="num">' + n(r.home_purchase) + '</td><td class="num">' + n(r.refinance) +
+        '</td><td class="num">' + n(r.home_equity) + '</td></tr>';
+    }).join('');
+    var hasOther = rows.some(function (r) { return r.row_type === 'other'; });
+    var hasRural = rows.some(function (r) { return r.row_type === 'nonmetro'; });
+    $('deMetrosCaption').innerHTML = '<strong>Source:</strong> HMDA, ' + esc(yearsLabel(rd.years)) + ', all of the lender’s lending, not limited to the selected geography. ' +
+      'Metros listed individually hold at least 1% of the lender’s loans (up to 10; if none reach 1%, the 10 largest). ' +
+      (hasOther ? 'Smaller metros are grouped in one row. ' : '') + (hasRural ? 'Counties outside any metro are combined as non-metro areas. ' : '') +
+      'The Excel download lists every metro.';
+  }
+
+  function init() {
+    facts();
+    summary();
+    root.DELenderBackground.render(rd.lender_background, md.lender || rd.lender_info);
+    metros();
+    root.DELenderTables.init(rd, md);
+    C.ready().then(function () {
+      barChart($('dePurposeChart'), rd.loan_purpose_over_time, false);
+      barChart($('deAmountChart'), rd.loan_amount_purpose_over_time, true);
+    }).catch(function () {
+      document.querySelectorAll('.de-chart-pair figure').forEach(function (f) { f.insertAdjacentHTML('beforeend', '<p class="app-empty">The chart library did not load.</p>'); });
+    });
+    $('deExportXlsx').addEventListener('click', function () { root.DELenderExport.exportExcel(rd, md, cfg.jobId); });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})(window);
