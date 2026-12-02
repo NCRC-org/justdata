@@ -912,6 +912,56 @@ def api_oscr_events():
     })
 
 
+_OSCR_STATUS_CACHE = {'ts': 0.0, 'data': None}
+
+
+@branchmapper_bp.route('/api/oscr-status')
+@login_required
+@require_access('branchmapper', 'limited')
+def api_oscr_status():
+    """How current the FDIC Recent Changes data is.
+
+    data_current_through: newest PROCDATE (the date FDIC processed a change).
+    fdic_refreshed: when FDIC last rebuilt the history index (weekly).
+    Cached for one hour so the page does not hit FDIC on every load.
+    """
+    import time
+    import requests as http_requests
+
+    now = time.time()
+    if _OSCR_STATUS_CACHE['data'] and now - _OSCR_STATUS_CACHE['ts'] < 3600:
+        return jsonify(_OSCR_STATUS_CACHE['data'])
+
+    params = {
+        'filters': 'CHANGECODE:[711 TO 722]',
+        'fields': 'PROCDATE,EFFDATE',
+        'sort_by': 'PROCDATE',
+        'sort_order': 'DESC',
+        'limit': 1,
+    }
+    fdic_key = os.environ.get('FDIC_API_KEY', '')
+    if fdic_key:
+        params['api_key'] = fdic_key
+    try:
+        resp = http_requests.get("https://api.fdic.gov/banks/history", params=params, timeout=15)
+        resp.raise_for_status()
+        payload = resp.json()
+        rows = payload.get('data') or []
+        proc = rows[0]['data'].get('PROCDATE') if rows else None
+        refreshed = (payload.get('meta') or {}).get('index', {}).get('createTimestamp')
+        data = {
+            'success': True,
+            'data_current_through': proc[:10] if proc else None,
+            'fdic_refreshed': refreshed[:10] if refreshed else None,
+        }
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 200
+
+    _OSCR_STATUS_CACHE['ts'] = now
+    _OSCR_STATUS_CACHE['data'] = data
+    return jsonify(data)
+
+
 @branchmapper_bp.route('/api/bank-list')
 @login_required
 @require_access('branchmapper', 'partial')

@@ -200,6 +200,38 @@
                             </div>
                         </div>
                     </div>
+                    <!-- Data Sources -->
+                    <div id="dataSources" style="margin-top: 12px; padding: 10px; background: #f9f9f9; border-radius: 6px; border: 1px solid #ddd; font-size: 0.72rem; line-height: 1.45; color: #555;">
+                        <strong style="font-size: 0.85rem; color: var(--ncrc-dark-blue);">Data Sources</strong>
+                        <p style="margin: 6px 0 0 0;">
+                            Branch locations and deposits come from the <a href="https://www7.fdic.gov/sod/" target="_blank" rel="noopener">FDIC Summary of Deposits</a> as of June 30, {{ sod_year }}.
+                            Branch openings, closings and relocations in Recent Changes mode come from the <a href="https://banks.data.fdic.gov/docs/" target="_blank" rel="noopener">FDIC BankFind history data</a>, which the FDIC updates weekly. Each change is dated by its effective date but appears only after the FDIC processes it, often weeks later. <span id="oscrCurrency">Recent Changes data is refreshed weekly by the FDIC.</span>
+                            Census tract income and minority population shading use <a href="https://www.census.gov/programs-surveys/acs" target="_blank" rel="noopener">American Community Survey 5-year estimates</a> for {{ acs_period|default("2018 to 2022") }}, with tract and place boundaries from <a href="https://tigerweb.geo.census.gov/" target="_blank" rel="noopener">Census TIGERweb</a>.
+                            Metro area groupings use a county to CBSA crosswalk.
+                            The base map and location search come from <a href="https://www.mapbox.com/about/maps" target="_blank" rel="noopener">Mapbox</a>.
+                        </p>
+                    </div>
                 </div>
             </div>
         </aside>
+        <script>
+        window.addEventListener('load', function () {
+            var el = document.getElementById('oscrCurrency');
+            if (!el) return;
+            var MONTHS = ['Jan.', 'Feb.', 'March', 'April', 'May', 'June', 'July', 'Aug.', 'Sept.', 'Oct.', 'Nov.', 'Dec.'];
+            function ap(iso) {
+                var p = (iso || '').split('-');
+                if (p.length < 3) return null;
+                return MONTHS[parseInt(p[1], 10) - 1] + ' ' + parseInt(p[2], 10) + ', ' + p[0];
+            }
+            fetch(APP_BASE_URL + '/api/oscr-status')
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                    if (!d.success || !d.fdic_refreshed) return;
+                    var txt = 'Recent Changes data was last updated by the FDIC on ' + ap(d.fdic_refreshed);
+                    if (d.data_current_through) txt += ' and includes changes processed through ' + ap(d.data_current_through);
+                    el.textContent = txt + '.';
+                })
+                .catch(function () {});
+        });
+        </script>
