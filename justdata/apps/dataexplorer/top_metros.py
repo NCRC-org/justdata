@@ -75,3 +75,36 @@ def build_top_metros(metros_df: pd.DataFrame, min_share: float = MIN_SHARE,
     if (all_df['_bucket'] == NON_METRO_CODE).any():
         rows.append(row('nonmetro', 'Non-metro areas', None, lambda d: d['_bucket'] == NON_METRO_CODE))
     return [r for r in rows if r['all_loans'] > 0]
+
+
+def build_county_view(subject_df: pd.DataFrame, selected_counties: List[Dict[str, str]],
+                      national_total: float = None) -> Dict[str, Any]:
+    """County breakdown for a single-metro ("custom") Lender Report.
+
+    selected_counties: [{'geoid5', 'name'}] in the wizard's order. Every selected
+    county gets a row, including counties with no loans (a zero means the lender
+    is not lending there). Shares are of the lender's loans in the selected area.
+    national_total: the lender's loans everywhere (same filters), for the
+    "this area holds X% of the lender's loans" context line; None if unknown.
+    """
+    from justdata.apps.dataexplorer.report_builder import filter_df_by_loan_purpose
+
+    frames = {'all_loans': filter_df_by_loan_purpose(subject_df, 'all') if subject_df is not None else pd.DataFrame()}
+    for key, purpose in PURPOSES:
+        frames[key] = filter_df_by_loan_purpose(subject_df, purpose) if subject_df is not None else pd.DataFrame()
+    for key, df in frames.items():
+        if not df.empty:
+            df['_geo'] = df['geoid5'].astype(str).str.zfill(5)
+
+    area_total = float(frames['all_loans']['total_originations'].sum()) if not frames['all_loans'].empty else 0.0
+    rows = []
+    for c in selected_counties or []:
+        geo = str(c.get('geoid5', '')).zfill(5)
+        counts = _counts(frames, lambda d, g=geo: d['_geo'] == g)
+        rows.append({'row_type': 'county', 'geoid5': geo, 'name': c.get('name') or geo,
+                     'share_pct': round(counts['all_loans'] / area_total * 100, 1) if area_total else None, **counts})
+    rows.sort(key=lambda r: r['all_loans'], reverse=True)
+    area_share = round(area_total / national_total * 100, 1) if national_total else None
+    return {'rows': rows, 'area_loans': int(area_total),
+            'national_loans': int(national_total) if national_total else None,
+            'area_share_of_national_pct': area_share}
