@@ -69,6 +69,8 @@
     return esc(isTotal ? s : s.replace('%', ''));
   }
 
+  var UNIT_LOWER = 'originations';
+
   function tableHtml(spec, rows, idx, yearsAll) {
     if (!rows || !rows.length) return '';
     var years = yearsOf(rows[0]);
@@ -91,6 +93,8 @@
       }).join('');
       return '<tr class="' + rowClass(spec.key, sm.label) + '"><th scope="row">' + esc(sm.label) + '</th>' + cells + '</tr>';
     }).join('');
+    var noPeers = years.filter(function (y) { return rows.some(function (r) { return r.Metric !== 'Total Loans' && r[y + '_Peer'] === 'N/A'; }); });
+    var hasTotal = rows.some(function (r) { return splitMetric(r.Metric || '').label === 'Total Loans'; });
     var anyUntested = !spec.neutral && rows.some(function (r) { return years.some(function (y) { return r[y + '_Diff_Tested'] === false; }); });
     var defs = Object.keys(notes);
     var defText = defs.length ? (defs.join('; ').indexOf('two or more races') !== -1 ? ' <strong>Multi-racial definition:</strong> ' : ' <strong>Definitions:</strong> ') + esc(defs.join('; ')) + '.' : '';
@@ -98,10 +102,12 @@
     return '<h4 class="app-table-title">Table ' + (idx + 1) + ': ' + esc(spec.title) + '</h4>' +
       '<div class="app-table-wrap"><table class="app-table de-compare">' + head + '<tbody>' + body + '</tbody></table></div>' +
       '<p class="app-caption"><strong>Source:</strong> HMDA, compiled and maintained in NCRC\'s curated databases. ' +
-      (spec.neutral ? 'Averages per loan, weighted by originations. Interest rate differences are in percentage points; dollar differences are lender minus peers.'
+      (spec.neutral ? 'Averages per loan, weighted by the number of loans. Interest rate differences are in percentage points; dollar differences are lender minus peers.'
                     : (spec.key === 'loans_by_race_ethnicity'
                         ? 'Shares are of loans with race and ethnicity data (loans without it are left out of the base). '
-                        : 'Shares are of all originations. ') + 'Differences are lender minus peers, in percentage points.') + defText + yr +
+                        : 'Shares are of all ' + UNIT_LOWER + '. ') + 'Differences are lender minus peers, in percentage points.') + defText + yr +
+      (hasTotal ? ' The peer Total Loans figure is the combined count for all peer lenders.' : '') +
+      (noPeers.length ? ' The peer group had no loans in ' + esc(noPeers.join(', ')) + ', so no comparison is shown for ' + (noPeers.length > 1 ? 'those years.' : 'that year.') : '') +
       (anyUntested ? ' <strong>&dagger;</strong> Too few loans to test whether the gap is statistically significant (fewer than 30 lender loans that year, or fewer than 5 expected loans in the group), so no claim is made.' : '') + '</p>';
   }
 
@@ -112,6 +118,7 @@
   }
 
   function init(reportData, metadata) {
+    UNIT_LOWER = reportData.data_type === 'applications' ? 'applications' : 'originations';
     var s2 = reportData.section2, years = (s2 && s2.years) || reportData.years || [];
     var peers = metadata.peer_count;
     document.getElementById('deSection2Intro').textContent =

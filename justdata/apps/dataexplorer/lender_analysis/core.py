@@ -37,6 +37,19 @@ from justdata.apps.dataexplorer.lender_analysis.formatters import (
 logger = logging.getLogger(__name__)
 
 
+def peer_selection_text(strategy, min_pct, max_pct):
+    """Describe the peer rule that was actually used. When no lender falls in the
+    requested volume band, the code widens to 25% to 400% (largest 20), then to the
+    20 largest lenders in the geography."""
+    if strategy == 'expanded':
+        return ('25% to 400% of subject lender volume, the 20 largest '
+                f'(no lenders fell in the requested {int(min_pct * 100)}% to {int(max_pct * 100)}% range)')
+    if strategy == 'top_lenders':
+        return ('The 20 largest lenders in the geography '
+                f'(no lenders fell within {int(min_pct * 100)}% to {int(max_pct * 100)}% or 25% to 400% of subject lender volume)')
+    return f'{int(min_pct * 100)}% to {int(max_pct * 100)}% of subject lender volume'
+
+
 def _county_names(client, geoids):
     """[{'geoid5', 'name'}] for the selected counties, looked up by code (target_counties
     is de-duplicated with set() elsewhere, so it is not aligned with the codes)."""
@@ -605,10 +618,10 @@ def run_lender_analysis(
             if not lender_loans_result:
                 logger.warning(f"[loan_cbsas] No loans found for lender {subject_lei} with filters")
                 if progress_tracker:
-                    progress_tracker.complete(success=False, error=f'No loans found for this lender with the selected filters. Please try different filters or use "All CBSAs where lender operates".')
+                    progress_tracker.complete(success=False, error=f'No loans found for this lender with the selected filters. Please try different filters or use the Nationwide option.')
                 return {
                     'success': False,
-                    'error': 'No loans found for this lender with the selected filters. Please try different filters or use "All CBSAs where lender operates".'
+                    'error': 'No loans found for this lender with the selected filters. Please try different filters or use the Nationwide option.'
                 }
             
             # Calculate lender's total national loans (sum across all CBSAs)
@@ -631,10 +644,10 @@ def run_lender_analysis(
             if lender_total_national_loans == 0:
                 logger.warning(f"[loan_cbsas] Lender has 0 total national loans")
                 if progress_tracker:
-                    progress_tracker.complete(success=False, error=f'No loans found for this lender with the selected filters. Please try different filters or use "All CBSAs where lender operates".')
+                    progress_tracker.complete(success=False, error=f'No loans found for this lender with the selected filters. Please try different filters or use the Nationwide option.')
                 return {
                     'success': False,
-                    'error': 'No loans found for this lender with the selected filters. Please try different filters or use "All CBSAs where lender operates".'
+                    'error': 'No loans found for this lender with the selected filters. Please try different filters or use the Nationwide option.'
                 }
 
             # Filter CBSAs where lender has >=1% of their national loans
@@ -672,11 +685,11 @@ def run_lender_analysis(
                 # Build detailed error message
                 if top_cbsas:
                     top_cbsa, top_lender, top_pct = top_cbsas[0]
-                    error_msg = f'This lender has loans in {len(lender_loans_by_cbsa)} CBSAs, but none meet the >=1% threshold. '
+                    error_msg = f'This lender has loans in {len(lender_loans_by_cbsa)} metros, but none holds 1% or more of its loans. '
                     error_msg += f'Top CBSA ({top_cbsa}) has {top_lender} loans, which is {top_pct:.2f}% of the lender\'s {lender_total_national_loans:,} total national loans. '
-                    error_msg += 'Try using "All CBSAs where lender operates" instead.'
+                    error_msg += 'Try the Nationwide option instead.'
                 else:
-                    error_msg = f'This lender has loans in {len(lender_loans_by_cbsa)} CBSAs, but none meet the >=1% threshold. Try using "All CBSAs where lender operates" instead.'
+                    error_msg = f'This lender has loans in {len(lender_loans_by_cbsa)} metros, but none holds 1% or more of its loans. Try the Nationwide option instead.'
 
                 if progress_tracker:
                     progress_tracker.complete(success=False, error=error_msg)
@@ -1015,7 +1028,9 @@ def run_lender_analysis(
         subject_volume = float(subject_volume_row['total_volume'].iloc[0])
         logger.info(f"{lender_info.get('name', 'Lender')} volume in {len(target_counties)} counties: ${subject_volume:,.0f}")
         
-        # Find peers based on comparison_group
+        # Find peers based on comparison_group. peer_selection_strategy records which
+        # rule actually produced the peer group, so the report discloses it.
+        peer_selection_strategy = 'standard'
         if comparison_group == 'peers':
             # For "Peer Lenders (50-200%)", filter by volume range
             min_volume = subject_volume * peer_min_percent
@@ -1042,6 +1057,7 @@ def run_lender_analysis(
                     # Take top 20 by volume to avoid too many peers
                     expanded_peer_volumes = expanded_peer_volumes.sort_values('total_volume', ascending=False).head(20)
                     peer_leis = expanded_peer_volumes['lei'].tolist()
+                    peer_selection_strategy = 'expanded'
                     logger.info(f"Found {len(peer_leis)} peer lenders using expanded range (25%-400%)")
                 else:
                     # If still no peers, try top 20 lenders by volume (excluding subject)
@@ -1049,6 +1065,7 @@ def run_lender_analysis(
                         lender_volumes_df['lei'] != subject_lei
                     ].sort_values('total_volume', ascending=False).head(20)
                     peer_leis = top_lenders['lei'].tolist()
+                    peer_selection_strategy = 'top_lenders'
                     if len(peer_leis) > 0:
                         logger.info(f"Found {len(peer_leis)} peer lenders using top lenders by volume")
                     else:
@@ -1293,6 +1310,11 @@ def run_lender_analysis(
             logger.error(f"Error querying all metros for subject lender: {e}", exc_info=True)
         
         logger.info(f"Found {len(all_metros_results)} aggregated rows for all metros (subject lender)")
+        # The report falls back to the selected geography when national data is missing.
+        # Flag it so the page says so instead of labeling the fallback as national.
+        national_data_unavailable = not all_metros_results
+        if national_data_unavailable:
+            logger.error("All metros (national) query returned no rows; report will use the selected geography only")
         
         # Query peer lenders data - OPTIMIZED: Query all years at once, combine all peers in single query
         peer_results = []
@@ -1458,17 +1480,32 @@ def run_lender_analysis(
         markets_analyzed = []
         try:
             from google.cloud import bigquery as _bq
+            # total_counties = every county in the metro, so the page can say "4 of 11 counties".
+            # Non-metro groups have no fixed total (NULL).
             markets_sql = f"""
-                SELECT IF(cbsa_code = '99999' OR cbsa_code IS NULL, CONCAT(state, ' non-metro'), cbsa) AS market,
-                       COUNT(DISTINCT county_state) AS counties
-                FROM `{PROJECT_ID}.shared.cbsa_to_county`
-                WHERE county_state IN UNNEST(@counties)
-                GROUP BY market
-                ORDER BY market
+                WITH sel AS (
+                  SELECT IF(cbsa_code = '99999' OR cbsa_code IS NULL, CONCAT(state, ' non-metro'), cbsa) AS market,
+                         IF(cbsa_code = '99999', NULL, cbsa_code) AS metro_code,
+                         COUNT(DISTINCT county_state) AS counties
+                  FROM `{PROJECT_ID}.shared.cbsa_to_county`
+                  WHERE county_state IN UNNEST(@counties)
+                  GROUP BY market, metro_code
+                ),
+                tot AS (
+                  SELECT cbsa_code AS metro_code, COUNT(DISTINCT county_state) AS total_counties
+                  FROM `{PROJECT_ID}.shared.cbsa_to_county`
+                  WHERE cbsa_code IN (SELECT metro_code FROM sel WHERE metro_code IS NOT NULL)
+                  GROUP BY cbsa_code
+                )
+                SELECT sel.market, sel.counties, tot.total_counties
+                FROM sel LEFT JOIN tot USING (metro_code)
+                ORDER BY sel.market
             """
             job = client.query(markets_sql, job_config=_bq.QueryJobConfig(query_parameters=[
                 _bq.ArrayQueryParameter('counties', 'STRING', list(target_counties))]))
-            markets_analyzed = [{'name': r['market'], 'counties': int(r['counties'])} for r in job.result()]
+            markets_analyzed = [{'name': r['market'], 'counties': int(r['counties']),
+                                 'total_counties': int(r['total_counties']) if r.get('total_counties') is not None else None}
+                                for r in job.result()]
         except Exception as e:
             logger.warning(f"Could not list markets analyzed: {e}")
 
@@ -1477,7 +1514,8 @@ def run_lender_analysis(
         
         # Determine peer selection method text based on comparison_group
         if comparison_group == 'peers':
-            peer_selection_method_text = f'{int(peer_min_percent * 100)}% to {int(peer_max_percent * 100)}% of subject lender volume'
+            peer_selection_method_text = peer_selection_text(
+                peer_selection_strategy, peer_min_percent, peer_max_percent)
         elif comparison_group == 'banks':
             peer_selection_method_text = 'All banks'
         elif comparison_group == 'credit_unions':
@@ -1493,6 +1531,8 @@ def run_lender_analysis(
             'peer_count': len(peer_leis),
             'report_type': 'lender',
             'peer_selection_method': peer_selection_method_text,
+            'peer_selection_strategy': peer_selection_strategy,
+            'national_data_unavailable': national_data_unavailable,
             'peer_min_percent': peer_min_percent,
             'peer_max_percent': peer_max_percent,
             'geography': f"{len(target_counties)} counties",  # Don't list all counties
@@ -1513,7 +1553,7 @@ def run_lender_analysis(
         
         # Generate peer data sheet for Excel export
         peer_data_sheet = _generate_peer_data_sheet_for_excel(
-            subject_lei, peer_leis, validated_years, target_counties, query_filters, PROJECT_ID, client
+            subject_lei, peer_leis, validated_years, target_county_geoids, query_filters, PROJECT_ID, client
         )
         
         # Convert all_metros_results to list of dicts for Excel

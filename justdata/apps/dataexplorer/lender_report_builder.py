@@ -29,7 +29,6 @@ from justdata.apps.lendsight.report_builder import (
     create_income_borrowers_table,
     create_income_tracts_table,
     create_minority_tracts_table,
-    calculate_mortgage_hhi_for_year
 )
 from justdata.apps.lendsight.hud_processor import get_hud_data_for_counties
 
@@ -194,8 +193,14 @@ def create_lender_comparison_table(
             else:
                 subject_value = 0.0
             
-            # Calculate peer average
-            if not peer_year_df.empty and metric_key in peer_year_df.columns:
+            # Calculate peer average. With no peer rows (or a zero peer denominator)
+            # there is nothing to compare, so the peer cell and difference show N/A.
+            peer_missing = peer_year_df.empty or metric_key not in peer_year_df.columns
+            if not peer_missing and metric_format == 'percentage':
+                peer_den = peer_year_df['total_originations'].sum() if 'total_originations' in peer_year_df.columns else 0
+                if not peer_den or pd.isna(peer_den):
+                    peer_missing = True
+            if not peer_missing:
                 if metric_format == 'percentage':
                     # For race/ethnicity metrics, use loans_with_demographic_data as denominator
                     is_race_metric = metric_key in ['hispanic_originations', 'black_originations', 'white_originations',
@@ -217,7 +222,6 @@ def create_lender_comparison_table(
                 else:  # count
                     peer_value = float(peer_year_df[metric_key].sum())
             else:
-                # If no peer data, set to 0.0 but still calculate diff
                 peer_value = 0.0
                 logger.debug(f"No peer data for {metric_key} in year {year}")
             
@@ -298,6 +302,12 @@ def create_lender_comparison_table(
                     diff_str = 'N/A'
                 else:
                     diff_str = f"{int(difference):+,}"
+
+            if peer_missing:
+                peer_str = 'N/A'
+                diff_str = 'N/A'
+                difference = float('nan')
+                is_significant = None
             
             row[f'{year}_Subject'] = subject_str
             row[f'{year}_Peer'] = peer_str
@@ -312,7 +322,7 @@ def create_lender_comparison_table(
                 row[f'{year}_Diff_Tested'] = is_significant is not None
                 row[f'{year}_Diff_IsNegative'] = difference < 0 if isinstance(difference, (int, float)) and not pd.isna(difference) else False
                 # Debug logging
-                if diff_str == 'N/A' or diff_str == '':
+                if not peer_missing and (diff_str == 'N/A' or diff_str == ''):
                     logger.warning(f"Diff calculation issue for {metric_name} in year {year}: subject={subject_value}, peer={peer_value}, diff_str={diff_str}")
         
         rows.append(row)
@@ -770,9 +780,31 @@ def create_lender_neighborhood_demographics_comparison_table(
         low_row[f'{year}_Diff_Tested'] = is_significant is not None
         low_row[f'{year}_Diff_IsNegative'] = difference < 0
     rows.append(low_row)
+
+    _blank_years_without_peers(rows, peer_df_copy, recent_years)
     
     result_df = pd.DataFrame(rows)
     return result_df
+
+
+def _blank_years_without_peers(rows: List[Dict], peer_df: pd.DataFrame, years: List[int]) -> None:
+    """Years with no peer loans have nothing to compare against. Show N/A in the
+    peer and difference cells of the share rows instead of a 0% peer value."""
+    for year in years:
+        if peer_df.empty or 'year' not in peer_df.columns or 'total_originations' not in peer_df.columns:
+            peer_total = 0
+        else:
+            peer_total = peer_df.loc[peer_df['year'] == year, 'total_originations'].sum()
+        if peer_total and not pd.isna(peer_total):
+            continue
+        for row in rows:
+            if row.get('Metric') == 'Total Loans':
+                continue
+            row[f'{year}_Peer'] = 'N/A'
+            row[f'{year}_Diff'] = 'N/A'
+            row[f'{year}_Diff_Significant'] = None
+            row[f'{year}_Diff_Tested'] = False
+            row[f'{year}_Diff_IsNegative'] = False
 
 
 def create_lender_loan_costs_comparison_table(
@@ -1310,38 +1342,6 @@ def build_lender_report(
     report_data['section2'] = {
         'years': recent_years,
         'by_purpose': section2_tables
-    }
-    
-    if progress_tracker:
-        progress_tracker.update_progress('building_report', 90, 'Building Section 3 (HHI)...')
-    
-    # Section 3: HHI Market Concentration by Loan Purpose
-    hhi_by_year_purpose = []
-    loan_purpose_map = {
-        '1': 'Home Purchase',
-        '31': 'Refinance',
-        '32': 'Refinance',
-        '2': 'Home Equity',
-        '4': 'Home Equity'
-    }
-    
-    for year in sorted(years):
-        year_df = subject_df[subject_df['year'] == year].copy()
-        year_data = {'year': year}
-        
-        # Calculate HHI for each loan purpose
-        for purpose_code, purpose_name in loan_purpose_map.items():
-            purpose_df = year_df[year_df['loan_purpose'] == purpose_code]
-            if not purpose_df.empty:
-                hhi_result = calculate_mortgage_hhi_for_year(purpose_df, year)
-                year_data[purpose_name] = hhi_result['hhi'] if hhi_result['hhi'] is not None else None
-            else:
-                year_data[purpose_name] = None
-        
-        hhi_by_year_purpose.append(year_data)
-    
-    report_data['section3'] = {
-        'hhi_by_year_purpose': hhi_by_year_purpose
     }
     
     # Convert all DataFrames and numpy types to JSON-serializable format
