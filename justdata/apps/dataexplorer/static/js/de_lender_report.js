@@ -14,6 +14,10 @@
   var DASH = '—';
   var cfg = root.DE_LENDER || {};
   var rd = cfg.reportData || {}, md = cfg.metadata || {};
+  // Applications mode (action taken 1 to 5) counts applications, not originations.
+  var APPS = rd.data_type === 'applications';
+  var UNIT = APPS ? 'Applications' : 'Originations';
+  var ALL_UNIT = APPS ? 'All applications' : 'All loans';
 
   var PURPOSES = [
     { key: 'Home Purchase', color: '--ncrc-blue-500' },
@@ -82,7 +86,7 @@
     var find = function (table, starts) { return (all[table] || []).filter(function (r) { return String(r.Metric || '').indexOf(starts) === 0; })[0]; };
     var tiles = [];
     var total = find('loans_by_race_ethnicity', 'Total Loans');
-    if (total) tiles.push({ fig: total[y + '_Subject'], label: 'Originations, ' + y, note: 'In the analysis geography' });
+    if (total) tiles.push({ fig: total[y + '_Subject'], label: UNIT + ', ' + y, note: 'In the analysis geography' });
     [['loans_by_borrower_income', 'Low to Moderate Income Borrowers', 'To LMI borrowers'],
      ['loans_by_neighborhood_income', 'Low to Moderate Income Census Tracts', 'In LMI census tracts'],
      ['loans_by_neighborhood_demographics', 'Majority Minority', 'In majority-minority tracts']].forEach(function (t) {
@@ -136,7 +140,7 @@
     var area = (md.markets_analyzed || []).map(function (m) { return m.name; }).join('; ');
     $('deMetrosHeading').textContent = 'Where the lender lends' + (area ? ' in ' + area : ', by county');
     var t = $('deMetrosTable');
-    t.tHead.innerHTML = '<tr><th scope="col">County</th><th scope="col" class="num">Share of loans in this area</th><th scope="col" class="num">All loans</th>' +
+    t.tHead.innerHTML = '<tr><th scope="col">County</th><th scope="col" class="num">Share of ' + (APPS ? 'applications' : 'loans') + ' in this area</th><th scope="col" class="num">' + ALL_UNIT + '</th>' +
       '<th scope="col" class="num de-purpose">Home purchase</th><th scope="col" class="num de-purpose">Refinance</th><th scope="col" class="num de-purpose">Home equity</th></tr>';
     t.tBodies[0].innerHTML = v.rows.map(function (r) {
       return '<tr><th scope="row">' + esc(r.name) + '</th><td class="num">' + p(r.share_pct) + '</td><td class="num">' + n(r.all_loans) +
@@ -155,7 +159,7 @@
     var n = function (v) { return (v === null || v === undefined) ? DASH : Number(v).toLocaleString('en-US'); };
     var p = function (v) { return (v === null || v === undefined) ? DASH : Number(v).toFixed(1) + '%'; };
     var t = $('deMetrosTable');
-    t.tHead.innerHTML = '<tr><th scope="col">Metro</th><th scope="col" class="num">Share of loans</th><th scope="col" class="num">All loans</th>' +
+    t.tHead.innerHTML = '<tr><th scope="col">Metro</th><th scope="col" class="num">Share of ' + (APPS ? 'applications' : 'loans') + '</th><th scope="col" class="num">' + ALL_UNIT + '</th>' +
       '<th scope="col" class="num de-purpose">Home purchase</th><th scope="col" class="num de-purpose">Refinance</th><th scope="col" class="num de-purpose">Home equity</th></tr>';
     t.tBodies[0].innerHTML = rows.map(function (r) {
       var grouped = r.row_type === 'other' || r.row_type === 'nonmetro';
@@ -165,13 +169,35 @@
     }).join('');
     var hasOther = rows.some(function (r) { return r.row_type === 'other'; });
     var hasRural = rows.some(function (r) { return r.row_type === 'nonmetro'; });
-    $('deMetrosCaption').innerHTML = '<strong>Source:</strong> HMDA, ' + esc(yearsLabel(rd.years)) + ', all of the lender’s lending, not limited to the selected geography. ' +
-      'Metros listed individually hold at least 1% of the lender’s loans (up to 10; if none reach 1%, the 10 largest). ' +
+    var scope = md.national_data_unavailable
+      ? 'limited to the selected geography because the lender\u2019s national data could not be loaded. '
+      : 'all of the lender\u2019s lending, not limited to the selected geography. ';
+    $('deMetrosCaption').innerHTML = '<strong>Source:</strong> HMDA, ' + esc(yearsLabel(rd.years)) + ', ' + scope +
+      'Metros listed individually hold at least 1% of the lender\u2019s ' + (APPS ? 'applications' : 'loans') + ', up to 10, or the 10 largest if none reach 1%. ' +
       (hasOther ? 'Smaller metros are grouped in one row. ' : '') + (hasRural ? 'Counties outside any metro are combined as non-metro areas. ' : '') +
-      'The Excel download lists every metro.';
+      'The Excel download lists every metro and each state\u2019s non-metro area.';
+  }
+
+  function notices() {
+    var msgs = [];
+    if (md.national_data_unavailable) {
+      msgs.push('The lender\u2019s national lending could not be loaded. The lending over time chart and the metros table cover only the selected geography.');
+    }
+    if (md.peer_selection_strategy && md.peer_selection_strategy !== 'standard') {
+      msgs.push('No lenders fell in the requested peer range, so the peer group was widened. Peers are ' + (md.peer_selection_method || DASH) + '.');
+    }
+    if (!msgs.length) return;
+    var el = $('deStatus');
+    el.textContent = msgs.join(' ');
+    el.hidden = false;
   }
 
   function init() {
+    notices();
+    var title = $('deCountChartTitle');
+    if (title) title.textContent = UNIT + ' by loan purpose';
+    var cv = $('dePurposeChart');
+    if (cv) cv.setAttribute('aria-label', UNIT + ' by loan purpose and year');
     facts();
     summary();
     root.DELenderBackground.render(rd.lender_background, md.lender || rd.lender_info);

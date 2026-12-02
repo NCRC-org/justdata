@@ -37,6 +37,19 @@ from justdata.apps.dataexplorer.lender_analysis.formatters import (
 logger = logging.getLogger(__name__)
 
 
+def peer_selection_text(strategy, min_pct, max_pct):
+    """Describe the peer rule that was actually used. When no lender falls in the
+    requested volume band, the code widens to 25% to 400% (largest 20), then to the
+    20 largest lenders in the geography."""
+    if strategy == 'expanded':
+        return ('25% to 400% of subject lender volume, the 20 largest '
+                f'(no lenders fell in the requested {int(min_pct * 100)}% to {int(max_pct * 100)}% range)')
+    if strategy == 'top_lenders':
+        return ('The 20 largest lenders in the geography '
+                f'(no lenders fell within {int(min_pct * 100)}% to {int(max_pct * 100)}% or 25% to 400% of subject lender volume)')
+    return f'{int(min_pct * 100)}% to {int(max_pct * 100)}% of subject lender volume'
+
+
 def _county_names(client, geoids):
     """[{'geoid5', 'name'}] for the selected counties, looked up by code (target_counties
     is de-duplicated with set() elsewhere, so it is not aligned with the codes)."""
@@ -1015,7 +1028,9 @@ def run_lender_analysis(
         subject_volume = float(subject_volume_row['total_volume'].iloc[0])
         logger.info(f"{lender_info.get('name', 'Lender')} volume in {len(target_counties)} counties: ${subject_volume:,.0f}")
         
-        # Find peers based on comparison_group
+        # Find peers based on comparison_group. peer_selection_strategy records which
+        # rule actually produced the peer group, so the report discloses it.
+        peer_selection_strategy = 'standard'
         if comparison_group == 'peers':
             # For "Peer Lenders (50-200%)", filter by volume range
             min_volume = subject_volume * peer_min_percent
@@ -1042,6 +1057,7 @@ def run_lender_analysis(
                     # Take top 20 by volume to avoid too many peers
                     expanded_peer_volumes = expanded_peer_volumes.sort_values('total_volume', ascending=False).head(20)
                     peer_leis = expanded_peer_volumes['lei'].tolist()
+                    peer_selection_strategy = 'expanded'
                     logger.info(f"Found {len(peer_leis)} peer lenders using expanded range (25%-400%)")
                 else:
                     # If still no peers, try top 20 lenders by volume (excluding subject)
@@ -1049,6 +1065,7 @@ def run_lender_analysis(
                         lender_volumes_df['lei'] != subject_lei
                     ].sort_values('total_volume', ascending=False).head(20)
                     peer_leis = top_lenders['lei'].tolist()
+                    peer_selection_strategy = 'top_lenders'
                     if len(peer_leis) > 0:
                         logger.info(f"Found {len(peer_leis)} peer lenders using top lenders by volume")
                     else:
@@ -1293,6 +1310,11 @@ def run_lender_analysis(
             logger.error(f"Error querying all metros for subject lender: {e}", exc_info=True)
         
         logger.info(f"Found {len(all_metros_results)} aggregated rows for all metros (subject lender)")
+        # The report falls back to the selected geography when national data is missing.
+        # Flag it so the page says so instead of labeling the fallback as national.
+        national_data_unavailable = not all_metros_results
+        if national_data_unavailable:
+            logger.error("All metros (national) query returned no rows; report will use the selected geography only")
         
         # Query peer lenders data - OPTIMIZED: Query all years at once, combine all peers in single query
         peer_results = []
@@ -1477,7 +1499,8 @@ def run_lender_analysis(
         
         # Determine peer selection method text based on comparison_group
         if comparison_group == 'peers':
-            peer_selection_method_text = f'{int(peer_min_percent * 100)}% to {int(peer_max_percent * 100)}% of subject lender volume'
+            peer_selection_method_text = peer_selection_text(
+                peer_selection_strategy, peer_min_percent, peer_max_percent)
         elif comparison_group == 'banks':
             peer_selection_method_text = 'All banks'
         elif comparison_group == 'credit_unions':
@@ -1493,6 +1516,8 @@ def run_lender_analysis(
             'peer_count': len(peer_leis),
             'report_type': 'lender',
             'peer_selection_method': peer_selection_method_text,
+            'peer_selection_strategy': peer_selection_strategy,
+            'national_data_unavailable': national_data_unavailable,
             'peer_min_percent': peer_min_percent,
             'peer_max_percent': peer_max_percent,
             'geography': f"{len(target_counties)} counties",  # Don't list all counties
@@ -1513,7 +1538,7 @@ def run_lender_analysis(
         
         # Generate peer data sheet for Excel export
         peer_data_sheet = _generate_peer_data_sheet_for_excel(
-            subject_lei, peer_leis, validated_years, target_counties, query_filters, PROJECT_ID, client
+            subject_lei, peer_leis, validated_years, target_county_geoids, query_filters, PROJECT_ID, client
         )
         
         # Convert all_metros_results to list of dicts for Excel
