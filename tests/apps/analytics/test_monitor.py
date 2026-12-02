@@ -305,6 +305,13 @@ def test_is_estimate():
     assert not monitor.is_estimate(_row("lendsight", LS, bq=0.0, ai=0.0, ts=T_MEASURED))
 
 
+def test_build_just_after_the_cost_deploy_counts_as_measured():
+    just_after = datetime(2026, 12, 2, 1, 31, tzinfo=timezone.utc)   # 8:31 pm ET on Dec 1
+    assert not monitor.is_estimate(_row("lendsight", LS, bq=0.011, ai=0.054, ts=just_after))
+    # The same moment with the old flat guess is still an estimate.
+    assert monitor.is_estimate(_row("lendsight", LS, bq=2.0, ai=0.3, ts=just_after))
+
+
 def test_costs_show_a_dash_until_a_measured_build_exists():
     usage = [
         _row("lendsight", LS, bq=2.0, ai=0.3, ts=T),                      # old placeholder build

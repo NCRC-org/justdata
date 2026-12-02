@@ -40,7 +40,10 @@ GROUP_LABELS = {"testers": "Tester", "staff": "Staff", "admins": "Admin"}
 # the apps logged flat guesses ($2.00 BigQuery and $0.30 AI per build, $3.00 and
 # $0.50 for MergerMeter), and BranchSight logged nothing. Those rows are not
 # costs, so they are left out of the cost table and counted as estimates.
-MEASURED_COSTS_FROM = datetime(2026, 12, 2, 6, 0, tzinfo=timezone.utc)
+# #297 was merged at 2026-12-02 00:12 UTC and its testing deploy finished soon
+# after. Anything logged between the merge and the deploy still carries the
+# placeholder pair, which the check below catches.
+MEASURED_COSTS_FROM = datetime(2026, 12, 2, 0, 30, tzinfo=timezone.utc)
 _PLACEHOLDER_COSTS = {(2.0, 0.3), (3.0, 0.5)}
 
 
