@@ -38,7 +38,7 @@ def parse_wizard_parameters(wizard_data: Dict[str, Any]) -> tuple:
     if isinstance(counties, str):
         counties = [c.strip() for c in counties.split(',') if c.strip()]
     
-    # Get years - use wizard data if available, otherwise default to most recent 5 years
+    # Get years - use wizard data if available, otherwise default to the 3 most recent HMDA years (shared hmda_years)
     if 'years' in wizard_data and wizard_data['years']:
         years = wizard_data['years']
         if isinstance(years, str):
