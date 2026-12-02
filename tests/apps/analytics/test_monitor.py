@@ -295,7 +295,7 @@ def test_requests_logged_before_costs_were_measured_are_not_summed():
     costs = {c["app"]: c for c in s["costs"]}
     assert costs["LendSight"]["built"] == 2 and costs["LendSight"]["estimated"] == 1
     assert costs["LendSight"]["bq"] == "$0.01" and costs["LendSight"]["per"] == "$0.07"
-    assert costs["BizSight"]["total"] == "$0.00" and costs["BizSight"]["estimated"] == 1
+    assert costs["BizSight"]["total"] == "—" and costs["BizSight"]["estimated"] == 1
     assert costs["All three"]["estimated"] == 2
 
 
@@ -303,3 +303,15 @@ def test_is_estimate():
     assert monitor.is_estimate(_row("lendsight", LS, bq=0.5, ai=0.1, ts=T))
     assert monitor.is_estimate(_row("mergermeter", {}, bq=3.0, ai=0.5, ts=T_MEASURED))
     assert not monitor.is_estimate(_row("lendsight", LS, bq=0.0, ai=0.0, ts=T_MEASURED))
+
+
+def test_costs_show_a_dash_until_a_measured_build_exists():
+    usage = [
+        _row("lendsight", LS, bq=2.0, ai=0.3, ts=T),                      # old placeholder build
+        _row("lendsight", LS, bq=0, ai=0, ts=T_MEASURED, hit=True),       # a cache hit costs nothing
+    ]
+    s = summarize(usage, [], refusals=0, built_by={})
+    costs = {c["app"]: c for c in s["costs"]}
+    for app in ("LendSight", "BizSight", "BranchSight", "All three"):
+        assert (costs[app]["bq"], costs[app]["ai"], costs[app]["total"], costs[app]["per"]) == ("—",) * 4
+    assert costs["LendSight"]["estimated"] == 1 and costs["LendSight"]["cached"] == 1
