@@ -230,15 +230,15 @@ export const cards = {
                     </label>
                     <label class="checkbox-item">
                         <input type="radio" name="geoScope" value="branch_cbsas">
-                        <span>CBSAs with >1% of branches</span>
+                        <span>Metros with more than 1% of the lender’s branches</span>
                     </label>
                     <label class="checkbox-item">
                         <input type="radio" name="geoScope" value="custom">
-                        <span>Custom CBSA</span>
+                        <span>One metro</span>
                     </label>
                     <label class="checkbox-item">
                         <input type="radio" name="geoScope" value="all_cbsas">
-                        <span>All CBSAs</span>
+                        <span>Nationwide</span>
                     </label>
                 </div>
             </div>

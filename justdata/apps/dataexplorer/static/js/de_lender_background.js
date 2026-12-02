@@ -151,14 +151,22 @@
   function markets(bg) {
     var m = bg.markets, body = tbody('bgMarketsTable');
     if (!m || !m.rows || !m.rows.length) { emptyRow(body, 5, 'Market-level deposit and lending data is not available for this lender.'); return; }
+    // Highlight the market chosen for this report (single-metro reports) so the
+    // nationwide table reads as context for it.
+    var dl = window.DE_LENDER || {}, dmd = dl.metadata || {};
+    var picked = dmd.geography_scope === 'custom' ? (dmd.markets_analyzed || []).map(function (x) { return x.name; }) : [];
+    var hit = false;
     body.innerHTML = m.rows.map(function (r) {
-      return '<tr><th scope="row">' + esc(r.market) + '</th><td class="num">' + fmt.num(r.branches) + '</td><td class="num">' + fmt.pct(r.deposit_share_pct) +
+      var sel = picked.indexOf(r.market) !== -1;
+      if (sel) hit = true;
+      return '<tr' + (sel ? ' class="de-selected"' : '') + '><th scope="row">' + esc(r.market) + (sel ? ' <span class="de-muted">(selected for this report)</span>' : '') + '</th><td class="num">' + fmt.num(r.branches) + '</td><td class="num">' + fmt.pct(r.deposit_share_pct) +
         '</td><td class="num">' + fmt.num(r.originations) + '</td><td class="num">' + fmt.pct(r.origination_share_pct) + '</td></tr>';
     }).join('');
     var suppressed = m.rows.every(function (r) { return r.origination_share_pct === null || r.origination_share_pct === undefined; });
     $('bgMarketsCaption').innerHTML = '<strong>Source:</strong> FDIC Summary of Deposits (' + esc(m.sod_year) + ') and HMDA (' + esc(m.hmda_year) + '). ' +
       'Up to 15 markets with the most deposits. Shares are of the bank\'s total deposits and of all its HMDA originations nationwide (every loan purpose, no other filters). ' +
-      'Non-metro counties are grouped by state. This table is not limited to the geography selected for this report.' +
+      'Non-metro counties are grouped by state. This table covers the whole bank, not only the geography selected for this report.' +
+      (picked.length === 1 ? (hit ? ' The selected market is highlighted.' : ' ' + esc(picked[0]) + ' is not among the bank’s 15 largest deposit markets.') : '') +
       (suppressed ? ' Origination shares are not shown because the bank made fewer than 30 HMDA originations that year.' : '');
   }
 

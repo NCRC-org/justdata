@@ -38,6 +38,8 @@
 .de-group th { border-bottom: 1px solid var(--color-divider); background: var(--color-bg-muted); font-family: var(--font-display); font-size: var(--fs-eyebrow); letter-spacing: var(--ls-wide); text-transform: uppercase; text-align: left; padding: var(--s-2) var(--s-3); }
 .de-hist-toggle td { text-align: center; background: var(--color-bg-muted); }
 .de-grouped th, .de-grouped td { color: var(--color-fg-muted); font-style: italic; background: var(--color-bg-muted); }
+.de-selected th, .de-selected td { background: var(--color-bg-muted); font-weight: 600; }
+.de-selected th:first-child { box-shadow: inset 3px 0 0 var(--color-bg-accent); }
 
 /* Section 1 charts */
 .de-chart-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--s-5); }

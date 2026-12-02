@@ -47,6 +47,25 @@
     return parts.join('; ');
   }
 
+  // Plain-language description of the geography chosen in the wizard, used by the
+  // title, the Geography fact and the first summary tile.
+  function geo() {
+    var scope = md.geography_scope, mk = md.markets_analyzed || [];
+    var n = mk.length, plural = n === 1 ? 'market' : 'markets';
+    if (scope === 'custom' && n === 1) {
+      var m = mk[0], short = String(m.name).split(/[-,]/)[0];
+      var cs = m.total_counties && m.counties < m.total_counties
+        ? m.counties + ' of ' + m.total_counties + ' counties'
+        : 'all ' + m.counties + ' ' + (m.counties === 1 ? 'county' : 'counties');
+      var nonMetro = /non-metro$/.test(m.name);
+      return { title: ' in ' + m.name, line: m.name + ', ' + cs, tile: nonMetro ? 'In ' + m.name + ' counties' : 'In the ' + short + ' metro' };
+    }
+    if (scope === 'loan_cbsas') return { title: ' in ' + n + ' ' + plural, line: 'Metros with at least 1% of the lender’s loans, ' + n + ' ' + plural, tile: 'In the ' + n + ' ' + plural + ' analyzed' };
+    if (scope === 'branch_cbsas') return { title: ' in ' + n + ' ' + plural, line: 'Metros with more than 1% of the lender’s branches, ' + n + ' ' + plural, tile: 'In the ' + n + ' ' + plural + ' analyzed' };
+    if (scope === 'all_cbsas') return { title: ', nationwide', line: 'Nationwide, every county where the lender made loans', tile: 'Nationwide' };
+    return { title: '', line: (md.geographic_selection_method || DASH) + (md.geography ? ', ' + md.geography : ''), tile: 'In the analysis geography' };
+  }
+
   function facts() {
     var l = md.lender || rd.lender_info || {};
     var parent = l.direct_parent || (l.gleif_data && l.gleif_data.direct_parent);
@@ -59,13 +78,13 @@
       ['LEI', l.lei], ['RSSD', rssd],
       ['Years analyzed', yearsLabel(rd.years || md.years)],
       ['Peers', (md.peer_selection_method || DASH) + (md.peer_count !== undefined ? ', ' + Number(md.peer_count).toLocaleString('en-US') + ' lenders' : '')],
-      ['Geography', (md.geographic_selection_method || DASH) + (md.geography ? ', ' + md.geography : '')],
+      ['Geography', geo().line],
       ['HMDA filters', filtersText(md.hmda_filters)]
     ];
     $('deFacts').innerHTML = rows.filter(function (r) { return r[1]; }).map(function (r) {
       return '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>';
     }).join('');
-    $('deTitle').textContent = (l.name || 'Lender') + ', ' + yearsLabel(rd.years || md.years);
+    $('deTitle').textContent = (l.name || 'Lender') + geo().title + ', ' + yearsLabel(rd.years || md.years);
 
     var markets = md.markets_analyzed || [];
     if (markets.length) {
@@ -86,7 +105,7 @@
     var find = function (table, starts) { return (all[table] || []).filter(function (r) { return String(r.Metric || '').indexOf(starts) === 0; })[0]; };
     var tiles = [];
     var total = find('loans_by_race_ethnicity', 'Total Loans');
-    if (total) tiles.push({ fig: total[y + '_Subject'], label: UNIT + ', ' + y, note: 'In the analysis geography' });
+    if (total) tiles.push({ fig: total[y + '_Subject'], label: UNIT + ', ' + y, note: geo().tile });
     [['loans_by_borrower_income', 'Low to Moderate Income Borrowers', 'To LMI borrowers'],
      ['loans_by_neighborhood_income', 'Low to Moderate Income Census Tracts', 'In LMI census tracts'],
      ['loans_by_neighborhood_demographics', 'Majority Minority', 'In majority-minority tracts']].forEach(function (t) {

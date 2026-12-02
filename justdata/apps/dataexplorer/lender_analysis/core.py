@@ -618,10 +618,10 @@ def run_lender_analysis(
             if not lender_loans_result:
                 logger.warning(f"[loan_cbsas] No loans found for lender {subject_lei} with filters")
                 if progress_tracker:
-                    progress_tracker.complete(success=False, error=f'No loans found for this lender with the selected filters. Please try different filters or use "All CBSAs where lender operates".')
+                    progress_tracker.complete(success=False, error=f'No loans found for this lender with the selected filters. Please try different filters or use the Nationwide option.')
                 return {
                     'success': False,
-                    'error': 'No loans found for this lender with the selected filters. Please try different filters or use "All CBSAs where lender operates".'
+                    'error': 'No loans found for this lender with the selected filters. Please try different filters or use the Nationwide option.'
                 }
             
             # Calculate lender's total national loans (sum across all CBSAs)
@@ -644,10 +644,10 @@ def run_lender_analysis(
             if lender_total_national_loans == 0:
                 logger.warning(f"[loan_cbsas] Lender has 0 total national loans")
                 if progress_tracker:
-                    progress_tracker.complete(success=False, error=f'No loans found for this lender with the selected filters. Please try different filters or use "All CBSAs where lender operates".')
+                    progress_tracker.complete(success=False, error=f'No loans found for this lender with the selected filters. Please try different filters or use the Nationwide option.')
                 return {
                     'success': False,
-                    'error': 'No loans found for this lender with the selected filters. Please try different filters or use "All CBSAs where lender operates".'
+                    'error': 'No loans found for this lender with the selected filters. Please try different filters or use the Nationwide option.'
                 }
 
             # Filter CBSAs where lender has >=1% of their national loans
@@ -685,11 +685,11 @@ def run_lender_analysis(
                 # Build detailed error message
                 if top_cbsas:
                     top_cbsa, top_lender, top_pct = top_cbsas[0]
-                    error_msg = f'This lender has loans in {len(lender_loans_by_cbsa)} CBSAs, but none meet the >=1% threshold. '
+                    error_msg = f'This lender has loans in {len(lender_loans_by_cbsa)} metros, but none holds 1% or more of its loans. '
                     error_msg += f'Top CBSA ({top_cbsa}) has {top_lender} loans, which is {top_pct:.2f}% of the lender\'s {lender_total_national_loans:,} total national loans. '
-                    error_msg += 'Try using "All CBSAs where lender operates" instead.'
+                    error_msg += 'Try the Nationwide option instead.'
                 else:
-                    error_msg = f'This lender has loans in {len(lender_loans_by_cbsa)} CBSAs, but none meet the >=1% threshold. Try using "All CBSAs where lender operates" instead.'
+                    error_msg = f'This lender has loans in {len(lender_loans_by_cbsa)} metros, but none holds 1% or more of its loans. Try the Nationwide option instead.'
 
                 if progress_tracker:
                     progress_tracker.complete(success=False, error=error_msg)
@@ -1480,17 +1480,32 @@ def run_lender_analysis(
         markets_analyzed = []
         try:
             from google.cloud import bigquery as _bq
+            # total_counties = every county in the metro, so the page can say "4 of 11 counties".
+            # Non-metro groups have no fixed total (NULL).
             markets_sql = f"""
-                SELECT IF(cbsa_code = '99999' OR cbsa_code IS NULL, CONCAT(state, ' non-metro'), cbsa) AS market,
-                       COUNT(DISTINCT county_state) AS counties
-                FROM `{PROJECT_ID}.shared.cbsa_to_county`
-                WHERE county_state IN UNNEST(@counties)
-                GROUP BY market
-                ORDER BY market
+                WITH sel AS (
+                  SELECT IF(cbsa_code = '99999' OR cbsa_code IS NULL, CONCAT(state, ' non-metro'), cbsa) AS market,
+                         IF(cbsa_code = '99999', NULL, cbsa_code) AS metro_code,
+                         COUNT(DISTINCT county_state) AS counties
+                  FROM `{PROJECT_ID}.shared.cbsa_to_county`
+                  WHERE county_state IN UNNEST(@counties)
+                  GROUP BY market, metro_code
+                ),
+                tot AS (
+                  SELECT cbsa_code AS metro_code, COUNT(DISTINCT county_state) AS total_counties
+                  FROM `{PROJECT_ID}.shared.cbsa_to_county`
+                  WHERE cbsa_code IN (SELECT metro_code FROM sel WHERE metro_code IS NOT NULL)
+                  GROUP BY cbsa_code
+                )
+                SELECT sel.market, sel.counties, tot.total_counties
+                FROM sel LEFT JOIN tot USING (metro_code)
+                ORDER BY sel.market
             """
             job = client.query(markets_sql, job_config=_bq.QueryJobConfig(query_parameters=[
                 _bq.ArrayQueryParameter('counties', 'STRING', list(target_counties))]))
-            markets_analyzed = [{'name': r['market'], 'counties': int(r['counties'])} for r in job.result()]
+            markets_analyzed = [{'name': r['market'], 'counties': int(r['counties']),
+                                 'total_counties': int(r['total_counties']) if r.get('total_counties') is not None else None}
+                                for r in job.result()]
         except Exception as e:
             logger.warning(f"Could not list markets analyzed: {e}")
 
