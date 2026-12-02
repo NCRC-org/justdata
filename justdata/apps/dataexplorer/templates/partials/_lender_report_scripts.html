@@ -891,6 +891,15 @@
             if (tbodyOrEl.tagName === 'TBODY') tbodyOrEl.innerHTML = html; else tbodyOrEl.innerHTML = `<p class="bg-empty">${bgEsc(text)}</p>`;
         }
 
+        function bgToggleHistory(btn) {
+            const rows = document.querySelectorAll('#bgHistoryTable tr.bg-hist-hidden');
+            const expand = btn.getAttribute('aria-expanded') !== 'true';
+            rows.forEach(r => { r.style.display = expand ? '' : 'none'; });
+            btn.setAttribute('aria-expanded', expand ? 'true' : 'false');
+            const n = Number(btn.dataset.count);
+            btn.textContent = expand ? 'Show fewer events' : `Show ${n} earlier event${n === 1 ? '' : 's'}`;
+        }
+
         function populateLenderBackground() {
             const bg = reportData && reportData.lender_background;
             if (!bg) return; // reports built before this section existed
@@ -942,12 +951,29 @@
             const historyBody = document.querySelector('#bgHistoryTable tbody');
             const history = bg.history || [];
             if (history.length) {
-                historyBody.innerHTML = history.map(e => {
+                // History is newest first. Collapsed view: the three most recent events,
+                // any merger inside the analysis years, and the founding record (last row).
+                const histRow = (e, hidden) => {
                     const detail = e.other_institution
                         ? `${bgEsc(e.other_institution)}${e.other_cert ? ' (FDIC cert ' + bgEsc(e.other_cert) + ')' : ''}`
                         : bgEsc(e.detail || '');
-                    return `<tr><td style="text-align:left; white-space:nowrap;">${bgDate(e.date)}</td><td style="text-align:left;">${bgEsc(e.event)}</td><td style="text-align:left;">${detail}</td></tr>`;
-                }).join('');
+                    return `<tr${hidden ? ' class="bg-hist-hidden" style="display:none;"' : ''}><td style="white-space:nowrap;">${bgDate(e.date)}</td><td>${bgEsc(e.event)}</td><td>${detail}</td></tr>`;
+                };
+                const inWindow = new Set((bg.acquisitions_in_window || []).map(e => `${e.date}|${e.other_cert}`));
+                const lastIdx = history.length - 1;
+                const isShown = (e, i) => i < 3 || i === lastIdx || inWindow.has(`${e.date}|${e.other_cert}`);
+                const hiddenCount = history.filter((e, i) => !isShown(e, i)).length;
+                let html = '';
+                let toggleAdded = false;
+                history.forEach((e, i) => {
+                    const shown = isShown(e, i);
+                    if (!shown && !toggleAdded && hiddenCount > 0) {
+                        html += `<tr class="bg-hist-toggle"><td colspan="3" style="text-align:center;"><button type="button" class="bg-toggle-btn" onclick="bgToggleHistory(this)" data-count="${hiddenCount}">Show ${hiddenCount} earlier event${hiddenCount === 1 ? '' : 's'}</button></td></tr>`;
+                        toggleAdded = true;
+                    }
+                    html += histRow(e, !shown);
+                });
+                historyBody.innerHTML = html;
             } else {
                 bgEmpty(historyBody, 3, 'No FDIC structural history is available for this lender.');
             }
