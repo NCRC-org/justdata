@@ -323,17 +323,23 @@ def summarize(usage: List[dict], cache: List[dict], refusals: int, built_by: Dic
     for app in SIGHT_APPS:
         s = by_app[app]
         total = s["bq"] + s["ai"]
+        # Nothing is shown until a build with a measured cost exists: $0.00
+        # would read as "free" when it means "not measured yet".
+        has = s["measured_built"] > 0
         costs.append({"app": APP_LABELS[app], "built": s["built"], "cached": s["cached"],
                       "estimated": s["estimated"],
-                      "bq": _money(s["bq"]), "ai": _money(s["ai"]), "total": _money(total),
-                      "per": _money(total / s["measured_built"]) if s["measured_built"] else "—"})
+                      "bq": _money(s["bq"]) if has else "—", "ai": _money(s["ai"]) if has else "—",
+                      "total": _money(total) if has else "—",
+                      "per": _money(total / s["measured_built"]) if has else "—"})
         for k in ("built", "cached", "bq", "ai", "measured_built", "estimated"):
             totals[k] += s[k]
     t = totals["bq"] + totals["ai"]
+    has = totals["measured_built"] > 0
     costs.append({"app": "All three", "built": totals["built"], "cached": totals["cached"],
                   "estimated": totals["estimated"],
-                  "bq": _money(totals["bq"]), "ai": _money(totals["ai"]), "total": _money(t),
-                  "per": _money(t / totals["measured_built"]) if totals["measured_built"] else "—",
+                  "bq": _money(totals["bq"]) if has else "—", "ai": _money(totals["ai"]) if has else "—",
+                  "total": _money(t) if has else "—",
+                  "per": _money(t / totals["measured_built"]) if has else "—",
                   "is_total": True})
 
     testers = {p["email"] for p in people_rows if p["role"] == "Tester"}
