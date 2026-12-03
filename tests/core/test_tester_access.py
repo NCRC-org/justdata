@@ -425,3 +425,58 @@ def test_refusal_log_holds_uid_and_reason_only_with_90_day_partitions(monkeypatc
     assert set(row) == {"refused_at", "uid", "reason", "source"}
     assert row["uid"] == UID and row["reason"] == ta.NOT_AUTHORIZED
     assert EMAIL not in str(row)
+
+
+# ---------------------------------------------------------------------------
+# A session from before the stamp, with #320's reload after sign-in
+# ---------------------------------------------------------------------------
+
+@pytest.mark.skipif(not __import__("shutil").which("node"), reason="node not installed")
+@pytest.mark.parametrize("role", ["staff", "member", "tester"])
+def test_an_unstamped_session_signs_in_again_and_reloads_once(unified_client, signin, hubspot, mirror, role):
+    """After this deploys, every open session lacks the stamp. The page is drawn
+    signed out, Firebase signs the browser back in, the check stamps the new
+    session, and auth.js reloads exactly once onto a signed-in page: no loop."""
+    from tests.shared.test_signin_reload import _run
+
+    signin.user_doc = {"userType": role}
+    signin.email = "someone@ncrc.org" if role == "staff" else EMAIL
+    with unified_client.session_transaction() as sess:
+        sess["firebase_user"] = {"uid": UID, "email": signin.email, "email_verified": True}
+        sess["user_type"] = role
+
+    # 1. The old session draws the page signed out; that is what auth.js reads.
+    first = unified_client.get("/api/auth/status").get_json()
+    assert first["authenticated"] is False
+
+    # 2. Firebase restores the user and auth.js posts the token: the check admits.
+    hubspot.reply = _response(200, {ta.TESTER_PROPERTY: "true"})
+    login_reply = _post_login(unified_client).get_json()
+    assert login_reply["success"] is True
+    assert _run(serverSignedIn=first["authenticated"], loginResponse=login_reply)["reloads"] == 1
+
+    # 3. The reloaded page has a stamped session, so nothing reloads again.
+    second = unified_client.get("/api/auth/status").get_json()
+    assert second["authenticated"] is True
+    assert _run(serverSignedIn=second["authenticated"], loginResponse=login_reply)["reloads"] == 0
+
+
+@pytest.mark.skipif(not __import__("shutil").which("node"), reason="node not installed")
+def test_an_unstamped_unticked_session_is_refused_without_a_reload(unified_client, signin, hubspot, mirror):
+    """Refused: no reload, Firebase is signed out, and the browser goes to the
+    refusal page, which never reloads, so the next page load starts signed out."""
+    from tests.shared.test_signin_reload import _run
+
+    signin.user_doc = {"userType": "staff"}
+    signin.email = "someone@ncrc.org"
+    with unified_client.session_transaction() as sess:
+        sess["firebase_user"] = {"uid": UID, "email": signin.email, "email_verified": True}
+        sess["user_type"] = "staff"
+    assert unified_client.get("/api/auth/status").get_json()["authenticated"] is False
+
+    hubspot.reply = _response(200, {ta.TESTER_PROPERTY: "false"})
+    resp = _post_login(unified_client)
+    assert resp.status_code == 403
+    out = _run(serverSignedIn=False, loginResponse=resp.get_json())
+    assert out["reloads"] == 0 and out["redirect"] == "/access-refused?reason=not_listed&who=staff"
+    assert unified_client.get("/api/auth/status").get_json()["authenticated"] is False
