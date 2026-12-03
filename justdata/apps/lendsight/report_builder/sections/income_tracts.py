@@ -420,7 +420,7 @@ def create_income_tracts_table(df: pd.DataFrame, years: List[int],
     return result
 
 
-def get_tract_population_data_for_counties(df: pd.DataFrame) -> Dict[str, Dict[str, Any]]:
+def get_tract_population_data_for_counties(df: pd.DataFrame, app_name: str = 'lendsight') -> Dict[str, Dict[str, Any]]:
     """
     Tract population and minority share for every county in the dataframe, from
     the FFIEC census tract file in BigQuery (`shared.census`, the same file that
@@ -449,7 +449,10 @@ def get_tract_population_data_for_counties(df: pd.DataFrame) -> Dict[str, Dict[s
         from justdata.apps.lendsight.config import PROJECT_ID
         from justdata.shared.utils.bigquery_client import get_bigquery_client
 
-        client = get_bigquery_client(PROJECT_ID)
+        # Each app's own service account can read justdata-ncrc.shared; the general
+        # account used when no app_name is given cannot, so on Cloud Run the lookup
+        # failed and the shares fell back to tract counts (testing, 2026-12-03).
+        client = get_bigquery_client(PROJECT_ID, app_name=app_name)
         sql = f"""
             SELECT LPAD(geoid, 11, '0') AS geoid, total_persons, minority_population
             FROM `{PROJECT_ID}.shared.census`
@@ -466,7 +469,7 @@ def get_tract_population_data_for_counties(df: pd.DataFrame) -> Dict[str, Dict[s
             }
         return tract_data
     except Exception as e:
-        logger.warning(f"Tract population lookup failed for {len(counties)} counties: {e}")
+        logger.error(f"Tract population lookup failed for {len(counties)} counties ({app_name}): {e}")
         return {}
 
 
