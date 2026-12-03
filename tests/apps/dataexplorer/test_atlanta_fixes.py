@@ -95,3 +95,30 @@ def test_report_page_leaves_out_the_all_lender_tables():
     page = _page_report_data(result)
     assert ALL_LENDERS_KEY not in page and 'section3' in page
     assert ALL_LENDERS_KEY in result['report_data']  # still stored for the Excel route
+
+
+def test_tract_population_lookup_uses_the_app_service_account(monkeypatch):
+    """Only the per-app service accounts can read justdata-ncrc.shared, so the
+    lookup must pass app_name (it fell back to tract counts on Cloud Run)."""
+    import justdata.shared.utils.bigquery_client as bq
+    from justdata.apps.lendsight.report_builder.sections.income_tracts import get_tract_population_data_for_counties
+    seen = {}
+
+    class FakeJob:
+        def result(self):
+            return []
+
+    class FakeClient:
+        def query(self, sql, job_config=None):
+            return FakeJob()
+
+    def fake_client(project_id=None, app_name=None):
+        seen['app_name'] = app_name
+        return FakeClient()
+
+    monkeypatch.setattr(bq, 'get_bigquery_client', fake_client)
+    df = pd.DataFrame({'state_fips': [2], 'county_fips': [20]})
+    get_tract_population_data_for_counties(df)
+    assert seen['app_name'] == 'lendsight'
+    get_tract_population_data_for_counties(df, app_name='dataexplorer')
+    assert seen['app_name'] == 'dataexplorer'

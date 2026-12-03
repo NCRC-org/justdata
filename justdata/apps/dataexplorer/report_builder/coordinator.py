@@ -441,7 +441,7 @@ def build_area_report(
         )
         
         # Get tract population data
-        tract_pop_data = get_tract_population_data_for_counties(recent_years_df_copy)
+        tract_pop_data = get_tract_population_data_for_counties(recent_years_df_copy, app_name='dataexplorer')
         
         # Calculate population shares from full dataset
         # A tract is identified by state, county and tract code together. The 6-digit
