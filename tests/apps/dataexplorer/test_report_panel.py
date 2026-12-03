@@ -56,24 +56,41 @@ def test_routes_entry_is_panel_and_legacy_wizard_kept(app):
     assert rules['/dataexplorer/api/lender-markets/<code>/counties'] == 'dataexplorer.api_lender_market_counties'
 
 
-def _client_returning(rows):
+def _client_returning(*results):
+    """A mock client whose successive queries return the given row lists."""
     client = MagicMock()
-    client.query.return_value.result.return_value = rows
+    jobs = []
+    for rows in results:
+        job = MagicMock()
+        job.result.return_value = rows
+        jobs.append(job)
+    client.query.side_effect = jobs
     return client
+
+
+@pytest.fixture(autouse=True)
+def _clear_panel_cache():
+    from justdata.apps.dataexplorer import panel_data
+    panel_data._county_cache.clear()
+    yield
+    panel_data._county_cache.clear()
 
 
 def test_lender_markets_ranks_and_shares():
     from justdata.apps.dataexplorer.panel_data import lender_markets
-    client = _client_returning([
-        {'code': '35620', 'name': 'New York-Newark-Jersey City, NY-NJ-PA', 'loans': 75},
-        {'code': '99999-55', 'name': 'Wisconsin non-metro', 'loans': 25},
-    ])
+    client = _client_returning(
+        [{'geoid5': '36061', 'loans': 50}, {'geoid5': '34017', 'loans': 25}, {'geoid5': '55001', 'loans': 25}],
+        [{'geoid5': '36061', 'code': '35620', 'name': 'New York-Newark-Jersey City, NY-NJ-PA'},
+         {'geoid5': '34017', 'code': '35620', 'name': 'New York-Newark-Jersey City, NY-NJ-PA'},
+         {'geoid5': '55001', 'code': '99999-55', 'name': 'Wisconsin non-metro'}],
+    )
     out = lender_markets('03D0JEWFDFUS0SEEKG89', year=2025, client=client)
     assert out['year'] == 2025 and out['total_loans'] == 100
-    assert [m['share_pct'] for m in out['markets']] == [75.0, 25.0]
-    sql = client.query.call_args[0][0]
-    assert 'shared.de_hmda' in sql and "action_taken = '1'" in sql and "'99999-'" in sql
-    params = {p.name: p.value for p in client.query.call_args[1]['job_config'].query_parameters}
+    assert [(m['code'], m['loans'], m['share_pct']) for m in out['markets']] == [('35620', 75, 75.0), ('99999-55', 25, 25.0)]
+    scan_sql = client.query.call_args_list[0][0][0]
+    assert 'shared.de_hmda' in scan_sql and "action_taken = '1'" in scan_sql
+    assert "'99999-'" in client.query.call_args_list[1][0][0]
+    params = {p.name: p.value for p in client.query.call_args_list[0][1]['job_config'].query_parameters}
     assert params == {'lei': '03D0JEWFDFUS0SEEKG89', 'year': 2025}
 
 
@@ -85,15 +102,19 @@ def test_lender_markets_rejects_bad_input():
         lender_market_counties('03D0JEWFDFUS0SEEKG89', '3798', client=MagicMock())
 
 
-def test_market_counties_lists_every_county():
-    from justdata.apps.dataexplorer.panel_data import lender_market_counties
-    client = _client_returning([
-        {'geoid': '34007', 'name': 'Camden County, New Jersey', 'loans': 474},
-        {'geoid': '24015', 'name': 'Cecil County, Maryland', 'loans': None},
-    ])
+def test_market_counties_lists_every_county_and_reuses_the_scan():
+    from justdata.apps.dataexplorer.panel_data import lender_markets, lender_market_counties
+    client = _client_returning(
+        [{'geoid5': '34007', 'loans': 474}],
+        [{'geoid5': '34007', 'code': '37980', 'name': 'Philadelphia-Camden-Wilmington, PA-NJ-DE-MD'}],
+        [{'geoid': '24015', 'name': 'Cecil County, Maryland'}, {'geoid': '34007', 'name': 'Camden County, New Jersey'}],
+    )
+    lender_markets('03D0JEWFDFUS0SEEKG89', year=2025, client=client)
     out = lender_market_counties('03D0JEWFDFUS0SEEKG89', '37980', year=2025, client=client)
-    assert [c['loans'] for c in out['counties']] == [474, 0]
-    assert "BETWEEN '09001' AND '09015'" in client.query.call_args[0][0]
+    assert [(c['geoid'], c['loans']) for c in out['counties']] == [('34007', 474), ('24015', 0)]
+    assert client.query.call_count == 3  # one de_hmda scan, two crosswalk lookups
+    assert "BETWEEN '09001' AND '09015'" in client.query.call_args_list[2][0][0]
+    assert 'de_hmda' not in client.query.call_args_list[2][0][0]
 
 
 def _node(script):
