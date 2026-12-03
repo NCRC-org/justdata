@@ -59,20 +59,9 @@ ADMIN_EMAILS = [
     'jedlebi@ncrc.org'
 ]
 
-# Senior Executive users (above staff, below admin)
-SENIOR_EXECUTIVE_EMAILS = [
-    'jvantol@ncrc.org',      # Jesse Van Tol
-    'eforsythe@ncrc.org',    # Eden Forsythe
-    'gdyson@ncrc.org',       # Gregory Dyson
-    'crountree@ncrc.org',    # Caitie Rountree
-    'mmathis@ncrc.org',      # Michael Mathis
-    'sterry@ncrc.org',       # Sabrina Terry
-    'tflynn@ncrc.org',       # Tara Flynn
-    'jmatthews@ncrc.org',    # Jacelyn Matthews
-    'awiltse@ncrc.org',      # Alyssa Wiltse
-    'testexec@justdata.ncrc.org',  # Test Executive Account
-    'testsenior@justdata.ncrc.org',  # Test Senior Executive (working login)
-]
+# Senior executives (above staff, below admin) are set in Administration, not in
+# code (Jay, 2026-12-03). The hard-coded SENIOR_EXECUTIVE_EMAILS list was removed;
+# determine_user_type keeps the stored senior_executive role on a trusted sign-in.
 
 # User types matching the 9-tier system
 UserType = Literal[
@@ -572,10 +561,10 @@ def create_or_update_user_doc(uid: str, email: str, display_name: str = None,
 
 
 def is_allowlisted_email(email: str) -> bool:
-    """True if the address is on the admin or senior executive list."""
+    """True if the address is on the admin list."""
     if not email:
         return False
-    listed = {e.lower() for e in ADMIN_EMAILS + SENIOR_EXECUTIVE_EMAILS}
+    listed = {e.lower() for e in ADMIN_EMAILS}
     return email.lower() in listed
 
 
@@ -600,7 +589,7 @@ def determine_user_type(email: str, email_verified: bool = False,
 
     email_lower = email.lower()
 
-    # The admin and senior executive lists grant a role by address alone, so
+    # The admin list grants a role by address alone, so
     # the address must be verified first (Google sign-in arrives verified).
     # An unverified account on a listed address falls through to the rules below.
     if email_verified:
@@ -608,9 +597,6 @@ def determine_user_type(email: str, email_verified: bool = False,
         if email_lower in [e.lower() for e in ADMIN_EMAILS]:
             return 'admin'
 
-        # Check senior executive list
-        if email_lower in [e.lower() for e in SENIOR_EXECUTIVE_EMAILS]:
-            return 'senior_executive'
 
     # Check NCRC domain
     if email_lower.endswith('@ncrc.org'):

@@ -127,8 +127,7 @@ def auth_login():
 
     # A password account proves nothing about the address until it is
     # verified (email_verified comes from the signed Firebase token). Until
-    # then it gets no session: on every deploy for an admin or senior
-    # executive address, and on the testing site for anyone not staff,
+    # then it gets no session: on every deploy for an admin address, and on the testing site for anyone not staff,
     # before the tester list is checked.
     if auth_provider == 'password' and not email_verified and (
             is_allowlisted_email(email)
