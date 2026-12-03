@@ -1,0 +1,64 @@
+/* DataExplorer report panel (report_panel.html). Layout and controls come from
+   app.css (app_page.html); this file adds the report type switch, the lender
+   search list and the compact lender card. Laptop first: the default controls
+   fit a 1366 by 768 screen. Below 1100px app.css stacks the controls. */
+
+.de-p-type { padding-top: var(--s-3); padding-bottom: var(--s-3); }
+.de-seg { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--color-border-strong); }
+.de-seg-opt { position: relative; margin: 0; cursor: pointer; }
+.de-seg-opt input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.de-seg-opt span { display: block; text-align: center; padding: var(--s-2) var(--s-3); font-size: var(--fs-body-sm); font-weight: var(--fw-semibold); }
+.de-seg-opt + .de-seg-opt span { border-left: 1px solid var(--color-border-strong); }
+.de-seg-opt input:checked + span { background: var(--color-bg-dark); color: var(--color-fg-on-dark); }
+.de-seg-opt input:focus-visible + span { outline: 2px solid var(--color-focus-ring); outline-offset: -3px; }
+
+.de-p-search { position: relative; margin-bottom: 0; }
+.de-p-search input { width: 100%; }
+.de-p-results { position: absolute; left: 0; right: 0; top: 100%; z-index: 20; margin: 0; padding: 0; list-style: none;
+  background: var(--color-bg); border: 1px solid var(--color-border-strong); max-height: 300px; overflow-y: auto; }
+.de-p-results [role="option"] { padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--color-divider); cursor: pointer; display: grid; gap: 2px; }
+.de-p-results [role="option"].is-active, .de-p-results [role="option"]:hover { background: var(--color-bg-brand-soft); }
+.de-p-results-note { padding: var(--s-3); color: var(--color-fg-muted); font-size: var(--fs-body-sm); }
+.de-p-opt-name { font-weight: var(--fw-semibold); font-size: var(--fs-body-sm); }
+.de-p-opt-meta { font-size: var(--fs-caption); color: var(--color-fg-muted); }
+
+.de-p-card { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s-2);
+  border: 1px solid var(--color-border); border-left: 3px solid var(--color-success); padding: var(--s-2) var(--s-3); }
+.de-p-card-main { min-width: 0; }
+.de-p-card-name { font-weight: var(--fw-bold); font-size: var(--fs-body-sm); margin: 0; overflow-wrap: anywhere; }
+.de-p-card-meta { font-size: var(--fs-caption); color: var(--color-fg-muted); margin: 2px 0 0; }
+.de-p-card .btn { flex-shrink: 0; }
+
+#dePGeoStep .app-check { margin-bottom: var(--s-1); }
+#dePLenderMetro { margin-top: var(--s-3); }
+#dePLenderMetro select, #dePAMetro { width: 100%; }
+.de-p-bulk { display: flex; gap: var(--s-2); margin: 0 0 var(--s-2); }
+.app-choices-body .app-check { margin-bottom: var(--s-1); }
+
+.de-p-years { margin: 0 0 var(--s-2); }
+.de-p-more summary { cursor: pointer; font-weight: var(--fw-semibold); }
+.de-p-more-body { margin-top: var(--s-3); }
+.de-p-group { border: 0; padding: 0; margin: 0 0 var(--s-3); }
+.de-p-group legend { margin-bottom: var(--s-1); }
+.de-p-group .app-check { margin-bottom: var(--s-1); }
+
+/* Laptop fit. This file loads only on the report panel, so these rules do not
+   touch other apps. A shorter header band, a slightly wider controls column
+   (the branch choice stays on one line) and tighter steps keep the Run button
+   on a 1366 by 768 screen without scrolling. */
+.app-header { padding: var(--s-4) 0; }
+.app-title { font-size: var(--fs-h2); margin-bottom: 0; }
+.app-purpose { display: none; }
+.app-workbench { grid-template-columns: 400px 1fr; padding-top: var(--s-4); }
+@media (max-width: 1100px) { .app-workbench { grid-template-columns: 1fr; } }
+.app-controls .app-step { padding: var(--s-3) var(--s-4); }
+.app-controls-head, .app-controls-foot { padding: var(--s-3) var(--s-4); }
+.app-controls .app-step legend { margin-bottom: var(--s-2); }
+.de-p-more summary .de-p-years-inline { display: block; font-size: var(--fs-caption); font-weight: var(--fw-regular); color: var(--color-fg-muted); }
+.de-p-type { padding-top: var(--s-2); padding-bottom: var(--s-2); }
+.de-p-card { padding: var(--s-2); }
+/* Shorter laptop screens: the steps scroll inside the panel and the Run button
+   stays in view at the top of the page (the panel starts about 185px down). */
+@media (min-width: 1101px) {
+  .app-controls { max-height: max(320px, calc(100vh - 200px)); }
+}
