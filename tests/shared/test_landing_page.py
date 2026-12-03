@@ -32,7 +32,9 @@ def _home(app, user_type, signed_in=True):
 
 
 @pytest.mark.parametrize("user_type,signed_in,expected,absent", [
-    ("public_anonymous", False, ["Sign in", "Create an account"], ["Open the apps", "Request member access"]),
+    # Signed out, the hero offers only Create an account; Sign in is in the
+    # header and on the app cards (Jay, 2026-12-03).
+    ("public_anonymous", False, ["Create an account"], ["Sign in", "Open the apps", "Request member access"]),
     ("public_registered", True, ["Request member access"], ["Open the apps", "Create an account"]),
     # Viewers who can open apps get their way in on the app cards, not the hero.
     ("member", True, [], ["Open the apps", "Create an account", "Request member access", "Sign in"]),
