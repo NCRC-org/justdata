@@ -138,12 +138,21 @@ def test_email_verified_page_is_unchanged_off_testing(unified_client, monkeypatc
 
 
 # ---------------------------------------------------------------------------
-# Admin and senior executive lists (every deploy)
+# Admin list (every deploy). Senior executives are set in Administration (2026-12-03).
 # ---------------------------------------------------------------------------
 
-from justdata.main.auth import ADMIN_EMAILS, SENIOR_EXECUTIVE_EMAILS, determine_user_type
+import justdata.main.auth as auth_module
+from justdata.main.auth import ADMIN_EMAILS, determine_user_type
 
-LISTED = [(ADMIN_EMAILS[0], "admin"), (SENIOR_EXECUTIVE_EMAILS[0], "senior_executive")]
+LISTED = [(ADMIN_EMAILS[0], "admin")]
+
+
+def test_no_hard_coded_senior_executive_list():
+    """A former list address is staff unless Administration stored senior_executive."""
+    assert not hasattr(auth_module, "SENIOR_EXECUTIVE_EMAILS")
+    assert determine_user_type("jvantol@ncrc.org", True, auth_provider="google.com") == "staff"
+    assert determine_user_type("jvantol@ncrc.org", True, current_type="senior_executive",
+                               auth_provider="google.com") == "senior_executive"
 
 
 @pytest.mark.parametrize("email, role", LISTED)
