@@ -773,6 +773,24 @@ def show_report(job_id):
                                  help_url=None,
                                  version=__version__,
                                  app_name='DataExplorer')
+        elif request.args.get('legacy') != '1':
+            # Area Report on the shared JustData framework (area_report.html).
+            # ?legacy=1 still serves the former page for comparison until it is retired.
+            from justdata.shared.web.app_page import find_app
+            group_label, app_entry = find_app('dataexplorer')
+            years = (report_data.get('section2') or {}).get('years') or metadata.get('years') or []
+            vintage = f"HMDA {min(years)} to {max(years)}" if years else None
+            return render_template('area_report.html',
+                                 report_data=report_data,
+                                 metadata=metadata,
+                                 historical_census_data=result.get('historical_census_data', {}),
+                                 job_id=job_id,
+                                 app=app_entry,
+                                 group_label=group_label,
+                                 data_vintage=vintage,
+                                 help_url=None,
+                                 version=__version__,
+                                 app_name='DataExplorer')
         else:
             breadcrumb_items = [
                 {'name': 'DataExplorer', 'url': '/dataexplorer'},

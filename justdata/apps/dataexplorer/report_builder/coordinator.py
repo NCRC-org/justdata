@@ -54,6 +54,32 @@ from justdata.apps.lendsight.hud_processor import get_hud_data_for_counties
 logger = logging.getLogger(__name__)
 
 
+# Each purpose groups its HMDA codes. (Looping code by code overwrote Refinance
+# with cash-out refinance only (32) and Home Equity with code 4 only.)
+HHI_PURPOSE_GROUPS = {
+    'Home Purchase': ['1'],
+    'Refinance': ['31', '32'],
+    'Home Equity': ['2', '4'],
+}
+
+
+def hhi_by_year_and_purpose(df: pd.DataFrame, years: List[int]) -> List[Dict[str, Any]]:
+    """[{'year', 'Home Purchase', 'Refinance', 'Home Equity'}]: HHI on loan dollar volume."""
+    out = []
+    for year in sorted(years):
+        year_df = df[df['year'] == year]
+        row = {'year': year}
+        for purpose_name, codes in HHI_PURPOSE_GROUPS.items():
+            purpose_df = year_df[year_df['loan_purpose'].astype(str).isin(codes)]
+            if purpose_df.empty:
+                row[purpose_name] = None
+                continue
+            res = calculate_mortgage_hhi_for_year(purpose_df, year)
+            row[purpose_name] = res['hhi'] if res['hhi'] is not None else None
+        out.append(row)
+    return out
+
+
 def build_area_report(
     hmda_data: List[Dict[str, Any]],  # Changed: Now expects list of dicts, just like LendSight
     geoids: List[str],
@@ -399,9 +425,11 @@ def build_area_report(
     
     fixed_quartile_shares = {}
     fixed_tract_income_shares = {}  # For Table 3
+    area_quartiles = None  # also used by Section 3 so both sections use the same tract bands
     if not recent_years_df.empty and 'tract_minority_population_percent' in recent_years_df.columns:
         # Calculate quartiles from full dataset
         quartiles = calculate_minority_quartiles(recent_years_df)
+        area_quartiles = quartiles
         recent_years_df_copy = recent_years_df.copy()
         recent_years_df_copy['minority_quartile'] = recent_years_df_copy['tract_minority_population_percent'].apply(
             lambda x: classify_tract_minority_quartile(x, quartiles)
@@ -411,30 +439,28 @@ def build_area_report(
         tract_pop_data = get_tract_population_data_for_counties(recent_years_df_copy)
         
         # Calculate population shares from full dataset
-        unique_tracts = recent_years_df_copy[['tract_code', 'minority_quartile', 'tract_minority_population_percent']].drop_duplicates()
+        # A tract is identified by state, county and tract code together. The 6-digit
+        # tract code alone repeats across counties, so keying on it mixed up tracts
+        # (and their population) in multi-county areas.
+        tract_cols = ['tract_code', 'minority_quartile', 'tract_minority_population_percent']
+        if 'state_fips' in recent_years_df_copy.columns and 'county_fips' in recent_years_df_copy.columns:
+            tract_cols = ['state_fips', 'county_fips'] + tract_cols
+        unique_tracts = recent_years_df_copy[tract_cols].drop_duplicates()
         total_tracts = len(unique_tracts)
-        
+
         if tract_pop_data and len(tract_pop_data) > 0:
             total_population = 0
             mmct_population = 0
             quartile_populations = {'low': 0, 'moderate': 0, 'middle': 0, 'high': 0}
-            
-            if 'state_fips' in recent_years_df_copy.columns and 'county_fips' in recent_years_df_copy.columns:
-                tract_to_fips = recent_years_df_copy[['tract_code', 'state_fips', 'county_fips']].drop_duplicates()
-                tract_fips_map = {}
-                for _, row in tract_to_fips.iterrows():
-                    tract_code_short = str(row['tract_code']).zfill(6)
-                    state_fips = str(int(row['state_fips'])).zfill(2)
-                    county_fips = str(int(row['county_fips'])).zfill(3)
-                    full_tract_code = f"{state_fips}{county_fips}{tract_code_short}"
-                    tract_fips_map[tract_code_short] = full_tract_code
-                
+
+            if 'state_fips' in unique_tracts.columns:
                 for _, tract_row in unique_tracts.iterrows():
                     tract_code_short = str(tract_row['tract_code']).zfill(6)
                     tract_minority_pct = tract_row['tract_minority_population_percent']
                     quartile = tract_row['minority_quartile']
-                    
-                    full_tract_code = tract_fips_map.get(tract_code_short)
+
+                    full_tract_code = (f"{str(int(tract_row['state_fips'])).zfill(2)}"
+                                       f"{str(int(tract_row['county_fips'])).zfill(3)}{tract_code_short}")
                     if full_tract_code and full_tract_code in tract_pop_data:
                         pop = tract_pop_data[full_tract_code]['total_population']
                         total_population += pop
@@ -466,7 +492,9 @@ def build_area_report(
     # This ensures Population Share doesn't change when switching loan purpose tabs
     if not recent_years_df.empty and 'tract_to_msa_income_percentage' in recent_years_df.columns:
         # Get unique tracts with their income percentages
-        unique_tracts_income = recent_years_df[['tract_code', 'tract_to_msa_income_percentage']].drop_duplicates()
+        # Include the county so tracts with the same 6-digit code in different counties both count.
+        income_cols = (['geoid5'] if 'geoid5' in recent_years_df.columns else []) + ['tract_code', 'tract_to_msa_income_percentage']
+        unique_tracts_income = recent_years_df[income_cols].drop_duplicates()
         unique_tracts_income_clean = unique_tracts_income.dropna(subset=['tract_to_msa_income_percentage'])
         total_valid_tracts = len(unique_tracts_income_clean)
         
@@ -741,7 +769,7 @@ def build_area_report(
                     top_lenders_df, years, hud_data=hud_data, census_data=census_data_for_lenders
                 )
                 loans_by_neighborhood_demographics_lenders = create_lender_neighborhood_demographics_table(
-                    top_lenders_df, years, census_data=census_data_for_lenders
+                    top_lenders_df, years, census_data=census_data_for_lenders, quartiles=area_quartiles
                 )
                 
                 # Table 5: Loan Costs by lender type (new)
@@ -846,29 +874,7 @@ def build_area_report(
     if progress_tracker:
         progress_tracker.update_progress('building_report', 90, 'Building Section 4 (HHI)...')
     
-    hhi_by_year_purpose = []
-    loan_purpose_map = {
-        '1': 'Home Purchase',
-        '31': 'Refinance',
-        '32': 'Refinance',
-        '2': 'Home Equity',
-        '4': 'Home Equity'
-    }
-    
-    for year in sorted(years):
-        year_df = df[df['year'] == year].copy()
-        year_data = {'year': year}
-        
-        # Calculate HHI for each loan purpose
-        for purpose_code, purpose_name in loan_purpose_map.items():
-            purpose_df = year_df[year_df['loan_purpose'] == purpose_code]
-            if not purpose_df.empty:
-                hhi_result = calculate_mortgage_hhi_for_year(purpose_df, year)
-                year_data[purpose_name] = hhi_result['hhi'] if hhi_result['hhi'] is not None else None
-            else:
-                year_data[purpose_name] = None
-        
-        hhi_by_year_purpose.append(year_data)
+    hhi_by_year_purpose = hhi_by_year_and_purpose(df, years)
     
     report_data['section4'] = {
         'hhi_by_year_purpose': hhi_by_year_purpose

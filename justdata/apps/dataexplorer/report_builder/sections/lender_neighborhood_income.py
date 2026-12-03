@@ -54,7 +54,10 @@ def create_lender_neighborhood_income_table(df: pd.DataFrame, years: List[int],
             if len(lender_type_values) > 0:
                 from justdata.apps.lendsight.report_builder import map_lender_type
                 lender_type_mapped = map_lender_type(lender_type_values[0]) if pd.notna(lender_type_values[0]) else ''
-                if lender_type_mapped in ['Bank', 'Credit Union', 'Mortgage Company']:
+                # map_lender_type returns 'Mortgage'; it was falling through to 'Other'.
+                if lender_type_mapped == 'Mortgage':
+                    lender_type = 'Mortgage Company'
+                elif lender_type_mapped in ['Bank', 'Credit Union', 'Mortgage Company']:
                     lender_type = lender_type_mapped
                 elif lender_type_mapped:
                     lender_type = 'Other'
