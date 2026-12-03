@@ -10,7 +10,8 @@ logger = logging.getLogger(__name__)
 
 
 def create_lender_neighborhood_demographics_table(df: pd.DataFrame, years: List[int], 
-                                                  census_data: Dict = None) -> pd.DataFrame:
+                                                  census_data: Dict = None,
+                                                  quartiles: Optional[Dict[str, float]] = None) -> pd.DataFrame:
     """
     Create loans by neighborhood demographics table with lenders as rows.
     
@@ -28,14 +29,20 @@ def create_lender_neighborhood_demographics_table(df: pd.DataFrame, years: List[
     # Calculate minority quartiles (same as create_minority_tracts_table)
     from justdata.apps.lendsight.report_builder import calculate_minority_quartiles, classify_tract_minority_quartile
     
-    quartiles = calculate_minority_quartiles(df)
+    # Use the area's tract bands when the caller passes them (Section 2's quartiles).
+    # Computing them from the top lenders' loans alone gave Section 3 different
+    # cutoffs from Section 2 for the same area.
+    if not quartiles:
+        quartiles = calculate_minority_quartiles(df)
+    df = df.copy()
     df['minority_quartile'] = df['tract_minority_population_percent'].apply(
         lambda x: classify_tract_minority_quartile(x, quartiles)
     )
     
     lender_data = []
-    for lender_name in df['lender_name'].unique():
-        lender_df = df[df['lender_name'] == lender_name]
+    # One pass over the data (groupby), not one filter per lender: the Excel
+    # export runs these over every lender in the area (2026-12-03).
+    for lender_name, lender_df in df.groupby('lender_name', sort=False):
         
         total = int(lender_df['total_originations'].sum())
         mmct = int(lender_df['mmct_originations'].sum())
@@ -53,16 +60,10 @@ def create_lender_neighborhood_demographics_table(df: pd.DataFrame, years: List[
         q75_str = f"{quartiles['q75']:.1f}%"
         
         # Get lender type if available
-        lender_type = ''
-        if 'lender_type' in lender_df.columns:
-            lender_type_values = lender_df['lender_type'].dropna().unique()
-            if len(lender_type_values) > 0:
-                from justdata.apps.lendsight.report_builder import map_lender_type
-                lender_type_mapped = map_lender_type(lender_type_values[0]) if pd.notna(lender_type_values[0]) else ''
-                if lender_type_mapped in ['Bank', 'Credit Union', 'Mortgage Company']:
-                    lender_type = lender_type_mapped
-                elif lender_type_mapped:
-                    lender_type = 'Other'
+        # One type per LEI, from canonicalize_lenders(); shown as Bank or Affiliate,
+        # Credit Union or Mortgage Company (lender_identity.py).
+        from justdata.apps.dataexplorer.report_builder.lender_identity import display_lender_type
+        lender_type = display_lender_type(lender_df)
         
         # Order: Majority Minority first, then Low, Moderate, Middle, High Minority
         # Remove "Census Tracts" from column names (will be added as grouped header in frontend)

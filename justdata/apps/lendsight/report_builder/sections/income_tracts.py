@@ -1,4 +1,5 @@
 """Income tracts section tables (and tract population helper)."""
+import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -11,6 +12,8 @@ from justdata.apps.lendsight.report_builder.sections.income_indicators import (
     classify_tract_minority_quartile,
 )
 from justdata.shared.utils.no_data import NO_DATA, fmt_pp_change, fmt_share
+
+logger = logging.getLogger(__name__)
 
 def create_income_neighborhood_tracts_table(df: pd.DataFrame, years: List[int], 
                                             hud_data: Dict[str, Dict[str, float]] = None,
@@ -417,82 +420,56 @@ def create_income_tracts_table(df: pd.DataFrame, years: List[int],
     return result
 
 
-def get_tract_population_data_for_counties(df: pd.DataFrame) -> Dict[str, Dict[str, Any]]:
+def get_tract_population_data_for_counties(df: pd.DataFrame, app_name: str = 'lendsight') -> Dict[str, Dict[str, Any]]:
     """
-    Fetch tract-level population data from Census API for all counties in the dataframe.
-    
+    Tract population and minority share for every county in the dataframe, from
+    the FFIEC census tract file in BigQuery (`shared.census`, the same file that
+    supplies HMDA's tract income and minority fields).
+
+    This replaced a Census API call (ACS 2018 to 2022) that asked for `tract` as a
+    data variable. The API rejects that, so every call failed and the population
+    shares fell back to tract counts: each minority quartile showed exactly 25%
+    (DataExplorer Atlanta Area Report, 2026-12-03).
+
     Returns:
-        Dictionary mapping tract_code to {total_population, minority_percentage}
+        Dictionary mapping the 11-digit tract GEOID to
+        {total_population, minority_percentage}.
     """
-    import os
-    
-    api_key = os.getenv('CENSUS_API_KEY')
-    if not api_key:
-        print("Warning: CENSUS_API_KEY not set. Cannot fetch tract-level population data.")
-        return {}
-    
-    # Get unique state/county combinations from dataframe
     if 'state_fips' not in df.columns or 'county_fips' not in df.columns:
-        print("Warning: state_fips or county_fips not in dataframe. Cannot fetch tract data.")
+        logger.warning("state_fips or county_fips not in dataframe. Cannot look up tract population.")
         return {}
-    
-    # Get unique state/county pairs
-    state_county_pairs = df[['state_fips', 'county_fips']].drop_duplicates()
-    
-    tract_data = {}
-    
-    for _, row in state_county_pairs.iterrows():
-        state_fips = str(int(row['state_fips'])).zfill(2)
-        county_fips = str(int(row['county_fips'])).zfill(3)
-        
-        try:
-            # Use 2022 ACS 5-year estimates (most recent available)
-            acs_year = "2022"
-            url = f"https://api.census.gov/data/{acs_year}/acs/acs5"
-            params = {
-                'get': 'NAME,B01003_001E,B03002_003E,tract',
-                'for': f'tract:*',
-                'in': f'state:{state_fips} county:{county_fips}',
-                'key': api_key
+
+    counties = sorted({f"{int(r.state_fips):02d}{int(r.county_fips):03d}"
+                       for r in df[['state_fips', 'county_fips']].dropna().drop_duplicates().itertuples()})
+    if not counties:
+        return {}
+
+    try:
+        from google.cloud import bigquery
+        from justdata.apps.lendsight.config import PROJECT_ID
+        from justdata.shared.utils.bigquery_client import get_bigquery_client
+
+        # Each app's own service account can read justdata-ncrc.shared; the general
+        # account used when no app_name is given cannot, so on Cloud Run the lookup
+        # failed and the shares fell back to tract counts (testing, 2026-12-03).
+        client = get_bigquery_client(PROJECT_ID, app_name=app_name)
+        sql = f"""
+            SELECT LPAD(geoid, 11, '0') AS geoid, total_persons, minority_population
+            FROM `{PROJECT_ID}.shared.census`
+            WHERE SUBSTR(LPAD(geoid, 11, '0'), 1, 5) IN UNNEST(@counties)
+              AND total_persons > 0
+        """
+        job = client.query(sql, job_config=bigquery.QueryJobConfig(
+            query_parameters=[bigquery.ArrayQueryParameter('counties', 'STRING', counties)]))
+        tract_data = {}
+        for row in job.result():
+            tract_data[row.geoid] = {
+                'total_population': float(row.total_persons),
+                'minority_percentage': float(row.minority_population) if row.minority_population is not None else None,
             }
-            
-            response = requests.get(url, params=params, timeout=30)
-            response.raise_for_status()
-            data = response.json()
-            
-            if len(data) < 2:
-                continue
-            
-            headers = data[0]
-            name_idx = headers.index('NAME')
-            total_pop_idx = headers.index('B01003_001E')
-            white_non_hisp_idx = headers.index('B03002_003E')
-            tract_idx = headers.index('tract')
-            
-            for row_data in data[1:]:
-                tract_code_str = row_data[tract_idx].zfill(6)
-                # Create full tract code: state (2) + county (3) + tract (6) = 11 digits
-                full_tract_code = f"{state_fips}{county_fips}{tract_code_str}"
-                
-                try:
-                    total_pop = float(row_data[total_pop_idx]) if row_data[total_pop_idx] not in ['-888888888', '-666666666', '-999999999', 'null', 'None', ''] else 0
-                    white_non_hisp = float(row_data[white_non_hisp_idx]) if row_data[white_non_hisp_idx] not in ['-888888888', '-666666666', '-999999999', 'null', 'None', ''] else 0
-                    
-                    if total_pop > 0:
-                        minority_pop = total_pop - white_non_hisp
-                        minority_pct = (minority_pop / total_pop) * 100 if total_pop > 0 else 0
-                        
-                        tract_data[full_tract_code] = {
-                            'total_population': total_pop,
-                            'minority_percentage': minority_pct
-                        }
-                except (ValueError, IndexError):
-                    continue
-                    
-        except Exception as e:
-            print(f"Warning: Error fetching tract data for {state_fips}/{county_fips}: {e}")
-            continue
-    
-    return tract_data
+        return tract_data
+    except Exception as e:
+        logger.error(f"Tract population lookup failed for {len(counties)} counties ({app_name}): {e}")
+        return {}
 
 

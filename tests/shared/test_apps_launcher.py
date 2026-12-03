@@ -66,8 +66,9 @@ def test_launcher_matches_drawer_and_landing_roster(platform_app, user_type):
     launcher = _launcher(_get(platform_app, "/apps", user_type))
     assert launcher == _drawer_items(user_type)
     landing = _get(platform_app, "/", user_type)
-    roster = landing[landing.index('id="roster"'):landing.index('id="cited"')]
-    names = re.findall(r'class="home-roster-name">([^<]+)<', roster)
+    # App cards, then the staff and admin tools band, in launcher order.
+    roster = landing[landing.index('id="apps"'):landing.index('id="cited"')]
+    names = re.findall(r'class="home-(?:app|roster)-name">([^<]+)<', roster)
     by_key = {i["key"]: i["name"] for g in _groups(user_type) for i in g["items"]}
     assert names == [by_key[k] for k, _ in launcher]
 
@@ -89,10 +90,11 @@ def test_testers_see_four_open_tools_and_no_panel(platform_app, user_type):
 
 
 @pytest.mark.parametrize("user_type", ("staff", "senior_executive"))
-def test_plain_staff_get_no_rows_and_no_panel(platform_app, user_type):
-    """Both staff groups are admin-only since 2026-10-27 (spec 05 line 2)."""
+def test_plain_staff_get_staff_tool_rows_and_no_panel(platform_app, user_type):
+    """Staff see MergerMeter and BranchMapper as rows; Admin tools stay hidden (Jay, 2026-12-01)."""
     html = _get(platform_app, "/apps", user_type)
-    assert 'class="apps-rows"' not in html
+    main = html[html.index('id="appsLauncher"'):]
+    assert re.findall(r'class="apps-row" data-card="(\w+)"', main) == ["mergermeter", "branchmapper"]
     assert 'id="request-access"' not in html
     assert str(escape(HEADER_LINES["staff"])) in html
 
@@ -108,10 +110,10 @@ def test_staff_only_groups_are_rows_and_only_sight_apps_are_cards(platform_app):
     main = html[html.index('id="appsLauncher"'):]
     cards = re.findall(r'<article class="([^"]*)" data-card="(\w+)"', main)
     assert [k for _, k in cards] == ["lendsight", "bizsight", "branchsight"]
-    assert [k for cls, k in cards if "is-featured" in cls] == ["lendsight", "branchsight"]
+    assert [k for cls, k in cards if "is-featured" in cls] == []
     rows = re.findall(r'class="apps-row" data-card="(\w+)"', main)
-    assert rows == ["mergermeter", "analytics", "admin", "branchmapper", "dotlender", "dataexplorer"]
-    assert "Being merged into a single branch and lending map tool. Available to administrators in the meantime." in main
+    assert rows == ["mergermeter", "branchmapper", "analytics", "admin", "dotlender", "dataexplorer"]
+    assert "Administrators only." in main
 
 
 def test_pending_request_replaces_the_button(platform_app, monkeypatch):

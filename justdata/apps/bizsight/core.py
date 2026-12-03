@@ -4,6 +4,7 @@ BizSight Core Analysis Logic
 Single-county small business lending analysis with map visualization.
 """
 
+import contextvars
 import sys
 import json
 import pandas as pd
@@ -1069,13 +1070,13 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
                     result_queue.put(('hhi_trends', ""))
             
             # Start all AI calls in separate threads (7 threads total: 6 table narratives + 1 HHI)
-            county_number_thread = threading.Thread(target=generate_county_number, daemon=True)
-            county_amount_thread = threading.Thread(target=generate_county_amount, daemon=True)
-            comparison_number_thread = threading.Thread(target=generate_comparison_number, daemon=True)
-            comparison_amount_thread = threading.Thread(target=generate_comparison_amount, daemon=True)
-            lenders_number_thread = threading.Thread(target=generate_lenders_number, daemon=True)
-            lenders_amount_thread = threading.Thread(target=generate_lenders_amount, daemon=True)
-            hhi_trends_thread = threading.Thread(target=generate_hhi_trends, daemon=True)
+            county_number_thread = threading.Thread(target=contextvars.copy_context().run, args=(generate_county_number,), daemon=True)
+            county_amount_thread = threading.Thread(target=contextvars.copy_context().run, args=(generate_county_amount,), daemon=True)
+            comparison_number_thread = threading.Thread(target=contextvars.copy_context().run, args=(generate_comparison_number,), daemon=True)
+            comparison_amount_thread = threading.Thread(target=contextvars.copy_context().run, args=(generate_comparison_amount,), daemon=True)
+            lenders_number_thread = threading.Thread(target=contextvars.copy_context().run, args=(generate_lenders_number,), daemon=True)
+            lenders_amount_thread = threading.Thread(target=contextvars.copy_context().run, args=(generate_lenders_amount,), daemon=True)
+            hhi_trends_thread = threading.Thread(target=contextvars.copy_context().run, args=(generate_hhi_trends,), daemon=True)
 
             with timed('narrative:all_sections'):
                 county_number_thread.start()

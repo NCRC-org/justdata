@@ -637,9 +637,10 @@ export function getStepName(stepKey) {
 
 export function formatGeographyScope(scope) {
     const formats = {
-        'all_cbsas': 'All CBSAs',
-        'branch_cbsas': 'Branch CBSAs (>1%)',
-        'loan_cbsas': 'Loan Volume CBSAs (>1%)'
+        'all_cbsas': 'Nationwide',
+        'branch_cbsas': 'Metros with more than 1% of branches',
+        'loan_cbsas': 'Metros with at least 1% of loans',
+        'custom': 'One metro'
     };
     return formats[scope] || scope;
 }

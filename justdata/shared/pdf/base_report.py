@@ -376,11 +376,11 @@ def build_team_page():
     )
     _TEAM_BODY = ParagraphStyle(
         'TeamBody', fontName=BODY_FONT, fontSize=11, leading=14.5,
-        textColor=HexColor('#333333'), alignment=TA_JUSTIFY, spaceAfter=4,
+        textColor=HexColor('#333333'), alignment=TA_LEFT, spaceAfter=4,
     )
     _TEAM_BIO = ParagraphStyle(
         'TeamBio', fontName=BODY_FONT, fontSize=10.5, leading=14,
-        textColor=HexColor('#333333'), alignment=TA_JUSTIFY, spaceAfter=3,
+        textColor=HexColor('#333333'), alignment=TA_LEFT, spaceAfter=3,
     )
     _TEAM_H2 = ParagraphStyle(
         'TeamH2', fontName=HEADLINE_FONT_BOLD, fontSize=15, leading=19,
@@ -408,6 +408,11 @@ def build_team_page():
         "Our services include custom reports on banking and lending activity, data "
         "consultation, contract research at member pricing, and support for organizations "
         "working toward economic and racial equity.",
+
+        "The Research Department is part of the National Community Reinvestment Coalition "
+        "(NCRC), a coalition of more than 700 member organizations working for fair "
+        "lending, community reinvestment, and economic justice. Learn more about NCRC at "
+        '<link href="https://ncrc.org" color="#1a5fb4"><u>ncrc.org</u></link>.',
     ]
 
     bios = [
@@ -415,17 +420,9 @@ def build_team_page():
         "Leads development of the JustData data platform and directs the research "
         "team\u2019s analytical work on lending, community investment, and economic equity.",
 
-        "<b>Bruce Mitchell, PhD</b> \u2014 Principal Researcher. Geographer. "
-        "Conducts original research on redlining, segregation, public health outcomes, "
-        "and neighborhood-level economic analysis.",
-
         "<b>Jad Edlebi</b> \u2014 GIS Data Engineer. Urban Planner. "
         "Manages data infrastructure, production systems, geospatial analysis, "
         "and platform deployment.",
-
-        "<b>Joseph Dean</b> \u2014 Researcher. Economist. "
-        "Focuses on racial economic equity, lending disparities, and quantitative "
-        "analysis of community investment patterns.",
     ]
 
     # Build text content: paragraphs + bios

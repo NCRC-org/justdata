@@ -1,5 +1,5 @@
-"""Facts shown on the public landing page ("/"): the hero's data inventory
-and the figures strip.
+"""Facts shown on the public landing page ("/"): the "What's inside" data
+inventory.
 
 Every value here was checked against the code and BigQuery on 2026-10-07
 (spec 02 audit, L5 Projects/JustData Frontend Specs/02-landing-page). Do not
@@ -32,16 +32,6 @@ DATA_INVENTORY = (
     {"name": "CRA small business lending", "vintage": _span(CRA_SB_FIRST_YEAR, CRA_SB_LAST_YEAR)},
     # No year: the apps use different ACS vintages today. Ticket 13229522646.
     {"name": "Census ACS tract demographics", "vintage": "5-year estimates"},
-)
-
-PLATFORM_STATS = (
-    {"figure": str(LATEST_HMDA_YEAR - EARLIEST_HMDA_YEAR + 1),
-     "label": "years of mortgage records", "source": "HMDA"},
-    {"figure": str(SOD_LAST_YEAR - SOD_FIRST_YEAR + 1),
-     "label": "years of branch records", "source": "FDIC SOD"},
-    # The state pickers (shared.cbsa_to_county) cover 50 states, DC and Puerto Rico.
-    {"figure": "50", "label": "states, DC and Puerto Rico", "source": "Selectable geographies"},
-    {"figure": "4", "label": "federal datasets", "source": "HMDA, FDIC SOD, CRA, Census"},
 )
 
 NUMBER_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")

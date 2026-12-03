@@ -637,6 +637,13 @@ def _build_visual_table(data, row_order, metric_label='Metric',
         header_labels.append('Change')
 
     header_row = [Paragraph(str(h), TABLE_HEADER_TEXT) for h in header_labels]
+    if show_pop_bars:
+        # Color the words to match the bars: orange = population, blue = lending.
+        # Blue is lightened so it stays readable on the navy header.
+        header_row[1] = Paragraph(
+            '<font color="#F0A15A">Population</font> vs<br/>'
+            '<font color="#4DB8F0">Lending</font>',
+            TABLE_HEADER_TEXT)
 
     # --- Build column widths ---
     widths = [metric_width]

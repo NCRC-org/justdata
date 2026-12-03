@@ -1,0 +1,19 @@
+{# The data inventory, moved below the apps. Values come from
+   main/landing_content.py, each verified against code and BigQuery. #}
+<section id="inside" class="home-band" aria-labelledby="home-inside-h">
+    <div class="home-container home-grid">
+        <div class="home-inside-copy">
+            <p class="home-eyebrow">What's inside</p>
+            <h2 id="home-inside-h" class="home-h2">Four federal datasets, every state</h2>
+            <p class="home-lead">Any county in the 50 states, DC and Puerto Rico.</p>
+        </div>
+        <dl class="home-inventory-list">
+            {% for row in data_inventory %}
+            <div class="home-inventory-row">
+                <dt>{{ row.name }}</dt>
+                <dd>{{ row.vintage }}</dd>
+            </div>
+            {% endfor %}
+        </dl>
+    </div>
+</section>

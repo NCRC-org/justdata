@@ -1,9 +1,13 @@
 {# Landing page calls to action, shared by the hero and the closing band.
-   hero_cta comes from landing() in main/app.py: "apps", "request" or "signin". #}
+   hero_cta comes from landing() in main/app.py: "apps", "request" or "signin".
+   register_only (set by the hero): signed out, the hero offers only "Create an
+   account". Sign in lives in the header and on the app cards (Jay, 2026-12-03). #}
 {% if hero_cta == 'apps' %}
 <a href="/apps" class="btn btn-accent btn-lg">Open the apps</a>
 {% elif hero_cta == 'request' %}
 <button type="button" class="btn btn-accent btn-lg" onclick="openMemberRequestModal()">Request member access</button>
+{% elif register_only %}
+<button type="button" class="btn btn-accent btn-lg" onclick="openLoginModal('register')">Create an account</button>
 {% else %}
 <button type="button" class="btn btn-accent btn-lg" onclick="openLoginModal()">Sign in</button>
 <button type="button" class="btn btn-ghost-light btn-lg" onclick="openLoginModal('register')">Create an account</button>

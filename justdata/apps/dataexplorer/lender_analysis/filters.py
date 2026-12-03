@@ -1,6 +1,5 @@
 """SQL filter / parameter parsing for lender analysis."""
 import logging
-from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from justdata.shared.utils.bigquery_client import escape_sql_string
@@ -110,10 +109,11 @@ def parse_lender_wizard_parameters(wizard_data: Dict[str, Any]) -> tuple:
         elif not isinstance(years, list):
             years = [int(years)]
     else:
-        # Default to most recent 3 years (dynamic based on current year, capped at 2024 for HMDA)
-        current_year = datetime.now().year
-        max_year = min(current_year, 2024)  # HMDA data only available through 2024
-        years = list(range(max_year - 2, max_year + 1))  # Most recent 3 years
+        # Most recent 3 HMDA years from the platform's single source of truth
+        # (justdata/shared/core/hmda_years.py), so the Lender Report rolls
+        # forward with every annual HMDA load, the same as the Area Report.
+        from justdata.shared.core.hmda_years import default_hmda_years
+        years = default_hmda_years()
     
     # Geography scope
     geography_scope = wizard_data.get('geography_scope', 'loan_cbsas')  # 'loan_cbsas', 'branch_cbsas', 'custom', 'all_cbsas'

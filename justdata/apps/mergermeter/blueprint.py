@@ -291,8 +291,7 @@ def analyze():
                         print(f"Warning: Failed to store in cache: {cache_error}")
                 
                 record_completion('mergermeter', cache_params, caller, job_id,
-                                  start_time, request_id,
-                                  costs={'bigquery': 3.0, 'ai': 0.5, 'total': 3.5})
+                                  start_time, request_id)
 
             except Exception as e:
                 error_msg, _ref = user_error(GENERIC_ERROR, exc=e, context=f'mergermeter job={job_id}')

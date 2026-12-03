@@ -1,0 +1,39 @@
+{# Lender Background (Tier 1), federal records only. Filled by de_lender_background.js. #}
+<section class="app-result-section" id="bgSection" hidden>
+  <h3>Lender background, all markets</h3>
+  <p class="app-table-intro">These tables describe the whole institution, not only the geography selected for this report. Facts drawn from federal records: FDIC institution, structural change and Call Report data, the FDIC Summary of Deposits, federal CRA exam ratings and HMDA. The source for each table is listed beneath it.</p>
+  <div id="bgNotices"></div>
+
+  <h4 class="app-table-title">Table A: Institution profile</h4>
+  <div class="app-table-wrap"><table class="app-table de-kv" id="bgProfileTable"><tbody></tbody></table></div>
+  <p class="app-caption"><strong>Source:</strong> FDIC BankFind Suite, institution record (api.fdic.gov). <span id="bgProfileAsOf"></span></p>
+
+  <h4 class="app-table-title">Table B: Corporate history</h4>
+  <div class="app-table-wrap"><table class="app-table" id="bgHistoryTable">
+    <colgroup><col style="width:16%"><col style="width:34%"><col style="width:50%"></colgroup>
+    <thead><tr><th scope="col">Date</th><th scope="col">Event</th><th scope="col">Detail</th></tr></thead><tbody></tbody></table></div>
+  <p class="app-caption"><strong>Source:</strong> FDIC structural change history for this institution (mergers, branch purchases, name, charter and regulator changes). Interim reorganizations and address changes are omitted. The table shows the three most recent events, any merger during the years analyzed and the founding record.</p>
+
+  <h4 class="app-table-title">Table C: Financial condition</h4>
+  <div class="app-table-wrap"><table class="app-table" id="bgFinancialsTable"><thead></thead><tbody></tbody></table></div>
+  <p class="app-caption"><strong>Source:</strong> FDIC Call Report data, year-end for each year analyzed plus the latest quarter. Dollar figures in millions. Commercial real estate concentration is construction, multifamily and nonfarm nonresidential loans divided by Tier 1 capital plus the allowance for loan losses. It includes owner-occupied nonfarm nonresidential loans, so it runs higher than the measure in the 2006 interagency guidance.</p>
+
+  <h4 class="app-table-title">Table D: Branch network</h4>
+  <div class="app-table-wrap"><table class="app-table" id="bgBranchesTable">
+    <thead><tr><th scope="col">Year (as of June 30)</th><th scope="col" class="num">Branches</th><th scope="col" class="num">Deposits ($M)</th><th scope="col" class="num">In LMI tracts</th><th scope="col" class="num">In majority-minority tracts</th></tr></thead><tbody></tbody></table></div>
+  <p class="app-caption"><strong>Source:</strong> FDIC Summary of Deposits. LMI tracts are census tracts with median family income below 80% of the area median. Majority-minority tracts are census tracts where minority residents make up a majority of the population. Tract flags come from NCRC's Summary of Deposits table, the same flags BranchSight uses. Percentages are shown only for networks of 10 or more branches.</p>
+
+  <h4 class="app-table-title">Table E: Deposits and lending by market</h4>
+  <div class="app-table-wrap"><table class="app-table" id="bgMarketsTable">
+    <thead><tr><th scope="col">Market</th><th scope="col" class="num">Branches</th><th scope="col" class="num">Share of deposits</th><th scope="col" class="num">HMDA originations</th><th scope="col" class="num">Share of originations</th></tr></thead><tbody></tbody></table></div>
+  <p class="app-caption" id="bgMarketsCaption"></p>
+
+  <h4 class="app-table-title">Table F: CRA exam ratings</h4>
+  <div class="app-table-wrap"><table class="app-table" id="bgCraTable">
+    <thead><tr><th scope="col">Exam date</th><th scope="col">Regulator</th><th scope="col">Overall rating</th><th scope="col">Exam type</th><th scope="col">Performance evaluation</th></tr></thead><tbody></tbody></table></div>
+  <p class="app-caption"><strong>Source:</strong> Federal CRA exam ratings published by the OCC, Federal Reserve and FDIC, exams from 2020 onward. Links open the regulator's performance evaluation.</p>
+
+  <h4 class="app-table-title" id="bgFeaturesHeader">Table G: Loan features and application outcomes</h4>
+  <div id="bgFeaturesBody"></div>
+  <p class="app-caption" id="bgFeaturesCaption"></p>
+</section>
