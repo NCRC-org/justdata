@@ -19,12 +19,26 @@
                 <div class="form-field">
                     <label for="loginPassword">Password</label>
                     <input type="password" id="loginPassword" placeholder="Enter your password" required autocomplete="current-password">
+                    <button type="button" id="forgotPasswordLink" class="auth-link-button">Forgot password?</button>
                 </div>
                 <div id="loginError" class="alert alert-danger" style="display: none;"></div>
                 <button type="submit" id="emailLoginBtn" class="btn btn-primary shell-modal-submit">
                     <span id="emailLoginText">Sign In</span>
                     <span id="emailLoginSpinner" style="display: none;"><i data-lucide="loader-circle" class="is-spinning" aria-hidden="true"></i> Signing in...</span>
                 </button>
+            </form>
+
+            <!-- Forgot password (forgot-password.js). The message never says
+                 whether an account exists for the address. -->
+            <form id="forgotPasswordForm" hidden novalidate>
+                <p class="form-hint">Enter the email you sign in with. We'll send a link to set a new password.</p>
+                <div class="form-field">
+                    <label for="forgotPasswordEmail">Email</label>
+                    <input type="email" id="forgotPasswordEmail" placeholder="Enter your email" required autocomplete="email">
+                </div>
+                <div id="forgotPasswordStatus" class="alert" role="status" aria-live="polite" hidden></div>
+                <button type="submit" id="forgotPasswordSubmit" class="btn btn-primary shell-modal-submit">Send reset link</button>
+                <button type="button" id="forgotPasswordBack" class="auth-link-button">Back to sign in</button>
             </form>
         </div>
 
