@@ -332,7 +332,7 @@ def get_states():
 @login_required
 @require_access('bizsight', 'limited')
 def get_planning_regions():
-    """Get Connecticut planning regions for 2024 data."""
+    """Get Connecticut planning regions (CRA data uses them from 2024 on)."""
     planning_regions = [
         {'code': '09110', 'name': 'Capitol Planning Region', 'geoid5': '09110'},
         {'code': '09120', 'name': 'Greater Bridgeport Planning Region', 'geoid5': '09120'},

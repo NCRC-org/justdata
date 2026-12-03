@@ -6,6 +6,7 @@ Creates formatted tables for BizSight reports.
 
 import pandas as pd
 
+from justdata.apps.bizsight.config import BizSightConfig
 from justdata.shared.reporting.lender_identity import display_names, place
 from typing import List, Dict, Optional
 import numpy as np
@@ -46,7 +47,7 @@ def classified_totals(df: pd.DataFrame):
 
 def create_county_summary_table(df: pd.DataFrame, years: List[int]) -> pd.DataFrame:
     """
-    Create county-level summary table for Section 2 (2018-2024).
+    Create county-level summary table for Section 2 (every year of the run).
     
     Shows aggregate data for the whole county across all years.
     
@@ -195,19 +196,23 @@ def create_county_summary_table(df: pd.DataFrame, years: List[int]) -> pd.DataFr
     return result_df
 
 
-def create_comparison_table(county_df: pd.DataFrame, state_benchmarks: Dict, national_benchmarks: Dict, 
-                           county_2020_data: Optional[Dict] = None) -> pd.DataFrame:
+def create_comparison_table(county_df: pd.DataFrame, state_benchmarks: Dict, national_benchmarks: Dict,
+                           county_baseline_data: Optional[Dict] = None, year: Optional[int] = None,
+                           baseline_year: Optional[int] = None) -> pd.DataFrame:
     """
-    Create County, State, and National Comparison table for Section 3 (2024).
-    
+    Create County, State, and National Comparison table for Section 3.
+
     Args:
         county_df: DataFrame with county data for all years (from aggregate table)
-        state_benchmarks: Dictionary with state-level benchmark data for 2024
-        national_benchmarks: Dictionary with national-level benchmark data for 2024
-        county_2020_data: Optional dictionary with county 2020 data for % change calculation (baseline year)
-    
+        state_benchmarks: Dictionary with state-level benchmark data for `year`
+        national_benchmarks: Dictionary with national-level benchmark data for `year`
+        county_baseline_data: Optional county figures for `baseline_year`, for the % change column
+        year: the report's latest year (default: the newest year in county_df)
+        baseline_year: the first year of the window (default: config.SB_YEARS[0])
+
     Returns:
-        DataFrame with metrics as rows and County/State/National/% Change as columns
+        DataFrame with metrics as rows and County/State/National/% Change as columns,
+        named for the years, e.g. "County (<year>)" and "% Change Since <baseline_year>"
     """
     if county_df.empty:
         print("DEBUG: create_comparison_table: county_df is empty")
@@ -221,60 +226,58 @@ def create_comparison_table(county_df: pd.DataFrame, state_benchmarks: Dict, nat
         print("DEBUG: create_comparison_table: WARNING - national_benchmarks is empty or None, using defaults")
         national_benchmarks = {}
     
-    # Filter to 2024 data (handle both string and int year values)
+    if year is None:
+        year = int(pd.to_numeric(county_df['year'], errors='coerce').max()) if 'year' in county_df.columns else BizSightConfig.SB_LATEST_YEAR
+    if baseline_year is None:
+        baseline_year = BizSightConfig.SB_YEARS[0]
+    county_col, state_col, national_col = f'County ({year})', f'State ({year})', f'National ({year})'
+    change_col = f'% Change Since {baseline_year}'
+
+    # Filter to the report's latest year (string or int year values)
     if 'year' in county_df.columns:
-        # Try both integer and string comparisons
-        county_2024 = pd.DataFrame()
-        # First try integer comparison
-        if county_df['year'].dtype in ['int64', 'int32', 'int']:
-            county_2024 = county_df[county_df['year'] == 2024].copy()
-            print(f"DEBUG: Filtered to 2024 data (int): {len(county_2024)} rows from {len(county_df)} total rows")
-        # If that didn't work, try string comparison
-        if county_2024.empty:
-            county_df_year_str = county_df['year'].astype(str)
-            county_2024 = county_df[county_df_year_str == '2024'].copy()
-            print(f"DEBUG: Filtered to 2024 data (str): {len(county_2024)} rows from {len(county_df)} total rows")
+        county_latest = county_df[county_df['year'].astype(str) == str(year)].copy()
+        print(f"DEBUG: Filtered to {year} data: {len(county_latest)} rows from {len(county_df)} total rows")
         
         print(f"DEBUG: Year column type: {county_df['year'].dtype}, unique values: {county_df['year'].unique()}")
         print(f"DEBUG: Year column sample values: {county_df['year'].head(10).tolist()}")
     else:
-        county_2024 = county_df.copy()
+        county_latest = county_df.copy()
         print("DEBUG: No 'year' column in county_df, using all data")
         print(f"DEBUG: county_df columns: {county_df.columns.tolist()}")
     
-    if county_2024.empty:
-        print("DEBUG: No 2024 data in county_df for comparison table")
+    if county_latest.empty:
+        print(f"DEBUG: No {year} data in county_df for comparison table")
         print(f"DEBUG: county_df shape: {county_df.shape}, columns: {county_df.columns.tolist()}")
         if 'year' in county_df.columns:
             print(f"DEBUG: Available years: {county_df['year'].unique()}")
             print(f"DEBUG: Year value types: {[type(v).__name__ for v in county_df['year'].unique()[:5]]}")
         return pd.DataFrame()
     
-    # Calculate county 2024 metrics
-    num_under_100k = safe_int(county_2024.get('num_under_100k', pd.Series([0])).sum())
-    num_100k_250k = safe_int(county_2024.get('num_100k_250k', pd.Series([0])).sum())
-    num_250k_1m = safe_int(county_2024.get('num_250k_1m', pd.Series([0])).sum())
+    # Calculate county metrics for the latest year
+    num_under_100k = safe_int(county_latest.get('num_under_100k', pd.Series([0])).sum())
+    num_100k_250k = safe_int(county_latest.get('num_100k_250k', pd.Series([0])).sum())
+    num_250k_1m = safe_int(county_latest.get('num_250k_1m', pd.Series([0])).sum())
     
-    amt_under_100k = safe_float(county_2024.get('amt_under_100k', pd.Series([0.0])).sum())
-    amt_100k_250k = safe_float(county_2024.get('amt_100k_250k', pd.Series([0.0])).sum())
-    amt_250k_1m = safe_float(county_2024.get('amt_250k_1m', pd.Series([0.0])).sum())
+    amt_under_100k = safe_float(county_latest.get('amt_under_100k', pd.Series([0.0])).sum())
+    amt_100k_250k = safe_float(county_latest.get('amt_100k_250k', pd.Series([0.0])).sum())
+    amt_250k_1m = safe_float(county_latest.get('amt_250k_1m', pd.Series([0.0])).sum())
     
-    numsb_col = 'numsbrev_under_1m' if 'numsbrev_under_1m' in county_2024.columns else 'numsb_under_1m'
-    amtsb_col = 'amtsbrev_under_1m' if 'amtsbrev_under_1m' in county_2024.columns else 'amtsb_under_1m'
-    numsb_under_1m = safe_int(county_2024.get(numsb_col, pd.Series([0])).sum())
-    amtsb_under_1m = safe_float(county_2024.get(amtsb_col, pd.Series([0.0])).sum())
+    numsb_col = 'numsbrev_under_1m' if 'numsbrev_under_1m' in county_latest.columns else 'numsb_under_1m'
+    amtsb_col = 'amtsbrev_under_1m' if 'amtsbrev_under_1m' in county_latest.columns else 'amtsb_under_1m'
+    numsb_under_1m = safe_int(county_latest.get(numsb_col, pd.Series([0])).sum())
+    amtsb_under_1m = safe_float(county_latest.get(amtsb_col, pd.Series([0.0])).sum())
     
     # Calculate totals
     num_total = num_under_100k + num_100k_250k + num_250k_1m
     amt_total = amt_under_100k + amt_100k_250k + amt_250k_1m
     
     # Calculate LMI tract loans from pre-computed columns (low + moderate)
-    if 'low_income_loans' in county_2024.columns:
-        lmi_tract_loans = safe_int(county_2024['low_income_loans'].fillna(0).sum()) + safe_int(county_2024['moderate_income_loans'].fillna(0).sum() if 'moderate_income_loans' in county_2024.columns else 0)
+    if 'low_income_loans' in county_latest.columns:
+        lmi_tract_loans = safe_int(county_latest['low_income_loans'].fillna(0).sum()) + safe_int(county_latest['moderate_income_loans'].fillna(0).sum() if 'moderate_income_loans' in county_latest.columns else 0)
     else:
         lmi_tract_loans = 0
     
-    # Calculate income category breakdowns for county 2024 from pre-computed columns
+    # Calculate income category breakdowns for the county's latest year from pre-computed columns
     county_low_income_loans = 0
     county_moderate_income_loans = 0
     county_middle_income_loans = 0
@@ -284,23 +287,23 @@ def create_comparison_table(county_df: pd.DataFrame, state_benchmarks: Dict, nat
     county_middle_income_amount = 0.0
     county_upper_income_amount = 0.0
 
-    if 'low_income_loans' in county_2024.columns:
-        county_low_income_loans = int(county_2024['low_income_loans'].fillna(0).sum())
-        county_moderate_income_loans = int(county_2024['moderate_income_loans'].fillna(0).sum()) if 'moderate_income_loans' in county_2024.columns else 0
+    if 'low_income_loans' in county_latest.columns:
+        county_low_income_loans = int(county_latest['low_income_loans'].fillna(0).sum())
+        county_moderate_income_loans = int(county_latest['moderate_income_loans'].fillna(0).sum()) if 'moderate_income_loans' in county_latest.columns else 0
         county_middle_income_loans = 0
-        county_upper_income_loans = int(county_2024['midu_income_loans'].fillna(0).sum()) if 'midu_income_loans' in county_2024.columns else 0
-    if 'low_income_amount' in county_2024.columns:
-        county_low_income_amount = float(county_2024['low_income_amount'].fillna(0).sum())
-        county_moderate_income_amount = float(county_2024['moderate_income_amount'].fillna(0).sum()) if 'moderate_income_amount' in county_2024.columns else 0.0
+        county_upper_income_loans = int(county_latest['midu_income_loans'].fillna(0).sum()) if 'midu_income_loans' in county_latest.columns else 0
+    if 'low_income_amount' in county_latest.columns:
+        county_low_income_amount = float(county_latest['low_income_amount'].fillna(0).sum())
+        county_moderate_income_amount = float(county_latest['moderate_income_amount'].fillna(0).sum()) if 'moderate_income_amount' in county_latest.columns else 0.0
         county_middle_income_amount = 0.0
-        county_upper_income_amount = float(county_2024['midu_income_amount'].fillna(0).sum()) if 'midu_income_amount' in county_2024.columns else 0.0
+        county_upper_income_amount = float(county_latest['midu_income_amount'].fillna(0).sum()) if 'midu_income_amount' in county_latest.columns else 0.0
     
     # Calculate percentages
     county_pct_under_100k = (num_under_100k / num_total * 100) if num_total > 0 else None
     county_pct_100k_250k = (num_100k_250k / num_total * 100) if num_total > 0 else None
     county_pct_250k_1m = (num_250k_1m / num_total * 100) if num_total > 0 else None
     county_pct_sb_under_1m = (numsb_under_1m / num_total * 100) if num_total > 0 else None
-    classified_num, classified_amt = classified_totals(county_2024)
+    classified_num, classified_amt = classified_totals(county_latest)
     county_pct_lmi_tract = (lmi_tract_loans / classified_num * 100) if classified_num > 0 else None
     
     county_pct_amt_under_100k = (amt_under_100k / amt_total * 100) if amt_total > 0 else None
@@ -362,7 +365,7 @@ def create_comparison_table(county_df: pd.DataFrame, state_benchmarks: Dict, nat
     national_pct_amount_middle_income = national_benchmarks.get('pct_amount_middle_income', None)
     national_pct_amount_upper_income = national_benchmarks.get('pct_amount_middle_upper_income', national_benchmarks.get('pct_amount_upper_income', None))
     
-    # Calculate % change since 2020 (baseline year)
+    # Calculate % change since the baseline year
     def calc_pct_change(current, base):
         if base is None or base == 0:
             return None
@@ -375,139 +378,139 @@ def create_comparison_table(county_df: pd.DataFrame, state_benchmarks: Dict, nat
             pass
         return None
     
-    pct_change_total_loans = calc_pct_change(num_total, county_2020_data.get('total_loans', 0) if county_2020_data else 0)
-    pct_change_total_amount = calc_pct_change(amt_total, county_2020_data.get('total_amount', 0.0) if county_2020_data else 0.0)
-    pct_change_num_under_100k = calc_pct_change(num_under_100k, county_2020_data.get('num_under_100k', 0) if county_2020_data else 0)
-    pct_change_num_100k_250k = calc_pct_change(num_100k_250k, county_2020_data.get('num_100k_250k', 0) if county_2020_data else 0)
-    pct_change_num_250k_1m = calc_pct_change(num_250k_1m, county_2020_data.get('num_250k_1m', 0) if county_2020_data else 0)
-    pct_change_numsb_under_1m = calc_pct_change(numsb_under_1m, county_2020_data.get('numsb_under_1m', 0) if county_2020_data else 0)
-    pct_change_lmi_tract_loans = calc_pct_change(lmi_tract_loans, county_2020_data.get('lmi_tract_loans', 0) if county_2020_data else 0)
-    pct_change_amt_under_100k = calc_pct_change(amt_under_100k, county_2020_data.get('amt_under_100k', 0.0) if county_2020_data else 0.0)
-    pct_change_amt_100k_250k = calc_pct_change(amt_100k_250k, county_2020_data.get('amt_100k_250k', 0.0) if county_2020_data else 0.0)
-    pct_change_amt_250k_1m = calc_pct_change(amt_250k_1m, county_2020_data.get('amt_250k_1m', 0.0) if county_2020_data else 0.0)
-    pct_change_amtsb_under_1m = calc_pct_change(amtsb_under_1m, county_2020_data.get('amtsb_under_1m', 0.0) if county_2020_data else 0.0)
-    pct_change_low_income_loans = calc_pct_change(county_low_income_loans, county_2020_data.get('low_income_loans', 0) if county_2020_data else 0)
-    pct_change_moderate_income_loans = calc_pct_change(county_moderate_income_loans, county_2020_data.get('moderate_income_loans', 0) if county_2020_data else 0)
-    pct_change_middle_income_loans = calc_pct_change(county_middle_income_loans, county_2020_data.get('middle_income_loans', 0) if county_2020_data else 0)
-    pct_change_upper_income_loans = calc_pct_change(county_upper_income_loans, county_2020_data.get('upper_income_loans', 0) if county_2020_data else 0)
-    pct_change_low_income_amount = calc_pct_change(county_low_income_amount, county_2020_data.get('low_income_amount', 0.0) if county_2020_data else 0.0)
-    pct_change_moderate_income_amount = calc_pct_change(county_moderate_income_amount, county_2020_data.get('moderate_income_amount', 0.0) if county_2020_data else 0.0)
-    pct_change_middle_income_amount = calc_pct_change(county_middle_income_amount, county_2020_data.get('middle_income_amount', 0.0) if county_2020_data else 0.0)
-    pct_change_upper_income_amount = calc_pct_change(county_upper_income_amount, county_2020_data.get('upper_income_amount', 0.0) if county_2020_data else 0.0)
+    pct_change_total_loans = calc_pct_change(num_total, county_baseline_data.get('total_loans', 0) if county_baseline_data else 0)
+    pct_change_total_amount = calc_pct_change(amt_total, county_baseline_data.get('total_amount', 0.0) if county_baseline_data else 0.0)
+    pct_change_num_under_100k = calc_pct_change(num_under_100k, county_baseline_data.get('num_under_100k', 0) if county_baseline_data else 0)
+    pct_change_num_100k_250k = calc_pct_change(num_100k_250k, county_baseline_data.get('num_100k_250k', 0) if county_baseline_data else 0)
+    pct_change_num_250k_1m = calc_pct_change(num_250k_1m, county_baseline_data.get('num_250k_1m', 0) if county_baseline_data else 0)
+    pct_change_numsb_under_1m = calc_pct_change(numsb_under_1m, county_baseline_data.get('numsb_under_1m', 0) if county_baseline_data else 0)
+    pct_change_lmi_tract_loans = calc_pct_change(lmi_tract_loans, county_baseline_data.get('lmi_tract_loans', 0) if county_baseline_data else 0)
+    pct_change_amt_under_100k = calc_pct_change(amt_under_100k, county_baseline_data.get('amt_under_100k', 0.0) if county_baseline_data else 0.0)
+    pct_change_amt_100k_250k = calc_pct_change(amt_100k_250k, county_baseline_data.get('amt_100k_250k', 0.0) if county_baseline_data else 0.0)
+    pct_change_amt_250k_1m = calc_pct_change(amt_250k_1m, county_baseline_data.get('amt_250k_1m', 0.0) if county_baseline_data else 0.0)
+    pct_change_amtsb_under_1m = calc_pct_change(amtsb_under_1m, county_baseline_data.get('amtsb_under_1m', 0.0) if county_baseline_data else 0.0)
+    pct_change_low_income_loans = calc_pct_change(county_low_income_loans, county_baseline_data.get('low_income_loans', 0) if county_baseline_data else 0)
+    pct_change_moderate_income_loans = calc_pct_change(county_moderate_income_loans, county_baseline_data.get('moderate_income_loans', 0) if county_baseline_data else 0)
+    pct_change_middle_income_loans = calc_pct_change(county_middle_income_loans, county_baseline_data.get('middle_income_loans', 0) if county_baseline_data else 0)
+    pct_change_upper_income_loans = calc_pct_change(county_upper_income_loans, county_baseline_data.get('upper_income_loans', 0) if county_baseline_data else 0)
+    pct_change_low_income_amount = calc_pct_change(county_low_income_amount, county_baseline_data.get('low_income_amount', 0.0) if county_baseline_data else 0.0)
+    pct_change_moderate_income_amount = calc_pct_change(county_moderate_income_amount, county_baseline_data.get('moderate_income_amount', 0.0) if county_baseline_data else 0.0)
+    pct_change_middle_income_amount = calc_pct_change(county_middle_income_amount, county_baseline_data.get('middle_income_amount', 0.0) if county_baseline_data else 0.0)
+    pct_change_upper_income_amount = calc_pct_change(county_upper_income_amount, county_baseline_data.get('upper_income_amount', 0.0) if county_baseline_data else 0.0)
     
     # Build comparison data rows
     comparison_data = [
         {
             'Metric': 'Total Loans',
-            'County (2024)': num_total,
-            'State (2024)': state_total,
-            'National (2024)': national_total,
-            '% Change Since 2020': pct_change_total_loans
+            county_col: num_total,
+            state_col: state_total,
+            national_col: national_total,
+            change_col: pct_change_total_loans
         },
         {
             'Metric': 'Loans Under $100K (% of Total)',
-            'County (2024)': county_pct_under_100k,
-            'State (2024)': state_pct_under_100k,
-            'National (2024)': national_pct_under_100k,
-            '% Change Since 2020': pct_change_num_under_100k
+            county_col: county_pct_under_100k,
+            state_col: state_pct_under_100k,
+            national_col: national_pct_under_100k,
+            change_col: pct_change_num_under_100k
         },
         {
             'Metric': 'Loans $100K-$250K (% of Total)',
-            'County (2024)': county_pct_100k_250k,
-            'State (2024)': state_pct_100k_250k,
-            'National (2024)': national_pct_100k_250k,
-            '% Change Since 2020': pct_change_num_100k_250k
+            county_col: county_pct_100k_250k,
+            state_col: state_pct_100k_250k,
+            national_col: national_pct_100k_250k,
+            change_col: pct_change_num_100k_250k
         },
         {
             'Metric': 'Loans $250K-$1M (% of Total)',
-            'County (2024)': county_pct_250k_1m,
-            'State (2024)': state_pct_250k_1m,
-            'National (2024)': national_pct_250k_1m,
-            '% Change Since 2020': pct_change_num_250k_1m
+            county_col: county_pct_250k_1m,
+            state_col: state_pct_250k_1m,
+            national_col: national_pct_250k_1m,
+            change_col: pct_change_num_250k_1m
         },
         {
             'Metric': 'Loans to Businesses Under $1M Revenue (% of Total)',
-            'County (2024)': county_pct_sb_under_1m,
-            'State (2024)': state_pct_sb_under_1m,
-            'National (2024)': national_pct_sb_under_1m,
-            '% Change Since 2020': pct_change_numsb_under_1m
+            county_col: county_pct_sb_under_1m,
+            state_col: state_pct_sb_under_1m,
+            national_col: national_pct_sb_under_1m,
+            change_col: pct_change_numsb_under_1m
         },
         {
             'Metric': 'Loans to Low Income Tracts (% of Classified Loans)',
-            'County (2024)': county_pct_loans_low_income,
-            'State (2024)': state_pct_loans_low_income,
-            'National (2024)': national_pct_loans_low_income,
-            '% Change Since 2020': pct_change_low_income_loans
+            county_col: county_pct_loans_low_income,
+            state_col: state_pct_loans_low_income,
+            national_col: national_pct_loans_low_income,
+            change_col: pct_change_low_income_loans
         },
         {
             'Metric': 'Loans to Moderate Income Tracts (% of Classified Loans)',
-            'County (2024)': county_pct_loans_moderate_income,
-            'State (2024)': state_pct_loans_moderate_income,
-            'National (2024)': national_pct_loans_moderate_income,
-            '% Change Since 2020': pct_change_moderate_income_loans
+            county_col: county_pct_loans_moderate_income,
+            state_col: state_pct_loans_moderate_income,
+            national_col: national_pct_loans_moderate_income,
+            change_col: pct_change_moderate_income_loans
         },
         {
             'Metric': 'Loans to Middle- or Upper-Income Tracts (% of Classified Loans)',
-            'County (2024)': county_pct_loans_upper_income,
-            'State (2024)': state_pct_loans_upper_income,
-            'National (2024)': national_pct_loans_upper_income,
-            '% Change Since 2020': pct_change_upper_income_loans
+            county_col: county_pct_loans_upper_income,
+            state_col: state_pct_loans_upper_income,
+            national_col: national_pct_loans_upper_income,
+            change_col: pct_change_upper_income_loans
         },
         {
             'Metric': 'Total loan amount',
-            'County (2024)': amt_total,
-            'State (2024)': state_amount,
-            'National (2024)': national_amount,
-            '% Change Since 2020': pct_change_total_amount
+            county_col: amt_total,
+            state_col: state_amount,
+            national_col: national_amount,
+            change_col: pct_change_total_amount
         },
         {
             'Metric': 'Amount Under $100K (% of Total)',
-            'County (2024)': county_pct_amt_under_100k,
-            'State (2024)': state_pct_amt_under_100k,
-            'National (2024)': national_pct_amt_under_100k,
-            '% Change Since 2020': pct_change_amt_under_100k
+            county_col: county_pct_amt_under_100k,
+            state_col: state_pct_amt_under_100k,
+            national_col: national_pct_amt_under_100k,
+            change_col: pct_change_amt_under_100k
         },
         {
             'Metric': 'Amount $100K-$250K (% of Total)',
-            'County (2024)': county_pct_amt_100k_250k,
-            'State (2024)': state_pct_amt_100k_250k,
-            'National (2024)': national_pct_amt_100k_250k,
-            '% Change Since 2020': pct_change_amt_100k_250k
+            county_col: county_pct_amt_100k_250k,
+            state_col: state_pct_amt_100k_250k,
+            national_col: national_pct_amt_100k_250k,
+            change_col: pct_change_amt_100k_250k
         },
         {
             'Metric': 'Amount $250K-$1M (% of Total)',
-            'County (2024)': county_pct_amt_250k_1m,
-            'State (2024)': state_pct_amt_250k_1m,
-            'National (2024)': national_pct_amt_250k_1m,
-            '% Change Since 2020': pct_change_amt_250k_1m
+            county_col: county_pct_amt_250k_1m,
+            state_col: state_pct_amt_250k_1m,
+            national_col: national_pct_amt_250k_1m,
+            change_col: pct_change_amt_250k_1m
         },
         {
             'Metric': 'Amount to Businesses Under $1M Revenue (% of Total)',
-            'County (2024)': county_pct_amt_sb_under_1m,
-            'State (2024)': state_pct_amt_sb_under_1m,
-            'National (2024)': national_pct_amt_sb_under_1m,
-            '% Change Since 2020': pct_change_amtsb_under_1m
+            county_col: county_pct_amt_sb_under_1m,
+            state_col: state_pct_amt_sb_under_1m,
+            national_col: national_pct_amt_sb_under_1m,
+            change_col: pct_change_amtsb_under_1m
         },
         {
             'Metric': 'Amount to Low Income Tracts (% of Classified Amount)',
-            'County (2024)': county_pct_amount_low_income,
-            'State (2024)': state_pct_amount_low_income,
-            'National (2024)': national_pct_amount_low_income,
-            '% Change Since 2020': pct_change_low_income_amount
+            county_col: county_pct_amount_low_income,
+            state_col: state_pct_amount_low_income,
+            national_col: national_pct_amount_low_income,
+            change_col: pct_change_low_income_amount
         },
         {
             'Metric': 'Amount to Moderate Income Tracts (% of Classified Amount)',
-            'County (2024)': county_pct_amount_moderate_income,
-            'State (2024)': state_pct_amount_moderate_income,
-            'National (2024)': national_pct_amount_moderate_income,
-            '% Change Since 2020': pct_change_moderate_income_amount
+            county_col: county_pct_amount_moderate_income,
+            state_col: state_pct_amount_moderate_income,
+            national_col: national_pct_amount_moderate_income,
+            change_col: pct_change_moderate_income_amount
         },
         {
             'Metric': 'Amount to Middle- or Upper-Income Tracts (% of Classified Amount)',
-            'County (2024)': county_pct_amount_upper_income,
-            'State (2024)': state_pct_amount_upper_income,
-            'National (2024)': national_pct_amount_upper_income,
-            '% Change Since 2020': pct_change_upper_income_amount
+            county_col: county_pct_amount_upper_income,
+            state_col: state_pct_amount_upper_income,
+            national_col: national_pct_amount_upper_income,
+            change_col: pct_change_upper_income_amount
         }
     ]
     
@@ -584,11 +587,28 @@ def _roster_headquarters(df: pd.DataFrame):
     return lambda keys: {k: hq[k] for k in keys if hq.get(k)}
 
 
+# CRA agency codes in the FFIEC disclosure files.
+CRA_AGENCIES = {'1': 'OCC', '2': 'Federal Reserve', '3': 'FDIC', '4': 'OTS'}
+
+
+def unnamed_lender_label(key) -> str:
+    """The name shown for a lender the CRA roster has no row for: its agency
+    and respondent ID, never "Unknown" (2026-12-03)."""
+    agency, _, resid = str(key).partition('-')
+    regulator = CRA_AGENCIES.get(agency.lstrip('0') or agency)
+    agency_text = f"agency {agency}, {regulator}" if regulator else f"agency {agency}"
+    return f"Lender without a roster name ({agency_text}; respondent ID {resid})"
+
+
+def _has_no_name(name) -> bool:
+    return not isinstance(name, str) or not name.strip() or name.strip().casefold() == 'unknown'
+
+
 def apply_lender_names(*frames: pd.DataFrame) -> None:
     """Give every lender one name across the given frames, keyed by agency
     code plus respondent ID: the latest name, with headquarters city and state
     where two lenders in the report share a name (the CRA ID when the roster
-    has no city). Names are decided on all frames together, so the 2024 table
+    has no city). Names are decided on all frames together, so the latest-year table
     and the year-by-year figures agree. Changes the frames in place."""
     frames = [f for f in frames if f is not None and not f.empty and 'lender_key' in f.columns]
     if not frames:
@@ -596,21 +616,23 @@ def apply_lender_names(*frames: pd.DataFrame) -> None:
     combined = pd.concat(frames, ignore_index=True)
     # Shortened first ("... National Bank" -> "..."), so names that become
     # the same after shortening are told apart too.
-    combined['lender_name'] = combined['lender_name'].map(clean_lender_name)
+    combined['lender_name'] = combined['lender_name'].map(lambda n: n if _has_no_name(n) else clean_lender_name(n))
+    unnamed = combined['lender_name'].map(_has_no_name)
+    combined.loc[unnamed, 'lender_name'] = combined.loc[unnamed, 'lender_key'].map(unnamed_lender_label)
     names = display_names(combined, 'lender_key', headquarters=_roster_headquarters(combined), id_label='CRA ID')
     for f in frames:
         f['lender_name'] = f['lender_key'].astype(str).map(names).fillna(f['lender_name'])
 
 
-def create_top_lenders_table(df: pd.DataFrame, year: int = 2024) -> pd.DataFrame:
+def create_top_lenders_table(df: pd.DataFrame, year: int = BizSightConfig.SB_LATEST_YEAR) -> pd.DataFrame:
     """
-    Create top lenders table for Section 4 (2024 only).
-    
-    Shows top lenders by number of loans in 2024 with income category breakdowns.
-    
+    Create top lenders table for Section 4 (one year, the report's latest).
+
+    Shows top lenders by number of loans in that year with income category breakdowns.
+
     Args:
         df: DataFrame from disclosure table query (must include lender_name and all SB fields)
-        year: Year to use for the table (default 2024)
+        year: Year to use for the table (core.py passes the run's latest year)
     
     Returns:
         DataFrame with lenders sorted by Num Total descending
@@ -811,7 +833,7 @@ def create_top_lenders_table(df: pd.DataFrame, year: int = 2024) -> pd.DataFrame
     return result_df
 
 
-def calculate_hhi_for_lenders(disclosure_df: pd.DataFrame, year: int = 2024) -> Optional[float]:
+def calculate_hhi_for_lenders(disclosure_df: pd.DataFrame, year: int = BizSightConfig.SB_LATEST_YEAR) -> Optional[float]:
     """
     Calculate HHI for a specific year from disclosure data.
     
@@ -882,7 +904,7 @@ def statewide_hhi_by_year(rows, years: List[int]) -> List[Dict]:
 
 def calculate_hhi_by_year(disclosure_df: pd.DataFrame, years: List[int]) -> List[Dict]:
     """
-    Calculate HHI for each year from 2018 to 2024.
+    Calculate HHI for each year in `years`.
     
     Args:
         disclosure_df: DataFrame with disclosure data for all years

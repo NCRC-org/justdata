@@ -14,6 +14,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from justdata.apps.bizsight.config import BizSightConfig
+
 from justdata.apps.bizsight.report_builder import (
     apply_lender_names, calculate_hhi_for_lenders, create_top_lenders_table,
     hhi_from_amounts, statewide_hhi_by_year,
@@ -81,12 +83,28 @@ def test_each_shared_id_shows_both_lenders_by_name():
             assert name in names, name
 
 
-def test_lenders_with_no_roster_name_get_their_cra_id():
+def test_lenders_with_no_roster_name_show_agency_and_respondent_id():
+    """Never "Unknown" (Jad, 2026-12-03): the five lenders with no roster row
+    are named by their agency and respondent ID."""
+    from justdata.apps.bizsight.report_builder import unnamed_lender_label
     df = _named(_rows())
-    unknown = df[df['lender_name'].str.startswith('Unknown')]
-    assert len(unknown) == 5
-    for key, name in zip(unknown['lender_key'], unknown['lender_name']):
-        assert name == f'Unknown (CRA ID {key})'
+    assert not df['lender_name'].str.contains('Unknown').any()
+    unnamed = df[df['lender_name'].str.startswith('Lender without a roster name')]
+    assert sorted(set(unnamed['lender_key'])) == ['1-0000003878', '1-0000023298', '3-0000000324',
+                                                  '3-0000003878', '3-0000023298']
+    for key, name in zip(unnamed['lender_key'], unnamed['lender_name']):
+        assert name == unnamed_lender_label(key)
+    assert unnamed_lender_label('3-0000000324') == (
+        'Lender without a roster name (agency 3, FDIC; respondent ID 0000000324)')
+
+
+def test_disclosure_queries_keep_lenders_with_no_roster_row():
+    """An inner join dropped them from top lenders and both HHIs."""
+    import inspect
+    from justdata.apps.bizsight.utils.bigquery_client import BigQueryClient
+    for method in (BigQueryClient.get_disclosure_data, BigQueryClient.get_state_lender_amounts):
+        sql = inspect.getsource(method)
+        assert "LEFT JOIN ({LATEST_ROSTER_SQL" in sql, method.__name__
 
 
 def test_same_name_different_lenders_show_headquarters():
@@ -176,11 +194,11 @@ def test_sync_and_migration_build_the_same_keyed_table():
     sql = sync.SYNC_SQL['sb_county_summary']
     _roster_join_ok(sql)
     assert 'GROUP BY d.year, d.geoid5, d.respondent_id, d.agency_code' in sql
-    assert '{max_year}' in sql and sync.SB_SUMMARY_MAX_YEAR == 2024
-    migration = (ROOT / 'scripts/migration/31_sb_county_summary_latest_roster_names.sql').read_text()
+    assert '{max_year}' in sql and sync.SB_SUMMARY_MAX_YEAR == BizSightConfig.SB_LATEST_YEAR
+    migration = (ROOT / 'scripts/migration/32_sb_county_summary_add_2025.sql').read_text()
     _roster_join_ok(migration)
     norm = lambda s: re.sub(r'\s+', ' ', s.split('SELECT', 1)[1].split('GROUP BY')[0])
-    built = sql.replace('{source_project}', 'hdma1-242116').replace('{max_year}', '2024')
+    built = sql.replace('{source_project}', 'hdma1-242116').replace('{max_year}', str(BizSightConfig.SB_LATEST_YEAR))
     assert norm(built) == norm(migration)
 
 

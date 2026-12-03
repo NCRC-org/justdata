@@ -11,6 +11,7 @@ Analysis years are what each app runs today, not what the platform holds
 
 from justdata.shared.core.hmda_years import EARLIEST_HMDA_YEAR, LATEST_HMDA_YEAR
 from justdata.shared.core.sod_years import sod_analysis_years
+from justdata.apps.bizsight.config import BizSightConfig
 
 APP_DESCRIPTIONS = {
     "lendsight": (
@@ -50,9 +51,8 @@ ANALYSIS_YEARS = {
     # Fixed in apps/lendsight/core.py although 2025 HMDA is loaded.
     # Workflow ticket 13229533844; update this label when it is fixed.
     "lendsight": "HMDA 2020 to 2024",
-    # apps/bizsight/blueprint.py runs 2020 to 2024 (config says 2019 to 2023).
-    # Workflow ticket 13229487819.
-    "bizsight": "CRA 2020 to 2024",
+    # BizSight's window, from apps/bizsight/config.py SB_YEARS.
+    "bizsight": f"CRA {BizSightConfig.SB_YEARS[0]} to {BizSightConfig.SB_YEARS[-1]}",
     # BranchSight's window, from shared/core/sod_years.py.
     "branchsight": f"FDIC SOD {sod_analysis_years()[0]} to {sod_analysis_years()[-1]}",
     # HMDA years are selectable (shared/core/hmda_years.py). Small business

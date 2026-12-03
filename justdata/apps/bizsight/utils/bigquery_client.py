@@ -11,6 +11,8 @@ honored via the shared client's VALID_APP_NAMES list).
 
 import os
 import logging
+
+from justdata.apps.bizsight.config import BizSightConfig
 from typing import List
 
 from justdata.shared.utils.bigquery_client import (
@@ -203,7 +205,7 @@ class BigQueryClient:
             g.county as county_name,
             g.state as state_name
         FROM `{self.project_id}.bizsight.sb_county_summary` d
-        JOIN ({LATEST_ROSTER_SQL.format(project_id=self.project_id)}) l
+        LEFT JOIN ({LATEST_ROSTER_SQL.format(project_id=self.project_id)}) l
             ON d.respondent_id = l.sb_resid AND d.agency_code = l.sb_agency
         JOIN `{self.project_id}.shared.cbsa_to_county` g
             ON LPAD(CAST(d.geoid5 AS STRING), 5, '0') = LPAD(CAST(g.geoid5 AS STRING), 5, '0')
@@ -233,7 +235,7 @@ class BigQueryClient:
                     PARTITION BY d.year, d.agency_code, d.respondent_id, LPAD(CAST(d.geoid5 AS STRING), 5, '0')
                     ORDER BY l.sb_lender) AS rn
             FROM `{self.project_id}.bizsight.sb_county_summary` d
-            JOIN ({LATEST_ROSTER_SQL.format(project_id=self.project_id)}) l
+            LEFT JOIN ({LATEST_ROSTER_SQL.format(project_id=self.project_id)}) l
                 ON d.respondent_id = l.sb_resid AND d.agency_code = l.sb_agency
             JOIN `{self.project_id}.shared.cbsa_to_county` g
                 ON LPAD(CAST(d.geoid5 AS STRING), 5, '0') = LPAD(CAST(g.geoid5 AS STRING), 5, '0')
@@ -401,7 +403,7 @@ class BigQueryClient:
         Get the last 5 years dynamically from SB disclosure data (bizsight.sb_county_summary).
         
         Returns:
-            List of the 5 most recent years available, sorted descending (e.g., [2024, 2023, 2022, 2021, 2020])
+            List of the 5 most recent years available, sorted descending
         """
         try:
             query = f"""
@@ -420,11 +422,11 @@ class BigQueryClient:
             else:
                 # Fallback to recent years
                 print("[WARN]  No SB disclosure years found, using fallback")
-                return list(range(2020, 2025))  # 2020-2024
+                return list(BizSightConfig.SB_YEARS)
         except Exception as e:
             print(f"Error fetching SB disclosure years: {e}")
             # Fallback to recent years
-            return list(range(2020, 2025))  # 2020-2024
+            return list(BizSightConfig.SB_YEARS)
     
     def get_available_years(self):
         """Get list of available years from disclosure data."""
@@ -438,13 +440,13 @@ class BigQueryClient:
         result = self.query(sql)
         return [row.year for row in result]
     
-    def get_state_benchmarks(self, state_fips: str, year: int = 2024):
+    def get_state_benchmarks(self, state_fips: str, year: int):
         """
         Get state-level benchmark statistics for comparison.
 
         Args:
             state_fips: 2-digit state FIPS code
-            year: Year to get benchmarks for (default 2024)
+            year: Year to get benchmarks for (the report's latest year)
 
         Returns:
             Query job result with state-level statistics
@@ -488,12 +490,12 @@ class BigQueryClient:
 
         return self.query(sql)
 
-    def get_national_benchmarks(self, year: int = 2024):
+    def get_national_benchmarks(self, year: int):
         """
         Get national-level benchmark statistics for comparison.
 
         Args:
-            year: Year to get benchmarks for (default 2024)
+            year: Year to get benchmarks for (the report's latest year)
 
         Returns:
             Query job result with national-level statistics
