@@ -57,11 +57,40 @@ def configure_template_loader(state):
     ])
 
 
+def report_panel_context():
+    """Context for report_panel.html, the one-page report setup on app_page.html."""
+    from justdata.shared.web.app_page import app_page_context
+    from justdata.shared.core.hmda_years import default_hmda_years, LATEST_HMDA_YEAR
+    years = default_hmda_years()
+    ctx = app_page_context(
+        'dataexplorer',
+        form_id='dePanelForm',
+        data_vintage=f'HMDA {years[0]} to {years[-1]}',
+        sources=[
+            {'name': 'HMDA', 'vintage': f'{years[0]} to {years[-1]} (CFPB)',
+             'url': 'https://www.consumerfinance.gov/data-research/hmda/'},
+            {'name': 'FDIC', 'vintage': 'Summary of Deposits and BankFind, for the Lender Report background'},
+            {'name': 'Census', 'vintage': 'American Community Survey, for the Area Report'},
+        ],
+        idle_message='Choose a report type and a lender or metro, then run the report. The report opens on its own page.',
+    )
+    ctx.update(analysis_years=years, latest_hmda_year=LATEST_HMDA_YEAR, version=__version__)
+    return ctx
+
+
 @dataexplorer_bp.route('/')
 @login_required
 @require_access('dataexplorer', 'full')
 def index():
-    """Main DataExplorer page - renders wizard."""
+    """Main DataExplorer page: the one-page report setup (report_panel.html)."""
+    return render_template('report_panel.html', **report_panel_context())
+
+
+@dataexplorer_bp.route('/wizard-legacy')
+@login_required
+@require_access('dataexplorer', 'full')
+def wizard_legacy():
+    """The former card wizard, kept until its removal is approved."""
     breadcrumb_items = [{'name': 'DataExplorer', 'url': '/dataexplorer'}]
     return render_template('wizard.html', version=__version__, app_name='DataExplorer', breadcrumb_items=breadcrumb_items)
 
@@ -83,6 +112,36 @@ def wizard():
     """Wizard page for guided analysis."""
     breadcrumb_items = [{'name': 'DataExplorer', 'url': '/dataexplorer'}]
     return render_template('wizard.html', version=__version__, app_name='DataExplorer', breadcrumb_items=breadcrumb_items)
+
+
+@dataexplorer_bp.route('/api/lender-markets', methods=['GET'])
+@require_access('dataexplorer', 'full')
+def api_lender_markets():
+    """The lender's metros in the latest HMDA year, ranked by loans (report panel)."""
+    from .panel_data import lender_markets
+    lei = (request.args.get('lei') or '').strip().upper()
+    try:
+        return jsonify({'success': True, **lender_markets(lei)})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        logger.error(f"Error getting lender markets for {lei}: {e}", exc_info=True)
+        return jsonify({'success': False, 'error': "The lender's metros could not be loaded."}), 500
+
+
+@dataexplorer_bp.route('/api/lender-markets/<code>/counties', methods=['GET'])
+@require_access('dataexplorer', 'full')
+def api_lender_market_counties(code):
+    """Every county in one metro with the lender's loans in each (report panel)."""
+    from .panel_data import lender_market_counties
+    lei = (request.args.get('lei') or '').strip().upper()
+    try:
+        return jsonify({'success': True, **lender_market_counties(lei, code)})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        logger.error(f"Error getting counties for {code}, lender {lei}: {e}", exc_info=True)
+        return jsonify({'success': False, 'error': 'The counties could not be loaded.'}), 500
 
 
 @dataexplorer_bp.route('/api/states', methods=['GET'])
