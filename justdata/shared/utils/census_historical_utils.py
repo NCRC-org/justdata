@@ -255,11 +255,8 @@ def get_census_data_for_county(
                 'B03002_009E',  # Two or more races (not Hispanic)
                 'B03002_012E',  # Hispanic or Latino (of any race)
             ]
-            acs_attempts = [
-                (2023, 'acs5', '5-year'),
-                (2023, 'acs1', '1-year'),
-                (2022, 'acs5', '5-year'),
-                (2022, 'acs1', '1-year')
+            from justdata.shared.utils.acs_vintage import acs5_attempt_years
+            acs_attempts = [(y, 'acs5', '5-year') for y in acs5_attempt_years()
             ]
             for attempt_year, acs_type, acs_label in acs_attempts:
                 try:
@@ -355,14 +352,10 @@ def get_census_data_for_county(
             #         P12_037N (55-59), P12_038N (60-64), P12_039N (65-69), P12_040N (70-74),
             #         P12_041N (75-79), P12_042N (80-84), P12_043N (85+)
             
-            adult_age_vars_2020 = [
-                'P12_005N', 'P12_006N', 'P12_007N', 'P12_008N', 'P12_009N', 'P12_010N',
-                'P12_011N', 'P12_012N', 'P12_013N', 'P12_014N', 'P12_015N', 'P12_016N',
-                'P12_017N', 'P12_018N', 'P12_019N',  # Male 18+
-                'P12_029N', 'P12_030N', 'P12_031N', 'P12_032N', 'P12_033N', 'P12_034N',
-                'P12_035N', 'P12_036N', 'P12_037N', 'P12_038N', 'P12_039N', 'P12_040N',
-                'P12_041N', 'P12_042N', 'P12_043N'  # Female 18+
-            ]
+            # 2020 DHC P12: men 18+ are P12_007N to P12_025N, women P12_031N to P12_049N.
+            # Until 2026-12-03 this used _005N to _019N and _029N to _043N (ages 10 to 17
+            # counted, the oldest groups dropped).
+            adult_age_vars_2020 = [f'P12_{n:03d}N' for n in list(range(7, 26)) + list(range(31, 50))]
             
             url_age = f"https://api.census.gov/data/2020/dec/dhc"
             params_age = {
@@ -482,17 +475,10 @@ def get_census_data_for_county(
             #         P012037 (35-39), P012038 (40-44), P012039 (45-49), P012040 (50-54),
             #         P012041 (55-59), P012042 (60-61), P012044 (65-66), P012046 (70-74),
             #         P012047 (75-79), P012048 (80-84), P012049 (85+)
-            # Note: 2010 SF1 doesn't have separate variables for 21-24, 62-64, 67-69 age groups
-            # We'll use the available variables which cover most of the 18+ population
-            
-            adult_age_vars_2010 = [
-                'P012007', 'P012008', 'P012011', 'P012012', 'P012013', 'P012014',
-                'P012015', 'P012016', 'P012017', 'P012018', 'P012020', 'P012022',
-                'P012023', 'P012024', 'P012025',  # Male 18+
-                'P012031', 'P012032', 'P012035', 'P012036', 'P012037', 'P012038',
-                'P012039', 'P012040', 'P012041', 'P012042', 'P012044', 'P012046',
-                'P012047', 'P012048', 'P012049'  # Female 18+
-            ]
+            # 2010 SF1 P12: men 18+ are P012007 to P012025, women P012031 to P012049. SF1
+            # does have the 21, 22-24, 62-64 and 67-69 groups; until 2026-12-03 this list
+            # skipped them, so 2010 adults ran about 13% to 15% low.
+            adult_age_vars_2010 = [f'P012{n:03d}' for n in list(range(7, 26)) + list(range(31, 50))]
             
             url_age = f"https://api.census.gov/data/2010/dec/sf1"
             params_age = {

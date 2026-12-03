@@ -1,22 +1,34 @@
 /**
- * DataExplorer Area Report Excel download (SheetJS). Keeps the former page's
- * sheets (Section 1 population, loan purpose and amounts, Section 2 and 3
- * tables by loan purpose, Section 4 HHI, Notes) and adds the loan cost and
- * housing tables the page shows. Built from the report data already on the
- * page. Used by de_area_report.js as window.DEAreaExport.
+ * DataExplorer Area Report Excel download (SheetJS), used by de_area_report.js
+ * as window.DEAreaExport.
+ *
+ * Workbook layout (Jay, 2026-12-03):
+ *   1. Contents: one clickable line per sheet, with what it holds.
+ *   2. Notes & Methods: sources and their years, definitions, methods, how to
+ *      cite, and the NCRC contact (research@ncrc.org).
+ *   3. The data sheets. Each has a "Back to contents" link to the right of its
+ *      table, so the data still starts at A1 and sorts and filters cleanly.
+ * Section 3 sheets list every lender in the area (fetched from
+ * /api/report/<id>/all-lenders when the button is clicked); the web page shows
+ * the top 10. If that request fails, the sheets fall back to the top 10 and say so.
  */
 (function (root) {
   'use strict';
 
   var PURPOSES = ['all', 'purchase', 'refinance', 'equity'];
   var PURPOSE_LABELS = { all: 'All Loans', purchase: 'Home Purchase', refinance: 'Refinance', equity: 'Home Equity' };
+  var PURPOSE_SHORT = { all: 'All', purchase: 'HP', refinance: 'Refi', equity: 'HE' };
+  var PURPOSE_WORDS = { all: 'all loan purposes', purchase: 'home purchase loans', refinance: 'refinance loans', equity: 'home equity loans' };
+  var CONTACT_EMAIL = 'research@ncrc.org';
 
   function sheetName(s) { return String(s).replace(/[\\\/?*\[\]:]/g, ' ').substring(0, 31); }
 
-  /** "1,935" -> 1935, "85.1%" -> 85.1, "$554,232" -> 554232, "-0.4pp" -> -0.4. Anything else unchanged. */
+  /** "1,935" -> 1935, "85.1%" -> 85.1, "$554,232" -> 554232, "-0.4pp" -> -0.4, "N/A" -> blank. */
   function cell(v) {
-    if (typeof v !== 'string') return v === undefined ? null : v;
+    if (v === undefined || v === null) return null;
+    if (typeof v !== 'string') return v;
     var s = v.trim();
+    if (s === '' || s === 'N/A' || s === 'n/a' || s === '—') return null;
     if (/^[+-]?\$?[\d,]*\.?\d+(%|pp)?$/.test(s)) {
       var n = parseFloat(s.replace(/[$,%]|pp$/g, ''));
       if (!isNaN(n)) return n;
@@ -24,132 +36,297 @@
     return v;
   }
 
-  var LEAD = ['Metric', 'Lender', 'year', 'time_period', 'Lender Type', 'Total Loans'];
+  function round(v, places) {
+    if (typeof v !== 'number' || !isFinite(v)) return v === undefined ? null : v;
+    var f = Math.pow(10, places);
+    return Math.round(v * f) / f;
+  }
+
+  var LEAD = ['Metric', 'Lender', 'Period', 'Lender Type', 'Total Loans'];
   function headerRank(k) {
     var i = LEAD.indexOf(k);
     if (i !== -1) return i;
     if (/^\d{4}$/.test(k)) return 10 + Number(k) - 2000;
     if (k.indexOf('Population Share') === 0) return 900;
     if (k.indexOf('Change') === 0) return 901;
+    if (k.indexOf('Income Not Reported') === 0) return 899;
     var T = root.DEAreaTables;
     return 200 + (T && T.orderRank ? T.orderRank(k) : 0);
   }
 
-  function rowsToSheet(rows) {
-    var X = root.XLSX;
-    if (!rows || !rows.length) return X.utils.aoa_to_sheet([['No data available']]);
-    // Flask's tojson sorts keys alphabetically, so put the columns back in report order.
-    var headers = Object.keys(rows[0]).filter(function (k) { return k.charAt(0) !== '_'; })
-      .sort(function (a, b) { return headerRank(a) - headerRank(b); });
-    return X.utils.aoa_to_sheet([headers].concat(rows.map(function (r) { return headers.map(function (h) { return cell(r[h]); }); })));
+  /** Rows (objects) to an array of arrays, columns in report order. extra: {header: fn(row)}. */
+  function rowsToAoa(rows, extra) {
+    if (!rows || !rows.length) return [['No data available']];
+    var headers = Object.keys(rows[0]).filter(function (k) { return k.charAt(0) !== '_'; });
+    Object.keys(extra || {}).forEach(function (h) { if (headers.indexOf(h) === -1) headers.push(h); });
+    headers.sort(function (a, b) { return headerRank(a) - headerRank(b); });
+    return [headers].concat(rows.map(function (r) {
+      return headers.map(function (h) { return cell(extra && extra[h] && r[h] === undefined ? extra[h](r) : r[h]); });
+    }));
   }
 
-  function add(wb, name, ws) { root.XLSX.utils.book_append_sheet(wb, ws, sheetName(name)); }
+  // ---- Section 1 helpers: readable headers and periods --------------------
 
-  function exportExcel(rd, md, census, geoLine) {
+  var S1_HEADERS = {
+    median_home_value: 'Median home value', median_household_income: 'Median household income',
+    median_owner_costs: 'Median monthly owner costs', median_rent: 'Median monthly rent',
+    owner_cost_burden_pct: 'Owners paying 30% or more of income (%)', rental_burden_pct: 'Renters paying 30% or more of income (%)',
+    owner_occupied_pct_overall: 'All households (%)', owner_occupied_pct_white: 'White households (%)',
+    owner_occupied_pct_black: 'Black households (%)', owner_occupied_pct_hispanic: 'Hispanic households (%)',
+    owner_occupied_pct_asian: 'Asian households (%)', owner_occupied_pct_multi: 'Multiracial households (%)',
+    owner_occupied_pct_native: 'Native American households (%)', owner_occupied_pct_hopi: 'Hawaiian or Pacific Islander households (%)',
+    total_units: 'Housing units', pct_1_4_units: 'In buildings with 1 to 4 units (%)', pct_5_plus_units: 'In buildings with 5 or more units (%)',
+    pct_manufactured_mobile: 'Manufactured or mobile homes (%)', pct_1_4_owner_occupied: 'Occupied 1 to 4 unit homes that are owner-occupied (%)'
+  };
+
+  /** "acs_2006_2010" -> "ACS 2006 to 2010"; "acs_recent" with year "2024 ACS" -> "ACS 2020 to 2024". */
+  function acsPeriod(timePeriod, year) {
+    var m = /^acs_(\d{4})_(\d{4})$/.exec(timePeriod || '');
+    if (m) return 'ACS ' + m[1] + ' to ' + m[2];
+    var y = parseInt(String(year || ''), 10);
+    return y ? 'ACS ' + (y - 4) + ' to ' + y : String(year || timePeriod || '');
+  }
+
+  function section1Aoa(rows) {
+    if (!rows || !rows.length) return [['No data available']];
+    var keys = Object.keys(rows[0]).filter(function (k) { return k !== 'year' && k !== 'time_period' && k.charAt(0) !== '_'; });
+    var order = Object.keys(S1_HEADERS);
+    keys.sort(function (a, b) { return (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99); });
+    return [['Period'].concat(keys.map(function (k) { return S1_HEADERS[k] || k; }))].concat(rows.map(function (r) {
+      return [acsPeriod(r.time_period, r.year)].concat(keys.map(function (k) {
+        var v = cell(r[k]);
+        return /pct/.test(k) ? round(v, 1) : (typeof v === 'number' ? round(v, 0) : v);
+      }));
+    }));
+  }
+
+  function populationPeriod(label) {
+    var s = String(label || '');
+    if (/census/i.test(s)) return s.replace(/(\d{4}).*/, '$1 Census');
+    var y = parseInt(s, 10);
+    return y ? 'ACS ' + (y - 4) + ' to ' + y : s;
+  }
+
+  function latestAcsYear(census) {
+    var best = 0;
+    Object.keys(census || {}).forEach(function (g) {
+      var tp = (census[g] || {}).time_periods || {};
+      Object.keys(tp).forEach(function (k) {
+        var s = String(tp[k].year || k);
+        if (/acs/i.test(s)) { var y = parseInt(s, 10); if (y > best) best = y; }
+      });
+    });
+    return best || null;
+  }
+
+  // ---- Notes & Methods ----------------------------------------------------
+
+  function notesAoa(md, geoLine, census, s3Scope) {
+    var ys = (md.years || []).slice().sort();
+    var f = md.filters || {};
+    var R = root.DEAreaReport || {};
+    var acsY = latestAcsYear(census);
+    var acs = acsY ? (acsY - 4) + ' to ' + acsY : 'the latest release';
+    var hmdaYears = ys.length ? ys[0] + (ys.length > 1 ? ' to ' + ys[ys.length - 1] : '') : '';
+    var rows = [
+      ['AREA REPORT: NOTES AND METHODS'], [],
+      ['Report', 'DataExplorer Area Report, JustData, National Community Reinvestment Coalition (NCRC)'],
+      ['Geography', geoLine || ''],
+      ['Counties', (md.county_names || []).join('; ')],
+      ['Years', hmdaYears],
+      ['Loans counted', f.actionTaken === 'application' ? 'Applications (action taken 1 to 5)' : 'Originations (action taken 1)'],
+      ['HMDA filters', (R.filtersText && R.filtersText(f)) || ''],
+      ['Generated', new Date().toLocaleString()],
+      [],
+      ['SOURCES'],
+      ['Mortgage lending', 'Home Mortgage Disclosure Act (HMDA) loan records, ' + hmdaYears + ', from NCRC’s curated HMDA database. Tract income and minority fields are the FFIEC census tract values that come with the HMDA records.'],
+      ['Population', 'U.S. Census Bureau, 2010 Census (SF1) and 2020 Census (DHC), adults 18 and older; American Community Survey (ACS) 5-year estimates, ' + acs + '.'],
+      ['Housing', 'ACS 5-year estimates for 2006 to 2010, 2016 to 2020 and ' + acs + '.'],
+      ['Income benchmarks', 'Borrower income bands use the FFIEC area median family income (AMFI). Population shares by income band use HUD low and moderate income summary data (based on ACS 2016 to 2020).'],
+      ['Tract population', 'FFIEC census tract file (total persons and minority share by tract).'],
+      ['Lender type', 'NCRC’s reviewed HMDA lender table (one label per lender, revised November 2026).'],
+      [],
+      ['DEFINITIONS'],
+      ['Low income', '50% of AMFI or less (borrowers) or a tract median family income of 50% of AMFI or less (tracts).'],
+      ['Moderate income', 'More than 50% and up to 80% of AMFI.'],
+      ['Middle income', 'More than 80% and up to 120% of AMFI.'],
+      ['Upper income', 'More than 120% of AMFI.'],
+      ['LMI', 'Low and moderate income together, 80% of AMFI or less.'],
+      ['Income not reported', 'Loans filed without borrower income, for example VA and FHA streamline refinances.'],
+      ['Hispanic', 'Borrowers who reported Hispanic or Latino ethnicity, whatever race they reported.'],
+      ['Race groups', 'Non-Hispanic borrowers by their first reported race. Multiracial: non-Hispanic borrowers who reported two or more main race groups.'],
+      ['Majority-minority tracts', 'Tracts where people of color are at least half the population.'],
+      ['Minority quartiles', 'The area’s tracts split into four equal groups by their share of people of color. The cutoffs come from the selected area, and each column header shows them.'],
+      ['Home purchase', 'HMDA loan purpose 1.'],
+      ['Refinance', 'HMDA loan purposes 31 and 32 (refinance and cash-out refinance).'],
+      ['Home equity', 'HMDA loan purposes 2 and 4 (home improvement and other purpose).'],
+      ['Bank or Affiliate', 'A bank or thrift, or a nonbank lender wholly owned by a bank or bank holding company.'],
+      ['Credit Union', 'A credit union, a lender the NCUA regulates or a lender owned by credit unions.'],
+      ['Mortgage Company', 'Any other lender, including builder-owned and independent lenders.'],
+      [],
+      ['METHODS'],
+      ['Section 2', 'Every lender in the selected counties, by year. Race and ethnicity shares are of loans with race and ethnicity data. Groups under 1% of loans are not shown.'],
+      ['Section 3', s3Scope + ' Lenders are identified by LEI, so a lender that changed its name is counted under its latest name for every year. Loans and shares add up all years shown. Loan costs use the latest year.'],
+      ['Small numbers', 'The web page does not show a share based on fewer than 30 loans. This workbook keeps every figure so it can be checked. Use small counts with care.'],
+      ['Loan costs', 'Averages weighted by loans, counting only loans that report each value. Down payment or equity is averaged over loans that report both property value and loan amount. A blank means no loans reported the value.'],
+      ['HHI', 'The sum of each lender’s squared share of the area’s loan dollar volume, from 0 to 10,000. Below 1,500 is low concentration, 1,500 to 2,500 moderate and above 2,500 high.'],
+      ['Known data issue', 'NCRC’s working copy of HMDA repeats some Connecticut loans under counties in other states for 2018 to 2023. Counts for those years can run high in some counties. Figures for 2024 and later are not affected. A rebuild is planned.'],
+      [],
+      ['HOW TO CITE'],
+      ['Citation', 'National Community Reinvestment Coalition, JustData DataExplorer Area Report: ' + (geoLine || '') + ', ' + hmdaYears + '. Generated ' + new Date().toLocaleDateString() + '.'],
+      [],
+      ['CONTACT'],
+      ['Questions', 'NCRC Research, ' + CONTACT_EMAIL],
+      ['NCRC', 'National Community Reinvestment Coalition, Washington, DC, ncrc.org']
+    ];
+    return rows;
+  }
+
+  // ---- Workbook assembly --------------------------------------------------
+
+  function linkCell(text, target) {
+    return { t: 's', v: text, l: { Target: "#'" + target.replace(/'/g, "''") + "'!A1", Tooltip: 'Go to ' + target } };
+  }
+
+  /** Put a "Back to contents" link one column to the right of the table's first row. */
+  function addBackLink(ws, aoa) {
     var X = root.XLSX;
-    if (!X) { root.alert('The Excel library did not load. Refresh the page and try again.'); return; }
-    md = md || {};
-    var wb = X.utils.book_new();
+    var cols = aoa.reduce(function (m, r) { return Math.max(m, r.length); }, 1);
+    var addr = X.utils.encode_cell({ r: 0, c: cols + 1 });
+    ws[addr] = linkCell('Back to contents', 'Contents');
+    var range = X.utils.decode_range(ws['!ref'] || 'A1');
+    range.e.c = Math.max(range.e.c, cols + 1);
+    ws['!ref'] = X.utils.encode_range(range);
+  }
 
-    // Section 1: population (per county and period, as before)
-    // County GEOID, not name: metadata.county_names is not in the same order as metadata.counties.
-    var pop = [['Population Demographics'], [], ['County GEOID', 'Time Period', 'Total Population', 'White %', 'Black %', 'Hispanic %', 'Asian %', 'Native American %', 'HoPI %', 'Multi-Racial %']];
+  function build(rd, md, census, geoLine, allLenders) {
+    var X = root.XLSX;
+    md = md || {};
+    var sheets = [];   // {name, desc, aoa, cols}
+    function push(name, desc, aoa, cols) { sheets.push({ name: sheetName(name), desc: desc, aoa: aoa, cols: cols }); }
+
+    // Section 1
+    var popRows = [['County GEOID', 'Period', 'Adults (18 and older)', 'White (%)', 'Black (%)', 'Hispanic (%)', 'Asian (%)', 'Native American (%)', 'Hawaiian or Pacific Islander (%)', 'Multiracial (%)']];
     Object.keys(census || {}).forEach(function (geoid) {
       var tp = (census[geoid] || {}).time_periods || {};
       Object.keys(tp).forEach(function (k) {
         var d = tp[k].demographics;
         if (!d) return;
-        pop.push([geoid, tp[k].year || k, d.total_population || 0, d.white_percentage || 0, d.black_percentage || 0, d.hispanic_percentage || 0,
-          d.asian_percentage || 0, d.native_american_percentage || 0, d.hopi_percentage || 0, d.multi_racial_percentage || 0]);
+        popRows.push([geoid, populationPeriod(tp[k].year || k), d.total_population === undefined ? null : d.total_population]
+          .concat(['white_percentage', 'black_percentage', 'hispanic_percentage', 'asian_percentage', 'native_american_percentage', 'hopi_percentage', 'multi_racial_percentage']
+            .map(function (f) { return round(d[f] === undefined ? null : d[f], 1); })));
       });
     });
-    if (pop.length > 3) add(wb, 'Section 1 - Population', X.utils.aoa_to_sheet(pop));
-    if (rd.loan_purpose_over_time) add(wb, 'Section 1 - Loan Purpose', rowsToSheet(rd.loan_purpose_over_time));
-    if (rd.loan_amount_purpose_over_time) add(wb, 'Section 1 - Loan Amounts', rowsToSheet(rd.loan_amount_purpose_over_time));
-    if (rd.housing_costs && rd.housing_costs.length) add(wb, 'Section 1 - Housing Costs', rowsToSheet(rd.housing_costs));
-    if (rd.owner_occupancy && rd.owner_occupancy.length) {
-      add(wb, 'Section 1 - Homeownership', rowsToSheet(rd.owner_occupancy.map(function (r) {
-        var o = { time_period: r.time_period, year: r.year, owner_occupied_pct_overall: r.owner_occupied_pct_overall };
-        Object.keys(r.owner_occupied_by_race || {}).forEach(function (k) { o['owner_occupied_pct_' + k] = r.owner_occupied_by_race[k]; });
-        return o;
-      })));
-    }
-    if (rd.housing_units && rd.housing_units.length) add(wb, 'Section 1 - Housing Units', rowsToSheet(rd.housing_units));
+    if (popRows.length > 1) push('S1 Population', 'Section 1. Adult population by race and ethnicity, by county and period.', popRows);
+    if (rd.loan_purpose_over_time) push('S1 Loan Purpose', 'Section 1. Originations by loan purpose and year.', rowsToAoa(rd.loan_purpose_over_time));
+    if (rd.loan_amount_purpose_over_time) push('S1 Loan Amounts', 'Section 1. Dollar volume by loan purpose and year.', rowsToAoa(rd.loan_amount_purpose_over_time));
+    if (rd.housing_costs && rd.housing_costs.length) push('S1 Housing Costs', 'Section 1. Housing costs and cost burden.', section1Aoa(rd.housing_costs));
+    if (rd.owner_occupancy && rd.owner_occupancy.length) push('S1 Homeownership', 'Section 1. Homeownership by race and ethnicity.', section1Aoa(rd.owner_occupancy));
+    if (rd.housing_units && rd.housing_units.length) push('S1 Housing Units', 'Section 1. Housing units by structure type.', section1Aoa(rd.housing_units));
 
     // Section 2
     var s2 = (rd.section2 || {}).by_purpose || {};
+    var S2 = [['loans_by_race_ethnicity', 'Race', 'loans by borrower race and ethnicity'],
+      ['loans_by_borrower_income', 'Borrower Income', 'loans by borrower income'],
+      ['loans_by_neighborhood_income', 'Tract Income', 'loans by neighborhood (tract) income'],
+      ['loans_by_neighborhood_demographics', 'Tract Demo', 'loans by neighborhood demographics'],
+      ['loans_by_loan_costs', 'Costs', 'average loan costs']];
     PURPOSES.forEach(function (p) {
       var d = s2[p];
       if (!d) return;
-      var L = PURPOSE_LABELS[p];
-      if (d.loans_by_race_ethnicity && d.loans_by_race_ethnicity.length) add(wb, 'S2-' + L + '-Race', rowsToSheet(d.loans_by_race_ethnicity));
-      if (d.loans_by_borrower_income && d.loans_by_borrower_income.length) add(wb, 'S2-' + L + '-Borrower', rowsToSheet(d.loans_by_borrower_income));
-      if (d.loans_by_neighborhood_income && d.loans_by_neighborhood_income.length) add(wb, 'S2-' + L + '-Tract Income', rowsToSheet(d.loans_by_neighborhood_income));
-      if (d.loans_by_neighborhood_demographics && d.loans_by_neighborhood_demographics.length) add(wb, 'S2-' + L + '-Tract Demo', rowsToSheet(d.loans_by_neighborhood_demographics));
-      if (d.loans_by_loan_costs && d.loans_by_loan_costs.length) add(wb, 'S2-' + L + '-Costs', rowsToSheet(d.loans_by_loan_costs));
+      S2.forEach(function (t) {
+        if (d[t[0]] && d[t[0]].length) push('S2 ' + PURPOSE_SHORT[p] + ' ' + t[1], 'Section 2, ' + PURPOSE_WORDS[p] + ': ' + t[2] + ', by year.', rowsToAoa(d[t[0]]));
+      });
     });
 
-    // Section 3
+    // Section 3: every lender when the full tables arrived, else the top 10
     var s3 = (rd.section3 || {}).by_purpose || {};
+    var full = allLenders || {};
+    var gotAll = Object.keys(full).length > 0;
+    var S3 = [['loans_by_race_ethnicity', 'Race', 'lenders by borrower race and ethnicity'],
+      ['loans_by_borrower_income', 'Borrower Income', 'lenders by borrower income'],
+      ['loans_by_neighborhood_income', 'Tract Income', 'lenders by neighborhood (tract) income'],
+      ['loans_by_neighborhood_demographics', 'Tract Demo', 'lenders by neighborhood demographics']];
     PURPOSES.forEach(function (p) {
-      var d = s3[p];
-      if (!d) return;
-      var L = PURPOSE_LABELS[p];
-      if (d.loans_by_race_ethnicity && d.loans_by_race_ethnicity.length) add(wb, 'S3-' + L + '-Lender Race', rowsToSheet(d.loans_by_race_ethnicity));
-      if (d.loans_by_borrower_income && d.loans_by_borrower_income.length) add(wb, 'S3-' + L + '-Borrower', rowsToSheet(d.loans_by_borrower_income));
-      if (d.loans_by_neighborhood_income && d.loans_by_neighborhood_income.length) add(wb, 'S3-' + L + '-Tract Income', rowsToSheet(d.loans_by_neighborhood_income));
-      if (d.loans_by_neighborhood_demographics && d.loans_by_neighborhood_demographics.length) add(wb, 'S3-' + L + '-Tract Demo', rowsToSheet(d.loans_by_neighborhood_demographics));
-      var costs = d.loans_by_loan_costs || {};
-      if (costs.All && costs.All.length) add(wb, 'S3-' + L + '-Costs', rowsToSheet(costs.All));
+      var top = s3[p];
+      var all = full[p];
+      if (!top && !all) return;
+      var src = all || top;
+      var scope = all ? 'every lender' : 'the 10 largest lenders';
+      // Lender type for the Costs sheet, which does not carry it.
+      var types = {};
+      ['loans_by_race_ethnicity', 'loans_by_borrower_income'].forEach(function (k) {
+        (src[k] || []).forEach(function (r) { if (r.Lender && r['Lender Type']) types[r.Lender] = r['Lender Type']; });
+      });
+      S3.forEach(function (t) {
+        var rows = src[t[0]];
+        if (rows && rows.length) push('S3 ' + PURPOSE_SHORT[p] + ' ' + t[1], 'Section 3, ' + PURPOSE_WORDS[p] + ': ' + scope + ' (' + rows.length.toLocaleString('en-US') + '), ' + t[2] + '.', rowsToAoa(rows));
+      });
+      var costs = all ? all.loans_by_loan_costs : ((top || {}).loans_by_loan_costs || {}).All;
+      if (costs && costs.length) {
+        push('S3 ' + PURPOSE_SHORT[p] + ' Costs', 'Section 3, ' + PURPOSE_WORDS[p] + ': ' + scope + ' (' + costs.length.toLocaleString('en-US') + '), average loan costs in the latest year.',
+          rowsToAoa(costs, { 'Lender Type': function (r) { return types[r.Lender] || null; } }));
+      }
     });
 
     // Section 4
     var hhi = (rd.section4 || {}).hhi_by_year_purpose;
     if (hhi && hhi.length) {
-      add(wb, 'Section 4 - HHI', X.utils.aoa_to_sheet([['Year', 'Home Purchase HHI', 'Refinance HHI', 'Home Equity HHI']].concat(hhi.map(function (r) {
-        return [r.year, r['Home Purchase'] === undefined ? null : r['Home Purchase'], r.Refinance === undefined ? null : r.Refinance, r['Home Equity'] === undefined ? null : r['Home Equity']];
-      }))));
+      push('S4 HHI', 'Section 4. Market concentration (HHI) by loan purpose and year.', [['Year', 'Home Purchase HHI', 'Refinance HHI', 'Home Equity HHI']].concat(hhi.map(function (r) {
+        return [r.year, round(r['Home Purchase'] === undefined ? null : r['Home Purchase'], 0), round(r.Refinance === undefined ? null : r.Refinance, 0), round(r['Home Equity'] === undefined ? null : r['Home Equity'], 0)];
+      })));
     }
 
-    // Notes
-    var ys = (md.years || []).slice().sort();
-    var f = md.filters || {};
-    var notes = [
-      ['AREA REPORT, NOTES AND METHODS'], [],
-      ['Geography', geoLine || ''],
-      ['Counties', (md.county_names || []).join('; ')],
-      ['Years', ys.join(', ')],
-      ['Loans counted', f.actionTaken === 'application' ? 'Applications (action taken 1 to 5)' : 'Originations (action taken 1)'],
-      ['Generated', new Date().toLocaleString()]
-    ];
-    if (md.amfi) notes.push(['Area median family income', md.amfi]);
-    if (md.minority_population_pct !== null && md.minority_population_pct !== undefined) notes.push(['People of color, share of population', md.minority_population_pct]);
-    notes.push([], ['FILTERS'],
-      ['Occupancy', [].concat(f.occupancy || []).join(', ')],
-      ['Units', f.totalUnits || ''],
-      ['Construction', [].concat(f.construction || []).join(', ')],
-      ['Loan purpose', [].concat(f.loanPurpose || []).join(', ')],
-      ['Loan type', [].concat(f.loanType || []).join(', ')],
-      ['Reverse mortgages', f.reverseMortgage === false ? 'Included' : 'Excluded'],
-      [], ['METHODS'],
-      ['Data', 'HMDA data compiled and maintained in NCRC’s curated databases. Census 2010 and 2020 and ACS 5-year estimates. HUD low and moderate income data and FFIEC AMFI.'],
-      ['Section 2', 'All lenders in the selected counties, by year. Race and ethnicity shares are of loans with race and ethnicity data. Groups under 1% of loans are not shown.'],
-      ['Section 3', 'The 10 lenders with the most loans in the latest year, chosen separately for each loan purpose. Loans and shares add up all years shown. Loan costs use the latest year.'],
-      ['Small numbers', 'The web page does not show shares based on fewer than 30 loans. This workbook keeps every figure so it can be checked. Use small counts with care.'],
-      ['Loan costs', 'Averages weighted by loans, counting only loans that report each value. Down payment or equity is averaged over loans that report both property value and loan amount.'],
-      ['Home equity', 'HMDA loan purposes 2 and 4 (home improvement and other purpose).'],
-      ['HHI', 'Sum of squared lender shares of loan dollar volume, 0 to 10,000. Below 1,500 low, 1,500 to 2,500 moderate, above 2,500 high.'],
-      ['Known data issue', 'NCRC’s working copy of HMDA repeats some Connecticut loans under counties in other states for 2018 to 2023. Counts for those years can run high in some counties. 2024 and later are not affected.']);
-    var ws = X.utils.aoa_to_sheet(notes);
-    ws['!cols'] = [{ wch: 36 }, { wch: 110 }];
-    add(wb, 'Notes & Methodology', ws);
+    var s3Scope = gotAll
+      ? 'Section 3 sheets list every lender with loans in the area. The web page shows the 10 with the most loans in the latest year, chosen separately for each loan purpose.'
+      : 'Section 3 sheets list the 10 lenders with the most loans in the latest year, chosen separately for each loan purpose (the full lender list could not be loaded; rerun the report to include every lender).';
 
+    // Contents and Notes go first.
+    var wb = X.utils.book_new();
+    var contents = [['CONTENTS'], [geoLine || ''], ['Generated ' + new Date().toLocaleString()], [], ['Sheet', 'What it holds'],
+      [linkCell('Notes & Methods', 'Notes & Methods'), 'Sources, definitions, methods, how to cite and contact.']];
+    sheets.forEach(function (s) { contents.push([linkCell(s.name, s.name), s.desc]); });
+    contents.push([], ['Questions: ' + CONTACT_EMAIL]);
+    var cws = X.utils.aoa_to_sheet(contents);
+    cws['!cols'] = [{ wch: 26 }, { wch: 110 }];
+    X.utils.book_append_sheet(wb, cws, 'Contents');
+
+    var naoa = notesAoa(md, geoLine, census, s3Scope);
+    var nws = X.utils.aoa_to_sheet(naoa);
+    nws['!cols'] = [{ wch: 28 }, { wch: 120 }];
+    addBackLink(nws, naoa.map(function (r) { return r.slice(0, 2); }));
+    X.utils.book_append_sheet(wb, nws, 'Notes & Methods');
+
+    sheets.forEach(function (s) {
+      var ws = X.utils.aoa_to_sheet(s.aoa);
+      addBackLink(ws, s.aoa);
+      X.utils.book_append_sheet(wb, ws, s.name);
+    });
+
+    var ys = (md.years || []).slice().sort();
     var first = ((md.county_names || [])[0] || 'Area').replace(/[^a-z0-9]/gi, '_');
     var name = md.cbsa_name ? String(md.cbsa_name).split(/[,-]/)[0].replace(/[^a-z0-9]/gi, '_') : first;
     var range = ys.length ? ys[0] + '-' + ys[ys.length - 1] : 'Report';
     X.writeFile(wb, 'Area_Analysis_' + name + '_' + range + '_' + new Date().toISOString().split('T')[0] + '.xlsx');
   }
 
-  root.DEAreaExport = { exportExcel: exportExcel, cell: cell };
+  function exportExcel(rd, md, census, geoLine) {
+    if (!root.XLSX) { root.alert('The Excel library did not load. Refresh the page and try again.'); return; }
+    var cfg = root.DE_AREA || {};
+    var btn = root.document && root.document.getElementById('deExportXlsx');
+    var label = btn ? btn.textContent : '';
+    function done(all) {
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+      build(rd, md, census, geoLine, all);
+    }
+    if (!cfg.jobId || !root.fetch) { done(null); return; }
+    if (btn) { btn.disabled = true; btn.textContent = 'Preparing Excel…'; }
+    var base = (cfg.baseUrl || '/dataexplorer');
+    root.fetch(base + '/api/report/' + encodeURIComponent(cfg.jobId) + '/all-lenders', { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (b) { done(b && b.success ? b.by_purpose : null); })
+      .catch(function () { done(null); });
+  }
+
+  root.DEAreaExport = { exportExcel: exportExcel, cell: cell, notesAoa: notesAoa, acsPeriod: acsPeriod, populationPeriod: populationPeriod };
 })(window);

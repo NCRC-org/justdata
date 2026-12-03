@@ -724,6 +724,31 @@ def progress_handler(job_id):
     )
 
 
+# Area Report: the all-lender Section 3 tables (every lender in the area, for
+# the Excel download) can run to megabytes, so report pages and report-data
+# responses leave them out; the Excel button fetches them from the route below.
+ALL_LENDERS_KEY = 'section3_all_lenders'
+
+
+def _page_report_data(result):
+    report_data = (result or {}).get('report_data', {}) or {}
+    if ALL_LENDERS_KEY in report_data:
+        report_data = {k: v for k, v in report_data.items() if k != ALL_LENDERS_KEY}
+    return report_data
+
+
+@dataexplorer_bp.route('/api/report/<job_id>/all-lenders', methods=['GET'])
+@require_access('dataexplorer', 'full')
+def report_all_lenders(job_id):
+    """Section 3 tables for every lender in the area, by loan purpose (Excel download)."""
+    from justdata.shared.utils.progress_tracker import get_analysis_result
+    result = get_analysis_result(job_id)
+    if not result:
+        return jsonify({'success': False, 'error': 'Report not found. Run it again to download every lender.'}), 404
+    tables = ((result.get('report_data') or {}).get(ALL_LENDERS_KEY)) or {}
+    return jsonify({'success': True, 'by_purpose': tables})
+
+
 @dataexplorer_bp.route('/report/<job_id>', methods=['GET'])
 @require_access('dataexplorer', 'full')
 def show_report(job_id):
@@ -755,7 +780,7 @@ def show_report(job_id):
                                  job_id=job_id), 500
 
         metadata = result.get('metadata', {})
-        report_data = result.get('report_data', {})
+        report_data = _page_report_data(result)
 
         if metadata.get('lender'):
             # Lender Report on the shared JustData framework (lender_report.html).
@@ -859,7 +884,7 @@ def export_area_report_excel():
         # If we have cached data, use it
         if cached_result and cached_result.get('success'):
             logger.info(f"Using cached data for Excel export (job_id: {job_id})")
-            report_data = cached_result.get('report_data', {})
+            report_data = _page_report_data(cached_result)
             metadata = cached_result.get('metadata', {})
             census_data = cached_result.get('census_data', {})
             historical_census_data = cached_result.get('historical_census_data', {})
@@ -882,7 +907,7 @@ def export_area_report_excel():
                     'error': result.get('error', 'Failed to generate report data')
                 }), 500
 
-            report_data = result.get('report_data', {})
+            report_data = _page_report_data(result)
             metadata = result.get('metadata', {})
             census_data = result.get('census_data', {})
             historical_census_data = result.get('historical_census_data', {})
@@ -986,7 +1011,7 @@ def export_lender_report_excel():
         # If we have cached data, use it
         if cached_result and cached_result.get('success'):
             logger.info(f"Using cached data for Excel export (job_id: {job_id})")
-            report_data = cached_result.get('report_data', {})
+            report_data = _page_report_data(cached_result)
             metadata = cached_result.get('metadata', {})
             all_metros_data = cached_result.get('all_metros_data', [])
             peer_data = cached_result.get('peer_data', [])
@@ -1004,7 +1029,7 @@ def export_lender_report_excel():
                     'error': result.get('error', 'Failed to generate report data')
                 }), 500
             
-            report_data = result.get('report_data', {})
+            report_data = _page_report_data(result)
             metadata = result.get('metadata', {})
             all_metros_data = result.get('all_metros_data', [])
             peer_data = result.get('peer_data', [])

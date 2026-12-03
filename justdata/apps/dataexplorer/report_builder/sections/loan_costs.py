@@ -278,8 +278,8 @@ def create_lender_loan_costs_table(df: pd.DataFrame, latest_year: int, lender_ty
     
     # Aggregate by lender (weighted averages)
     lender_data = []
-    for lender_name in df_latest['lender_name'].unique():
-        lender_df = df_latest[df_latest['lender_name'] == lender_name]
+    # One pass (groupby), not one filter per lender; the Excel export runs this over every lender.
+    for lender_name, lender_df in df_latest.groupby('lender_name', sort=False):
         total_loans = lender_df['total_originations'].sum()
         
         if total_loans > 0:
