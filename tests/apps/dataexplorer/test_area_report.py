@@ -192,4 +192,24 @@ def test_export_cell_parsing():
       var c = window.DEAreaExport.cell;
       console.log(JSON.stringify([c('1,935'), c('85.1%'), c('$554,232'), c('-0.4pp'), c('+14.7%'), c('N/A'), c('Low Income (50%)')]));
     """)
-    assert out == [1935, 85.1, 554232, -0.4, 14.7, 'N/A', 'Low Income (50%)']
+    # N/A becomes a blank cell so number columns sort and sum (2026-12-03).
+    assert out == [1935, 85.1, 554232, -0.4, 14.7, None, 'Low Income (50%)']
+
+
+def test_export_notes_and_period_labels():
+    out = _node(r"""
+      global.window = global; require('./de_area_export.js');
+      var E = window.DEAreaExport;
+      var census = {'13121': {time_periods: {acs_recent: {year: '2024 ACS'}, census_2010: {year: '2010 Census'}}}};
+      var notes = E.notesAoa({years: [2023, 2024, 2025], filters: {}}, 'Atlanta, all 29 counties', census, 'Section 3 scope.');
+      var flat = notes.map(function (r) { return r.join(' | '); }).join(' || ');
+      console.log(JSON.stringify({
+        contact: flat.indexOf('research@ncrc.org') !== -1,
+        acs: flat.indexOf('2020 to 2024') !== -1,
+        cite: flat.indexOf('HOW TO CITE') !== -1,
+        periods: [E.acsPeriod('acs_2006_2010', '2010 ACS'), E.acsPeriod('acs_recent', '2024 ACS'),
+                  E.populationPeriod('2010 Census'), E.populationPeriod('2024 ACS')]
+      }));
+    """)
+    assert out['contact'] and out['acs'] and out['cite']
+    assert out['periods'] == ['ACS 2006 to 2010', 'ACS 2020 to 2024', '2010 Census', 'ACS 2020 to 2024']

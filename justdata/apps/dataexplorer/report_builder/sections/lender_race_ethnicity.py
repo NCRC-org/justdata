@@ -49,8 +49,9 @@ def create_lender_race_ethnicity_table(df: pd.DataFrame, years: List[int], censu
     
     # Aggregate across all years for each lender
     lender_data = []
-    for lender_name in df['lender_name'].unique():
-        lender_df = df[df['lender_name'] == lender_name]
+    # One pass over the data (groupby), not one filter per lender: the Excel
+    # export runs these over every lender in the area (2026-12-03).
+    for lender_name, lender_df in df.groupby('lender_name', sort=False):
         
         total = int(lender_df['total_originations'].sum())
         loans_with_demo = int(lender_df['loans_with_demographic_data'].sum()) if 'loans_with_demographic_data' in lender_df.columns else total
@@ -68,21 +69,10 @@ def create_lender_race_ethnicity_table(df: pd.DataFrame, years: List[int], censu
         denominator = loans_with_demo
         
         # Get lender type if available
-        lender_type = ''
-        if 'lender_type' in lender_df.columns:
-            lender_type_values = lender_df['lender_type'].dropna().unique()
-            if len(lender_type_values) > 0:
-                # Use the most common lender type for this lender
-                from justdata.apps.lendsight.report_builder import map_lender_type
-                lender_type_mapped = map_lender_type(lender_type_values[0]) if pd.notna(lender_type_values[0]) else ''
-                # Normalize to display name
-                # map_lender_type returns 'Mortgage'; it was falling through to 'Other'.
-                if lender_type_mapped == 'Mortgage':
-                    lender_type = 'Mortgage Company'
-                elif lender_type_mapped in ['Bank', 'Credit Union', 'Mortgage Company']:
-                    lender_type = lender_type_mapped
-                elif lender_type_mapped:
-                    lender_type = 'Other'
+        # One type per LEI, from canonicalize_lenders(); shown as Bank or Affiliate,
+        # Credit Union or Mortgage Company (lender_identity.py).
+        from justdata.apps.dataexplorer.report_builder.lender_identity import display_lender_type
+        lender_type = display_lender_type(lender_df)
         
         # Build lender row with only included races
         lender_row = {

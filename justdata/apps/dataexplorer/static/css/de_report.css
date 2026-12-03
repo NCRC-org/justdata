@@ -92,6 +92,11 @@
    table drops its three purpose columns on phones. */
 .de-report .app-table { min-width: 560px; }
 .de-report .de-kv { min-width: 0; }
+/* Tables beside a chart (Section 1 Table 1) sit in a half-width column; the 560px
+   floor made them scroll sideways on laptops (Jay, 2026-12-03). Four short columns
+   fit, and the column headers wrap instead. */
+.de-report .de-chart-pair .app-table { min-width: 0; }
+.de-report .de-chart-pair .app-table thead th { white-space: normal; }
 .de-report .de-compare { min-width: 860px; }
 .de-y-note { display: none; font-size: var(--fs-caption); color: var(--color-fg-muted); margin: var(--s-2) 0 0; }
 @media (max-width: 1024px) {

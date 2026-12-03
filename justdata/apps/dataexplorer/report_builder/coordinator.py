@@ -145,7 +145,12 @@ def build_area_report(
     # Clean and prepare data - use LendSight's cleaning function
     from justdata.apps.lendsight.report_builder import clean_mortgage_data
     df = clean_mortgage_data(df)
-    
+
+    # One name and one type per LEI, so renamed lenders keep every year and a
+    # lender's type no longer depends on row order (lender_identity.py).
+    from justdata.apps.dataexplorer.report_builder.lender_identity import canonicalize_lenders
+    df = canonicalize_lenders(df)
+
     # Split geoid5 into state_fips and county_fips for tract population data functions
     # geoid5 is a 5-digit code: first 2 digits = state FIPS, last 3 digits = county FIPS
     if 'geoid5' in df.columns and ('state_fips' not in df.columns or 'county_fips' not in df.columns):
@@ -691,6 +696,7 @@ def build_area_report(
     latest_year = max(years)
     latest_year_df = df[df['year'] == latest_year].copy()
     
+    all_lenders_tables = {}  # every lender, for the Excel download only
     # Check if lender_name column exists
     lender_col = None
     if 'lender_name' in latest_year_df.columns:
@@ -855,6 +861,23 @@ def build_area_report(
                     else:
                         loans_by_loan_costs_lenders['All'] = pd.DataFrame()
             
+            # Every lender in the area for this loan purpose, for the Excel download
+            # (Jay, 2026-12-03). Stored with the result and served by
+            # /api/report/<id>/all-lenders; the report page does not embed it.
+            census_for_all = historical_census_data if historical_census_data else census_data
+            try:
+                all_lenders_tables[purpose] = {
+                    'loans_by_race_ethnicity': create_lender_race_ethnicity_table(purpose_df, years, census_data=census_for_all),
+                    'loans_by_borrower_income': create_lender_borrower_income_table(purpose_df, years, hud_data=hud_data),
+                    'loans_by_neighborhood_income': create_lender_neighborhood_income_table(
+                        purpose_df, years, hud_data=hud_data, census_data=census_for_all),
+                    'loans_by_neighborhood_demographics': create_lender_neighborhood_demographics_table(
+                        purpose_df, years, census_data=census_for_all, quartiles=area_quartiles),
+                    'loans_by_loan_costs': create_lender_loan_costs_table(purpose_df, latest_year),
+                }
+            except Exception as e:  # the download falls back to the top 10
+                logger.warning(f"All-lender tables failed for {purpose}: {e}")
+
             section3_tables[purpose] = {
                 'top_lender_names': top_lender_names,
                 'loans_by_race_ethnicity': loans_by_race_ethnicity_lenders,
@@ -868,6 +891,9 @@ def build_area_report(
         'years': years,
         'by_purpose': section3_tables
     }
+    # Not embedded in the report page (it can run to megabytes); the blueprint strips
+    # it before rendering and serves it from /api/report/<id>/all-lenders.
+    report_data['section3_all_lenders'] = all_lenders_tables
     
     # Section 4: HHI Market Concentration by Loan Purpose
     # Calculate HHI separately for each loan purpose

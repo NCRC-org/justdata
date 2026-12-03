@@ -123,7 +123,8 @@
   var S3_TABLES = [
     { key: 'loans_by_race_ethnicity', title: 'Top lenders by borrower race and ethnicity', base: '_share_base',
       note: 'Shares are of each lender’s loans with race and ethnicity data.' },
-    { key: 'loans_by_borrower_income', title: 'Top lenders by borrower income', note: 'Shares are of each lender’s loans in the area.' },
+    { key: 'loans_by_borrower_income', title: 'Top lenders by borrower income',
+      note: 'Shares are of each lender’s loans in the area. Income not reported covers loans filed without borrower income, such as streamline refinances, so the bands add to 100%.' },
     { key: 'loans_by_neighborhood_income', title: 'Top lenders by neighborhood income', note: 'Shares are of each lender’s loans in the area.' },
     { key: 'loans_by_neighborhood_demographics', title: 'Top lenders by neighborhood demographics', note: 'Shares are of each lender’s loans in the area.' }
   ];
@@ -194,7 +195,9 @@
       container.appendChild(holder);
       return;
     }
-    var names = { 'All': 'All lenders', 'Bank': 'Banks', 'Mortgage Company': 'Mortgage companies', 'Credit Union': 'Credit unions' };
+    var names = { 'All': 'All lenders', 'Bank': 'Banks and bank affiliates', 'Mortgage Company': 'Mortgage companies', 'Credit Union': 'Credit unions' };
+    // Caption wording: "the 10 lenders", "the 10 banks and bank affiliates" (not "the 10 all lenders").
+    var captionNames = { 'All': 'lenders', 'Bank': 'banks and bank affiliates', 'Mortgage Company': 'mortgage companies', 'Credit Union': 'credit unions' };
     holder.innerHTML = '<div class="de-costs-head"><h4 class="app-table-title">Table ' + n + ': Loan costs by lender, ' + latest + '</h4>' +
       '<label class="de-inline-select">Lender type <select>' + types.map(function (t) { return '<option value="' + esc(t) + '">' + esc(names[t]) + '</option>'; }).join('') + '</select></label></div>' +
       '<div class="de-costs-body"></div>';
@@ -211,7 +214,7 @@
       };
       body.innerHTML = '';
       var b = sortableBlock('deS3_costs', '', '', rows, columnsFor(rows), fmt,
-        '<strong>Source:</strong> HMDA, ' + latest + '. The 10 ' + esc(names[type].toLowerCase()) + ' with the most ' + (unit === 'Applications' ? 'applications' : 'loans') +
+        '<strong>Source:</strong> HMDA, ' + latest + '. The 10 ' + esc(captionNames[type] || names[type].toLowerCase()) + ' with the most ' + (unit === 'Applications' ? 'applications' : 'loans') +
         ' in ' + latest + ' for ' + esc(purposeLabel) + '. Averages weighted by loans, counting only loans that report each value.');
       b.el.querySelector('.app-table-title').remove();
       body.appendChild(b.el);
