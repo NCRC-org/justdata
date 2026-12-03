@@ -91,7 +91,11 @@
         return '<td class="num' + yc(y) + '">' + value(r[y + '_Subject'], isTotal) + '</td><td class="num' + yc(y) + '">' + value(r[y + '_Peer'], isTotal) + '</td>' +
           c.replace('class="num de-diff"', 'class="num de-diff' + yc(y) + '"');
       }).join('');
-      return '<tr class="' + rowClass(spec.key, sm.label) + '"><th scope="row">' + esc(sm.label) + '</th>' + cells + '</tr>';
+      // Share rows say "(%)" in the measure name, so their figures are not read as
+      // loan counts; Total Loans is a count and keeps its plain name (Jay, 2026-12-03).
+      // The loan costs table (neutral) holds dollars and rates, not shares.
+      var shown = isTotal || spec.neutral ? sm.label : sm.label + ' (%)';
+      return '<tr class="' + rowClass(spec.key, sm.label) + '"><th scope="row">' + esc(shown) + '</th>' + cells + '</tr>';
     }).join('');
     var noPeers = years.filter(function (y) { return rows.some(function (r) { return r.Metric !== 'Total Loans' && r[y + '_Peer'] === 'N/A'; }); });
     var hasTotal = rows.some(function (r) { return splitMetric(r.Metric || '').label === 'Total Loans'; });
