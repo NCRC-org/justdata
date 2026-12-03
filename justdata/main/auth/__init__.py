@@ -195,16 +195,16 @@ ACCESS_MATRIX = {
         'senior_executive': 'full',
         'admin': 'full'
     },
-    # Admin-only for every role (Jad, 2026-10-27, restated 2026-11-17): not part
-    # of the new JustData, so no other role sees it locked or open.
+    # Staff, senior executives and admins (Jay, 2026-12-03), like MergerMeter and
+    # BranchMapper. Was admin-only (Jad, 2026-10-27, restated 2026-11-17).
     'dataexplorer': {
         'public_anonymous': 'hidden',
         'public_registered': 'hidden',
         'member': 'hidden',
         'member_premium': 'hidden',
         'non_member_org': 'hidden',
-        'staff': 'hidden',
-        'senior_executive': 'hidden',
+        'staff': 'full',
+        'senior_executive': 'full',
         'admin': 'full'
     },
     'dotlender': {
@@ -221,6 +221,8 @@ ACCESS_MATRIX = {
     # ========================================
     # Administrative
     # ========================================
+    # Senior executives and admins (Jay, 2026-12-03). Admins mark senior leadership
+    # as senior_executive in Administration; determine_user_type keeps that role.
     'analytics': {
         'public_anonymous': 'hidden',
         'public_registered': 'hidden',
@@ -228,7 +230,7 @@ ACCESS_MATRIX = {
         'member_premium': 'hidden',
         'non_member_org': 'hidden',
         'staff': 'hidden',
-        'senior_executive': 'hidden',
+        'senior_executive': 'full',
         'admin': 'full'
     },
     'admin': {
@@ -612,6 +614,13 @@ def determine_user_type(email: str, email_verified: bool = False,
 
     # Check NCRC domain
     if email_lower.endswith('@ncrc.org'):
+        trusted = auth_provider == 'google.com' or email_verified
+        # An admin marks senior leadership as senior_executive in Administration
+        # (Jay, 2026-12-03). Keep that role on a trusted sign-in; before, every
+        # sign-in reset @ncrc.org accounts to staff. Admin is never kept this way:
+        # it comes only from ADMIN_EMAILS.
+        if trusted and current_type == 'senior_executive':
+            return 'senior_executive'
         # Google sign-in with @ncrc.org domain = trusted, give staff access
         if auth_provider == 'google.com':
             return 'staff'
