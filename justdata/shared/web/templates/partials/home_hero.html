@@ -7,7 +7,7 @@
         <h1 id="home-hero-h" class="home-hero-h">See who lends, where and to whom.</h1>
         <p class="home-lead">Pick a report, choose a county and years, and get analysis you can cite in a hearing, a newsroom or a negotiation.</p>
         {% if hero_cta != 'apps' %}
-        <div class="home-ctas">{% include "partials/home_ctas.html" %}</div>
+        <div class="home-ctas">{% with register_only = true %}{% include "partials/home_ctas.html" %}{% endwith %}</div>
         {% endif %}
     </div>
 </section>
