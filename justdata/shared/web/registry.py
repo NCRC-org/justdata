@@ -65,7 +65,8 @@ NAV_GROUPS = (
                  "Where are banks opening and closing branches, and how many serve "
                  "low- and moderate-income and majority-minority neighborhoods?"),
     )),
-    # Staff and senior executives (Jay, 2026-12-01): MergerMeter and BranchMapper.
+    # Staff and senior executives (Jay, 2026-12-01): MergerMeter and BranchMapper;
+    # DataExplorer joined on 2026-12-03 (Jay).
     # Who can open them is ACCESS_MATRIX; this group only presents them.
     NavGroup("Staff tools", (
         AppEntry("mergermeter", "MergerMeter", "/mergermeter",
@@ -75,21 +76,24 @@ NAV_GROUPS = (
         AppEntry("branchmapper", "BranchMapper", "/branchmapper",
                  "Map a bank's branch network against neighborhood data.",
                  ("FDIC SOD", "Census")),
-    ), staff_only=True),
-    # Admin-only on every deploy (Jay, 2026-12-01): Analytics, Administration and
-    # the test versions DotLender and DataExplorer. CommentMaker, JustPolicy,
-    # Redlining and MemberView are admin-only too and have no nav entry.
-    NavGroup("Admin tools", (
+        AppEntry("dataexplorer", "DataExplorer", "/dataexplorer",
+                 "Build your own query across platform datasets.",
+                 ("HMDA", "CRA small business", "FDIC SOD", "Census ACS")),
+        # Senior executives and admins only: staff cannot open it, so it is
+        # dropped from their list (resolve_registry hides items a role cannot open).
         AppEntry("analytics", "Analytics", "/analytics",
                  "Platform usage and performance."),
+    ), staff_only=True),
+    # Admin-only on every deploy (Jay, 2026-12-01): Administration and the test
+    # version DotLender. DataExplorer and Analytics moved to Staff tools on 2026-12-03
+    # (Analytics for senior executives and admins). CommentMaker, JustPolicy,
+    # Redlining and MemberView are admin-only too and have no nav entry.
+    NavGroup("Admin tools", (
         AppEntry("admin", "Administration", "/admin/users",
                  "Users, access and configuration."),
         AppEntry("dotlender", "DotLender", "/dotlender",
                  "HMDA dot-density lending map with PDF export.",
                  ("HMDA",)),
-        AppEntry("dataexplorer", "DataExplorer", "/dataexplorer",
-                 "Build your own query across platform datasets.",
-                 ("HMDA", "CRA small business", "FDIC SOD", "Census ACS")),
     ), staff_only=True, note="Administrators only."),
 )
 

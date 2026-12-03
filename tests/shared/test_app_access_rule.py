@@ -1,7 +1,8 @@
 """Who sees which app (Jay, 2026-12-01), pinned and checked route by route.
 
 The rule: everyone the three Sight apps; staff and senior_executive also
-MergerMeter and BranchMapper; every other app is admin-only. Public and member
+MergerMeter, BranchMapper and DataExplorer (DataExplorer since 2026-12-03);
+senior_executive also Analytics (2026-12-03); every other app is admin-only. Public and member
 roles reach the Sight apps only where the gates allow (the testing overlay and
 the global staff gate decide that), never anything else.
 
@@ -16,8 +17,9 @@ import pytest
 from justdata.main.auth import ACCESS_MATRIX, VALID_USER_TYPES, get_app_access
 
 SIGHT = {"lendsight", "bizsight", "branchsight"}
-STAFF_TOOLS = {"mergermeter", "branchmapper"}
+STAFF_TOOLS = {"mergermeter", "branchmapper", "dataexplorer"}
 STAFF_ROLES = {"staff", "senior_executive"}
+LEADERSHIP_TOOLS = {"analytics"}   # senior executives and admins (Jay, 2026-12-03)
 
 # Routes that answer without a session on purpose: health checks, and the two
 # MergerMeter endpoints codebot calls with an API key (EXEMPT_PATHS).
@@ -36,6 +38,8 @@ def _allowed(app_name, role):
         return None          # role-dependent, decided by the matrix plus gates
     if app_name in STAFF_TOOLS:
         return role in STAFF_ROLES
+    if app_name in LEADERSHIP_TOOLS:
+        return role == "senior_executive"
     return False
 
 
