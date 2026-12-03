@@ -230,11 +230,12 @@ def create_app():
         main/landing_content.py; the roster renders from nav_groups.
 
         hero_cta picks the call to action:
-          "apps"    staff, and tester roles on the testing deploy (can open apps)
+          "apps"    staff, and tester roles on the testing deploy (can open apps);
+                    the app cards carry the call to action, the hero has none
           "request" signed in but without app access (public_registered)
           "signin"  signed out
         """
-        from justdata.main.landing_content import DATA_INVENTORY, PLATFORM_STATS, count_words
+        from justdata.main.landing_content import DATA_INVENTORY, count_words
 
         user_type = get_user_type()
         if is_privileged_user(user_type) or is_tester(user_type):
@@ -252,7 +253,6 @@ def create_app():
                 'into analysis that holds up in a hearing, a newsroom or a negotiation.'
             ),
             data_inventory=DATA_INVENTORY,
-            platform_stats=PLATFORM_STATS,
             hero_cta=hero_cta,
             count_words=count_words,
         )

@@ -49,8 +49,9 @@ def create_lender_race_ethnicity_table(df: pd.DataFrame, years: List[int], censu
     
     # Aggregate across all years for each lender
     lender_data = []
-    for lender_name in df['lender_name'].unique():
-        lender_df = df[df['lender_name'] == lender_name]
+    # One pass over the data (groupby), not one filter per lender: the Excel
+    # export runs these over every lender in the area (2026-12-03).
+    for lender_name, lender_df in df.groupby('lender_name', sort=False):
         
         total = int(lender_df['total_originations'].sum())
         loans_with_demo = int(lender_df['loans_with_demographic_data'].sum()) if 'loans_with_demographic_data' in lender_df.columns else total
@@ -63,44 +64,39 @@ def create_lender_race_ethnicity_table(df: pd.DataFrame, years: List[int], censu
         hopi = int(lender_df['hopi_originations'].sum())
         multi_racial = int(lender_df['multi_racial_originations'].sum()) if 'multi_racial_originations' in lender_df.columns else 0
         
-        denominator = loans_with_demo if loans_with_demo > 0 else total
+        # Shares are of loans with race and ethnicity data. With none, the shares are
+        # unknown (N/A), not 0%.
+        denominator = loans_with_demo
         
         # Get lender type if available
-        lender_type = ''
-        if 'lender_type' in lender_df.columns:
-            lender_type_values = lender_df['lender_type'].dropna().unique()
-            if len(lender_type_values) > 0:
-                # Use the most common lender type for this lender
-                from justdata.apps.lendsight.report_builder import map_lender_type
-                lender_type_mapped = map_lender_type(lender_type_values[0]) if pd.notna(lender_type_values[0]) else ''
-                # Normalize to display name
-                if lender_type_mapped in ['Bank', 'Credit Union', 'Mortgage Company']:
-                    lender_type = lender_type_mapped
-                elif lender_type_mapped:
-                    lender_type = 'Other'
+        # One type per LEI, from canonicalize_lenders(); shown as Bank or Affiliate,
+        # Credit Union or Mortgage Company (lender_identity.py).
+        from justdata.apps.dataexplorer.report_builder.lender_identity import display_lender_type
+        lender_type = display_lender_type(lender_df)
         
         # Build lender row with only included races
         lender_row = {
             'Lender': lender_name,
             'Total Loans': f"{total:,}",
-            'Lender Type': lender_type
+            'Lender Type': lender_type,
+            '_share_base': denominator  # loans with race and ethnicity data, for the page's small-number rule
         }
         
         # Add only races that are >= 1% of total loans
         if 'White (%)' in included_races:
-            lender_row['White (%)'] = f"{(white / denominator * 100) if denominator > 0 else 0:.1f}"
+            lender_row['White (%)'] = (f"{white / denominator * 100:.1f}" if denominator > 0 else 'N/A')
         if 'Hispanic (%)' in included_races:
-            lender_row['Hispanic (%)'] = f"{(hispanic / denominator * 100) if denominator > 0 else 0:.1f}"
+            lender_row['Hispanic (%)'] = (f"{hispanic / denominator * 100:.1f}" if denominator > 0 else 'N/A')
         if 'Black (%)' in included_races:
-            lender_row['Black (%)'] = f"{(black / denominator * 100) if denominator > 0 else 0:.1f}"
+            lender_row['Black (%)'] = (f"{black / denominator * 100:.1f}" if denominator > 0 else 'N/A')
         if 'Asian (%)' in included_races:
-            lender_row['Asian (%)'] = f"{(asian / denominator * 100) if denominator > 0 else 0:.1f}"
+            lender_row['Asian (%)'] = (f"{asian / denominator * 100:.1f}" if denominator > 0 else 'N/A')
         if 'Native American (%)' in included_races:
-            lender_row['Native American (%)'] = f"{(native_american / denominator * 100) if denominator > 0 else 0:.1f}"
+            lender_row['Native American (%)'] = (f"{native_american / denominator * 100:.1f}" if denominator > 0 else 'N/A')
         if 'Hawaiian/Pacific Islander (%)' in included_races:
-            lender_row['Hawaiian/Pacific Islander (%)'] = f"{(hopi / denominator * 100) if denominator > 0 else 0:.1f}"
+            lender_row['Hawaiian/Pacific Islander (%)'] = (f"{hopi / denominator * 100:.1f}" if denominator > 0 else 'N/A')
         if 'Multi-Racial (non-Hispanic and two or more races) (%)' in included_races:
-            lender_row['Multi-Racial (non-Hispanic and two or more races) (%)'] = f"{(multi_racial / denominator * 100) if denominator > 0 else 0:.1f}"
+            lender_row['Multi-Racial (non-Hispanic and two or more races) (%)'] = (f"{multi_racial / denominator * 100:.1f}" if denominator > 0 else 'N/A')
         
         lender_data.append(lender_row)
     

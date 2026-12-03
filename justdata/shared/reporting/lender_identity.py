@@ -55,8 +55,9 @@ def display_names(df: pd.DataFrame, key: str, name_col: str = 'lender_name',
 
 def place(city: Optional[str], state: Optional[str]) -> Optional[str]:
     """"City, ST" from a panel row; all-caps cities are title-cased."""
-    city = (city or '').strip()
-    state = (state or '').strip().upper()
+    # A missing value can arrive as None or as pandas' NaN (a float).
+    city = city.strip() if isinstance(city, str) else ''
+    state = state.strip().upper() if isinstance(state, str) else ''
     if not city or not state:
         return None
     if city.isupper():

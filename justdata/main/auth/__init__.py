@@ -115,6 +115,9 @@ PRIVILEGED_ROLES = ['staff', 'senior_executive', 'admin']
 # Administration, BranchMapper, DotLender and DataExplorer are hidden from
 # staff and senior_executive. Routes read these rows through require_access.
 # Format: app_name: {user_type: access_level}
+# Who sees which app (Jay, 2026-12-01): everyone the three Sight apps; staff
+# and senior executives also MergerMeter and BranchMapper; every other app is
+# admin-only. tests/shared/test_app_access_rule.py pins this table.
 ACCESS_MATRIX = {
     # ========================================
     # AI-Driven Reports
@@ -150,26 +153,6 @@ ACCESS_MATRIX = {
         'admin': 'full'
     },
     'commentmaker': {
-        'public_anonymous': 'full',
-        'public_registered': 'full',
-        'member': 'full',
-        'member_premium': 'full',
-        'non_member_org': 'full',
-        'staff': 'full',
-        'senior_executive': 'full',
-        'admin': 'full'
-    },
-    'justpolicy': {
-        'public_anonymous': 'full',
-        'public_registered': 'full',
-        'member': 'full',
-        'member_premium': 'full',
-        'non_member_org': 'full',
-        'staff': 'full',
-        'senior_executive': 'full',
-        'admin': 'full'
-    },
-    'mergermeter': {
         'public_anonymous': 'hidden',
         'public_registered': 'hidden',
         'member': 'hidden',
@@ -179,17 +162,37 @@ ACCESS_MATRIX = {
         'senior_executive': 'hidden',
         'admin': 'full'
     },
+    'justpolicy': {
+        'public_anonymous': 'hidden',
+        'public_registered': 'hidden',
+        'member': 'hidden',
+        'member_premium': 'hidden',
+        'non_member_org': 'hidden',
+        'staff': 'hidden',
+        'senior_executive': 'hidden',
+        'admin': 'full'
+    },
+    'mergermeter': {
+        'public_anonymous': 'hidden',
+        'public_registered': 'hidden',
+        'member': 'hidden',
+        'member_premium': 'hidden',
+        'non_member_org': 'hidden',
+        'staff': 'full',
+        'senior_executive': 'full',
+        'admin': 'full'
+    },
     # ========================================
     # Interactive Tools
     # ========================================
     'branchmapper': {
-        'public_anonymous': 'locked',
-        'public_registered': 'locked',
-        'member': 'full',
-        'member_premium': 'full',
-        'non_member_org': 'full',
-        'staff': 'hidden',
-        'senior_executive': 'hidden',
+        'public_anonymous': 'hidden',
+        'public_registered': 'hidden',
+        'member': 'hidden',
+        'member_premium': 'hidden',
+        'non_member_org': 'hidden',
+        'staff': 'full',
+        'senior_executive': 'full',
         'admin': 'full'
     },
     # Admin-only for every role (Jad, 2026-10-27, restated 2026-11-17): not part
@@ -255,8 +258,8 @@ ACCESS_MATRIX = {
         'member': 'hidden',
         'member_premium': 'hidden',
         'non_member_org': 'hidden',
-        'staff': 'full',
-        'senior_executive': 'full',
+        'staff': 'hidden',
+        'senior_executive': 'hidden',
         'admin': 'full'
     },
 
@@ -269,8 +272,8 @@ ACCESS_MATRIX = {
         'member': 'hidden',
         'member_premium': 'hidden',
         'non_member_org': 'hidden',
-        'staff': 'full',
-        'senior_executive': 'full',
+        'staff': 'hidden',
+        'senior_executive': 'hidden',
         'admin': 'full'
     }
 }

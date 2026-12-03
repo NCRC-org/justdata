@@ -1,0 +1,117 @@
+/* ==========================================================================
+   DataExplorer report pages on the shared standard (tokens.css + app.css).
+   Only what app.css does not cover. Tokens only; every selector is .de-.
+   Change colors follow LendSight: higher --ncrc-blue-500, lower and
+   significant --color-danger-text, otherwise muted.
+   ========================================================================== */
+
+.de-report { padding-top: var(--s-5); padding-bottom: var(--s-7); }
+.de-toolbar { margin-bottom: var(--s-5); }
+.de-status { font-size: var(--fs-body-sm); margin: 0 0 var(--s-4); padding: var(--s-2) var(--s-3); background: var(--color-bg-muted); border-left: 3px solid var(--color-bg-accent); }
+.de-status.is-error { border-left-color: var(--color-danger); color: var(--color-danger-text); }
+.de-muted { color: var(--color-fg-muted); }
+.de-nowrap { white-space: nowrap; }
+
+/* Lender information */
+.de-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s-3) var(--s-5); margin: 0; }
+.de-facts div { min-width: 0; }
+.de-facts dt { font-family: var(--font-display); font-size: var(--fs-eyebrow); letter-spacing: var(--ls-wide); text-transform: uppercase; color: var(--color-fg-muted); margin: 0; }
+.de-facts dd { margin: 2px 0 0; font-size: var(--fs-body-sm); overflow-wrap: anywhere; }
+.de-markets { margin-top: var(--s-4); }
+.de-market-list { columns: 3 220px; column-gap: var(--s-5); }
+.de-market-list li { break-inside: avoid; margin-bottom: 2px; }
+
+/* Tables: fixed layout so data columns share the width equally; headers wrap to two
+   lines instead of stretching their column (app.css sets th to nowrap). The label
+   column gets a set width; tables with a <colgroup> (B, C, G) keep their own widths. */
+.de-report .app-table { table-layout: fixed; width: 100%; }
+.de-report .app-table thead th { white-space: normal; line-height: 1.25; vertical-align: bottom; overflow-wrap: break-word; }
+.de-report .app-table td.num { white-space: nowrap; }
+.de-report .app-table tbody th[scope="row"] { white-space: normal; overflow-wrap: break-word; }
+.de-report .app-table thead tr:first-child th:first-child { width: 30%; }
+.de-report .de-compare thead tr:first-child th:first-child { width: 19%; }
+.de-report #bgCraTable thead th:first-child { width: 16%; }
+.de-report #bgBranchesTable thead th:first-child { width: 22%; }
+
+/* Tables */
+.de-kv th[scope="row"] { width: 30%; }
+.de-group th { border-bottom: 1px solid var(--color-divider); background: var(--color-bg-muted); font-family: var(--font-display); font-size: var(--fs-eyebrow); letter-spacing: var(--ls-wide); text-transform: uppercase; text-align: left; padding: var(--s-2) var(--s-3); }
+.de-hist-toggle td { text-align: center; background: var(--color-bg-muted); }
+.de-grouped th, .de-grouped td { color: var(--color-fg-muted); font-style: italic; background: var(--color-bg-muted); }
+.de-selected th, .de-selected td { background: var(--color-bg-muted); font-weight: 600; }
+.de-selected th:first-child { box-shadow: inset 3px 0 0 var(--color-bg-accent); }
+
+/* Section 1 charts */
+.de-chart-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--s-5); }
+.de-chart { height: 300px; }
+
+/* Section 2 purpose tabs */
+.de-tabs { display: flex; gap: var(--s-1); flex-wrap: wrap; border-bottom: 2px solid var(--color-border-strong); margin: var(--s-4) 0 0; }
+.de-tab { font-family: var(--font-display); font-size: var(--fs-eyebrow); letter-spacing: var(--ls-wide); text-transform: uppercase; background: transparent; border: 0; border-bottom: 3px solid transparent; padding: var(--s-2) var(--s-3); margin-bottom: -2px; cursor: pointer; color: var(--color-fg-muted); }
+.de-tab[aria-selected="true"] { color: var(--ncrc-blue-500); border-bottom-color: var(--ncrc-blue-500); }
+.de-tab:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+
+/* Section 2 comparison tables */
+.de-compare { font-size: 13px; }
+.de-compare th, .de-compare td { padding: 6px 8px; }
+.de-compare th.de-year { text-align: center; border-left: 2px solid var(--color-border-strong); }
+.de-compare th[scope="row"] { white-space: normal; }
+.de-compare tr.de-total th, .de-compare tr.de-total td { font-weight: var(--fw-semibold); background: var(--color-bg-muted); }
+.de-compare tr.de-subtotal th, .de-compare tr.de-subtotal td { font-weight: var(--fw-semibold); }
+.de-compare tr.de-detail th { padding-left: var(--s-6); position: relative; font-weight: var(--fw-regular); }
+.de-compare tr.de-detail th::before { content: ""; position: absolute; left: var(--s-3); top: 0; bottom: 0; width: 2px; background: var(--ncrc-cyan-100); }
+.de-change { white-space: nowrap; font-weight: var(--fw-semibold); color: var(--color-fg-muted); }
+.de-change.is-up { color: var(--ncrc-blue-500); }
+.de-change.is-down { color: var(--color-danger-text); }
+.de-change.is-flat { color: var(--color-fg-muted); }
+.de-nt { margin-left: 2px; color: var(--color-fg-muted); font-weight: var(--fw-regular); }
+.de-legend { display: flex; flex-wrap: wrap; gap: var(--s-4); font-size: var(--fs-caption); color: var(--color-fg-muted); margin: var(--s-3) 0 0; }
+
+/* Area Report (area_report.html) */
+.de-chart-pair-wide { align-items: start; margin-bottom: var(--s-3); }
+#dePopBlock { margin-bottom: var(--s-6); }
+#deSection1 .app-table-title { margin-top: var(--s-5); }
+.de-area-table tr.de-total th, .de-area-table tr.de-total td { font-weight: var(--fw-semibold); background: var(--color-bg-muted); }
+.de-report .de-s3 thead tr:first-child th:first-child { width: 24%; }
+.de-report .de-s3 thead th .app-sort { white-space: normal; text-align: inherit; }
+.de-costs-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-3); }
+.de-inline-select { font-size: var(--fs-body-sm); display: inline-flex; align-items: center; gap: var(--s-2); }
+.de-inline-select select { font: inherit; padding: 4px 8px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm, 4px); background: var(--color-bg); }
+#deSection4 .report-prose p { font-size: var(--fs-body-sm); max-width: 60ch; }
+
+/* Methods: the shared partial carries its own h2; the section heading replaces it */
+.de-methods .methods-card > h2 { display: none; }
+.de-methods .methods-card h3 { font-family: var(--font-display); font-size: var(--fs-h4); letter-spacing: var(--ls-wide); text-transform: uppercase; margin: var(--s-5) 0 var(--s-2); }
+.de-methods .methods-card p, .de-methods .methods-card li { font-size: var(--fs-body-sm); max-width: 90ch; }
+.de-methods .contingency-table { border-collapse: collapse; font-size: var(--fs-body-sm); margin: var(--s-2) 0; }
+.de-methods .contingency-table th, .de-methods .contingency-table td { border: 1px solid var(--color-divider); padding: var(--s-1) var(--s-3); }
+
+/* Tablets and phones. Tables never squeeze below a readable width: below it they
+   scroll sideways inside .app-table-wrap. Section 2 drops to the latest year at
+   tablet-portrait width (the Excel download keeps every year); the metro and county
+   table drops its three purpose columns on phones. */
+.de-report .app-table { min-width: 560px; }
+.de-report .de-kv { min-width: 0; }
+/* Tables beside a chart (Section 1 Table 1) sit in a half-width column; the 560px
+   floor made them scroll sideways on laptops (Jay, 2026-12-03). Four short columns
+   fit, and the column headers wrap instead. */
+.de-report .de-chart-pair .app-table { min-width: 0; }
+.de-report .de-chart-pair .app-table thead th { white-space: normal; }
+.de-report .de-compare { min-width: 860px; }
+.de-y-note { display: none; font-size: var(--fs-caption); color: var(--color-fg-muted); margin: var(--s-2) 0 0; }
+@media (max-width: 1024px) {
+  .de-compare { font-size: 12px; }
+}
+@media (max-width: 820px) {
+  .de-report .de-compare { min-width: 420px; }
+  .de-report .de-compare .de-y-old, .de-report .de-area-table .de-y-old { display: none; }
+  .de-report .de-compare thead tr:first-child th:first-child { width: 34%; }
+  .de-y-note { display: block; }
+  .de-report .app-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .de-report .de-purpose { display: none; }
+  .de-report .app-table { min-width: 0; }
+  .de-report .de-compare { min-width: 340px; }
+  .de-report .app-results-toolbar { flex-direction: column; align-items: flex-start; }
+}

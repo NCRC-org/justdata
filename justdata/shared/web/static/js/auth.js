@@ -22,6 +22,14 @@ let authStateCallbacks = [];   // Callbacks for auth state changes
 let lastKnownUser = null;      // Track last known user for new callback registrations
 let signUpInProgress = false;  // Sign-up still sending its verification email
 let verifyRedirectPending = false;  // Backend asked for /verify-email during sign-up
+// Whether the server drew this page with a session, from /api/auth/status at
+// load (null when that check failed). Page bodies are rendered server-side, so
+// a page drawn signed out stays signed out after sign-in until it reloads.
+let serverRenderedSignedIn = null;
+// Pages that handle a sign-in themselves and must not be reloaded under it.
+const NO_RELOAD_PATHS = ['/verify-email', '/email-verified', '/access-refused'];
+const RELOAD_GUARD_KEY = 'jdSignInReloadAt';
+const RELOAD_GUARD_MS = 15000;
 
 function initFirebase() {
     console.log('[DEBUG] initFirebase called, alreadyInit:', !!firebaseApp, 'path:', window.location.pathname);
@@ -501,6 +509,13 @@ async function notifyBackendLogin(idToken, user) {
             window.justDataUserType = data.user_type;
             window.justDataPermissions = data.permissions;
 
+            // The session now exists but this page was drawn without one:
+            // reload so the body matches the header. The reloaded page shows
+            // the organization prompt itself if it is still needed.
+            if (reloadForNewSession()) {
+                return data;
+            }
+
             // Update app visibility if switchUserType function exists (on landing page)
             if (typeof switchUserType === 'function') {
                 switchUserType(data.user_type);
@@ -542,6 +557,31 @@ async function notifyBackendLogin(idToken, user) {
     } catch (error) {
         console.error('Backend login notification failed:', error);
     }
+}
+
+/**
+ * Reload once after a successful backend sign-in when the server drew this
+ * page signed out: after the sign-in modal, or when Firebase restored a user
+ * whose session cookie had lapsed. Returns true when a reload was started.
+ * Skipped while a sign-up is still sending its verification email, on pages
+ * that handle sign-in themselves, and when a reload just happened (so a
+ * cookie the browser refuses cannot cause a loop).
+ */
+function reloadForNewSession() {
+    if (serverRenderedSignedIn !== false) return false;
+    if (signUpInProgress) return false;
+    if (NO_RELOAD_PATHS.includes(window.location.pathname)) return false;
+    try {
+        const last = Number(sessionStorage.getItem(RELOAD_GUARD_KEY) || 0);
+        if (Date.now() - last < RELOAD_GUARD_MS) return false;
+        sessionStorage.setItem(RELOAD_GUARD_KEY, String(Date.now()));
+    } catch (e) {
+        // No sessionStorage means no loop guard, so don't reload.
+        return false;
+    }
+    serverRenderedSignedIn = true;
+    window.location.reload();
+    return true;
 }
 
 /**
@@ -733,6 +773,7 @@ document.addEventListener('DOMContentLoaded', async function() {
     try {
         const response = await fetch('/api/auth/status');
         const data = await response.json();
+        serverRenderedSignedIn = !!(data.authenticated && data.user);
         if (data.authenticated && data.user) {
             console.log('Backend session found:', data.user.email, '| User type:', data.user_type);
             // Update UI immediately from backend session

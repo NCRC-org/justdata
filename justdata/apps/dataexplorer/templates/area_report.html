@@ -1,0 +1,148 @@
+{#
+  DataExplorer Area Report on the shared JustData framework (base_app.html,
+  tokens.css, app.css, AppReport), the same frame as lender_report.html.
+  Same report data as the former area_report_template.html (still served at
+  ?legacy=1 for comparison); the page is drawn by static/js/de_area_*.js.
+  Context from blueprint.show_report: report_data, metadata,
+  historical_census_data, job_id, app, group_label, data_vintage.
+#}
+{% extends "base_app.html" %}
+
+{% block title %}Area Report: {{ metadata.cbsa_name or ((metadata.county_names or ['Selected counties'])[0]) }} - DataExplorer{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('dataexplorer.static', filename='css/de_report.css') }}">
+{% endblock %}
+
+{% block main_class %} app-main{% endblock %}
+
+{% block content %}
+{% include "partials/app_header.html" %}
+<div class="app-container de-report" id="deReport">
+  <div class="app-results-toolbar de-toolbar">
+    <h2 class="app-results-title" id="deTitle">Area Report</h2>
+    <div class="app-results-actions">
+      <a class="btn btn-ghost btn-sm" href="#deMethods">Methods</a>
+      <a class="btn btn-ghost btn-sm" href="{{ url_for('dataexplorer.index') }}?type=area">New analysis</a>
+      <button type="button" class="btn btn-secondary btn-sm" id="deExportXlsx">Download Excel</button>
+    </div>
+  </div>
+  <p class="de-status" id="deStatus" role="status" hidden></p>
+
+  <div class="app-summary" id="deSummary" aria-label="Summary for the most recent year"></div>
+
+  <section class="app-result-section" id="deInfo">
+    <h3>About this area</h3>
+    <dl class="de-facts" id="deFacts"></dl>
+    <details class="app-details de-markets" id="deCountiesDetails" hidden>
+      <summary id="deCountiesSummary">Counties analyzed</summary>
+      <ul class="de-market-list" id="deCountiesList"></ul>
+    </details>
+  </section>
+
+  <section class="app-result-section" id="deSection1">
+    <h3>Section 1: People, housing and lending over time</h3>
+
+    <div id="dePopBlock">
+      <h4 class="app-table-title">Table 1: Adult population by race and ethnicity</h4>
+      <div class="de-chart-pair de-chart-pair-wide">
+        <figure class="app-figure">
+          <figcaption class="app-figure-title">Share of the adult population</figcaption>
+          <div class="app-chart de-chart"><canvas id="dePopChart" role="img" aria-label="Adult population by race and ethnicity, 2010 Census, 2020 Census and the latest ACS"></canvas></div>
+        </figure>
+        <div class="app-table-wrap"><table class="app-table" id="dePopTable"><thead></thead><tbody></tbody></table></div>
+      </div>
+      <p class="app-caption" id="dePopCaption"></p>
+    </div>
+
+    <div class="de-chart-pair">
+      <figure class="app-figure">
+        <figcaption class="app-figure-title" id="deCountChartTitle">Table 2: Originations by loan purpose</figcaption>
+        <div class="app-chart de-chart"><canvas id="dePurposeChart" role="img" aria-label="Originations by loan purpose and year"></canvas></div>
+      </figure>
+      <figure class="app-figure">
+        <figcaption class="app-figure-title">Table 3: Dollar volume by loan purpose</figcaption>
+        <div class="app-chart de-chart"><canvas id="deAmountChart" role="img" aria-label="Loan dollar volume by loan purpose and year"></canvas></div>
+      </figure>
+    </div>
+    <p class="app-caption" id="deLendingCaption"></p>
+
+    <div id="deHousingCostsBlock">
+      <h4 class="app-table-title">Table 4: Housing costs and cost burden</h4>
+      <div class="app-table-wrap"><table class="app-table" id="deHousingCostsTable"><thead></thead><tbody></tbody></table></div>
+    </div>
+    <div id="deOccupancyBlock">
+      <h4 class="app-table-title">Table 5: Homeownership by race and ethnicity</h4>
+      <div class="app-table-wrap"><table class="app-table" id="deOccupancyTable"><thead></thead><tbody></tbody></table></div>
+    </div>
+    <div id="deUnitsBlock">
+      <h4 class="app-table-title">Table 6: Housing units by structure type</h4>
+      <div class="app-table-wrap"><table class="app-table" id="deUnitsTable"><thead></thead><tbody></tbody></table></div>
+    </div>
+    <p class="app-caption" id="deHousingCaption"></p>
+    <p class="de-y-note">On this screen size the housing tables show the latest period and the change. Earlier periods are in the Excel download and on larger screens.</p>
+  </section>
+
+  <section class="app-result-section" id="deSection2">
+    <h3>Section 2: Lending in the area by borrower and neighborhood</h3>
+    <p class="app-table-intro" id="deSection2Intro"></p>
+    <div class="de-tabs" role="tablist" aria-label="Loan purpose for Section 2" data-target="s2">
+      <button type="button" role="tab" class="de-tab" data-purpose="all" aria-selected="true">All loans</button>
+      <button type="button" role="tab" class="de-tab" data-purpose="purchase" aria-selected="false">Home purchase</button>
+      <button type="button" role="tab" class="de-tab" data-purpose="refinance" aria-selected="false">Refinance</button>
+      <button type="button" role="tab" class="de-tab" data-purpose="equity" aria-selected="false">Home equity</button>
+    </div>
+    <div id="deSection2Tables" role="tabpanel"></div>
+    <p class="de-y-note">On this screen size each table shows the most recent year. Earlier years are in the Excel download and on larger screens.</p>
+  </section>
+
+  <section class="app-result-section" id="deSection3">
+    <h3>Section 3: Top lenders</h3>
+    <p class="app-table-intro" id="deSection3Intro"></p>
+    <div class="de-tabs" role="tablist" aria-label="Loan purpose for Section 3" data-target="s3">
+      <button type="button" role="tab" class="de-tab" data-purpose="all" aria-selected="true">All loans</button>
+      <button type="button" role="tab" class="de-tab" data-purpose="purchase" aria-selected="false">Home purchase</button>
+      <button type="button" role="tab" class="de-tab" data-purpose="refinance" aria-selected="false">Refinance</button>
+      <button type="button" role="tab" class="de-tab" data-purpose="equity" aria-selected="false">Home equity</button>
+    </div>
+    <div id="deSection3Tables" role="tabpanel"></div>
+  </section>
+
+  <section class="app-result-section" id="deSection4">
+    <h3>Section 4: Market concentration</h3>
+    <div class="de-chart-pair de-chart-pair-wide">
+      <div class="report-prose">
+        <p>The Herfindahl-Hirschman Index (HHI) measures how concentrated a market is. It adds up the squared market shares of every lender, here using each lender&rsquo;s share of the area&rsquo;s loan dollar volume. It runs from 0 to 10,000. Higher values mean a few lenders hold more of the market.</p>
+      </div>
+      <figure class="app-figure">
+        <div class="app-chart de-chart"><canvas id="deHhiChart" role="img" aria-label="Market concentration (HHI) by year and loan purpose"></canvas></div>
+      </figure>
+    </div>
+    <div class="app-table-wrap"><table class="app-table" id="deHhiTable"><thead></thead><tbody></tbody></table></div>
+    <p class="app-caption" id="deHhiCaption"></p>
+  </section>
+
+  <section class="app-result-section de-methods" id="deMethods">
+    <h3>Methods and definitions</h3>
+    <div class="app-methods-body">
+      {% include "partials/_de_area_methods.html" %}
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="{{ url_for('static', filename='js/app_report.js') }}"></script>
+<script>
+  window.DE_AREA = {
+    reportData: {{ report_data | tojson }},
+    metadata: {{ metadata | tojson }},
+    census: {{ historical_census_data | tojson }},
+    jobId: {{ job_id | tojson }}
+  };
+</script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_area_tables.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_area_export.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_area_report.js') }}"></script>
+{% endblock %}

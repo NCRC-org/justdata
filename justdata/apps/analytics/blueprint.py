@@ -59,11 +59,117 @@ def get_context(breadcrumb_items=None):
 # Page Routes
 # ============================================
 
+def _monitor_filters():
+    """since (date), groups, apps from the query string, with the page's defaults."""
+    from datetime import date as _date
+    from .monitor import DEFAULT_GROUPS, DEFAULT_SINCE, ROLE_GROUPS, SIGHT_APPS
+    try:
+        since = _date.fromisoformat(request.args.get('since', ''))
+    except ValueError:
+        since = DEFAULT_SINCE
+    groups = [g for g in request.args.getlist('who') if g in ROLE_GROUPS] or list(DEFAULT_GROUPS)
+    app = request.args.get('app', '')
+    apps = [app] if app in SIGHT_APPS else list(SIGHT_APPS)
+    return since, groups, apps, app if app in SIGHT_APPS else ''
+
+
 @analytics_bp.route('/')
 @login_required
 @require_access('analytics', 'full')
 def dashboard():
-    """Main analytics dashboard."""
+    """Tester Monitor (Jay, 2026-12-01): who pulls which county in which Sight
+    app, and which reports are stored. The former dashboard is at /legacy."""
+    from .monitor import APP_LABELS, ROLE_GROUPS, load_monitor
+    since, groups, apps, app = _monitor_filters()
+    error = None
+    try:
+        data = load_monitor(since, groups, apps)
+    except Exception as e:  # BigQuery unavailable: show the page with the error
+        print(f"[WARN] Tester Monitor: {e}")
+        data, error = None, 'The usage data could not be loaded. Try Refresh in a minute.'
+    breadcrumbs = [{'name': 'Analytics', 'url': '/analytics'}]
+    return render_template('analytics/monitor.html', data=data, error=error, since=since.isoformat(),
+                           groups=groups, app=app, app_labels=APP_LABELS, group_names=list(ROLE_GROUPS),
+                           **get_context(breadcrumbs))
+
+
+@analytics_bp.route('/monitor.csv')
+@login_required
+@require_access('analytics', 'full')
+def monitor_csv():
+    """The report feed as CSV, with the page's filters."""
+    import csv as _csv
+    from .monitor import load_monitor
+    since, groups, apps, _ = _monitor_filters()
+    data = load_monitor(since, groups, apps)
+    out = io.StringIO()
+    writer = _csv.writer(out)
+    writer.writerow(['Time (ET)', 'Email', 'Role', 'App', 'County', 'Years', 'Result', 'Load time', 'Note'])
+    for r in data['feed']:
+        writer.writerow([r['when'], r['email'], r['role'], r['app'], r['county'], r['years'],
+                         r['result'], r['load'], r['note']])
+    return Response(out.getvalue(), mimetype='text/csv',
+                    headers={'Content-Disposition': f'attachment; filename=tester_monitor_{since.isoformat()}.csv'})
+
+
+def _stored_filters():
+    """apps, app, q, version, page from the query string for the stored-reports pages."""
+    from .monitor import SIGHT_APPS
+    from .stored_reports import VERSIONS
+    app = request.args.get('app', '')
+    app = app if app in SIGHT_APPS else ''
+    version = request.args.get('version', 'all')
+    return (([app] if app else list(SIGHT_APPS)), app, request.args.get('q', '').strip()[:80],
+            version if version in VERSIONS else 'all', max(request.args.get('page', 1, type=int) or 1, 1))
+
+
+@analytics_bp.route('/stored-reports')
+@login_required
+@require_access('analytics', 'full')
+def stored_reports():
+    """Search, filter and page through the report cache (Tester Monitor, option 3 and 4)."""
+    from . import stored_reports as sr
+    from .bq.client import get_bigquery_client
+    from .monitor import APP_LABELS, dataset
+    apps, app, q, version, page_no = _stored_filters()
+    page, rows, error = None, [], None
+    try:
+        page = sr.load_page(get_bigquery_client(), f"justdata-ncrc.{dataset()}", apps, q, version, page_no)
+        rows = sr.rows_of(page)
+    except Exception as e:
+        print(f"[WARN] Stored reports: {e}")
+        error = 'The stored reports could not be loaded. Try again in a minute.'
+    breadcrumbs = [{'name': 'Analytics', 'url': '/analytics'},
+                   {'name': 'Stored reports', 'url': '/analytics/stored-reports'}]
+    return render_template('analytics/stored_reports.html', page=page, rows=rows, error=error, app=app, q=q,
+                           version=version, app_labels=APP_LABELS, csv_max=sr.CSV_MAX, **get_context(breadcrumbs))
+
+
+@analytics_bp.route('/stored-reports.csv')
+@login_required
+@require_access('analytics', 'full')
+def stored_reports_csv():
+    """The filtered stored reports as CSV, up to CSV_MAX rows."""
+    import csv as _csv
+    from . import stored_reports as sr
+    from .bq.client import get_bigquery_client
+    from .monitor import dataset
+    apps, _, q, version, _ = _stored_filters()
+    page = sr.load_page(get_bigquery_client(), f"justdata-ncrc.{dataset()}", apps, q, version, 1, sr.CSV_MAX)
+    out = io.StringIO()
+    writer = _csv.writer(out)
+    writer.writerow(['App', 'County', 'Years', 'Built (ET)', 'First built by', 'Opened', 'Last opened (ET)', 'Version'])
+    for r in sr.rows_of(page):
+        writer.writerow([r['app'], r['county'], r['years'], r['built'], r['by'], r['opens'], r['last'], r['state']])
+    return Response(out.getvalue(), mimetype='text/csv',
+                    headers={'Content-Disposition': 'attachment; filename=stored_reports.csv'})
+
+
+@analytics_bp.route('/legacy')
+@login_required
+@require_access('analytics', 'full')
+def legacy_dashboard():
+    """The former analytics dashboard (GA4 and production usage), kept for reference."""
     # Trigger incremental sync on dashboard load (rate-limited to once per hour)
     try:
         sync_result = sync_new_events()

@@ -4,6 +4,7 @@ BizSight Core Analysis Logic
 Single-county small business lending analysis with map visualization.
 """
 
+import contextvars
 import sys
 import json
 import pandas as pd
@@ -18,7 +19,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from justdata.apps.bizsight.config import BizSightConfig
 from justdata.apps.bizsight.utils.bigquery_client import BigQueryClient
 from justdata.shared.utils.progress_tracker import ProgressTracker
-from justdata.apps.bizsight.report_builder import create_top_lenders_table, create_county_summary_table, create_comparison_table, calculate_hhi_by_year, calculate_hhi_for_lenders, classified_totals, statewide_hhi_by_year, safe_int, safe_float
+from justdata.apps.bizsight.report_builder import apply_lender_names, create_top_lenders_table, create_county_summary_table, create_comparison_table, calculate_hhi_by_year, calculate_hhi_for_lenders, classified_totals, statewide_hhi_by_year, safe_int, safe_float
 from justdata.apps.bizsight.ai_analysis import BizSightAnalyzer
 from justdata.apps.bizsight.money import narrative_rows, report_to_dollars
 from justdata.shared.utils.error_ref import GENERIC_ERROR, user_error
@@ -176,6 +177,10 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             query_errors.append(str(e))
             disclosure_df_all_years = pd.DataFrame()
         
+        # One name per lender (agency code plus respondent ID) across both
+        # frames; lenders that share a name show their headquarters.
+        apply_lender_names(disclosure_df, disclosure_df_all_years)
+
         # Build county summary table (Section 2) - most recent 5 years
         if progress_tracker:
             progress_tracker.update_progress('building_report', 50, 
@@ -205,114 +210,10 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
         state_benchmarks = {}
         national_benchmarks = {}
         
-        # Try to load benchmarks from individual JSON files first (if pre-generated)
-        # Look for state file: state_fips.json (e.g., "01.json", "12.json") or consolidated benchmarks.json
-        # Check multiple possible locations - prioritize apps/data where files were generated
-        print(f"DEBUG: Looking for benchmark files. State FIPS: {state_fips}")
-        print(f"DEBUG: DATA_DIR from config: {BizSightConfig.DATA_DIR}")
-        print(f"DEBUG: DATA_DIR as Path: {Path(BizSightConfig.DATA_DIR)}")
-        print(f"DEBUG: DATA_DIR exists: {Path(BizSightConfig.DATA_DIR).exists()}")
-        
-        possible_dirs = [
-            Path(BizSightConfig.DATA_DIR),  # apps/data (where files were generated)
-            Path(__file__).parent / 'data',  # apps/bizsight/data
-            Path(__file__).parent.parent.parent / 'data',  # #JustData_Repo/data
-            Path(__file__).parent.parent.parent / 'data' / 'benchmarks',  # #JustData_Repo/data/benchmarks
-            Path(BizSightConfig.DATA_DIR) / 'benchmarks',  # apps/data/benchmarks
-            Path(BizSightConfig.DATA_DIR) / 'processed',  # apps/data/processed
-            Path(BizSightConfig.DATA_DIR) / 'raw',  # apps/data/raw
-        ]
-        
-        print(f"DEBUG: Checking {len(possible_dirs)} possible directories for benchmark files...")
-        for i, dir_path in enumerate(possible_dirs):
-            print(f"DEBUG:   [{i+1}] {dir_path} (exists: {dir_path.exists()})")
-        
-        state_file = None
-        national_file = None
-        consolidated_file = None
-        
-        # Find files in any of the possible directories
-        for benchmarks_dir in possible_dirs:
-            if benchmarks_dir.exists():
-                test_state_file = benchmarks_dir / f"{state_fips.zfill(2)}.json"
-                test_national_file = benchmarks_dir / "national.json"
-                test_consolidated_file = benchmarks_dir / "benchmarks.json"
-                
-                if test_state_file.exists() and not state_file:
-                    state_file = test_state_file
-                    print(f"DEBUG: Found state benchmark file at {state_file}")
-                if test_national_file.exists() and not national_file:
-                    national_file = test_national_file
-                    print(f"DEBUG: Found national benchmark file at {national_file}")
-                if test_consolidated_file.exists() and not consolidated_file:
-                    consolidated_file = test_consolidated_file
-                    print(f"DEBUG: Found consolidated benchmark file at {consolidated_file}")
-        
-        # If not found, try default location
-        if not state_file:
-            benchmarks_dir = Path(BizSightConfig.DATA_DIR)
-            state_file = benchmarks_dir / f"{state_fips.zfill(2)}.json"
-        if not national_file:
-            benchmarks_dir = Path(BizSightConfig.DATA_DIR)
-            national_file = benchmarks_dir / "national.json"
-        if not consolidated_file:
-            benchmarks_dir = Path(BizSightConfig.DATA_DIR)
-            consolidated_file = benchmarks_dir / "benchmarks.json"
-        
-        # Try individual state file first
-        if state_file.exists():
-            try:
-                print(f"DEBUG: Loading state benchmarks from {state_file}")
-                with open(state_file, 'r') as f:
-                    state_data = json.load(f)
-                    # Handle different file structures
-                    if isinstance(state_data, dict):
-                        state_benchmarks = state_data.get('2024', state_data)  # Try 2024 key, or use whole dict
-                    else:
-                        state_benchmarks = state_data
-                    print(f"DEBUG: Loaded state benchmarks from file: {state_benchmarks}")
-            except Exception as e:
-                print(f"Warning: Failed to load state benchmarks from {state_file}: {e}")
-                import traceback
-                traceback.print_exc()
-        
-        # Try national file
-        if national_file.exists():
-            try:
-                print(f"DEBUG: Loading national benchmarks from {national_file}")
-                with open(national_file, 'r') as f:
-                    national_data = json.load(f)
-                    # Handle different file structures
-                    if isinstance(national_data, dict):
-                        national_benchmarks = national_data.get('2024', national_data)  # Try 2024 key, or use whole dict
-                    else:
-                        national_benchmarks = national_data
-                    print(f"DEBUG: Loaded national benchmarks from file: {national_benchmarks}")
-            except Exception as e:
-                print(f"Warning: Failed to load national benchmarks from {national_file}: {e}")
-                import traceback
-                traceback.print_exc()
-        
-        # Fallback: Try consolidated benchmarks.json file
-        if (not state_benchmarks or not national_benchmarks) and consolidated_file.exists():
-            try:
-                print(f"DEBUG: Loading benchmarks from consolidated file {consolidated_file}")
-                with open(consolidated_file, 'r') as f:
-                    benchmarks_data = json.load(f)
-                    # Get state benchmarks
-                    if not state_benchmarks and 'states' in benchmarks_data and state_fips in benchmarks_data['states']:
-                        state_benchmarks = benchmarks_data['states'][state_fips].get('2024', {})
-                        print(f"DEBUG: Loaded state benchmarks from consolidated file: {state_benchmarks}")
-                    # Get national benchmarks
-                    if not national_benchmarks and 'national' in benchmarks_data and '2024' in benchmarks_data['national']:
-                        national_benchmarks = benchmarks_data['national']['2024']
-                        print(f"DEBUG: Loaded national benchmarks from consolidated file: {national_benchmarks}")
-            except Exception as e:
-                print(f"Warning: Failed to load benchmarks from consolidated file: {e}")
-                import traceback
-                traceback.print_exc()
-        
-        # If benchmarks not loaded from file, query BigQuery
+        # State and national benchmarks are read from bizsight.sb_county_summary
+        # every run, never from pre-generated JSON files: local copies made from
+        # the table before the agency-code fix (2026-12-01) were double counted.
+        # Query BigQuery
         if not state_benchmarks or not national_benchmarks:
             if not state_benchmarks:
                 try:
@@ -566,68 +467,19 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
                 print(f"DEBUG: Top lenders table columns: {top_lenders_df.columns.tolist()}")
                 print(f"DEBUG: Top lenders table first row: {top_lenders_df.iloc[0].to_dict()}")
         
-        # Calculate HHI using dollar amounts of small business loans in 2024
-        # We can calculate from either disclosure_df or top_lenders_df
+        # HHI on 2024 dollar amounts, lenders keyed by agency code plus
+        # respondent ID (calculate_hhi_for_lenders), never by name.
         if not disclosure_df.empty:
-            # Filter to 2024 data (handle both string and int year values)
-            if 'year' in disclosure_df.columns:
-                disclosure_year_str = disclosure_df['year'].astype(str)
-                disclosure_2024 = disclosure_df[disclosure_year_str == '2024'].copy()
-                print(f"DEBUG: Filtered disclosure to 2024: {len(disclosure_2024)} rows from {len(disclosure_df)} total")
-            else:
-                disclosure_2024 = disclosure_df.copy()
-            
-            # Deduplicate by respondent_id to avoid inflated amounts from JOIN
-            if 'respondent_id' in disclosure_2024.columns:
-                disclosure_2024 = disclosure_2024.drop_duplicates(subset=['respondent_id'], keep='first')
-                print(f"DEBUG: After dedup by respondent_id: {len(disclosure_2024)} rows")
-
-            # Get total loan amounts by lender
-            if 'lender_name' in disclosure_2024.columns:
-                # Sum all amount fields for each lender
-                amt_fields = ['amt_under_100k', 'amt_100k_250k', 'amt_250k_1m']
-                lender_amounts = {}
-                for lender_name in disclosure_2024['lender_name'].unique():
-                    lender_df = disclosure_2024[disclosure_2024['lender_name'] == lender_name]
-                    total_amt = 0.0
-                    for field in amt_fields:
-                        if field in lender_df.columns:
-                            amt_sum = lender_df[field].sum()
-                            total_amt += float(amt_sum) if pd.notna(amt_sum) else 0.0
-                    if total_amt > 0:
-                        lender_amounts[lender_name] = total_amt
-                
-                print(f"DEBUG: Found {len(lender_amounts)} lenders with amounts > 0")
-                if lender_amounts:
-                    print(f"DEBUG: Sample lender amounts: {dict(list(lender_amounts.items())[:3])}")
-                
-                # Calculate HHI (following Branch Seeker pattern)
-                if lender_amounts:
-                    total_amount = sum(lender_amounts.values())
-                    if total_amount > 0:
-                        # Calculate market shares as percentages (like Branch Seeker)
-                        market_shares = {}
-                        for lender_name, lender_amt in lender_amounts.items():
-                            market_shares[lender_name] = (lender_amt / total_amount) * 100
-                        
-                        # Calculate HHI: sum of squared market shares (0-10,000 scale)
-                        hhi = sum(share ** 2 for share in market_shares.values())
-                        hhi_value = round(hhi, 2)
-                        
-                        # Determine concentration level
-                        if hhi_value < 1500:
-                            hhi_concentration = 'Low concentration (competitive market)'
-                        elif hhi_value < 2500:
-                            hhi_concentration = 'Moderate concentration'
-                        else:
-                            hhi_concentration = 'High concentration'
-                        
-                        print(f"DEBUG: HHI calculated: {hhi_value:.2f} ({hhi_concentration})")
-                        print(f"DEBUG: Total loan amount: ${total_amount:,.0f}, Number of lenders: {len(lender_amounts)}")
+            hhi_value = calculate_hhi_for_lenders(disclosure_df, 2024)
+            if hhi_value is not None:
+                if hhi_value < 1500:
+                    hhi_concentration = 'Low concentration (competitive market)'
+                elif hhi_value < 2500:
+                    hhi_concentration = 'Moderate concentration'
                 else:
-                    print("DEBUG: WARNING - No lender amounts found for HHI calculation")
+                    hhi_concentration = 'High concentration'
             else:
-                print("DEBUG: WARNING - No 'lender_name' column in disclosure data for HHI calculation")
+                print("DEBUG: WARNING - No lender amounts found for HHI calculation")
         elif not top_lenders_df.empty:
             # Fallback: Calculate HHI from top_lenders_df if disclosure_df is empty
             print("DEBUG: Calculating HHI from top_lenders_df (disclosure_df was empty)")
@@ -1218,13 +1070,13 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
                     result_queue.put(('hhi_trends', ""))
             
             # Start all AI calls in separate threads (7 threads total: 6 table narratives + 1 HHI)
-            county_number_thread = threading.Thread(target=generate_county_number, daemon=True)
-            county_amount_thread = threading.Thread(target=generate_county_amount, daemon=True)
-            comparison_number_thread = threading.Thread(target=generate_comparison_number, daemon=True)
-            comparison_amount_thread = threading.Thread(target=generate_comparison_amount, daemon=True)
-            lenders_number_thread = threading.Thread(target=generate_lenders_number, daemon=True)
-            lenders_amount_thread = threading.Thread(target=generate_lenders_amount, daemon=True)
-            hhi_trends_thread = threading.Thread(target=generate_hhi_trends, daemon=True)
+            county_number_thread = threading.Thread(target=contextvars.copy_context().run, args=(generate_county_number,), daemon=True)
+            county_amount_thread = threading.Thread(target=contextvars.copy_context().run, args=(generate_county_amount,), daemon=True)
+            comparison_number_thread = threading.Thread(target=contextvars.copy_context().run, args=(generate_comparison_number,), daemon=True)
+            comparison_amount_thread = threading.Thread(target=contextvars.copy_context().run, args=(generate_comparison_amount,), daemon=True)
+            lenders_number_thread = threading.Thread(target=contextvars.copy_context().run, args=(generate_lenders_number,), daemon=True)
+            lenders_amount_thread = threading.Thread(target=contextvars.copy_context().run, args=(generate_lenders_amount,), daemon=True)
+            hhi_trends_thread = threading.Thread(target=contextvars.copy_context().run, args=(generate_hhi_trends,), daemon=True)
 
             with timed('narrative:all_sections'):
                 county_number_thread.start()

@@ -24,7 +24,8 @@ def test_statewide_query_dedupes_like_the_county():
     from justdata.apps.bizsight.utils.bigquery_client import BigQueryClient
     import inspect
     sql = inspect.getsource(BigQueryClient.get_state_lender_amounts)
-    assert "PARTITION BY d.year, d.respondent_id, LPAD(CAST(d.geoid5 AS STRING), 5, '0')" in sql
+    # One row per lender (agency code plus respondent ID) per county and year.
+    assert "PARTITION BY d.year, d.agency_code, d.respondent_id, LPAD(CAST(d.geoid5 AS STRING), 5, '0')" in sql
     assert "@state_fips" in sql and "UNNEST(@years)" in sql
 
 

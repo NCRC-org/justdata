@@ -27,8 +27,9 @@ def create_lender_neighborhood_income_table(df: pd.DataFrame, years: List[int],
         return pd.DataFrame()
     
     lender_data = []
-    for lender_name in df['lender_name'].unique():
-        lender_df = df[df['lender_name'] == lender_name]
+    # One pass over the data (groupby), not one filter per lender: the Excel
+    # export runs these over every lender in the area (2026-12-03).
+    for lender_name, lender_df in df.groupby('lender_name', sort=False):
         
         total = int(lender_df['total_originations'].sum())
         lmict = int(lender_df['lmict_originations'].sum())
@@ -48,16 +49,10 @@ def create_lender_neighborhood_income_table(df: pd.DataFrame, years: List[int],
             logger.warning(f"Lender {lender_name}: LMICT calculation mismatch - SQL lmict={lmict}, calculated (Low+Mod)={lmict_calculated}. Using calculated value.")
         
         # Get lender type if available
-        lender_type = ''
-        if 'lender_type' in lender_df.columns:
-            lender_type_values = lender_df['lender_type'].dropna().unique()
-            if len(lender_type_values) > 0:
-                from justdata.apps.lendsight.report_builder import map_lender_type
-                lender_type_mapped = map_lender_type(lender_type_values[0]) if pd.notna(lender_type_values[0]) else ''
-                if lender_type_mapped in ['Bank', 'Credit Union', 'Mortgage Company']:
-                    lender_type = lender_type_mapped
-                elif lender_type_mapped:
-                    lender_type = 'Other'
+        # One type per LEI, from canonicalize_lenders(); shown as Bank or Affiliate,
+        # Credit Union or Mortgage Company (lender_identity.py).
+        from justdata.apps.dataexplorer.report_builder.lender_identity import display_lender_type
+        lender_type = display_lender_type(lender_df)
         
         # Use calculated value (Low + Mod) for Low & Mod to ensure math is correct
         lender_data.append({

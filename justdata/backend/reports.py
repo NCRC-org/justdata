@@ -126,6 +126,12 @@ def record_completion(app_name: str, params: Dict[str, Any], caller: Caller,
     Safe to call from a worker thread. Pass error_message when the analysis
     failed, so the run still appears in usage reporting rather than vanishing.
     """
+    # The run's measured cost (BigQuery bytes billed, AI tokens). A failed run
+    # still spent money, so this is read whether or not it succeeded. An
+    # explicit costs argument still wins.
+    if costs is None:
+        from justdata.shared.utils.query_context import take_run_cost
+        costs = take_run_cost(job_id)
     _log(app_name, params, caller, generate_cache_key(app_name, params), False,
          job_id, started_at, request_id, costs=costs, error_message=error_message)
 
