@@ -148,6 +148,7 @@
     latestYear: {{ latest_hmda_year|tojson }}
   };
 </script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_picker.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_panel_payload.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_panel.js') }}"></script>
 {% endblock %}
