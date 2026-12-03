@@ -96,7 +96,7 @@ def test_landing_staff_band_shows_only_the_groups_the_viewer_can_open(platform_a
     assert "More tools for NCRC staff" in band
     assert re.findall(r'class="home-roster-group-label">([^<]+)<', band) == groups
     assert 'data-card="mergermeter"' in band and 'data-card="branchmapper"' in band
-    assert ('data-card="analytics"' in band) == (user_type == "admin")
+    assert ('data-card="analytics"' in band) == (user_type in ("admin", "senior_executive"))
     # The report apps stay on the cards above, not in the staff band.
     assert 'data-card="lendsight"' not in band
 

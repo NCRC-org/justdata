@@ -382,6 +382,31 @@
     border-bottom-color: var(--color-bg-dark);
 }
 
+/* "Forgot password?" and "Back to sign in" (forgot-password.js) */
+.auth-link-button {
+    display: inline-block;
+    margin-top: var(--s-2);
+    padding: 0;
+    background: none;
+    border: none;
+    font-family: var(--font-body);
+    font-size: var(--fs-caption);
+    color: var(--color-fg-muted);
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+/* `hidden` must win over .alert and form display rules */
+#forgotPasswordForm[hidden],
+#forgotPasswordStatus[hidden] {
+    display: none;
+}
+
+#forgotPasswordForm .auth-link-button {
+    display: block;
+    margin: var(--s-4) auto 0;
+}
+
 /* -----------------------------------------------------
    Modals (auth modal + member-request modals)
    ----------------------------------------------------- */
