@@ -1,0 +1,195 @@
+"""The rebuilt DataExplorer Area Report (area_report.html) and the area calculation fixes."""
+import json
+import math
+import shutil
+import subprocess
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+DE = Path(__file__).resolve().parents[3] / 'justdata' / 'apps' / 'dataexplorer'
+JS = DE / 'static' / 'js'
+
+
+def _result():
+    report_data = {
+        'data_type': 'originations',
+        'loan_purpose_over_time': [{'year': 2025, 'Home Purchase': 10, 'Refinance': 5, 'Home Equity': 2}],
+        'loan_amount_purpose_over_time': [{'year': 2025, 'Home Purchase': 1e6, 'Refinance': 5e5, 'Home Equity': 2e5}],
+        'housing_costs': [], 'owner_occupancy': [], 'housing_units': [],
+        'section2': {'years': [2023, 2024, 2025], 'by_purpose': {'all': {
+            'loans_by_race_ethnicity': [{'Metric': 'Total Loans', '2023': '20', '2024': '40', '2025': '50'}],
+        }}},
+        'section3': {'years': [2023, 2024, 2025], 'by_purpose': {}},
+        'section4': {'hhi_by_year_purpose': [{'year': 2025, 'Home Purchase': 900.0, 'Refinance': None, 'Home Equity': None}]},
+    }
+    metadata = {'counties': ['42029', '42045'], 'county_names': ['Chester County, Pennsylvania', 'Delaware County <b>'],
+                'years': [2023, 2024, 2025], 'cbsa': '37980', 'cbsa_name': 'Philadelphia-Camden-Wilmington, PA-NJ-DE-MD',
+                'cbsa_total_counties': 11, 'filters': {}, 'job_id': 'abc'}
+    return {'success': True, 'report_data': report_data, 'metadata': metadata, 'historical_census_data': {}}
+
+
+@pytest.fixture
+def app():
+    from justdata.main.app import create_app
+    a = create_app()
+    a.config['TESTING'] = True
+    return a
+
+
+def test_area_report_renders_on_shared_framework(app):
+    from flask import render_template
+    from justdata.shared.web.app_page import find_app
+    r = _result()
+    group_label, entry = find_app('dataexplorer')
+    with app.test_request_context('/dataexplorer/report/abc'):
+        html = render_template('area_report.html', report_data=r['report_data'], metadata=r['metadata'],
+                               historical_census_data={}, job_id='abc', app=entry, group_label=group_label,
+                               data_vintage='HMDA 2023 to 2025', help_url=None)
+    assert 'class="app-header"' in html
+    assert 'css/tokens.css' in html and 'js/app_report.js' in html and 'css/de_report.css' in html
+    for marker in ('de_area_report.js', 'de_area_tables.js', 'de_area_export.js', 'id="deSection1"', 'id="deSection2"',
+                   'id="deSection3"', 'id="deSection4"', 'id="deMethods"', 'Small numbers'):
+        assert marker in html
+    payload = html.split('reportData: ', 1)[1].split(',\n', 1)[0]
+    assert json.loads(payload)['section2']['years'] == [2023, 2024, 2025]
+    # Old page markers are gone from the new page
+    assert 'exportToExcel' not in html
+
+
+def _get(app, monkeypatch, url):
+    import justdata.shared.utils.progress_tracker as pt
+    monkeypatch.setattr(pt, 'get_analysis_result', lambda job_id: _result() if job_id == 'abc' else None)
+    client = app.test_client()
+    with client.session_transaction() as s:
+        s['firebase_user'] = {'uid': 'test', 'email': 'test@example.org', 'email_verified': True}
+        s['user_type'] = 'admin'
+    return client.get(url)
+
+
+def test_show_report_serves_new_area_page_and_keeps_legacy(app, monkeypatch):
+    new = _get(app, monkeypatch, '/dataexplorer/report/abc')
+    assert new.status_code == 200
+    body = new.get_data(as_text=True)
+    assert 'de_area_report.js' in body and 'class="app-header"' in body
+    old = _get(app, monkeypatch, '/dataexplorer/report/abc?legacy=1')
+    assert old.status_code == 200
+    assert 'de_area_report.js' not in old.get_data(as_text=True)
+
+
+def test_hhi_groups_refinance_and_home_equity_codes():
+    from justdata.apps.dataexplorer.report_builder.coordinator import hhi_by_year_and_purpose
+    df = pd.DataFrame([
+        # Refinance: lender A only in code 31, lender B only in code 32, equal dollars
+        {'year': 2025, 'loan_purpose': '31', 'lei': 'A', 'lender_name': 'A', 'total_loan_amount': 100.0},
+        {'year': 2025, 'loan_purpose': '32', 'lei': 'B', 'lender_name': 'B', 'total_loan_amount': 100.0},
+        # Home equity: lender C in code 2, lender D in code 4
+        {'year': 2025, 'loan_purpose': '2', 'lei': 'C', 'lender_name': 'C', 'total_loan_amount': 50.0},
+        {'year': 2025, 'loan_purpose': '4', 'lei': 'D', 'lender_name': 'D', 'total_loan_amount': 50.0},
+        {'year': 2025, 'loan_purpose': '1', 'lei': 'A', 'lender_name': 'A', 'total_loan_amount': 10.0},
+    ])
+    row = hhi_by_year_and_purpose(df, [2025])[0]
+    # Two lenders with 50% each: 50^2 + 50^2 = 5,000. Code by code, one code alone gave 10,000.
+    assert round(row['Refinance']) == 5000
+    assert round(row['Home Equity']) == 5000
+    assert round(row['Home Purchase']) == 10000
+
+
+def test_loan_costs_leave_out_loans_without_a_value():
+    from justdata.apps.dataexplorer.report_builder.sections.loan_costs import create_loan_costs_table, create_lender_loan_costs_table
+    rows = [
+        {'year': 2025, 'lei': 'A' * 20, 'lender_name': 'A', 'total_originations': 2000, 'avg_property_value': 400000.0,
+         'avg_loan_amount': 300000.0, 'avg_interest_rate': 6.0, 'avg_total_loan_costs': 5000.0, 'avg_origination_charges': 1000.0},
+        # Same lender, rows that do not report a rate or property value
+        {'year': 2025, 'lei': 'A' * 20, 'lender_name': 'A', 'total_originations': 2000, 'avg_property_value': float('nan'),
+         'avg_loan_amount': 100000.0, 'avg_interest_rate': float('nan'), 'avg_total_loan_costs': float('nan'), 'avg_origination_charges': float('nan')},
+    ]
+    t = create_loan_costs_table(pd.DataFrame(rows), [2025]).set_index('Metric')['2025']
+    assert t['Interest Rate'] == '6.00%'           # was 3.00%: NaN rows counted in the denominator
+    assert t['Property Value'] == '$400,000'
+    assert t['Loan Amount'] == '$200,000'           # every row reports a loan amount
+    assert t['Downpayment/Equity'] == '$100,000'     # value minus amount on loans that report both
+    lt = create_lender_loan_costs_table(pd.DataFrame(rows), 2025).iloc[0]
+    assert lt['Interest Rate'] == '6.00%' and lt['Property Value'] == '$400,000' and lt['Downpayment/Equity'] == '$100,000'
+
+
+def _lender_rows(lender_type, with_demo):
+    base = {'lender_name': 'ROCKET', 'lender_type': lender_type, 'total_originations': 40,
+            'loans_with_demographic_data': 40 if with_demo else 0,
+            'hispanic_originations': 4 if with_demo else 0, 'black_originations': 4 if with_demo else 0,
+            'white_originations': 30 if with_demo else 0, 'asian_originations': 2 if with_demo else 0,
+            'native_american_originations': 0, 'hopi_originations': 0, 'multi_racial_originations': 0}
+    other = dict(base, lender_name='BANK', lender_type='Bank or Affiliate', loans_with_demographic_data=40,
+                 hispanic_originations=4, black_originations=4, white_originations=30, asian_originations=2)
+    return pd.DataFrame([base, other])
+
+
+def test_mortgage_companies_are_labeled_and_missing_race_is_na():
+    from justdata.apps.dataexplorer.report_builder.sections.lender_race_ethnicity import create_lender_race_ethnicity_table
+    t = create_lender_race_ethnicity_table(_lender_rows('Mortgage Company', with_demo=False), [2025]).set_index('Lender')
+    assert t.loc['ROCKET', 'Lender Type'] == 'Mortgage Company'   # was 'Other'
+    assert t.loc['ROCKET', 'White (%)'] == 'N/A'                   # was 0.0 with no race data
+    assert t.loc['ROCKET', '_share_base'] == 0
+    assert t.loc['BANK', 'White (%)'] == '75.0'
+
+
+def test_section3_demographics_use_area_quartiles():
+    from justdata.apps.dataexplorer.report_builder.sections.lender_neighborhood_demographics import (
+        create_lender_neighborhood_demographics_table,
+    )
+    df = pd.DataFrame([{'lender_name': 'A', 'total_originations': 10, 'mmct_originations': 0,
+                        'tract_minority_population_percent': p, 'tract_code': str(i).zfill(6)} for i, p in enumerate([5, 10, 15, 20])])
+    t = create_lender_neighborhood_demographics_table(df, [2025], quartiles={'q25': 30.0, 'q50': 40.0, 'q75': 60.0})
+    cols = list(t.columns)
+    assert any(c.startswith('Low Minority (0-30.0%)') for c in cols)
+    assert t.iloc[0][[c for c in cols if c.startswith('Low Minority')][0]] == '100.0'
+
+
+def _node(script):
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('node is not installed')
+    res = subprocess.run([node, '-e', script], capture_output=True, text=True, timeout=30, cwd=str(JS))
+    assert res.returncode == 0, res.stderr
+    return json.loads(res.stdout)
+
+
+def test_page_helpers_geography_labels_and_small_numbers():
+    out = _node(r"""
+      global.window = global; window.AppReport = { esc: function (x) { return x; }, charts: {} };
+      require('./de_area_tables.js'); require('./de_area_report.js');
+      var T = window.DEAreaTables, A = window.DEAreaReport;
+      console.log(JSON.stringify({
+        some: A.geoLine({counties: ['1', '2', '3', '4'], cbsa_name: 'Philadelphia-Camden-Wilmington, PA-NJ-DE-MD', cbsa_total_counties: 11}),
+        all: A.geoLine({counties: ['1', '2'], cbsa_name: 'Test Metro', cbsa_total_counties: 2}),
+        unknown: A.geoLine({counties: ['1'], cbsa_name: 'Test Metro'}),
+        one: A.geoLine({counties: ['1'], county_names: ['Cecil County, Maryland']}),
+        num: [T.num('1,935'), T.num('85.1%'), T.num('$554,232'), T.num('-0.4pp'), T.num('N/A'), T.num('')],
+        bases: T.basesFrom([{Metric: 'Total Loans', '2024': '29', '2025': '1,200'}], [2024, 2025]),
+        min: T.MIN_BASE,
+        label: T.label('Moderate Income Borrowers (>50% and ≤80% of AMFI)'),
+        pop: A.aggregatePopulation({a: {time_periods: {acs: {year: '2023 ACS', demographics: {total_population: 100, white_percentage: 50, black_percentage: 50}}}},
+                                    b: {time_periods: {acs: {year: '2023 ACS', demographics: {total_population: 300, white_percentage: 100, black_percentage: 0}}}}})
+      }));
+    """)
+    assert out['some'] == 'Philadelphia-Camden-Wilmington, PA-NJ-DE-MD, 4 of 11 counties'
+    assert out['all'] == 'Test Metro, all 2 counties'
+    assert out['unknown'] == 'Test Metro, 1 county'
+    assert out['one'] == 'Cecil County, Maryland'
+    assert out['num'] == [1935, 85.1, 554232, -0.4, None, None]
+    assert out['bases'] == {'2024': 29, '2025': 1200}
+    assert out['min'] == 30
+    assert out['label'] == 'Moderate Income Borrowers (more than 50% to 80% of AMFI)'
+    pop = out['pop'][0]
+    assert pop['label'] == '2019 to 2023 ACS' and pop['total'] == 400
+    assert math.isclose(pop['shares']['white_percentage'], 87.5) and math.isclose(pop['shares']['black_percentage'], 12.5)
+
+
+def test_export_cell_parsing():
+    out = _node(r"""
+      global.window = global; require('./de_area_export.js');
+      var c = window.DEAreaExport.cell;
+      console.log(JSON.stringify([c('1,935'), c('85.1%'), c('$554,232'), c('-0.4pp'), c('+14.7%'), c('N/A'), c('Low Income (50%)')]));
+    """)
+    assert out == [1935, 85.1, 554232, -0.4, 14.7, 'N/A', 'Low Income (50%)']

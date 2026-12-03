@@ -10,7 +10,8 @@ logger = logging.getLogger(__name__)
 
 
 def create_lender_neighborhood_demographics_table(df: pd.DataFrame, years: List[int], 
-                                                  census_data: Dict = None) -> pd.DataFrame:
+                                                  census_data: Dict = None,
+                                                  quartiles: Optional[Dict[str, float]] = None) -> pd.DataFrame:
     """
     Create loans by neighborhood demographics table with lenders as rows.
     
@@ -28,7 +29,12 @@ def create_lender_neighborhood_demographics_table(df: pd.DataFrame, years: List[
     # Calculate minority quartiles (same as create_minority_tracts_table)
     from justdata.apps.lendsight.report_builder import calculate_minority_quartiles, classify_tract_minority_quartile
     
-    quartiles = calculate_minority_quartiles(df)
+    # Use the area's tract bands when the caller passes them (Section 2's quartiles).
+    # Computing them from the top lenders' loans alone gave Section 3 different
+    # cutoffs from Section 2 for the same area.
+    if not quartiles:
+        quartiles = calculate_minority_quartiles(df)
+    df = df.copy()
     df['minority_quartile'] = df['tract_minority_population_percent'].apply(
         lambda x: classify_tract_minority_quartile(x, quartiles)
     )
@@ -59,7 +65,10 @@ def create_lender_neighborhood_demographics_table(df: pd.DataFrame, years: List[
             if len(lender_type_values) > 0:
                 from justdata.apps.lendsight.report_builder import map_lender_type
                 lender_type_mapped = map_lender_type(lender_type_values[0]) if pd.notna(lender_type_values[0]) else ''
-                if lender_type_mapped in ['Bank', 'Credit Union', 'Mortgage Company']:
+                # map_lender_type returns 'Mortgage'; it was falling through to 'Other'.
+                if lender_type_mapped == 'Mortgage':
+                    lender_type = 'Mortgage Company'
+                elif lender_type_mapped in ['Bank', 'Credit Union', 'Mortgage Company']:
                     lender_type = lender_type_mapped
                 elif lender_type_mapped:
                     lender_type = 'Other'

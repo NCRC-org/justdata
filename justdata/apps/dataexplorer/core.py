@@ -120,6 +120,31 @@ def parse_wizard_parameters(wizard_data: Dict[str, Any]) -> tuple:
     return counties, years, query_filters
 
 
+def metro_county_count(cbsa: Optional[str]) -> Optional[int]:
+    """Number of counties in a metro (CBSA) from shared.cbsa_to_county, or None.
+
+    Used only for the report's geography label. Non-metro codes and lookup
+    failures return None, and the page then counts the selected counties only.
+    """
+    code = str(cbsa or '').strip()
+    if not code.isdigit() or len(code) != 5 or code == '99999':
+        return None
+    try:
+        from google.cloud import bigquery
+        from justdata.shared.utils.bigquery_client import get_bigquery_client
+        client = get_bigquery_client(PROJECT_ID, app_name='dataexplorer')
+        sql = (f"SELECT COUNT(DISTINCT geoid5) AS n FROM `{PROJECT_ID}.shared.cbsa_to_county` "
+               "WHERE cbsa_code = @cbsa AND NOT (geoid5 BETWEEN '09001' AND '09015')")
+        job = client.query(sql, job_config=bigquery.QueryJobConfig(query_parameters=[
+            bigquery.ScalarQueryParameter('cbsa', 'STRING', code)]))
+        rows = list(job.result(timeout=30))
+        n = int(rows[0]['n']) if rows else 0
+        return n or None
+    except Exception as e:  # label only, never fail the report
+        logger.warning(f"Could not count counties for metro {code}: {e}")
+        return None
+
+
 def run_area_analysis(
     wizard_data: Dict[str, Any],
     job_id: str = None,
@@ -773,7 +798,10 @@ def run_area_analysis(
             'generated_at': datetime.now().isoformat(),
             'job_id': job_id,
             'minority_population_pct': minority_population_pct,
-            'amfi': amfi
+            'amfi': amfi,
+            'data_type': report_data.get('data_type'),
+            # Every county in the chosen metro, so the page can say "4 of 11 counties".
+            'cbsa_total_counties': metro_county_count(geography.get('cbsa')),
         }
         
         if progress_tracker:
