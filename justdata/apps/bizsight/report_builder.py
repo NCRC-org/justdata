@@ -5,6 +5,8 @@ Creates formatted tables for BizSight reports.
 """
 
 import pandas as pd
+
+from justdata.shared.reporting.lender_identity import display_names, place
 from typing import List, Dict, Optional
 import numpy as np
 
@@ -562,6 +564,44 @@ def clean_lender_name(name: str) -> str:
     return name
 
 
+def lender_key(df: pd.DataFrame) -> str:
+    """The column that identifies a lender: agency code plus respondent ID
+    (`lender_key`), never the name. A respondent ID is unique only within its
+    agency; eight IDs belong to two lenders each (2026-12-01)."""
+    for col in ('lender_key', 'respondent_id', 'lender_name'):
+        if col in df.columns:
+            return col
+    return 'lender_name'
+
+
+def _roster_headquarters(df: pd.DataFrame):
+    """A headquarters lookup for display_names from the roster columns the
+    disclosure query carries (hq_city, hq_state)."""
+    if not {'lender_key', 'hq_city', 'hq_state'} <= set(df.columns):
+        return None
+    rows = df.drop_duplicates('lender_key')
+    hq = {str(k): place(c, s) for k, c, s in zip(rows['lender_key'], rows['hq_city'], rows['hq_state'])}
+    return lambda keys: {k: hq[k] for k in keys if hq.get(k)}
+
+
+def apply_lender_names(*frames: pd.DataFrame) -> None:
+    """Give every lender one name across the given frames, keyed by agency
+    code plus respondent ID: the latest name, with headquarters city and state
+    where two lenders in the report share a name (the CRA ID when the roster
+    has no city). Names are decided on all frames together, so the 2024 table
+    and the year-by-year figures agree. Changes the frames in place."""
+    frames = [f for f in frames if f is not None and not f.empty and 'lender_key' in f.columns]
+    if not frames:
+        return
+    combined = pd.concat(frames, ignore_index=True)
+    # Shortened first ("... National Bank" -> "..."), so names that become
+    # the same after shortening are told apart too.
+    combined['lender_name'] = combined['lender_name'].map(clean_lender_name)
+    names = display_names(combined, 'lender_key', headquarters=_roster_headquarters(combined), id_label='CRA ID')
+    for f in frames:
+        f['lender_name'] = f['lender_key'].astype(str).map(names).fillna(f['lender_name'])
+
+
 def create_top_lenders_table(df: pd.DataFrame, year: int = 2024) -> pd.DataFrame:
     """
     Create top lenders table for Section 4 (2024 only).
@@ -638,8 +678,9 @@ def create_top_lenders_table(df: pd.DataFrame, year: int = 2024) -> pd.DataFrame
         else:
             print(f"DEBUG: Verified year_df contains only year {year} data")
     
-    for lender_name in year_df['lender_name'].unique():
-        lender_df = year_df[year_df['lender_name'] == lender_name]
+    key = lender_key(year_df)
+    for _, lender_df in year_df.groupby(key, sort=False):
+        lender_name = lender_df['lender_name'].iloc[0]
         
         # Debug: Check if this lender has multiple rows (which is expected for different income groups/loan sizes)
         if len(lender_df) > 1:
@@ -712,8 +753,9 @@ def create_top_lenders_table(df: pd.DataFrame, year: int = 2024) -> pd.DataFrame
         middle_income_amt_pct = (middle_income_amt / classified_amt * 100) if classified_amt > 0 else None
         upper_income_amt_pct = (upper_income_amt / classified_amt * 100) if classified_amt > 0 else None
         
-        # Clean lender name (abbreviate common suffixes)
-        cleaned_lender_name = clean_lender_name(lender_name)
+        # Clean lender name (abbreviate common suffixes); names keyed by
+        # lender_key were already cleaned and told apart by apply_lender_names.
+        cleaned_lender_name = lender_name if key == 'lender_key' else clean_lender_name(lender_name)
         
         lender_row = {
             'Lender Name': cleaned_lender_name.upper() if isinstance(cleaned_lender_name, str) else str(cleaned_lender_name),
@@ -793,15 +835,15 @@ def calculate_hhi_for_lenders(disclosure_df: pd.DataFrame, year: int = 2024) -> 
     if year_df.empty or 'lender_name' not in year_df.columns:
         return None
 
-    # Deduplicate by respondent_id to avoid inflated amounts from JOIN
-    if 'respondent_id' in year_df.columns:
-        year_df = year_df.drop_duplicates(subset=['respondent_id'], keep='first')
+    # One row per lender per county and year (agency code plus respondent ID).
+    key = lender_key(year_df)
+    dedupe = [c for c in ('geoid5', key) if c in year_df.columns]
+    year_df = year_df.drop_duplicates(subset=dedupe, keep='first')
 
     # Sum all amount fields for each lender
     amt_fields = ['amt_under_100k', 'amt_100k_250k', 'amt_250k_1m']
     lender_amounts = {}
-    for lender_name in year_df['lender_name'].unique():
-        lender_df = year_df[year_df['lender_name'] == lender_name]
+    for lender_name, lender_df in year_df.groupby(key, sort=False):
         total_amt = 0.0
         for field in amt_fields:
             if field in lender_df.columns:
@@ -828,11 +870,13 @@ def hhi_from_amounts(lender_amounts: Dict[str, float]) -> Optional[float]:
 
 def statewide_hhi_by_year(rows, years: List[int]) -> List[Dict]:
     """Statewide HHI per year from get_state_lender_amounts rows
-    (year, lender_name, amt), with hhi_from_amounts as for the county."""
+    (year, lender_key, lender_name, amt), with hhi_from_amounts as for the
+    county. Lenders are summed by key, never by name."""
     by_year: Dict[int, Dict[str, float]] = {}
     for row in rows or []:
         amounts = by_year.setdefault(int(row['year']), {})
-        amounts[row['lender_name']] = amounts.get(row['lender_name'], 0.0) + float(row['amt'] or 0)
+        ident = row.get('lender_key') or row['lender_name']
+        amounts[ident] = amounts.get(ident, 0.0) + float(row['amt'] or 0)
     return [{'year': y, 'hhi_value': hhi_from_amounts(by_year.get(int(y), {}))} for y in years]
 
 

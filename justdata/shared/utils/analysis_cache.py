@@ -58,7 +58,10 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # BizSight 6: adult population sums the right age groups for 2010, 2020 and the
 # ACS, and the ACS is the 2020 to 2024 release from shared/utils/acs_vintage.py
 # (2026-12-03).
-REPORT_REVISIONS = {'bizsight': 6, 'lendsight': 6, 'branchsight': 3}
+# BizSight 7: lenders keyed by agency code plus respondent ID in top lenders
+# and both HHIs, names from each lender's latest roster row, and benchmarks
+# always read from the corrected sb_county_summary (2026-12-03).
+REPORT_REVISIONS = {'bizsight': 7, 'lendsight': 6, 'branchsight': 3}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 

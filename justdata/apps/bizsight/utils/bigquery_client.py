@@ -20,6 +20,17 @@ from justdata.shared.utils.bigquery_client import (
 logger = logging.getLogger(__name__)
 
 
+
+# A lender is agency code plus respondent ID: an ID is unique only within its
+# agency, and eight IDs belong to two lenders each (2026-12-01). Each lender's
+# name and headquarters come from its latest roster row for that agency and ID.
+LATEST_ROSTER_SQL = """
+            SELECT sb_resid, sb_agency, sb_lender, sb_lender_city, sb_lender_state
+            FROM `{project_id}.bizsight.sb_lenders`
+            WHERE TRUE
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY sb_agency, sb_resid ORDER BY sb_year DESC) = 1
+"""
+
 class BigQueryClient:
     """Wrapper class for BigQuery operations."""
 
@@ -184,16 +195,16 @@ class BigQueryClient:
         sql = f"""
         SELECT
             d.* EXCEPT(lender_name),
+            CONCAT(d.agency_code, '-', d.respondent_id) as lender_key,
             l.sb_lender as lender_name,
+            l.sb_lender_city as hq_city,
+            l.sb_lender_state as hq_state,
             g.county_state,
             g.county as county_name,
             g.state as state_name
         FROM `{self.project_id}.bizsight.sb_county_summary` d
-        JOIN (
-            SELECT sb_resid, sb_lender,
-            ROW_NUMBER() OVER (PARTITION BY sb_resid ORDER BY sb_year DESC) as rn
-            FROM `{self.project_id}.bizsight.sb_lenders`
-        ) l ON d.respondent_id = l.sb_resid AND l.rn = 1
+        JOIN ({LATEST_ROSTER_SQL.format(project_id=self.project_id)}) l
+            ON d.respondent_id = l.sb_resid AND d.agency_code = l.sb_agency
         JOIN `{self.project_id}.shared.cbsa_to_county` g
             ON LPAD(CAST(d.geoid5 AS STRING), 5, '0') = LPAD(CAST(g.geoid5 AS STRING), 5, '0')
         WHERE LPAD(CAST(g.geoid5 AS STRING), 5, '0') = '{geoid5_padded}'
@@ -206,32 +217,33 @@ class BigQueryClient:
     def get_state_lender_amounts(self, state_fips: str, years: list):
         """Lender loan amounts summed across a state, by year, for the
         statewide HHI (Workflow 13277160986). Same tables and joins as
-        get_disclosure_data, and the same de-duplication as the county HHI
-        (one row per respondent per county per year) before summing."""
+        get_disclosure_data; one row per lender (agency code plus respondent
+        ID) per county per year before summing."""
         from google.cloud.bigquery import ArrayQueryParameter, QueryJobConfig, ScalarQueryParameter
         sql = f"""
         WITH d AS (
             SELECT
                 CAST(d.year AS INT64) AS year,
+                CONCAT(d.agency_code, '-', d.respondent_id) AS lender_key,
                 l.sb_lender AS lender_name,
+                l.sb_lender_city AS hq_city,
+                l.sb_lender_state AS hq_state,
                 COALESCE(d.amt_under_100k, 0) + COALESCE(d.amt_100k_250k, 0) + COALESCE(d.amt_250k_1m, 0) AS amt,
                 ROW_NUMBER() OVER (
-                    PARTITION BY d.year, d.respondent_id, LPAD(CAST(d.geoid5 AS STRING), 5, '0')
+                    PARTITION BY d.year, d.agency_code, d.respondent_id, LPAD(CAST(d.geoid5 AS STRING), 5, '0')
                     ORDER BY l.sb_lender) AS rn
             FROM `{self.project_id}.bizsight.sb_county_summary` d
-            JOIN (
-                SELECT sb_resid, sb_lender,
-                ROW_NUMBER() OVER (PARTITION BY sb_resid ORDER BY sb_year DESC) AS rn
-                FROM `{self.project_id}.bizsight.sb_lenders`
-            ) l ON d.respondent_id = l.sb_resid AND l.rn = 1
+            JOIN ({LATEST_ROSTER_SQL.format(project_id=self.project_id)}) l
+                ON d.respondent_id = l.sb_resid AND d.agency_code = l.sb_agency
             JOIN `{self.project_id}.shared.cbsa_to_county` g
                 ON LPAD(CAST(d.geoid5 AS STRING), 5, '0') = LPAD(CAST(g.geoid5 AS STRING), 5, '0')
             WHERE SUBSTR(LPAD(CAST(g.geoid5 AS STRING), 5, '0'), 1, 2) = @state_fips
                 AND CAST(d.year AS INT64) IN UNNEST(@years)
         )
-        SELECT year, lender_name, SUM(amt) AS amt
+        SELECT year, lender_key, ANY_VALUE(lender_name) AS lender_name,
+               ANY_VALUE(hq_city) AS hq_city, ANY_VALUE(hq_state) AS hq_state, SUM(amt) AS amt
         FROM d WHERE rn = 1
-        GROUP BY year, lender_name
+        GROUP BY year, lender_key
         """
         job_config = QueryJobConfig(query_parameters=[
             ScalarQueryParameter('state_fips', 'STRING', str(state_fips).zfill(2)),
