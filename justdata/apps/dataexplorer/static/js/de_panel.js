@@ -96,9 +96,9 @@
     if (!S.lenders) { renderResults([], 'Loading lenders…'); }
     loadLenders().then(function (all) {
       if ($('dePLenderSearch').value.trim().toLowerCase() !== term) return;
-      var hits = all.filter(function (l) {
-        return String(l.name || '').toLowerCase().indexOf(term) !== -1 || String(l.lei || '').toLowerCase().indexOf(term) !== -1;
-      }).slice(0, 12);
+      // Word-start matches first, then anywhere in a word; the list is already
+      // largest lenders first, so ties keep that order.
+      var hits = window.DEPicker.rank(term, all, function (l) { return [l.name, l.lei]; }, 12, true);
       renderResults(hits, hits.length ? null : 'No lenders match that search.');
     }).catch(function () { renderResults([], 'Lenders could not be loaded. Try again in a moment.'); });
   }
@@ -187,8 +187,14 @@
       }
       $('dePLMetroHint').textContent = S.markets ? 'Loan counts are all of the lender’s ' + S.markets.year + ' originations.' : '';
       if (S.lenderMetro) { sel.value = S.lenderMetro; if (sel.value) loadLenderCounties(); }
+      refreshPickers();
     });
   }
+
+  // Type-to-search boxes in front of the two metro selects (de_picker.js). The
+  // selects stay the value store; refresh after changing them in code.
+  var pickers = [];
+  function refreshPickers() { pickers.forEach(function (p) { p.refresh(); }); }
 
   function fillAreaMetros() {
     var sel = $('dePAMetro');
@@ -196,7 +202,8 @@
       sel.replaceChildren(option('', 'Choose a metro'));
       all.forEach(function (m) { sel.appendChild(option(m.code, m.name)); });
       if (S.areaMetro) { sel.value = S.areaMetro; if (sel.value) loadAreaCounties(); }
-    }).catch(function () { sel.replaceChildren(option('', 'Metros could not be loaded')); });
+      refreshPickers();
+    }).catch(function () { sel.replaceChildren(option('', 'Metros could not be loaded')); refreshPickers(); });
   }
 
   function metroName(sel) {
@@ -428,10 +435,15 @@
       $('dePLMetro').replaceChildren(option('', 'Choose a lender first'));
       $('dePLCountiesBox').hidden = true;
       $('dePLCounties').innerHTML = '';
+      refreshPickers();
       showCard();
       input.focus();
       sync();
     });
+    pickers = [
+      window.DEPicker.attach($('dePLMetro'), { placeholder: 'Type a metro name' }),
+      window.DEPicker.attach($('dePAMetro'), { placeholder: 'Type a metro name, like Atlanta' })
+    ];
     $('dePLMetro').addEventListener('change', loadLenderCounties);
     $('dePAMetro').addEventListener('change', loadAreaCounties);
     form.addEventListener('change', function (e) {
@@ -457,7 +469,7 @@
         $('dePLMetro').replaceChildren(option('', 'Choose a lender first'));
         $('dePAMetro').value = '';
         // form.reset() has already restored the default ticks
-        setTimeout(function () { showCard(); showType(); showGeo(); history.replaceState(null, '', CFG.baseUrl + '/'); }, 0);
+        setTimeout(function () { refreshPickers(); showCard(); showType(); showGeo(); history.replaceState(null, '', CFG.baseUrl + '/'); }, 0);
       });
     }
     // Back to this page from a report: the browser may restore it from its cache.
