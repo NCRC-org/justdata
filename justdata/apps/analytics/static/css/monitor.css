@@ -55,3 +55,8 @@
 .tm-tag.is-default { background: transparent; color: var(--color-fg-muted, #4A5563); }
 .tm-shared { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
 .tm-orgbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 8px; background: #E6EEFA; color: var(--ncrc-blue-500, #0B3F8C); }
+/* Tabs across the top of every Analytics page (2026-12-04) */
+.tm-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--color-divider, #E3E7EC); margin-bottom: -12px; }
+.tm-tab { padding: 10px 16px; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; color: var(--color-fg-muted, #4A5563); font-weight: 600; font-size: 14px; text-decoration: none; margin-bottom: -1px; }
+.tm-tab:hover, .tm-tab:focus-visible { color: var(--ncrc-blue-500, #0B3F8C); background: #F1F4F8; }
+.tm-tab.is-active { color: var(--ncrc-blue-500, #0B3F8C); background: #FFFFFF; border-color: var(--color-divider, #E3E7EC); }
