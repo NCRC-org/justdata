@@ -346,18 +346,22 @@ def delete_users():
                 # Store email for logging
                 result['email'] = user_data.get('email')
 
-            # Delete from Firebase Auth (if exists)
+            # One routine deletes the account and every record of it: usage
+            # history (every app, testing and live), refusals, analytics copies,
+            # activity, the user record, then the sign-in account (Jay, 2026-12-04).
+            from justdata.main.auth.services.account_deletion import AdminAccountError, delete_account
             try:
-                firebase_auth.delete_user(uid)
-            except firebase_auth.UserNotFoundError:
-                # User doesn't exist in Auth, continue with Firestore deletion
-                pass
-            except Exception as auth_error:
-                # Log but continue - Firestore deletion is also important
-                print(f"Firebase Auth deletion failed for {uid}: {auth_error}")
-
-            # Delete from Firestore
-            db.collection('users').document(uid).delete()
+                outcome = delete_account(uid, requested_by=current_uid or 'admin', email=result.get('email'))
+            except AdminAccountError:
+                result['error'] = 'Cannot delete admin users'
+                results.append(result)
+                continue
+            result['counts'] = outcome.counts
+            result['skipped'] = outcome.skipped
+            if not outcome.ok:
+                result['error'] = 'Some records could not be deleted: ' + ', '.join(outcome.failed) + '. Try again.'
+                results.append(result)
+                continue
 
             # Log the deletion
             admin_user = get_current_user()
@@ -367,7 +371,7 @@ def delete_users():
                 action='user_deleted',
                 metadata={
                     'deleted_uid': uid,
-                    'deleted_email': result.get('email'),
+                    # No email: the deleted person's address is not kept anywhere.
                     'timestamp': datetime.utcnow().isoformat()
                 }
             )

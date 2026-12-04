@@ -49,6 +49,7 @@ TESTER_ROLES = ("member", "member_premium", "non_member_org", "tester")
 # session). /verify-email is open on every deploy (EXEMPT_PATHS in main/app.py).
 TESTING_PUBLIC_PATHS = frozenset({
     "/", "/about", "/contact", "/access-refused", "/email-verified",
+    "/account-deleted",   # shown signed out, right after Delete account
 })
 
 # Extra exact paths for a signed-in public_registered user on the testing
@@ -56,7 +57,8 @@ TESTING_PUBLIC_PATHS = frozenset({
 # panel. Signed-out visitors stay blocked. Decided by Jad 2026-10-07.
 # A signed-in registered user's own account page and its two actions (spec 14).
 TESTING_REGISTERED_PATHS = frozenset({"/apps", "/account", "/api/account/profile",
-                                      "/api/account/sign-out-everywhere"})
+                                      "/api/account/sign-out-everywhere",
+                                      "/api/account/delete"})   # Delete account (2026-12-04)
 
 
 def is_testing_env() -> bool:

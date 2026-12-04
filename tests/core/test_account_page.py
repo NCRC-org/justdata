@@ -107,14 +107,17 @@ def test_outside_testing_the_staff_gate_still_applies(unified_client, monkeypatc
     assert MARKER in _page(unified_client, "staff", env=None, monkeypatch=monkeypatch).data
 
 
-def test_phase_one_has_no_delete_section_and_no_red(unified_client, monkeypatch):
+def test_delete_account_is_the_only_red_and_nothing_else_from_phase_two(unified_client, monkeypatch):
+    """Delete account shipped 2026-12-04 (Jay); its section is the only red on the
+    page. Download my data and Remove from my history are still not built."""
     body = _page(unified_client, "tester", monkeypatch=monkeypatch).get_data(as_text=True)
-    assert "Delete account" not in body and "btn-danger" not in body
+    assert 'id="delete"' in body and "Delete account" in body
     assert "Download my data" not in body and "Remove from my history" not in body
-    css = PKG / "shared/web/static/css/account.css"
-    text = css.read_text().lower()
-    for red in ("--ncrc-red", "#e82e2e", "#a22020", "--color-danger", "--color-error"):
-        assert red not in text
+    css = (PKG / "shared/web/static/css/account.css").read_text().lower()
+    before, _, delete_rules = css.partition("/* delete account")
+    for red in ("--ncrc-red", "#e82e2e", "#a22020", "--color-danger", "--color-error", "#a8201a"):
+        assert red not in before
+    assert "--color-danger" in delete_rules
 
 
 # ------------------------------------------------------------- what renders

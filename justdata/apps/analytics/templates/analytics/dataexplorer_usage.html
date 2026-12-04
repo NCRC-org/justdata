@@ -1,0 +1,171 @@
+{% extends "base_app.html" %}
+{#
+  Analytics > DataExplorer (Jay, 2026-12-04): who pulls which lender and which
+  place, with which filters, and where organizations overlap. Data:
+  analytics/dataexplorer_usage.py, this deploy's usage log only. Filters are a
+  GET form, so every view is a link; an organization name opens its own view.
+#}
+{% block title %}DataExplorer | Analytics | JustData{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('analytics.static', filename='css/monitor.css') }}">
+{% endblock %}
+
+{% macro org_link(name) -%}
+{%- if name and name != 'No organization on file' -%}
+<a href="{{ url_for('analytics.dataexplorer_usage') }}?org={{ name|urlencode }}&since={{ since }}{% for g in groups %}&who={{ g }}{% endfor %}">{{ name }}</a>
+{%- else -%}<span class="tm-muted">{{ name }}</span>{%- endif -%}
+{%- endmacro %}
+
+{% macro ranked_table(rows, first_col, show_lei, empty) %}
+<div class="tm-table-wrap">
+  <table class="tm-table">
+    <thead><tr><th>{{ first_col }}</th><th class="num">Organizations</th><th class="num">People</th><th class="num">Reports</th><th>Who</th><th>Last pulled</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td><strong>{{ r.name }}</strong>{% if show_lei and r.lei %}<div class="tm-sub">LEI {{ r.lei }}</div>{% endif %}</td>
+        <td class="num"><strong>{{ r.orgs }}</strong></td><td class="num">{{ r.people }}</td><td class="num">{{ r.pulls }}</td>
+        <td>{{ r.who }}</td>
+        <td class="tm-muted tm-nowrap">{{ r.last }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="tm-empty">{{ empty }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endmacro %}
+
+{% block content %}
+<div class="tm">
+  <section class="tm-top">
+    <div>
+      <h1 class="tm-title">DataExplorer: lenders and places</h1>
+      <p class="tm-lede">Who pulled which lender and which place, with which filters, counted from <strong>{{ since }}</strong>.
+        Admins and senior executives only. Deleting a user in Administration deletes their rows here.
+        The Sight apps are on the <a href="{{ url_for('analytics.dashboard') }}">Tester Monitor</a>.</p>
+    </div>
+    <form class="tm-filters" method="get" action="{{ url_for('analytics.dataexplorer_usage') }}" aria-label="Filters">
+      <label class="tm-field">Organization
+        <select name="org">
+          <option value="" {% if not org %}selected{% endif %}>All organizations</option>
+          {% for name in (data.org_names if data else []) %}
+          <option value="{{ name }}" {% if org|lower == name|lower %}selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <fieldset class="tm-who">
+        <legend>Who (pick any)</legend>
+        <div class="tm-checks">
+          {% for g in group_names %}
+          <label class="tm-check"><input type="checkbox" name="who" value="{{ g }}" {% if g in groups %}checked{% endif %}>{{ g|capitalize }}</label>
+          {% endfor %}
+        </div>
+      </fieldset>
+      <label class="tm-field">Since
+        <input type="date" name="since" value="{{ since }}">
+      </label>
+      <button type="submit" class="tm-btn">Refresh</button>
+      <a class="tm-btn tm-btn-secondary" href="{{ url_for('analytics.dataexplorer_usage_csv') }}?{{ request.query_string.decode() }}">Download CSV</a>
+    </form>
+  </section>
+
+  {% if error %}
+  <p class="tm-error" role="alert">{{ error }}</p>
+  {% else %}
+
+  {% if org %}
+  <div class="tm-orgbar" role="status">
+    <span>Showing one organization: <strong>{{ org }}</strong></span>
+    <a href="{{ url_for('analytics.dataexplorer_usage') }}?since={{ since }}{% for g in groups %}&who={{ g }}{% endfor %}">Show everyone</a>
+  </div>
+  {% endif %}
+
+  <section aria-labelledby="h-summary" class="tm-section">
+    <h2 id="h-summary" class="tm-h2 visually-hidden">Summary</h2>
+    <div class="tm-cards">
+      {% for s in data.summary %}
+      <div class="tm-card">
+        <div class="tm-card-label">{{ s.label }}</div>
+        <div class="tm-card-value">{{ s.value }}</div>
+        <div class="tm-card-detail">{{ s.detail }}</div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  {% if not org %}
+  <section aria-labelledby="h-shared" class="tm-section">
+    <div class="tm-head"><h2 id="h-shared" class="tm-h2">Shared interest</h2>
+      <span class="tm-note">Lenders and places pulled by two or more organizations. A starting point for connecting them.</span></div>
+    <div class="tm-shared">
+      <div>{{ ranked_table(data.shared_lenders, 'Lender', true, 'No lender pulled by more than one organization yet.') }}</div>
+      <div>{{ ranked_table(data.shared_places, 'Place', false, 'No place pulled by more than one organization yet.') }}</div>
+    </div>
+  </section>
+  {% endif %}
+
+  <section aria-labelledby="h-feed" class="tm-section">
+    <div class="tm-head"><h2 id="h-feed" class="tm-h2">Every report, newest first</h2>
+      <span class="tm-note">Filters show only where they differ from the panel's defaults.</span></div>
+    <div class="tm-table-wrap">
+      <table class="tm-table">
+        <thead><tr><th>Time (ET)</th><th>Who</th><th>Report</th><th>Lender or place</th><th>Filters</th><th>Result</th></tr></thead>
+        <tbody>
+          {% for r in data.feed %}
+          <tr>
+            <td class="tm-muted tm-nowrap">{{ r.when }}</td>
+            <td><strong>{{ r.email }}</strong><div class="tm-sub">{{ org_link(r.org) }} · {{ r.role }}</div></td>
+            <td class="tm-nowrap">{{ r.type }}</td>
+            <td><strong>{{ r.subject }}</strong>{% if r.sub %}<div class="tm-sub">{{ r.sub }}</div>{% endif %}</td>
+            <td><div class="tm-tags">{% for t in r.tags %}<span class="tm-tag{% if t == 'Default filters' %} is-default{% endif %}">{{ t }}</span>{% endfor %}</div></td>
+            <td><span class="tm-badge {{ r.result_class }}">{{ r.result }}</span></td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" class="tm-empty">No DataExplorer reports for these filters yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-lenders" class="tm-section">
+    <div class="tm-head"><h2 id="h-lenders" class="tm-h2">Lenders</h2>
+      <span class="tm-note">Ranked by how many organizations pulled them, then by reports.</span></div>
+    {{ ranked_table(data.lenders, 'Lender', true, 'No Lender Reports yet.') }}
+  </section>
+
+  <section aria-labelledby="h-places" class="tm-section">
+    <div class="tm-head"><h2 id="h-places" class="tm-h2">Places</h2>
+      <span class="tm-note">Area Reports, by metro (or by the counties chosen when there is no metro).</span></div>
+    {{ ranked_table(data.places, 'Place', false, 'No Area Reports yet.') }}
+  </section>
+
+  <section aria-labelledby="h-orgs" class="tm-section">
+    <div class="tm-head"><h2 id="h-orgs" class="tm-h2">Organizations</h2>
+      <span class="tm-note">Pick a name for that organization's own view.</span></div>
+    <div class="tm-table-wrap">
+      <table class="tm-table">
+        <thead><tr><th>Organization</th><th class="num">People</th><th class="num">Reports</th><th>Lenders</th><th>Places</th><th>Last active</th></tr></thead>
+        <tbody>
+          {% for o in data.orgs %}
+          <tr>
+            <td><strong>{{ org_link(o.org) }}</strong></td>
+            <td class="num">{{ o.people }}</td><td class="num">{{ o.reports }}</td>
+            <td>{{ o.lenders }}</td><td>{{ o.places }}</td>
+            <td class="tm-muted tm-nowrap">{{ o.last }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" class="tm-empty">Nobody yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {% endif %}
+
+  <footer class="tm-foot">Source: this site's usage log, DataExplorer rows only. Logging started 2026-12-04. Production and staging activity is not included on the testing site.</footer>
+</div>
+{% endblock %}

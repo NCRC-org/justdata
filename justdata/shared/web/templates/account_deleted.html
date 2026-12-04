@@ -1,0 +1,25 @@
+{% extends "base_app.html" %}
+{# Shown once after Delete account (Jay, 2026-12-04). The person is signed out. #}
+
+{% block title %}Account deleted - JustData{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/home.css') }}">
+{% endblock %}
+
+{% block main_class %} home-main{% endblock %}
+
+{% block content %}
+<section class="home-band home-band--blue home-band--tight" aria-labelledby="deleted-h">
+    <div class="home-container">
+        <p class="home-eyebrow">Your account</p>
+        <h1 id="deleted-h" class="home-h2">Your account was deleted</h1>
+    </div>
+</section>
+<div class="home-container">
+    <p>Your JustData account and the records tied to it are gone. Server request logs are not edited one
+        person at a time and expire on their normal schedule.</p>
+    <p>You can create a new account at any time. Questions: <a href="mailto:research@ncrc.org">research@ncrc.org</a>.</p>
+    <p><a href="/">Back to JustData</a></p>
+</div>
+{% endblock %}

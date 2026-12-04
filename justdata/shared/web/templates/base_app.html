@@ -7,7 +7,10 @@
 {% block extra_head %}{% endblock %}
 {% block extra_css %}{% endblock %}
 </head>
-<body class="has-sidebar">
+{# Google Analytics runs on the public pages only (Home, About, Contact), for traffic.
+   Signed-in pages never load it, and no account ID is sent (Jay, 2026-12-04). #}
+{% set public_analytics = request is defined and request.path in ('/', '/about', '/contact') %}
+<body class="has-sidebar"{% if public_analytics %} data-public-analytics="1"{% endif %}>
     {% include 'partials/_banners.html' %}
     {% include 'partials/_header.html' %}
     {% include 'partials/_nav.html' %}
@@ -27,7 +30,7 @@
     <!-- Firebase SDK -->
     <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-auth-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-analytics-compat.js"></script>
+    {% if public_analytics %}<script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-analytics-compat.js"></script>{% endif %}
 
     <!-- escapeHtml() for every page's own scripts -->
     <script src="{{ url_for('static', filename='js/escape-html.js') }}"></script>

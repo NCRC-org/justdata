@@ -8,6 +8,7 @@ from jinja2 import ChoiceLoader, FileSystemLoader
 import os
 import json
 import logging
+import time
 from pathlib import Path
 
 from justdata.main.auth import require_access, get_user_permissions, get_user_type, login_required
@@ -481,6 +482,11 @@ def api_generate_area_report():
         if not counties:
             return jsonify({'success': False, 'error': 'At least one county is required'}), 400
 
+        # Who asked, read now: the worker thread has no request (Analytics > DataExplorer).
+        from justdata.backend.reports import identify_caller
+        from .usage import log_report
+        caller, started_at = identify_caller(), time.time()
+
         # Create job ID
         job_id = str(uuid.uuid4())
         try:
@@ -505,13 +511,16 @@ def api_generate_area_report():
                 if result.get('success'):
                     store_analysis_result(job_id, result)
                     logger.info(f"Area analysis completed successfully for job {job_id}")
+                    log_report('area', data, caller, job_id, started_at)
                 else:
                     logger.error(f"Area analysis failed for job {job_id}: {result.get('error')}")
+                    log_report('area', data, caller, job_id, started_at, error=str(result.get('error') or 'Failed'))
                     if progress_tracker:
                         progress_tracker.complete(success=False, error=result.get('error', 'Unknown error'))
 
             except Exception as e:
                 logger.error(f"Error in area analysis job {job_id}: {e}", exc_info=True)
+                log_report('area', data, caller, job_id, started_at, error=str(e))
                 if progress_tracker:
                     progress_tracker.complete(success=False, error=str(e))
 
@@ -547,6 +556,11 @@ def api_generate_lender_report():
         if not lender.get('lei'):
             return jsonify({'success': False, 'error': 'Lender LEI is required'}), 400
 
+        # Who asked, read now: the worker thread has no request (Analytics > DataExplorer).
+        from justdata.backend.reports import identify_caller
+        from .usage import NO_DATA, log_report
+        caller, started_at = identify_caller(), time.time()
+
         # EARLY DATA CHECK: Before starting async job, verify lender has data
         # This provides a better UX than showing progress then an error
         try:
@@ -556,6 +570,7 @@ def api_generate_lender_report():
             # If we definitively know there's no data, return early with no_data response
             if data_check.get('has_data') is False and data_check.get('error') is None:
                 logger.info(f"No HMDA data found for {data_check.get('lender_name')} - returning no_data response")
+                log_report('lender', data, caller, str(uuid.uuid4()), started_at, error=NO_DATA)
                 return jsonify({
                     'success': True,
                     'no_data': True,
@@ -592,11 +607,14 @@ def api_generate_lender_report():
 
                 if result.get('success'):
                     logger.info(f"Lender analysis completed successfully for job {job_id}")
+                    log_report('lender', data, caller, job_id, started_at)
                 else:
                     logger.error(f"Lender analysis failed for job {job_id}: {result.get('error')}")
+                    log_report('lender', data, caller, job_id, started_at, error=str(result.get('error') or 'Failed'))
 
             except Exception as e:
                 logger.error(f"Error in lender analysis job {job_id}: {e}", exc_info=True)
+                log_report('lender', data, caller, job_id, started_at, error=str(e))
                 if progress_tracker:
                     progress_tracker.complete(success=False, error=str(e))
 

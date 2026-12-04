@@ -49,3 +49,9 @@
 .tm-details .tm-table-wrap { border: 0; border-radius: 0 0 8px 8px; }
 .tm-details-note { margin: 0; padding: 10px 16px; }
 .tm-pager { display: flex; gap: 12px; align-items: center; justify-content: center; }
+/* Analytics > DataExplorer (2026-12-04) */
+.tm-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.tm-tag { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #F1F4F8; border: 1px solid var(--color-divider, #E3E7EC); font-size: 12px; color: #374151; white-space: nowrap; }
+.tm-tag.is-default { background: transparent; color: var(--color-fg-muted, #4A5563); }
+.tm-shared { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+.tm-orgbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 8px; background: #E6EEFA; color: var(--ncrc-blue-500, #0B3F8C); }

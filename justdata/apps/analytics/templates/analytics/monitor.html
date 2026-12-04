@@ -16,6 +16,7 @@
     <div>
       <h1 class="tm-title">Who is pulling what</h1>
       <p class="tm-lede">LendSight, BizSight and BranchSight on this site, counted from <strong>{{ since }}</strong>. Admins only.
+        DataExplorer has <a href="{{ url_for('analytics.dataexplorer_usage') }}">its own page</a>.
         The former dashboard is <a href="{{ url_for('analytics.legacy_dashboard') }}">still here</a>.</p>
     </div>
     <form class="tm-filters" method="get" action="{{ url_for('analytics.dashboard') }}" aria-label="Filters">
