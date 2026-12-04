@@ -165,6 +165,60 @@ def stored_reports_csv():
                     headers={'Content-Disposition': 'attachment; filename=stored_reports.csv'})
 
 
+def _de_filters():
+    """since, groups, org from the query string for the DataExplorer page."""
+    from datetime import date as _date
+    from .dataexplorer_usage import DEFAULT_GROUPS, DEFAULT_SINCE
+    from .monitor import ROLE_GROUPS
+    try:
+        since = _date.fromisoformat(request.args.get('since', ''))
+    except ValueError:
+        since = DEFAULT_SINCE
+    groups = [g for g in request.args.getlist('who') if g in ROLE_GROUPS] or list(DEFAULT_GROUPS)
+    return since, groups, request.args.get('org', '').strip()[:200]
+
+
+@analytics_bp.route('/dataexplorer')
+@login_required
+@require_access('analytics', 'full')
+def dataexplorer_usage():
+    """Analytics > DataExplorer (Jay, 2026-12-04): who pulls which lender and
+    which place, with which filters, and where organizations overlap."""
+    from . import dataexplorer_usage as deu
+    from .monitor import ROLE_GROUPS
+    since, groups, org = _de_filters()
+    data, error = None, None
+    try:
+        data = deu.load(since, groups, org)
+    except Exception as e:
+        print(f"[WARN] DataExplorer usage: {e}")
+        error = 'The DataExplorer usage could not be loaded. Try Refresh in a minute.'
+    breadcrumbs = [{'name': 'Analytics', 'url': '/analytics'},
+                   {'name': 'DataExplorer', 'url': '/analytics/dataexplorer'}]
+    return render_template('analytics/dataexplorer_usage.html', data=data, error=error, since=since.isoformat(),
+                           groups=groups, org=org, group_names=list(ROLE_GROUPS), **get_context(breadcrumbs))
+
+
+@analytics_bp.route('/dataexplorer.csv')
+@login_required
+@require_access('analytics', 'full')
+def dataexplorer_usage_csv():
+    """Every DataExplorer report request with the page's filters, as CSV."""
+    import csv as _csv
+    from . import dataexplorer_usage as deu
+    since, groups, org = _de_filters()
+    data = deu.load(since, groups, org)
+    out = io.StringIO()
+    writer = _csv.writer(out)
+    writer.writerow(['Time (ET)', 'Email', 'Organization', 'Role', 'Report', 'Lender or place', 'Detail',
+                     'Filters', 'Result'])
+    for r in data['feed']:
+        writer.writerow([r['when'], r['email'], r['org'], r['role'], r['type'], r['subject'], r['sub'],
+                         '; '.join(r['tags']), r['result']])
+    return Response(out.getvalue(), mimetype='text/csv',
+                    headers={'Content-Disposition': f'attachment; filename=dataexplorer_usage_{since.isoformat()}.csv'})
+
+
 @analytics_bp.route('/legacy')
 @login_required
 @require_access('analytics', 'full')

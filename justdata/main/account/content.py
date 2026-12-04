@@ -85,14 +85,14 @@ def provider_names(provider_ids: Iterable[str]) -> List[str]:
 # spec 13's event stream ships and when usage rows stop holding IP addresses.
 RECORDED = (
     "Your account details: name, email address, organization, role and when you sign in.",
-    "The reports you run: the app, the geography, when, and the IP address and "
-    "browser the request came from.",
-    "How pages are used: Google Analytics records the pages you visit, linked to "
-    "your account ID, not your name or email.",
+    "The reports you run: the app, the geography or lender, the filters, when, and for "
+    "the LendSight, BizSight and BranchSight apps the IP address and browser the request came from.",
     "Feedback you send us.",
 )
 NOT_RECORDED = (
-    "We don't record your screen or your keystrokes.",
+    "We don't record your screen or your keystrokes, and signed-in pages don't use Google Analytics.",
+    "Deleting your account deletes all of this. Server request logs are not edited one person at a "
+    "time; they expire on their normal schedule.",
 )
 
 STAFF_LINE = "Staff accounts are closed through NCRC offboarding."

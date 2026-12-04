@@ -1,6 +1,6 @@
 {% extends "base_app.html" %}
 {# Spec 14, phase 1. Sections 1 to 4 and 6, and section 5's statement.
-   No icons. No red: the only red on this page will be the delete section (phase 2). #}
+   No icons. The only red on this page is the Delete account section. #}
 
 {% block title %}Your account - JustData{% endblock %}
 
@@ -109,6 +109,37 @@
             {% for line in not_recorded %}<p>{{ line }}</p>{% endfor %}
         </section>
 
+        {% if can_delete %}
+        <section id="delete" class="account-section account-delete" aria-labelledby="delete-h">
+            <h2 id="delete-h">Delete account</h2>
+            <p>This permanently deletes your JustData account and everything tied to it: your profile, the
+                reports listed above and the record of what you pulled. It can't be undone. You can create a
+                new account later, but nothing from this one comes back.</p>
+            <button type="button" class="btn btn-danger btn-sm" id="accountDeleteStart" aria-expanded="false"
+                    aria-controls="accountDeletePanel">Delete account</button>
+            <div class="account-delete-panel" id="accountDeletePanel" hidden data-reauth="{{ reauth_with }}"
+                 data-email="{{ email }}" data-confirm-word="{{ confirm_word }}">
+                <ol class="account-delete-steps">
+                    <li>Sign in again to confirm it's you.
+                        {% if reauth_with == 'password' %}
+                        <label for="accountDeletePassword" class="visually-hidden">Password</label>
+                        <input type="password" id="accountDeletePassword" autocomplete="current-password" placeholder="Password">
+                        {% else %}
+                        You'll see the Google sign-in window when you press the button below.
+                        {% endif %}
+                    </li>
+                    <li><label for="accountDeleteConfirm">Type <strong>{{ confirm_word }}</strong> to confirm.</label>
+                        <input type="text" id="accountDeleteConfirm" autocomplete="off" spellcheck="false"></li>
+                </ol>
+                <div class="account-form-row">
+                    <button type="button" class="btn btn-danger btn-sm" id="accountDeleteConfirmBtn" disabled>Delete my account</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="accountDeleteCancel">Cancel</button>
+                </div>
+                <p class="account-status" id="accountDeleteStatus" role="status" aria-live="polite"></p>
+            </div>
+        </section>
+        {% endif %}
+
         {% if agreements %}
         <section id="agreements" class="account-section" aria-labelledby="agreements-h">
             <h2 id="agreements-h">Agreements</h2>
@@ -124,4 +155,5 @@
 
 {% block extra_js %}
 <script src="{{ url_for('static', filename='js/account.js') }}"></script>
+{% if can_delete %}<script src="{{ url_for('static', filename='js/account-delete.js') }}"></script>{% endif %}
 {% endblock %}

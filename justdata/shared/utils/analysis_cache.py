@@ -1249,7 +1249,8 @@ def log_usage(user_type: str, app_name: str, params: Dict[str, Any],
              user_id: Optional[str] = None,
              user_email: Optional[str] = None,
              ip_address: Optional[str] = None,
-             user_agent: Optional[str] = None) -> None:
+             user_agent: Optional[str] = None,
+             credentials_app: Optional[str] = None) -> None:
     """
     Log usage to BigQuery usage_log table.
     
@@ -1268,11 +1269,14 @@ def log_usage(user_type: str, app_name: str, params: Dict[str, Any],
         user_email: User's email address (for analytics tracking)
         ip_address: Client IP address (for geolocation)
         user_agent: Client user agent string
+        credentials_app: Whose BigQuery account writes the row. None (the
+            default) uses app_name's own account; '' uses the general account,
+            for an app whose account cannot write the cache dataset (DataExplorer).
     """
     if request_id is None:
         request_id = str(uuid.uuid4())
 
-    client = get_bigquery_client(PROJECT_ID, app_name=app_name)
+    client = get_bigquery_client(PROJECT_ID, app_name=app_name if credentials_app is None else (credentials_app or None))
 
     costs = costs or {}
     

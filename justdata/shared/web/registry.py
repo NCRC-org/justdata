@@ -77,7 +77,7 @@ NAV_GROUPS = (
                  "Map a bank's branch network against neighborhood data.",
                  ("FDIC SOD", "Census")),
         AppEntry("dataexplorer", "DataExplorer", "/dataexplorer",
-                 "Build your own query across platform datasets.",
+                 "Build your own mortgage report by area or lender.",
                  ("HMDA", "CRA small business", "FDIC SOD", "Census ACS")),
         # Senior executives and admins only: staff cannot open it, so it is
         # dropped from their list (resolve_registry hides items a role cannot open).

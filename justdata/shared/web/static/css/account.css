@@ -78,3 +78,12 @@
 }
 
 .account-section ul { padding-left: var(--s-5); margin: 0 0 var(--s-3); }
+
+/* Delete account (2026-12-04): the only red on the page. */
+.account-delete h2 { color: var(--color-danger, #A8201A); }
+.account-delete-panel { margin-top: var(--s-4); padding: var(--s-4); border: 1px solid var(--color-danger, #A8201A); border-radius: 8px; }
+.account-delete-steps { margin: 0 0 var(--s-4); padding-left: 1.25em; }
+.account-delete-steps li + li { margin-top: var(--s-3); }
+.account-delete-steps input { display: block; margin-top: var(--s-2); max-width: 280px; }
+.btn-danger { background: var(--color-danger, #A8201A); border-color: var(--color-danger, #A8201A); color: #FFFFFF; }
+.btn-danger:disabled { opacity: .5; cursor: not-allowed; }

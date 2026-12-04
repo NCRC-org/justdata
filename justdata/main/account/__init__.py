@@ -1,8 +1,9 @@
 """/account, "Your account" (spec 14, phase 1).
 
-Phase 1 builds sections 1 to 4 and 6, and section 5's statement. "Download my
-data", "Remove from my history" and "Delete account" are phase 2, after spec
-09 is approved. Nothing renders that doesn't work: a section or line whose
+Phase 1 builds sections 1 to 4 and 6, and section 5's statement. "Delete
+account" (the last section) deletes the account and every record of it at once
+(Jay, 2026-12-04; services/account_deletion.py). "Download my data" and "Remove
+from my history" are not built. Nothing renders that doesn't work: a section or line whose
 data isn't available is left out, not shown empty.
 """
 import logging
@@ -104,6 +105,8 @@ def account_page():
     agreements = _agreements(user_doc)
     if agreements:
         sections.append(("agreements", "Agreements"))
+    if user_type != "admin":
+        sections.append(("delete", "Delete account"))
 
     return render_template(
         "account.html",
@@ -127,6 +130,11 @@ def account_page():
         not_recorded=content.NOT_RECORDED,
         agreements=agreements,
         name_max=NAME_MAX,
+        # Delete account: everyone but admins. Re-sign-in uses Google when the
+        # account has it, otherwise the password.
+        can_delete=(user_type != "admin"),
+        reauth_with=("google" if "google.com" in providers else "password" if "password" in providers else "google"),
+        confirm_word=CONFIRM_WORD,
     )
 
 
@@ -154,6 +162,56 @@ def update_profile():
         session_user["name"] = name
         session["firebase_user"] = session_user
     return jsonify({"success": True, "display_name": name})
+
+
+CONFIRM_WORD = "DELETE"
+# Firebase asks for a recent sign-in before an account can be deleted; the
+# server applies the same rule to the fresh token the page sends.
+REAUTH_MAX_AGE_SECONDS = 5 * 60
+
+
+@account_bp.route("/api/account/delete", methods=["POST"])
+@login_required
+def delete_own_account():
+    """Delete account (Jay, 2026-12-04): deletes the account and every record of
+    it, at once. Needs a fresh sign-in (an ID token from the last few minutes
+    for this same user) and the word DELETE typed in. Admins can't use it."""
+    import time
+    from justdata.main.auth import clear_session_user
+    from justdata.main.auth.services.account_deletion import AdminAccountError, delete_account
+    from justdata.main.auth.services.firebase_client import verify_firebase_token
+
+    user = get_current_user() or {}
+    uid = user.get("uid")
+    data = request.get_json(silent=True) or {}
+    if (data.get("confirm") or "").strip().upper() != CONFIRM_WORD:
+        return jsonify({"success": False, "error": f"Type {CONFIRM_WORD} to confirm."}), 400
+    if get_user_type() == "admin":
+        return jsonify({"success": False, "error": "Admin accounts can't be deleted here."}), 403
+    token = verify_firebase_token(data.get("id_token") or "")
+    fresh = token and token.get("uid") == uid and (time.time() - int(token.get("auth_time") or 0)) <= REAUTH_MAX_AGE_SECONDS
+    if not fresh:
+        return jsonify({"success": False, "code": "reauth_required",
+                        "error": "Sign in again to confirm it's you, then try again."}), 401
+    try:
+        outcome = delete_account(uid, requested_by="self", email=user.get("email"))
+    except AdminAccountError:
+        return jsonify({"success": False, "error": "Admin accounts can't be deleted here."}), 403
+    except Exception as e:
+        logger.warning("Account page: delete failed (%s)", type(e).__name__)
+        outcome = None
+    if outcome is None or not outcome.ok:
+        return jsonify({"success": False, "error": "We couldn't finish deleting your account. It still exists. "
+                        "Try again in a few minutes, or email research@ncrc.org."}), 502
+    clear_session_user()
+    session.clear()
+    return jsonify({"success": True, "redirect": "/account-deleted"})
+
+
+@account_bp.route("/account-deleted")
+def account_deleted():
+    """Shown once after a deletion. Signed out; nothing about the person remains."""
+    return render_template("account_deleted.html", app_name="Account deleted")
 
 
 @account_bp.route("/api/account/sign-out-everywhere", methods=["POST"])

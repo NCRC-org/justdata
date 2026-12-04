@@ -1,0 +1,200 @@
+"""Delete a JustData account and everything tied to it (Jay, 2026-12-04).
+
+One routine, keyed by Firebase UID, used by "Delete account" on Your account
+and by the admin delete in Administration. Plan:
+L5 Projects/JustData -- Account deletion, DataExplorer usage analytics and
+admin recovery -- plan 2026-12-04.
+
+Deletion is immediate (no grace period; Jay, 2026-12-04). Rows are deleted, not
+anonymized. The sign-in account goes last, so a failure partway leaves the
+person able to sign in and the routine can be run again.
+
+Kept on purpose: the shared report cache (no person is attached to a cached
+report once their usage rows are gone), Cloud request logs (they expire on
+their own schedule) and HubSpot (Jay: the contact and the tester box are
+NCRC's, so a deleted tester who signs up again is still authorized).
+Google's own Analytics deletion request is tabled; the BigQuery export rows
+are deleted here.
+
+Sign-in accounts and user records are shared by every deploy, so a deletion on
+any site removes the person everywhere, and their usage rows are deleted from
+both the testing and the live datasets.
+
+Admins (ADMIN_EMAILS or a stored admin role) are never deleted by this routine.
+"""
+import logging
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Callable, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
+
+PROJECT = "justdata-ncrc"
+CACHE_DATASETS = ("cache_testing", "cache")
+BACKFILL_TABLE = f"{PROJECT}.firebase_analytics.backfilled_events"
+GA_EXPORT_DATASET = f"{PROJECT}.analytics_521852976"
+DELETION_LOG = "account_deletions"   # Firestore collection: one record per deletion, no email
+
+
+class AdminAccountError(Exception):
+    """Admin accounts are not deleted by this routine."""
+
+
+@dataclass
+class DeletionResult:
+    uid: str
+    counts: Dict[str, int] = field(default_factory=dict)
+    skipped: Dict[str, str] = field(default_factory=dict)   # store -> why (table missing, no access)
+    failed: Dict[str, str] = field(default_factory=dict)    # store -> error class
+    account_deleted: bool = False
+
+    @property
+    def ok(self) -> bool:
+        return self.account_deleted and not self.failed
+
+
+def is_admin_account(uid: str, email: Optional[str], user_doc: Optional[dict]) -> bool:
+    from justdata.main.auth import ADMIN_EMAILS
+    listed = {e.lower() for e in ADMIN_EMAILS}
+    if email and email.lower() in listed:
+        return True
+    return bool(user_doc and user_doc.get("userType") == "admin")
+
+
+def _bq_delete(client, table: str, column: str, uid: str) -> int:
+    from google.cloud import bigquery
+    job = client.query(f"DELETE FROM `{table}` WHERE {column} = @uid",
+                       job_config=bigquery.QueryJobConfig(query_parameters=[
+                           bigquery.ScalarQueryParameter("uid", "STRING", uid)]))
+    job.result()
+    return job.num_dml_affected_rows or 0
+
+
+def _skip_reason(e: Exception) -> Optional[str]:
+    """Why a store can be passed over rather than failing the deletion, or None.
+    A table that doesn't exist holds nothing. A dataset this deploy's account
+    can't write (the live `cache` from the testing site, for example) is
+    recorded in the deletion log for an admin to clear by hand."""
+    from google.api_core import exceptions as gexc
+    if isinstance(e, gexc.NotFound):
+        return "not found"
+    if isinstance(e, gexc.Forbidden):
+        return "no access from this site"
+    return None
+
+
+def _bigquery_steps(client, uid: str) -> List[tuple]:
+    """(store label, callable returning a count) for every BigQuery store."""
+    steps = []
+    for ds in CACHE_DATASETS:
+        steps.append((f"{ds}.usage_log", lambda ds=ds: _bq_delete(client, f"{PROJECT}.{ds}.usage_log", "user_id", uid)))
+        steps.append((f"{ds}.signin_refusals",
+                      lambda ds=ds: _bq_delete(client, f"{PROJECT}.{ds}.signin_refusals", "uid", uid)))
+    steps.append(("firebase_analytics.backfilled_events", lambda: _bq_delete(client, BACKFILL_TABLE, "user_id", uid)))
+    steps.append(("Google Analytics export", lambda: _delete_ga_export(client, uid)))
+    return steps
+
+
+def _delete_ga_export(client, uid: str) -> int:
+    """The Analytics export is one table per day, and DML can't target a wildcard.
+    Find the days holding this user's events with one scan, then delete per day."""
+    from google.cloud import bigquery
+    find = client.query(
+        f"SELECT DISTINCT _TABLE_SUFFIX AS day FROM `{GA_EXPORT_DATASET}.events_*` WHERE user_id = @uid",
+        job_config=bigquery.QueryJobConfig(query_parameters=[bigquery.ScalarQueryParameter("uid", "STRING", uid)]))
+    days = [r["day"] for r in find.result()]
+    return sum(_bq_delete(client, f"{GA_EXPORT_DATASET}.events_{day}", "user_id", uid) for day in days)
+
+
+def _firestore_activity(db, uid: str) -> int:
+    n = 0
+    for doc in db.collection("activity").where("uid", "==", uid).stream():
+        doc.reference.delete()
+        n += 1
+    return n
+
+
+def delete_account(uid: str, requested_by: str, *, email: Optional[str] = None,
+                   bigquery_client=None, db=None, firebase_auth=None,
+                   bigquery_steps: Optional[Callable] = None) -> DeletionResult:
+    """Delete the account and every record of it. requested_by is 'self' or the
+    admin's UID. Raises AdminAccountError for an admin. The keyword arguments
+    other than email exist for tests."""
+    if not uid:
+        raise ValueError("uid is required")
+    if db is None:
+        from justdata.main.auth.services.firebase_client import get_firestore_client
+        db = get_firestore_client()
+    if firebase_auth is None:
+        from firebase_admin import auth as firebase_auth
+    user_ref = db.collection("users").document(uid) if db is not None else None
+    snap = user_ref.get() if user_ref is not None else None
+    user_doc = snap.to_dict() if snap is not None and snap.exists else None
+    if email is None:
+        try:
+            email = firebase_auth.get_user(uid).email
+        except Exception:
+            email = (user_doc or {}).get("email")
+    if is_admin_account(uid, email, user_doc):
+        raise AdminAccountError("Admin accounts can't be deleted this way.")
+
+    result = DeletionResult(uid=uid)
+
+    # 1. BigQuery: usage history, refusals, analytics copies.
+    if bigquery_client is None:
+        from justdata.shared.utils.bigquery_client import get_bigquery_client
+        bigquery_client = get_bigquery_client(PROJECT)
+    for store, run in (bigquery_steps or _bigquery_steps)(bigquery_client, uid):
+        try:
+            result.counts[store] = run()
+        except Exception as e:
+            reason = _skip_reason(e)
+            if reason:
+                result.skipped[store] = reason
+            else:
+                logger.warning("Account deletion: %s failed for %s: %s", store, uid, e)
+                result.failed[store] = type(e).__name__
+
+    # 2. Firestore: activity, then the user record.
+    if db is not None:
+        try:
+            result.counts["activity"] = _firestore_activity(db, uid)
+        except Exception as e:
+            logger.warning("Account deletion: activity failed for %s: %s", uid, e)
+            result.failed["activity"] = type(e).__name__
+
+    # Stop before the account itself if anything failed, so it can be retried.
+    if result.failed:
+        _log(db, result, requested_by)
+        return result
+
+    if user_ref is not None:
+        user_ref.delete()
+        result.counts["user record"] = 1 if user_doc else 0
+
+    # 3. The sign-in account, last.
+    try:
+        firebase_auth.delete_user(uid)
+    except Exception as e:
+        if type(e).__name__ != "UserNotFoundError":
+            logger.warning("Account deletion: sign-in account failed for %s: %s", uid, e)
+            result.failed["sign-in account"] = type(e).__name__
+            _log(db, result, requested_by)
+            return result
+    result.account_deleted = True
+    _log(db, result, requested_by)
+    return result
+
+
+def _log(db, result: DeletionResult, requested_by: str) -> None:
+    """One record per deletion: UID, time, who asked, counts. No email."""
+    if db is None:
+        return
+    try:
+        db.collection(DELETION_LOG).add({
+            "uid": result.uid, "requestedBy": requested_by, "at": datetime.now(timezone.utc),
+            "counts": result.counts, "skipped": result.skipped, "failed": result.failed,
+            "accountDeleted": result.account_deleted,
+        })
+    except Exception as e:
+        logger.warning("Account deletion: could not write the deletion log for %s: %s", result.uid, e)
