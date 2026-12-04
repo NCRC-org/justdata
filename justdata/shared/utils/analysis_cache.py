@@ -61,7 +61,10 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # BizSight 7: lenders keyed by agency code plus respondent ID in top lenders
 # and both HHIs, names from each lender's latest roster row, and benchmarks
 # always read from the corrected sb_county_summary (2026-12-03).
-REPORT_REVISIONS = {'bizsight': 7, 'lendsight': 6, 'branchsight': 3}
+# BizSight 8: window 2021 to 2025 with every year from config.SB_YEARS (comparison,
+# benchmarks, top lenders, HHI, summary totals, % change baseline, prompts), and
+# lenders with no roster row kept and named by agency and respondent ID (2026-12-03).
+REPORT_REVISIONS = {'bizsight': 8, 'lendsight': 6, 'branchsight': 3}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 

@@ -19,8 +19,9 @@ logger = logging.getLogger(__name__)
 # Configuration
 SOURCE_PROJECT = 'hdma1-242116'
 DEST_PROJECT = 'justdata-ncrc'
-# bizsight.sb_county_summary holds 2007-2024 (see SYNC_SQL['sb_county_summary']).
-SB_SUMMARY_MAX_YEAR = 2024
+# bizsight.sb_county_summary holds 2007-2025 (see SYNC_SQL['sb_county_summary']).
+# Keep in step with apps/bizsight/config.py SB_LATEST_YEAR.
+SB_SUMMARY_MAX_YEAR = 2025
 SLACK_WEBHOOK_URL = os.getenv('SLACK_WEBHOOK_URL')
 SLACK_CHANNEL = os.getenv('SLACK_CHANNEL', '#justdata-alerts')
 
@@ -42,12 +43,12 @@ SYNC_SQL = {
         CREATE OR REPLACE TABLE `{dest_project}.{dest_table}` AS
         SELECT * FROM `{source_project}.{source_table}`
     """,
-    # Same query as scripts/migration/31_sb_county_summary_latest_roster_names.sql.
+    # Same query as scripts/migration/32_sb_county_summary_add_2025.sql.
     # The lender is agency code plus respondent ID, in the grouping and in the
     # sb.lenders match: an ID is unique only within its agency, and matching on
     # the ID alone wrote every row of a shared ID twice (migration 30). The
-    # name is the lender's latest roster row, not the roster row for the year. Years stop at SB_SUMMARY_MAX_YEAR until 2025 is approved as its
-    # own staged change (Workflow 13688884387).
+    # name is the lender's latest roster row, not the roster row for the year. Years stop at
+    # SB_SUMMARY_MAX_YEAR (2025 added 2026-12-03, Workflow 13688884387).
     'sb_county_summary': """
         CREATE OR REPLACE TABLE `{dest_project}.bizsight.sb_county_summary` AS
         SELECT

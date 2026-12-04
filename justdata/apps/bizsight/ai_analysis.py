@@ -16,6 +16,14 @@ REPO_ROOT = Path(__file__).parent.parent.parent.absolute()
 sys.path.insert(0, str(REPO_ROOT))
 
 from justdata.shared.analysis.ai_provider import AIAnalyzer, NCRC_STYLE_GUIDE
+from justdata.apps.bizsight.config import BizSightConfig
+
+
+def _window(data: Dict[str, Any]):
+    """(first year, latest year) of the report, from its years (config.SB_YEARS
+    when none are given). Every year a prompt names comes from here."""
+    years = sorted(int(y) for y in (data.get('years') or BizSightConfig.SB_YEARS))
+    return years[0], years[-1]
 
 
 class BizSightAnalyzer:
@@ -164,8 +172,9 @@ class BizSightAnalyzer:
         if not comparison_data:
             return ""
 
+        latest = _window(data)[1]
         prompt = f"""
-        Generate exactly 1 paragraph (3-5 sentences) comparing {county_name}'s NUMBER of small business loans to {state_name} state and national averages for 2024.
+        Generate exactly 1 paragraph (3-5 sentences) comparing {county_name}'s NUMBER of small business loans to {state_name} state and national averages for {latest}.
 
         IMPORTANT: Focus ONLY on the NUMBER of loans, not dollar amounts.
 
@@ -196,8 +205,9 @@ class BizSightAnalyzer:
         if not comparison_data:
             return ""
 
+        latest = _window(data)[1]
         prompt = f"""
-        Generate exactly 1 paragraph (3-5 sentences) comparing {county_name}'s small business loan DOLLAR AMOUNTS to {state_name} state and national averages for 2024.
+        Generate exactly 1 paragraph (3-5 sentences) comparing {county_name}'s small business loan DOLLAR AMOUNTS to {state_name} state and national averages for {latest}.
 
         IMPORTANT: Focus ONLY on loan AMOUNTS (dollars), not the number of loans.
 
@@ -226,8 +236,9 @@ class BizSightAnalyzer:
         if not comparison_data:
             return ""
 
+        latest = _window(data)[1]
         prompt = f"""
-        Generate exactly 2 paragraphs comparing {county_name}'s 2024 small business lending to {state_name} state and national averages.
+        Generate exactly 2 paragraphs comparing {county_name}'s {latest} small business lending to {state_name} state and national averages.
 
         Data: {json.dumps(comparison_data, indent=2)[:2000]}
 
@@ -250,8 +261,9 @@ class BizSightAnalyzer:
         if not top_lenders_data:
             return ""
 
+        latest = _window(data)[1]
         prompt = f"""
-        Generate exactly 1 paragraph (3-5 sentences) discussing the top lenders by NUMBER of small business loans in {county_name} for 2024.
+        Generate exactly 1 paragraph (3-5 sentences) discussing the top lenders by NUMBER of small business loans in {county_name} for {latest}.
 
         IMPORTANT: Focus ONLY on the NUMBER of loans, not dollar amounts.
 
@@ -280,8 +292,9 @@ class BizSightAnalyzer:
         if not top_lenders_data:
             return ""
 
+        latest = _window(data)[1]
         prompt = f"""
-        Generate exactly 1 paragraph (3-5 sentences) discussing the top lenders by DOLLAR AMOUNT of small business loans in {county_name} for 2024.
+        Generate exactly 1 paragraph (3-5 sentences) discussing the top lenders by DOLLAR AMOUNT of small business loans in {county_name} for {latest}.
 
         IMPORTANT: Focus ONLY on loan AMOUNTS (dollars), not the number of loans.
 
@@ -317,13 +330,14 @@ class BizSightAnalyzer:
         if not top_lenders_data:
             return ""
 
+        latest = _window(data)[1]
         prompt = f"""
-        Generate exactly 2 paragraphs discussing the top lenders of small business loans in {county_name} in 2024.
+        Generate exactly 2 paragraphs discussing the top lenders of small business loans in {county_name} in {latest}.
 
         {self._get_data_source_context()}
 
         County: {county_name}
-        Year: 2024
+        Year: {latest}
         Top Lenders Data (up to 10 lenders shown): {json.dumps(top_lenders_data[:10], indent=2)[:2000] if top_lenders_data else 'Not available'}
 
         CRITICAL WRITING REQUIREMENTS:
@@ -415,23 +429,24 @@ class BizSightAnalyzer:
             hhi_change = None
             pct_change = None
 
-        # Identify baseline and most recent years (2020-2024)
-        baseline_hhi = hhi_values.get(2020, {}).get('value') if 2020 in hhi_values else None
-        post_ppp_hhi = hhi_values.get(2024, {}).get('value') if 2024 in hhi_values else None
+        # The report's first and most recent years (config.SB_YEARS)
+        start, latest = _window(data)
+        baseline_hhi = hhi_values.get(start, {}).get('value')
+        latest_hhi = hhi_values.get(latest, {}).get('value')
 
         prompt = f"""
-        Generate exactly 2 paragraphs discussing market concentration trends in {county_name} from 2020 to 2024, using the Herfindahl-Hirschman Index (HHI).
+        Generate exactly 2 paragraphs discussing market concentration trends in {county_name} from {start} to {latest}, using the Herfindahl-Hirschman Index (HHI).
 
         HHI Data by Year:
         {json.dumps(hhi_values, indent=2)}
         {self._statewide_hhi_text(hhi_by_year_data)}
 
         Key Trends:
-        - First year (2020) HHI: {first_hhi if first_hhi else 'Not available'}
-        - Last year (2024) HHI: {last_hhi if last_hhi else 'Not available'}
-        - Change from 2020 to 2024: {hhi_change if hhi_change is not None else 'Not available'} ({f'{pct_change:.1f}% change' if pct_change is not None else 'percent change not available'})
-        - Baseline (2020) HHI: {baseline_hhi if baseline_hhi else 'Not available'}
-        - Post-PPP (2024) HHI: {post_ppp_hhi if post_ppp_hhi else 'Not available'}
+        - First year ({first_year or start}) HHI: {first_hhi if first_hhi else 'Not available'}
+        - Last year ({last_year or latest}) HHI: {last_hhi if last_hhi else 'Not available'}
+        - Change from {first_year or start} to {last_year or latest}: {hhi_change if hhi_change is not None else 'Not available'} ({f'{pct_change:.1f}% change' if pct_change is not None else 'percent change not available'})
+        - Baseline ({start}) HHI: {baseline_hhi if baseline_hhi else 'Not available'}
+        - Most recent ({latest}) HHI: {latest_hhi if latest_hhi else 'Not available'}
 
         HHI Scale:
         - HHI < 1,500: Low concentration (competitive market)
@@ -443,7 +458,7 @@ class BizSightAnalyzer:
         - Lower HHI = more competitive market (more lenders sharing the market)
         - Higher HHI = more concentrated market (fewer lenders dominate)
         - The Paycheck Protection Program (PPP) in 2020-2021 may have affected market concentration patterns
-        - Compare 2020 (baseline) to 2024 (most recent) to see underlying trends
+        - Compare {start} (baseline) to {latest} (most recent) to see underlying trends
 
         CRITICAL WRITING REQUIREMENTS:
         - Write in PLAIN ENGLISH - avoid jargon and technical terms
@@ -457,8 +472,8 @@ class BizSightAnalyzer:
         - Present ONLY what the HHI data shows
         - Use professional, analytical tone
         - EXACTLY 2 PARAGRAPHS (required)
-        - First paragraph: Discuss overall trends from 2020 to 2024, whether the market is becoming more or less competitive, and the impact of PPP years (2020-2021)
-        - Second paragraph: Compare 2020 (baseline) to 2024 (most recent) to identify underlying trends, and explain what the HHI values mean for the small business lending market in the county
+        - First paragraph: Discuss overall trends from {start} to {latest}, whether the market is becoming more or less competitive, and the impact of PPP years (2020-2021)
+        - Second paragraph: Compare {start} (baseline) to {latest} (most recent) to identify underlying trends, and explain what the HHI values mean for the small business lending market in the county
         - Focus on trends and patterns rather than listing every year's value
         - If HHI increased, the market became more concentrated (less competitive)
         - If HHI decreased, the market became more competitive (less concentrated)

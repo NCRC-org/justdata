@@ -102,15 +102,17 @@ class BizSightConfig:
     
     # Analysis Configuration
     # CRA small business disclosure years (ticket 13229487819). SB_LATEST_YEAR is
-    # the most recent year loaded in bizsight.sb_county_summary (2024 as of
-    # 2026-10-07; 2025 is not loaded). The analysis window is the five most
-    # recent years. core.py, report_builder.py and ai_analysis.py still name
-    # 2020 and 2024 directly; tests/apps/bizsight/test_bizsight_years.py fails
-    # if this moves without them (see the platform-wide dynamic-year ticket
-    # 11535494229).
-    SB_LATEST_YEAR = 2024
+    # the most recent year loaded in bizsight.sb_county_summary (2025, loaded
+    # 2026-12-03). The analysis window is the five most recent years, and every
+    # year BizSight names or filters on comes from SB_YEARS:
+    # tests/apps/bizsight/test_bizsight_years.py fails on a literal analysis
+    # year anywhere else in the app.
+    SB_LATEST_YEAR = 2025
     SB_ANALYSIS_SPAN = 5
     SB_YEARS = list(range(SB_LATEST_YEAR - SB_ANALYSIS_SPAN + 1, SB_LATEST_YEAR + 1))
+    # A fact about the data, not an analysis year: Connecticut's CRA records
+    # use planning-region codes from 2024 on.
+    CT_PLANNING_REGION_FIRST_YEAR = 2024
     DEFAULT_YEARS = SB_YEARS  # was 2019-2023, which matched nothing the app ran
     MAX_COUNTIES = 3
     MIN_YEARS = 3

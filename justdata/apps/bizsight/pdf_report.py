@@ -409,8 +409,8 @@ def _build_county_summary_table(data_rows):
 def _build_comparison_table(data_rows):
     """Build the geographic comparison table (Section 3).
 
-    data_rows: list of dicts with 'Metric', 'County (2024)', 'State (2024)',
-    'National (2024)', and '% Change Since 20XX' keys.
+    data_rows: list of dicts with 'Metric', 'County (<year>)', 'State (<year>)',
+    'National (<year>)', and '% Change Since <first year>' keys.
     """
     if not data_rows:
         return Spacer(1, 0), False

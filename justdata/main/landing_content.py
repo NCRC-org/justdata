@@ -11,15 +11,16 @@ platform's own settings.
 
 from justdata.shared.core.hmda_years import EARLIEST_HMDA_YEAR, LATEST_HMDA_YEAR
 from justdata.shared.core.sod_years import SOD_EARLIEST_YEAR, SOD_LATEST_YEAR
+from justdata.apps.bizsight.config import BizSightConfig
 
 # FDIC Summary of Deposits as BranchSight queries it: branchsight.sod_legacy
 # (earlier years) plus branchsight.sod (the latest year). DataExplorer reads
 # only branchsight.sod; see Workflow ticket 13229492694.
 SOD_FIRST_YEAR, SOD_LAST_YEAR = SOD_EARLIEST_YEAR, SOD_LATEST_YEAR
 
-# CRA small business years BizSight's analysis actually runs (blueprint.py
-# hardcodes 2020 to 2024; its config says 2019 to 2023). Ticket 13229487819.
-CRA_SB_FIRST_YEAR, CRA_SB_LAST_YEAR = 2020, 2024
+# CRA small business years BizSight's analysis runs: its config window
+# (apps/bizsight/config.py SB_YEARS). Ticket 13229487819.
+CRA_SB_FIRST_YEAR, CRA_SB_LAST_YEAR = BizSightConfig.SB_YEARS[0], BizSightConfig.SB_YEARS[-1]
 
 
 def _span(first, last):
