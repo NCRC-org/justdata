@@ -61,11 +61,19 @@ def is_admin_account(uid: str, email: Optional[str], user_doc: Optional[dict]) -
     return bool(user_doc and user_doc.get("userType") == "admin")
 
 
-def _bq_delete(client, table: str, column: str, uid: str) -> int:
+def _bq_delete(client, table: str, column: str, uid: str,
+               email_column: Optional[str] = None, email: Optional[str] = None) -> int:
+    """Delete rows for this UID and, where the table stores an email, for this
+    email too: earlier accounts under the same address leave rows with another
+    UID, and a deleted person's old reports must not outlive them (Jay, 2026-12-04)."""
     from google.cloud import bigquery
-    job = client.query(f"DELETE FROM `{table}` WHERE {column} = @uid",
-                       job_config=bigquery.QueryJobConfig(query_parameters=[
-                           bigquery.ScalarQueryParameter("uid", "STRING", uid)]))
+    where = f"{column} = @uid"
+    params = [bigquery.ScalarQueryParameter("uid", "STRING", uid)]
+    if email_column and email:
+        where += f" OR LOWER({email_column}) = LOWER(@email)"
+        params.append(bigquery.ScalarQueryParameter("email", "STRING", email))
+    job = client.query(f"DELETE FROM `{table}` WHERE {where}",
+                       job_config=bigquery.QueryJobConfig(query_parameters=params))
     job.result()
     return job.num_dml_affected_rows or 0
 
@@ -83,14 +91,17 @@ def _skip_reason(e: Exception) -> Optional[str]:
     return None
 
 
-def _bigquery_steps(client, uid: str) -> List[tuple]:
-    """(store label, callable returning a count) for every BigQuery store."""
+def _bigquery_steps(client, uid: str, email: Optional[str] = None) -> List[tuple]:
+    """(store label, callable returning a count) for every BigQuery store.
+    Tables that store an email are matched on the UID or the email."""
     steps = []
     for ds in CACHE_DATASETS:
-        steps.append((f"{ds}.usage_log", lambda ds=ds: _bq_delete(client, f"{PROJECT}.{ds}.usage_log", "user_id", uid)))
+        steps.append((f"{ds}.usage_log", lambda ds=ds: _bq_delete(
+            client, f"{PROJECT}.{ds}.usage_log", "user_id", uid, "user_email", email)))
         steps.append((f"{ds}.signin_refusals",
                       lambda ds=ds: _bq_delete(client, f"{PROJECT}.{ds}.signin_refusals", "uid", uid)))
-    steps.append(("firebase_analytics.backfilled_events", lambda: _bq_delete(client, BACKFILL_TABLE, "user_id", uid)))
+    steps.append(("firebase_analytics.backfilled_events", lambda: _bq_delete(
+        client, BACKFILL_TABLE, "user_id", uid, "user_email", email)))
     steps.append(("Google Analytics export", lambda: _delete_ga_export(client, uid)))
     return steps
 
@@ -106,12 +117,18 @@ def _delete_ga_export(client, uid: str) -> int:
     return sum(_bq_delete(client, f"{GA_EXPORT_DATASET}.events_{day}", "user_id", uid) for day in days)
 
 
-def _firestore_activity(db, uid: str) -> int:
-    n = 0
-    for doc in db.collection("activity").where("uid", "==", uid).stream():
-        doc.reference.delete()
-        n += 1
-    return n
+def _firestore_activity(db, uid: str, email: Optional[str] = None) -> int:
+    """Activity entries by UID, and by email for earlier accounts at the same address."""
+    queries = [("uid", uid)] + [("email", e) for e in dict.fromkeys(filter(None, [email, (email or "").lower()]))]
+    seen = set()
+    for field_name, value in queries:
+        for doc in db.collection("activity").where(field_name, "==", value).stream():
+            key = getattr(doc.reference, "key", None) or getattr(doc.reference, "id", None) or id(doc.reference)
+            if key in seen:
+                continue
+            seen.add(key)
+            doc.reference.delete()
+    return len(seen)
 
 
 def delete_account(uid: str, requested_by: str, *, email: Optional[str] = None,
@@ -144,7 +161,7 @@ def delete_account(uid: str, requested_by: str, *, email: Optional[str] = None,
     if bigquery_client is None:
         from justdata.shared.utils.bigquery_client import get_bigquery_client
         bigquery_client = get_bigquery_client(PROJECT)
-    for store, run in (bigquery_steps or _bigquery_steps)(bigquery_client, uid):
+    for store, run in (bigquery_steps or _bigquery_steps)(bigquery_client, uid, email):
         try:
             result.counts[store] = run()
         except Exception as e:
@@ -158,7 +175,7 @@ def delete_account(uid: str, requested_by: str, *, email: Optional[str] = None,
     # 2. Firestore: activity, then the user record.
     if db is not None:
         try:
-            result.counts["activity"] = _firestore_activity(db, uid)
+            result.counts["activity"] = _firestore_activity(db, uid, email)
         except Exception as e:
             logger.warning("Account deletion: activity failed for %s: %s", uid, e)
             result.failed["activity"] = type(e).__name__
