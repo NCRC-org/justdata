@@ -76,12 +76,14 @@ class FakeAuth:
 def _db():
     return FakeDb({
         "users": {"u1": {"email": "pat@example.org", "userType": "tester"}},
-        "activity": {"a1": {"uid": "u1", "email": "pat@example.org"}, "a2": {"uid": "other"}},
+        "activity": {"a1": {"uid": "u1", "email": "pat@example.org"}, "a2": {"uid": "other"},
+                     # an earlier account at the same address
+                     "a3": {"uid": "old-uid", "email": "Pat@Example.org"}, "a4": {"uid": "old-uid", "email": "pat@example.org"}},
     })
 
 
 def _steps(order, fail=None):
-    def steps(client, uid):
+    def steps(client, uid, email=None):
         out = []
         for store in ("cache_testing.usage_log", "cache.usage_log", "Google Analytics export"):
             def run(store=store):
@@ -104,8 +106,11 @@ def test_deletes_everything_sign_in_account_last_and_logs_no_email():
     assert result.ok and result.account_deleted
     assert db.order[-1] == "auth" and db.order.index("firestore:users") < db.order.index("auth")
     assert "u1" not in db.data["users"]
-    assert list(db.data["activity"]) == ["a2"]          # only this person's activity
-    assert result.counts["cache.usage_log"] == 2 and result.counts["activity"] == 1
+    # This person's activity, including an earlier account at the same address
+    # (a3's email differs only in case and is stored as written, so it stays: Firestore
+    # matches exactly; usage rows in BigQuery are matched without case).
+    assert sorted(db.data["activity"]) == ["a2", "a3"]
+    assert result.counts["cache.usage_log"] == 2 and result.counts["activity"] == 2
     log = next(iter(db.data[ad.DELETION_LOG].values()))
     assert log["uid"] == "u1" and log["requestedBy"] == "self" and log["accountDeleted"] is True
     assert "pat@example.org" not in repr(log)
@@ -156,10 +161,13 @@ def test_real_bigquery_steps_bind_the_uid():
             seen.append((sql, {p.name: p.value for p in job_config.query_parameters}))
             return Job()
 
-    steps = ad._bigquery_steps(Client(), "u1")
+    steps = ad._bigquery_steps(Client(), "u1", "Pat@Example.org")
     for _, run in steps:
         run()
-    assert all(params == {"uid": "u1"} and "u1" not in sql for sql, params in seen)
+    assert all(params.get("uid") == "u1" and "u1" not in sql and "Pat@" not in sql for sql, params in seen)
+    by_email = [sql for sql, params in seen if params.get("email") == "Pat@Example.org"]
+    assert len(by_email) == 3     # both usage logs and the backfill table store the email
+    assert all("LOWER(user_email) = LOWER(@email)" in sql for sql in by_email)
     tables = " ".join(sql for sql, _ in seen)
     for t in ("cache_testing.usage_log", "cache.usage_log", "cache_testing.signin_refusals",
               "firebase_analytics.backfilled_events", "analytics_521852976.events_*"):
