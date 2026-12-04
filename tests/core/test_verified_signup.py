@@ -127,6 +127,8 @@ def test_verify_page_renders_signed_out_on_testing(unified_client, monkeypatch, 
     page = resp.get_data(as_text=True)
     assert "Verify your email first" in page
     assert 'id="verifyContinueBtn"' in page
+    # After verifying, the person lands on Home, not /apps (Jay, 2026-12-04).
+    assert "window.location.href = '/';" in page and "window.location.href = '/apps'" not in page
 
 
 def test_email_verified_page_is_unchanged_off_testing(unified_client, monkeypatch):
