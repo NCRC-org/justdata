@@ -58,7 +58,9 @@ def _create_notes_sheet(
     total_units: str,
     construction_method: str,
     not_reverse: str,
-    single_bank_mode: bool = False
+    single_bank_mode: bool = False,
+    baseline_years_hmda: Optional[List[int]] = None,
+    baseline_years_sb: Optional[List[int]] = None
 ):
     """Create Notes sheet with methodology and data sources."""
     ws = wb.create_sheet("Notes", 0)
@@ -101,7 +103,7 @@ def _create_notes_sheet(
     ws.cell(row, 2, "https://www.ffiec.gov/cra/sbl/default.aspx")
     row += 1
 
-    ws.cell(row, 1, "Branch Data (SOD25):")
+    ws.cell(row, 1, f"Branch Data (FDIC SOD {SOD_LATEST_YEAR}):")
     ws.cell(row, 2, "https://www.fdic.gov/resources/bankers/summary-of-deposits/")
     row += 2
 
@@ -117,7 +119,12 @@ def _create_notes_sheet(
     row += 1
     ws.cell(row, 1, f"Small Business Years Analyzed: {sb_years_str}")
     row += 1
-    ws.cell(row, 1, f"Branch Data Year: {SOD_LATEST_YEAR}")
+    ws.cell(row, 1, f"Branch Data Year: FDIC Summary of Deposits {SOD_LATEST_YEAR} (June 30 branch locations)")
+    row += 1
+    ws.cell(row, 1, "Assessment Areas:")
+    ws.cell(row, 2, f"Assessment areas generated from branches use the counties where the bank had at least one "
+                    f"branch in FDIC Summary of Deposits {SOD_LATEST_YEAR}. Assessment areas entered or uploaded "
+                    f"by the user are used as provided.")
     row += 2
 
     # Filters Applied section
@@ -175,8 +182,12 @@ def _create_notes_sheet(
     row += 1
 
     ws.cell(row, 1, "Baseline Years for Goals Calculations:")
-    hmda_num_years = len(years_hmda) if years_hmda else 2
-    ws.cell(row, 2, f"Baseline formulas use data from years {hmda_years_str} ({hmda_num_years}-year average).")
+    goal_hmda = baseline_years_hmda or years_hmda
+    goal_sb = baseline_years_sb or years_sb
+    goal_hmda_str = ", ".join(map(str, goal_hmda)) if goal_hmda else "N/A"
+    goal_sb_str = ", ".join(map(str, goal_sb)) if goal_sb else "N/A"
+    ws.cell(row, 2, f"Mortgage goals use HMDA years {goal_hmda_str} ({len(goal_hmda) if goal_hmda else 0}-year average). "
+                    f"Small business goals use years {goal_sb_str} ({len(goal_sb) if goal_sb else 0}-year average).")
     row += 2
 
     # Small Business Methodology Section
