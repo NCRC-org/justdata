@@ -85,7 +85,8 @@ def test_lendsight_key_carries_its_report_revision():
     # 4: no data is an em dash, not 0.0% or 0.0pp (2026-11-17)
     # 5: lenders keyed by LEI, same-named LEIs suffixed (2026-12-01)
     # 6: HUD middle band corrected; tract populations from the FFIEC file (2026-12-03)
-    assert normalize_parameters('lendsight', params)['revision'] == 6
+    # 7: de_hmda Connecticut rebuild, summaries and lenders18 types (2026-12-03)
+    assert normalize_parameters('lendsight', params)['revision'] == 7
 
 
 MERGERMETER_FORM = {
