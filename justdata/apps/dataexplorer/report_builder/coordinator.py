@@ -425,12 +425,15 @@ def build_area_report(
     from justdata.apps.lendsight.report_builder import (
         calculate_minority_quartiles, 
         classify_tract_minority_quartile,
-        get_tract_population_data_for_counties
+        get_tract_population_data_for_counties,
+        minority_population_shares,
+        tract_income_population_shares
     )
     
     fixed_quartile_shares = {}
     fixed_tract_income_shares = {}  # For Table 3
     area_quartiles = None  # also used by Section 3 so both sections use the same tract bands
+    tract_pop_data = None
     if not recent_years_df.empty and 'tract_minority_population_percent' in recent_years_df.columns:
         # Calculate quartiles from full dataset
         quartiles = calculate_minority_quartiles(recent_years_df)
@@ -443,88 +446,25 @@ def build_area_report(
         # Get tract population data
         tract_pop_data = get_tract_population_data_for_counties(recent_years_df_copy, app_name='dataexplorer')
         
-        # Calculate population shares from full dataset
-        # A tract is identified by state, county and tract code together. The 6-digit
-        # tract code alone repeats across counties, so keying on it mixed up tracts
-        # (and their population) in multi-county areas.
-        tract_cols = ['tract_code', 'minority_quartile', 'tract_minority_population_percent']
-        if 'state_fips' in recent_years_df_copy.columns and 'county_fips' in recent_years_df_copy.columns:
-            tract_cols = ['state_fips', 'county_fips'] + tract_cols
-        unique_tracts = recent_years_df_copy[tract_cols].drop_duplicates()
-        total_tracts = len(unique_tracts)
+        # Population shares: the share of the area's people in each quartile, keyed on
+        # the full 11-digit tract GEOID. A tract without a population figure is not
+        # counted; there is no fallback to counting tracts (Jay, 2026-12-04).
+        tract_cols = [c for c in ('state_fips', 'county_fips', 'tract_code', 'minority_quartile',
+                                  'tract_minority_population_percent') if c in recent_years_df_copy.columns]
+        fixed_quartile_shares = minority_population_shares(
+            recent_years_df_copy[tract_cols].drop_duplicates(), tract_pop_data)
 
-        if tract_pop_data and len(tract_pop_data) > 0:
-            total_population = 0
-            mmct_population = 0
-            quartile_populations = {'low': 0, 'moderate': 0, 'middle': 0, 'high': 0}
-
-            if 'state_fips' in unique_tracts.columns:
-                for _, tract_row in unique_tracts.iterrows():
-                    tract_code_short = str(tract_row['tract_code']).zfill(6)
-                    tract_minority_pct = tract_row['tract_minority_population_percent']
-                    quartile = tract_row['minority_quartile']
-
-                    full_tract_code = (f"{str(int(tract_row['state_fips'])).zfill(2)}"
-                                       f"{str(int(tract_row['county_fips'])).zfill(3)}{tract_code_short}")
-                    if full_tract_code and full_tract_code in tract_pop_data:
-                        pop = tract_pop_data[full_tract_code]['total_population']
-                        total_population += pop
-                        
-                        if tract_minority_pct >= 50:
-                            mmct_population += pop
-                        
-                        if quartile in quartile_populations:
-                            quartile_populations[quartile] += pop
-            
-            if total_population > 0:
-                fixed_quartile_shares['mmct'] = (mmct_population / total_population) * 100
-                fixed_quartile_shares['low'] = (quartile_populations['low'] / total_population) * 100
-                fixed_quartile_shares['moderate'] = (quartile_populations['moderate'] / total_population) * 100
-                fixed_quartile_shares['middle'] = (quartile_populations['middle'] / total_population) * 100
-                fixed_quartile_shares['high'] = (quartile_populations['high'] / total_population) * 100
-            elif total_tracts > 0:
-                # Fallback to tract distribution
-                mmct_tracts = unique_tracts[unique_tracts['tract_minority_population_percent'] >= 50]
-                fixed_quartile_shares['mmct'] = (len(mmct_tracts) / total_tracts * 100) if total_tracts > 0 else 0
-                fixed_quartile_shares['low'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'low']) / total_tracts * 100
-                fixed_quartile_shares['moderate'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'moderate']) / total_tracts * 100
-                fixed_quartile_shares['middle'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'middle']) / total_tracts * 100
-                fixed_quartile_shares['high'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'high']) / total_tracts * 100
-        
         logger.info(f"[DEBUG] Calculated fixed quartile shares from full dataset: {fixed_quartile_shares}")
     
-    # Calculate tract income shares once using full dataset (all loans) for Table 3
-    # This ensures Population Share doesn't change when switching loan purpose tabs
+    # Tract income shares once, from the full dataset (all loans), for Table 3, so the
+    # column doesn't change between loan purpose tabs. Population share by tract
+    # income band; tracts without a population figure are left out (Jay, 2026-12-04).
     if not recent_years_df.empty and 'tract_to_msa_income_percentage' in recent_years_df.columns:
-        # Get unique tracts with their income percentages
-        # Include the county so tracts with the same 6-digit code in different counties both count.
-        income_cols = (['geoid5'] if 'geoid5' in recent_years_df.columns else []) + ['tract_code', 'tract_to_msa_income_percentage']
-        unique_tracts_income = recent_years_df[income_cols].drop_duplicates()
-        unique_tracts_income_clean = unique_tracts_income.dropna(subset=['tract_to_msa_income_percentage'])
-        total_valid_tracts = len(unique_tracts_income_clean)
-        
-        if total_valid_tracts > 0:
-            # Classify tracts by income level
-            low_tracts = len(unique_tracts_income_clean[unique_tracts_income_clean['tract_to_msa_income_percentage'] <= 50])
-            moderate_tracts = len(unique_tracts_income_clean[
-                (unique_tracts_income_clean['tract_to_msa_income_percentage'] > 50) &
-                (unique_tracts_income_clean['tract_to_msa_income_percentage'] <= 80)
-            ])
-            middle_tracts = len(unique_tracts_income_clean[
-                (unique_tracts_income_clean['tract_to_msa_income_percentage'] > 80) &
-                (unique_tracts_income_clean['tract_to_msa_income_percentage'] <= 120)
-            ])
-            upper_tracts = len(unique_tracts_income_clean[unique_tracts_income_clean['tract_to_msa_income_percentage'] > 120])
-            
-            # Calculate shares as percentage of total tracts
-            fixed_tract_income_shares['low'] = (low_tracts / total_valid_tracts * 100) if total_valid_tracts > 0 else 0
-            fixed_tract_income_shares['moderate'] = (moderate_tracts / total_valid_tracts * 100) if total_valid_tracts > 0 else 0
-            fixed_tract_income_shares['lmict'] = fixed_tract_income_shares['low'] + fixed_tract_income_shares['moderate']
-            fixed_tract_income_shares['middle'] = (middle_tracts / total_valid_tracts * 100) if total_valid_tracts > 0 else 0
-            fixed_tract_income_shares['upper'] = (upper_tracts / total_valid_tracts * 100) if total_valid_tracts > 0 else 0
-            
-            logger.info(f"[DEBUG] Calculated fixed tract income shares from full dataset: {fixed_tract_income_shares}")
-    
+        if tract_pop_data is None:
+            tract_pop_data = get_tract_population_data_for_counties(recent_years_df, app_name='dataexplorer')
+        fixed_tract_income_shares = tract_income_population_shares(recent_years_df, tract_pop_data)
+        logger.info(f"[DEBUG] Population shares by tract income band: {fixed_tract_income_shares}")
+
     # Generate tables for each loan purpose: all, purchase, refinance, equity
     loan_purposes = ['all', 'purchase', 'refinance', 'equity']
     section2_tables = {}
