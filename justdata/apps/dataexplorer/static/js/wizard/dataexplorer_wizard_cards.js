@@ -226,19 +226,19 @@ export const cards = {
                 <div class="checkbox-group" style="margin-top: 20px;" role="radiogroup" aria-label="Geographic scope options">
                     <label class="checkbox-item">
                         <input type="radio" name="geoScope" value="loan_cbsas" aria-required="true">
-                        <span>CBSAs with >1% of loan applications</span>
+                        <span>Metros with at least 1% of the lender\u2019s loans</span>
                     </label>
                     <label class="checkbox-item">
                         <input type="radio" name="geoScope" value="branch_cbsas">
-                        <span>CBSAs with >1% of branches</span>
+                        <span>Metros with more than 1% of the lender’s branches</span>
                     </label>
                     <label class="checkbox-item">
                         <input type="radio" name="geoScope" value="custom">
-                        <span>Custom CBSA</span>
+                        <span>One metro</span>
                     </label>
                     <label class="checkbox-item">
                         <input type="radio" name="geoScope" value="all_cbsas">
-                        <span>All CBSAs</span>
+                        <span>Nationwide</span>
                     </label>
                 </div>
             </div>

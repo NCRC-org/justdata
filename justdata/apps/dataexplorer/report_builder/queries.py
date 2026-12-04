@@ -8,6 +8,8 @@ import pandas as pd
 import requests
 from requests.exceptions import HTTPError, RequestException, Timeout
 
+from justdata.shared.utils.acs_vintage import ACS5_LATEST_YEAR, acs5_attempt_years
+
 logger = logging.getLogger(__name__)
 
 
@@ -235,7 +237,7 @@ def fetch_acs_housing_data(geoids: List[str], api_key: Optional[str] = None) -> 
     acs_years = [
         (2010, 'acs5', 'acs_2006_2010'),
         (2020, 'acs5', 'acs_2016_2020'),
-        (2023, 'acs5', 'acs_recent')  # Will try 2023, 2022, etc. if needed
+        (ACS5_LATEST_YEAR, 'acs5', 'acs_recent')  # latest release (shared/utils/acs_vintage.py), then one earlier
     ]
     
     # Process each state
@@ -253,7 +255,7 @@ def fetch_acs_housing_data(geoids: List[str], api_key: Optional[str] = None) -> 
             for year, acs_type, period_key in acs_years:
                 if period_key == 'acs_recent':
                     # Try most recent years first
-                    attempts = [(2023, 'acs5'), (2022, 'acs5'), (2021, 'acs5')]
+                    attempts = [(y, 'acs5') for y in acs5_attempt_years(2)]
                 else:
                     attempts = [(year, acs_type)]
                 

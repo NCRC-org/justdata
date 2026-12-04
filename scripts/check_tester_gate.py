@@ -14,11 +14,12 @@ Credentials come only from the environment (TEST_EMAIL, TEST_PASSWORD). They
 are never printed, logged or written anywhere, and neither is the ID token.
 
     TEST_EMAIL=... TEST_PASSWORD=... python scripts/check_tester_gate.py
-    python scripts/check_tester_gate.py --role member   # tester account
+    python scripts/check_tester_gate.py --role tester   # HubSpot-admitted tester
+    python scripts/check_tester_gate.py --role member   # NCRC member tester
     python scripts/check_tester_gate.py --role non_member_org
     python scripts/check_tester_gate.py --role staff    # staff account
 
---role (public_registered, member, non_member_org, staff) changes only the expected table, so spec 05 can run it once per tier
+--role (public_registered, tester, member, non_member_org, staff) changes only the expected table, so spec 05 can run it once per tier
 with a different account each time. The account's actual role, as reported by
 /api/auth/login, must match --role or the run fails.
 """
@@ -52,6 +53,9 @@ EXPECTED = {
     "signed_out": _PUBLIC,
     # A signed-in public_registered user may open /apps (all tools locked) on testing.
     "public_registered": {**_PUBLIC, "/apps": "open"},
+    # The role sign-in gives an admitted public user (spec 08); most external
+    # testers hold it. Same table as member on testing.
+    "tester": {**_PUBLIC, "/apps": "open", "/lendsight/": "open"},
     "member": {**_PUBLIC, "/apps": "open", "/lendsight/": "open"},
     # Most external testers will hold this role; same table as member on testing.
     "non_member_org": {**_PUBLIC, "/apps": "open", "/lendsight/": "open"},

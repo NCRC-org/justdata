@@ -14,18 +14,20 @@
         <p><strong>Lender Information:</strong> HMDA Lenders18 table and CFPB API for lender metadata including assets, type, and location.</p>
 
         <h3>Peer Selection Method</h3>
-        <p><strong>Volume-Based Peer Selection:</strong> Peer lenders are selected based on loan volume within the selected geography. By default, peers are lenders with loan volumes between 50% and 200% of the subject lender's volume in the selected geographic area.</p>
+        <p><strong>Volume-Based Peer Selection:</strong> Peer lenders are selected based on loan volume within the selected geography. By default, peers are lenders with loan volumes between 50% and 200% of the subject lender's volume in the selected geographic area. If no lender falls in that range, the report widens it to 25% to 400% and keeps the 20 largest. If there are still none, it uses the 20 largest lenders in the geography. The report states which rule it used.</p>
 
         <p><strong>Comparison Group:</strong> The analysis can be filtered by lender type (All Lenders, Banks Only, or Mortgage Companies Only) to ensure appropriate peer comparisons.</p>
 
         <p><strong>Geographic Scope:</strong> Peer volume is calculated using the same geographic area selected for the subject lender analysis.</p>
 
         <h3>Geographic Selection Methods</h3>
-        <p><strong>All CBSAs:</strong> Includes all counties (CBSAs) where the subject lender has originated loans in the selected years.</p>
+        <p><strong>One metro:</strong> The counties of one metro area (CBSA) chosen in the wizard. All of its counties are included unless some were unchecked. The report lists each selected county.</p>
 
-        <p><strong>Branch CBSAs:</strong> Includes counties within CBSAs where the subject lender has more than 1% of its total branches (based on FDIC Summary of Deposits data). All counties within those CBSAs are included.</p>
+        <p><strong>Nationwide:</strong> Every county where the lender made loans in the selected years.</p>
 
-        <p><strong>Loan CBSAs:</strong> Includes counties where the subject lender has more than 1% of total loan originations in that county for the selected years.</p>
+        <p><strong>Metros with more than 1% of the lender’s branches:</strong> Includes counties within metros where the lender has more than 1% of its total branches (based on FDIC Summary of Deposits data). All counties within those CBSAs are included.</p>
+
+        <p><strong>Metros with at least 1% of the lender’s loans:</strong> Includes every county in each metro area (CBSA) that holds at least 1% of the lender's loans nationwide, counting the selected years and filters. In applications mode the count is applications. Non-metro counties are grouped by state and treated the same way.</p>
 
         <h3>Definitions</h3>
 
@@ -73,7 +75,7 @@
         <ul>
             <li><strong>Home Purchase:</strong> Loans for the purchase of a home (loan purpose code 1)</li>
             <li><strong>Refinance:</strong> Loans that refinance existing mortgages (loan purpose codes 31, 32)</li>
-            <li><strong>Home Equity:</strong> Home equity loans and lines of credit (loan purpose codes 2, 4)</li>
+            <li><strong>Home Equity:</strong> Home improvement loans (loan purpose code 2) and other purpose loans (code 4). HMDA has no separate home equity purpose. NCRC groups these two codes under this label, the same way LendSight does. Many of these loans are home equity lines of credit or closed-end second liens, but not all of them.</li>
         </ul>
 
         <h3>Calculations and Methods</h3>
@@ -94,7 +96,9 @@
         <h4>Percentage Calculations</h4>
         <p><strong>Subject Lender Percentages:</strong> Calculated as (metric count / total originations) × 100 for each year</p>
 
-        <p><strong>Peer Averages:</strong> Weighted average across all peer lenders, where each peer's percentage is weighted by their total loan volume</p>
+        <p><strong>Peer Shares:</strong> Pooled across all peer lenders. The peer share is all peer loans with the characteristic divided by all peer loans, so larger peers count for more. The peer Total Loans row is the combined count for every peer lender, not the count for a typical peer.</p>
+
+        <p><strong>No Peer Data:</strong> When the peer group has no loans in a year, the peer and difference cells show a dash. No comparison is made for that year.</p>
 
         <p><strong>Difference:</strong> Calculated as Subject percentage - Peer average percentage, shown in percentage points (pp)</p>
 
@@ -134,12 +138,7 @@
 
         <p><strong>Visual Indicator:</strong> When the difference is both statistically significant AND negative (subject underperforming peers), an asterisk (*) is appended to the difference value (e.g., -5.2pp*)</p>
 
-        <p><strong>Edge Cases Handled:</strong></p>
-        <ul>
-            <li>Returns False if either total count is 0</li>
-            <li>Notes when expected cell frequencies are < 5 (chi-squared assumption may be violated)</li>
-            <li>Falls back to False if scipy is unavailable or errors occur</li>
-        </ul>
+        <p><strong>When No Test Is Run:</strong> The test runs only when the lender has at least 30 loans in the year and every expected cell in the table is at least 5. Otherwise the gap is shown with a dagger (&dagger;) and no claim is made about it. No test is run when the peer group has no loans or the test cannot be computed.</p>
 
         <h4>Loan Costs Calculations</h4>
         <p><strong>Weighted Averages:</strong> All loan cost metrics (Property Value, Loan Amount, Interest Rate, Closing Costs, Origination Fees) are calculated as weighted averages, where each loan is weighted by the number of originations in that tract/loan purpose combination</p>
@@ -151,11 +150,11 @@
         <p><strong>Difference:</strong> Calculated as Subject value - Peer average value. For currency values, shown in dollars. For interest rates, shown in percentage points (pp)</p>
 
         <h4>Top Metros Table</h4>
-        <p><strong>Metro Selection:</strong> Shows all CBSAs (metropolitan statistical areas) where the subject lender has originated loans, regardless of the selected geographic scope for the main analysis</p>
+        <p><strong>Metro Selection:</strong> Covers all of the lender's loans nationwide, regardless of the geographic scope selected for the main analysis</p>
 
-        <p><strong>Ranking:</strong> Metros are ranked by total loan volume across all years in the analysis</p>
+        <p><strong>Display:</strong> Metros holding at least 1% of the lender's loans are listed individually, up to 10. If none reach 1%, the 10 largest are listed. All other metros are combined in one row and non-metro areas in another. The Excel download lists every metro and each state's non-metro area.</p>
 
-        <p><strong>Display:</strong> Shows top 10 metros by total loan volume, or all metros if fewer than 10</p>
+        <p><strong>Single Metro Reports:</strong> When the analysis covers one metro, the table lists each county in it instead</p>
 
         <h3>Data Aggregation</h3>
         <p><strong>Aggregation Level:</strong> Data is aggregated at the census tract and loan purpose level. Each row in the source data represents loans aggregated by: lender, year, county, tract, and loan purpose</p>
@@ -183,7 +182,7 @@
             <li>Percentages are rounded to one decimal place, except interest rates which are shown to two decimal places</li>
             <li>Differences are calculated as Subject - Peer, so positive values indicate the subject lender has higher values than peers, and negative values indicate lower values</li>
             <li>Statistical significance testing uses chi-squared tests with a significance level of p < 0.05</li>
-            <li>Peer averages are weighted by loan volume to ensure larger lenders have appropriate influence on the peer average</li>
+            <li>Peer shares are pooled across peer lenders, so larger peers count for more</li>
             <li>Data may be suppressed or shown as "N/A" when there are insufficient loans for reliable calculation or when data is not available</li>
         </ul>
     </div>

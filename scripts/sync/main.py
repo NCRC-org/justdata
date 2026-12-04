@@ -19,6 +19,9 @@ logger = logging.getLogger(__name__)
 # Configuration
 SOURCE_PROJECT = 'hdma1-242116'
 DEST_PROJECT = 'justdata-ncrc'
+# bizsight.sb_county_summary holds 2007-2025 (see SYNC_SQL['sb_county_summary']).
+# Keep in step with apps/bizsight/config.py SB_LATEST_YEAR.
+SB_SUMMARY_MAX_YEAR = 2025
 SLACK_WEBHOOK_URL = os.getenv('SLACK_WEBHOOK_URL')
 SLACK_CHANNEL = os.getenv('SLACK_CHANNEL', '#justdata-alerts')
 
@@ -40,12 +43,19 @@ SYNC_SQL = {
         CREATE OR REPLACE TABLE `{dest_project}.{dest_table}` AS
         SELECT * FROM `{source_project}.{source_table}`
     """,
+    # Same query as scripts/migration/32_sb_county_summary_add_2025.sql.
+    # The lender is agency code plus respondent ID, in the grouping and in the
+    # sb.lenders match: an ID is unique only within its agency, and matching on
+    # the ID alone wrote every row of a shared ID twice (migration 30). The
+    # name is the lender's latest roster row, not the roster row for the year. Years stop at
+    # SB_SUMMARY_MAX_YEAR (2025 added 2026-12-03, Workflow 13688884387).
     'sb_county_summary': """
         CREATE OR REPLACE TABLE `{dest_project}.bizsight.sb_county_summary` AS
         SELECT
             CAST(d.year AS INT64) as year,
             d.geoid5,
             d.respondent_id,
+            d.agency_code,
             COALESCE(l.sb_lender, 'Unknown') as lender_name,
             SUM(d.num_under_100k) as num_under_100k,
             SUM(d.num_100k_250k) as num_100k_250k,
@@ -56,21 +66,56 @@ SYNC_SQL = {
             SUM(d.amt_250k_1m) as amt_250k_1m,
             SUM(d.numsbrev_under_1m) as numsbrev_under_1m,
             SUM(d.amtsbrev_under_1m) as amtsbrev_under_1m,
-            SUM(CASE WHEN d.income_group_total IN ('1', '2') THEN d.num_under_100k + d.num_100k_250k + d.num_250k_1m ELSE 0 END) as lmi_tract_loans,
-            SUM(CASE WHEN d.income_group_total = '1' THEN d.num_under_100k + d.num_100k_250k + d.num_250k_1m ELSE 0 END) as low_income_loans,
-            SUM(CASE WHEN d.income_group_total = '2' THEN d.num_under_100k + d.num_100k_250k + d.num_250k_1m ELSE 0 END) as moderate_income_loans,
-            SUM(CASE WHEN d.income_group_total IN ('3', '4') THEN d.num_under_100k + d.num_100k_250k + d.num_250k_1m ELSE 0 END) as midu_income_loans,
-            SUM(CASE WHEN d.income_group_total IN ('1', '2') THEN d.amt_under_100k + d.amt_100k_250k + d.amt_250k_1m ELSE 0 END) as lmi_tract_amount,
-            SUM(CASE WHEN d.income_group_total = '1' THEN d.amt_under_100k + d.amt_100k_250k + d.amt_250k_1m ELSE 0 END) as low_income_amount,
-            SUM(CASE WHEN d.income_group_total = '2' THEN d.amt_under_100k + d.amt_100k_250k + d.amt_250k_1m ELSE 0 END) as moderate_income_amount,
-            SUM(CASE WHEN d.income_group_total IN ('3', '4') THEN d.amt_under_100k + d.amt_100k_250k + d.amt_250k_1m ELSE 0 END) as midu_income_amount
+            SUM(CASE WHEN d.income_group_total IN ('1','2','001','002','003','004','005','006','007','008','5','6','7','8','101','102')
+                THEN d.num_under_100k + d.num_100k_250k + d.num_250k_1m ELSE 0 END) as lmi_tract_loans,
+            SUM(CASE WHEN d.income_group_total IN ('1','001','002','003','004','005','5','101')
+                THEN d.num_under_100k + d.num_100k_250k + d.num_250k_1m ELSE 0 END) as low_income_loans,
+            SUM(CASE WHEN d.income_group_total IN ('2','006','007','008','6','7','8','102')
+                THEN d.num_under_100k + d.num_100k_250k + d.num_250k_1m ELSE 0 END) as moderate_income_loans,
+            SUM(CASE WHEN d.income_group_total IN ('3','4','009','010','011','012','013','9','10','11','12','13','103','104')
+                THEN d.num_under_100k + d.num_100k_250k + d.num_250k_1m ELSE 0 END) as midu_income_loans,
+            SUM(CASE WHEN d.income_group_total IN ('14','15','014','015','105','106')
+                THEN d.num_under_100k + d.num_100k_250k + d.num_250k_1m ELSE 0 END) as unknown_income_loans,
+            SUM(CASE WHEN d.income_group_total IN ('1','2','001','002','003','004','005','006','007','008','5','6','7','8','101','102')
+                THEN d.amt_under_100k + d.amt_100k_250k + d.amt_250k_1m ELSE 0 END) as lmi_tract_amount,
+            SUM(CASE WHEN d.income_group_total IN ('1','001','002','003','004','005','5','101')
+                THEN d.amt_under_100k + d.amt_100k_250k + d.amt_250k_1m ELSE 0 END) as low_income_amount,
+            SUM(CASE WHEN d.income_group_total IN ('2','006','007','008','6','7','8','102')
+                THEN d.amt_under_100k + d.amt_100k_250k + d.amt_250k_1m ELSE 0 END) as moderate_income_amount,
+            SUM(CASE WHEN d.income_group_total IN ('3','4','009','010','011','012','013','9','10','11','12','13','103','104')
+                THEN d.amt_under_100k + d.amt_100k_250k + d.amt_250k_1m ELSE 0 END) as midu_income_amount,
+            SUM(CASE WHEN d.income_group_total IN ('14','15','014','015','105','106')
+                THEN d.amt_under_100k + d.amt_100k_250k + d.amt_250k_1m ELSE 0 END) as unknown_income_amount
         FROM `{source_project}.sb.disclosure` d
-        LEFT JOIN `{source_project}.sb.lenders` l 
-            ON d.respondent_id = l.sb_resid AND d.year = l.sb_year
+        LEFT JOIN (
+            -- Each lender's latest roster row, never matched by year: the
+            -- roster has no 2023 (or 2007-2015) rows (L5 CRA methodology note,
+            -- 2026-11-28 section).
+            SELECT sb_resid, sb_agency, sb_lender
+            FROM `{source_project}.sb.lenders`
+            WHERE TRUE
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY sb_agency, sb_resid ORDER BY sb_year DESC) = 1
+        ) l
+            ON d.respondent_id = l.sb_resid AND d.agency_code = l.sb_agency
         WHERE d.geoid5 IS NOT NULL
-        GROUP BY d.year, d.geoid5, d.respondent_id, l.sb_lender
+          AND CAST(d.year AS INT64) <= {max_year}
+        GROUP BY d.year, d.geoid5, d.respondent_id, d.agency_code, l.sb_lender
     """,
+    # Copies only a de_hmda with one row per source row and no Connecticut loan
+    # outside Connecticut (the 2018-2023 suffix-join duplication, 2026-12-03).
+    # The script stops at a failed ASSERT and nothing is replaced.
     'de_hmda': """
+        ASSERT (
+          SELECT COUNT(*) FROM `{source_project}.justdata.de_hmda`
+          WHERE LPAD(CAST(county_code AS STRING), 5, '0') LIKE '09%'
+            AND LEFT(LPAD(CAST(geoid5 AS STRING), 5, '0'), 2) != '09'
+        ) = 0 AS 'de_hmda has Connecticut loans placed outside Connecticut: rebuild it with the crosswalk join before copying';
+        ASSERT NOT EXISTS (
+          SELECT 1
+          FROM (SELECT SAFE_CAST(activity_year AS INT64) AS y, COUNT(*) AS n FROM `{source_project}.hmda.hmda` GROUP BY y) r
+          FULL JOIN (SELECT activity_year AS y, COUNT(*) AS n FROM `{source_project}.justdata.de_hmda` GROUP BY y) d USING (y)
+          WHERE r.y >= 2018 AND IFNULL(r.n, -1) != IFNULL(d.n, -1)
+        ) AS 'de_hmda does not have exactly one row per source HMDA row in every year: do not copy it';
         CREATE OR REPLACE TABLE `{dest_project}.shared.de_hmda` AS
         SELECT * FROM `{source_project}.justdata.de_hmda`
     """,
@@ -225,7 +270,8 @@ def refresh_table(source_table: str, client: bigquery.Client) -> dict:
         elif source_table == 'sb.disclosure':
             sql = SYNC_SQL['sb_county_summary'].format(
                 dest_project=DEST_PROJECT,
-                source_project=SOURCE_PROJECT
+                source_project=SOURCE_PROJECT,
+                max_year=SB_SUMMARY_MAX_YEAR,
             )
         elif source_table == 'hmda.hmda':
             sql = SYNC_SQL['de_hmda'].format(

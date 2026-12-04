@@ -90,7 +90,12 @@ def load_hud_data() -> Dict[str, Dict[str, float]]:
             _hud_cache[geoid5] = {
                 'low_income_pct': (row['Low Income'] / total_persons) * 100,
                 'moderate_income_pct': (row['Moderate Income'] / total_persons) * 100,
-                'middle_income_pct': (row['Middle Income'] / total_persons) * 100,
+                # The file's "Middle Income" column is persons from 50% to 120% of AMFI,
+                # so it already contains the moderate band: in every row, Low + Middle +
+                # Upper equals Total Persons. Middle income (80% to 120%) is Middle minus
+                # Moderate. Before this fix the four shares added to about 117% (Atlanta
+                # metro, 2026-12-03).
+                'middle_income_pct': (max(row['Middle Income'] - row['Moderate Income'], 0) / total_persons) * 100,
                 'upper_income_pct': (row['Upper Income'] / total_persons) * 100,
                 'low_mod_income_pct': ((row['Low Income'] + row['Moderate Income']) / total_persons) * 100,
                 'total_persons': int(total_persons)

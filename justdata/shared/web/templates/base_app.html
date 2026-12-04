@@ -45,6 +45,8 @@
     <script src="{{ url_for('static', filename='js/shell-nav.js') }}"></script>
     <script src="{{ url_for('static', filename='js/shell-auth.js') }}"></script>
     <script src="{{ url_for('static', filename='js/shell-member.js') }}"></script>
+    <!-- "Forgot password?" in the sign-in modal; separate from auth.js -->
+    <script src="{{ url_for('static', filename='js/forgot-password.js') }}"></script>
 
     {% block extra_js %}{% endblock %}
 </body>

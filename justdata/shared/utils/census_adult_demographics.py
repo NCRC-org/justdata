@@ -29,20 +29,14 @@ def _safe_int(value) -> int:
         return 0
 
 
+# ACS table B01001, people 18 and over: men _007E to _025E, women _031E to _049E.
+ADULT_AGE_VARS_ACS = [f'B01001_{n:03d}E' for n in list(range(7, 26)) + list(range(31, 50))]
+
+
 def get_most_recent_acs_year() -> int:
-    """
-    Get the most recent ACS 5-year estimate year available.
-    
-    As of December 2024, the most current ACS 5-year estimates are:
-    - 2023 ACS 5-year (2019-2023 data, released Dec 2024)
-    - 2024 ACS 5-year (2020-2024 data) will be released Jan 2026
-    
-    Returns:
-        Year integer (e.g., 2023 for 2019-2023 estimates)
-    """
-    # Try 2023 first (most recent available as of Dec 2024)
-    # Will update to 2024 when released in Jan 2026
-    return 2023
+    """End year of the ACS 5-year release JustData uses (shared/utils/acs_vintage.py)."""
+    from justdata.shared.utils.acs_vintage import ACS5_LATEST_YEAR
+    return ACS5_LATEST_YEAR
 
 
 def get_adult_population_demographics_for_county(
@@ -107,52 +101,21 @@ def get_adult_population_demographics_for_county(
     acs_year = get_most_recent_acs_year()
     
     # Try ACS 5-year first, then 1-year, with fallback years
+    # 5-year estimates only: 1-year estimates cover only counties of 65,000 or more
+    # and are a different product, so mixing them changed the source by county.
     acs_attempts = [
         (acs_year, 'acs5', '5-year'),
-        (acs_year, 'acs1', '1-year'),
         (acs_year - 1, 'acs5', '5-year'),
-        (acs_year - 1, 'acs1', '1-year'),
     ]
     
     for attempt_year, acs_type, acs_label in acs_attempts:
         try:
             # Step 1: Get adult population (18+) using B01001 (Sex by Age)
             # Sum all age groups 18 and over
-            adult_pop_variables = [
-                'B01001_001E',  # Total population (for validation)
-                # Male age groups 18+
-                'B01001_003E',  # Male 18-19
-                'B01001_004E',  # Male 20-24
-                'B01001_005E',  # Male 25-29
-                'B01001_006E',  # Male 30-34
-                'B01001_007E',  # Male 35-39
-                'B01001_008E',  # Male 40-44
-                'B01001_009E',  # Male 45-49
-                'B01001_010E',  # Male 50-54
-                'B01001_011E',  # Male 55-59
-                'B01001_012E',  # Male 60-64
-                'B01001_013E',  # Male 65-69
-                'B01001_014E',  # Male 70-74
-                'B01001_015E',  # Male 75-79
-                'B01001_016E',  # Male 80-84
-                'B01001_017E',  # Male 85+
-                # Female age groups 18+
-                'B01001_027E',  # Female 18-19
-                'B01001_028E',  # Female 20-24
-                'B01001_029E',  # Female 25-29
-                'B01001_030E',  # Female 30-34
-                'B01001_031E',  # Female 35-39
-                'B01001_032E',  # Female 40-44
-                'B01001_033E',  # Female 45-49
-                'B01001_034E',  # Female 50-54
-                'B01001_035E',  # Female 55-59
-                'B01001_036E',  # Female 60-64
-                'B01001_037E',  # Female 65-69
-                'B01001_038E',  # Female 70-74
-                'B01001_039E',  # Female 75-79
-                'B01001_040E',  # Female 80-84
-                'B01001_041E',  # Female 85+
-            ]
+            # B01001 (sex by age): men 18 and over are _007E (18-19) to _025E (85+),
+            # women _031E to _049E. Until 2026-12-03 this list used _003E to _017E and
+            # _027E to _041E, which counted children under 18 and dropped ages 62 and up.
+            adult_pop_variables = ['B01001_001E'] + ADULT_AGE_VARS_ACS
             
             logger.info(f"Fetching adult population (B01001) from ACS {attempt_year} {acs_label} for {display_name}...")
             url = f"https://api.census.gov/data/{attempt_year}/acs/{acs_type}"
@@ -182,14 +145,7 @@ def get_adult_population_demographics_for_county(
             
             # Calculate adult population (18+) by summing all age groups 18+
             adult_pop = 0
-            adult_age_vars = [
-                'B01001_003E', 'B01001_004E', 'B01001_005E', 'B01001_006E', 'B01001_007E',
-                'B01001_008E', 'B01001_009E', 'B01001_010E', 'B01001_011E', 'B01001_012E',
-                'B01001_013E', 'B01001_014E', 'B01001_015E', 'B01001_016E', 'B01001_017E',
-                'B01001_027E', 'B01001_028E', 'B01001_029E', 'B01001_030E', 'B01001_031E',
-                'B01001_032E', 'B01001_033E', 'B01001_034E', 'B01001_035E', 'B01001_036E',
-                'B01001_037E', 'B01001_038E', 'B01001_039E', 'B01001_040E', 'B01001_041E',
-            ]
+            adult_age_vars = ADULT_AGE_VARS_ACS
             
             for var in adult_age_vars:
                 adult_pop += _safe_int(record.get(var, 0))

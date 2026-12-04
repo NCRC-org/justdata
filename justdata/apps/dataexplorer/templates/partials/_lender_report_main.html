@@ -22,6 +22,77 @@
                 </div>
             </div>
             
+            <!-- Lender Background (Tier 1): federal records only. Populated by populateLenderBackground() -->
+            <div class="report-section" id="lenderBackgroundSection" style="display: none;">
+                <h2 class="section-title">Lender Background</h2>
+                <p class="bg-intro">Facts drawn from federal records: FDIC institution, structural change and Call Report data, the FDIC Summary of Deposits, federal CRA exam ratings and HMDA. The source for each table is listed beneath it.</p>
+                <div id="bgNotices"></div>
+
+                <div class="table-card" id="bgProfileCard">
+                    <div class="table-card-header"><h4>Table A: Institution Profile</h4></div>
+                    <div class="table-card-body">
+                        <div class="table-container"><table class="data-table bg-table" id="bgProfileTable"><colgroup><col style="width:30%"><col style="width:70%"></colgroup><tbody></tbody></table></div>
+                        <p class="table-caption"><strong>Source:</strong> FDIC BankFind Suite, institution record (api.fdic.gov). <span id="bgProfileAsOf"></span></p>
+                    </div>
+                </div>
+
+                <div class="table-card" id="bgHistoryCard">
+                    <div class="table-card-header"><h4>Table B: Corporate History</h4></div>
+                    <div class="table-card-body">
+                        <div class="table-container"><table class="data-table bg-table" id="bgHistoryTable"><colgroup><col style="width:15%"><col style="width:35%"><col style="width:50%"></colgroup>
+                            <thead><tr><th>Date</th><th>Event</th><th>Detail</th></tr></thead>
+                            <tbody></tbody></table></div>
+                        <p class="table-caption"><strong>Source:</strong> FDIC structural change history for this institution (mergers, branch purchases, name, charter and regulator changes). Interim reorganizations and address changes are omitted. The table shows the three most recent events, any merger during the years analyzed and the founding record. Use the button to see the rest.</p>
+                    </div>
+                </div>
+
+                <div class="table-card" id="bgFinancialsCard">
+                    <div class="table-card-header"><h4>Table C: Financial Condition</h4></div>
+                    <div class="table-card-body">
+                        <div class="table-container"><table class="data-table bg-table" id="bgFinancialsTable"><thead></thead><tbody></tbody></table></div>
+                        <p class="table-caption"><strong>Source:</strong> FDIC Call Report data, year-end for each year analyzed plus the latest quarter. Dollar figures in millions. Commercial real estate concentration is construction, multifamily and nonfarm nonresidential loans divided by Tier 1 capital plus the allowance for loan losses. It includes owner-occupied nonfarm nonresidential loans, so it runs higher than the measure in the 2006 interagency guidance.</p>
+                    </div>
+                </div>
+
+                <div class="table-card" id="bgBranchesCard">
+                    <div class="table-card-header"><h4>Table D: Branch Network</h4></div>
+                    <div class="table-card-body">
+                        <div class="table-container"><table class="data-table bg-table" id="bgBranchesTable">
+                            <colgroup><col style="width:24%"><col style="width:14%"><col style="width:18%"><col style="width:22%"><col style="width:22%"></colgroup><thead><tr><th>Year (as of June 30)</th><th class="bg-num">Branches</th><th class="bg-num">Deposits ($M)</th><th class="bg-num">In LMI tracts</th><th class="bg-num">In majority-minority tracts</th></tr></thead>
+                            <tbody></tbody></table></div>
+                        <p class="table-caption"><strong>Source:</strong> FDIC Summary of Deposits. LMI tracts are census tracts with median family income below 80% of the area median. Majority-minority tracts are census tracts where minority residents make up a majority of the population. Tract flags come from NCRC's Summary of Deposits table, the same flags BranchSight uses. Percentages are shown only for networks of 10 or more branches.</p>
+                    </div>
+                </div>
+
+                <div class="table-card" id="bgMarketsCard">
+                    <div class="table-card-header"><h4 id="bgMarketsHeader">Table E: Deposits and Lending by Market</h4></div>
+                    <div class="table-card-body">
+                        <div class="table-container"><table class="data-table bg-table" id="bgMarketsTable">
+                            <colgroup><col style="width:40%"><col style="width:12%"><col style="width:16%"><col style="width:16%"><col style="width:16%"></colgroup><thead><tr><th>Market</th><th class="bg-num">Branches</th><th class="bg-num">Share of deposits</th><th class="bg-num">HMDA originations</th><th class="bg-num">Share of originations</th></tr></thead>
+                            <tbody></tbody></table></div>
+                        <p class="table-caption" id="bgMarketsCaption"></p>
+                    </div>
+                </div>
+
+                <div class="table-card" id="bgCraCard">
+                    <div class="table-card-header"><h4>Table F: CRA Exam Ratings</h4></div>
+                    <div class="table-card-body">
+                        <div class="table-container"><table class="data-table bg-table" id="bgCraTable">
+                            <colgroup><col style="width:18%"><col style="width:14%"><col style="width:20%"><col style="width:22%"><col style="width:26%"></colgroup><thead><tr><th>Exam date</th><th>Regulator</th><th>Overall rating</th><th>Exam type</th><th>Performance evaluation</th></tr></thead>
+                            <tbody></tbody></table></div>
+                        <p class="table-caption"><strong>Source:</strong> Federal CRA exam ratings published by the OCC, Federal Reserve and FDIC, exams from 2020 onward. Links open the regulator's performance evaluation.</p>
+                    </div>
+                </div>
+
+                <div class="table-card" id="bgFeaturesCard">
+                    <div class="table-card-header"><h4 id="bgFeaturesHeader">Table G: Loan Features and Application Outcomes</h4></div>
+                    <div class="table-card-body">
+                        <div id="bgFeaturesBody"></div>
+                        <p class="table-caption" id="bgFeaturesCaption"></p>
+                    </div>
+                </div>
+            </div>
+
             <!-- Section 1: Lender Performance Over Time -->
             <div class="report-section">
                 <h2 class="section-title">Section 1: Lender Performance Over Time</h2>

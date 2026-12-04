@@ -70,7 +70,8 @@ def test_workbook_names_the_years_it_holds(tmp_path):
     from justdata.apps.bizsight.report_builder import create_comparison_table
     from tests.apps.bizsight.test_bizsight_denominator import ROW
 
-    comparison = create_comparison_table(pd.DataFrame([ROW]), {}, {}, {'total_loans': 80}).to_dict('records')
+    comparison = create_comparison_table(pd.DataFrame([ROW]), {}, {}, {'total_loans': 80},
+                                         year=2024, baseline_year=2020).to_dict('records')
     path = tmp_path / "bs.xlsx"
     save_bizsight_excel_report({'comparison_table': comparison}, str(path), RESULT["metadata"])
     wb = load_workbook(path)

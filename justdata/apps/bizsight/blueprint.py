@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 
 from justdata.shared.utils.report_time import download_stamp
 from justdata.main.auth import require_access, get_user_permissions, get_user_type, login_required, is_privileged_user
+from justdata.main.auth.export_gate import export_refusal
 from justdata.backend import (
     new_job_id, run_in_background, sse_response,
     identify_caller, lookup_cached_analysis, record_cache_hit, record_completion,
@@ -268,8 +269,7 @@ def analyze():
                 print(f"[DEBUG] Progress marked complete for job_id: {job_id}")
 
                 record_completion('bizsight', cache_params, caller, job_id,
-                                  start_time, request_id,
-                                  costs={'bigquery': 2.0, 'ai': 0.3, 'total': 2.3})
+                                  start_time, request_id)
 
             except Exception as e:
                 error_msg, _ref = user_error(GENERIC_ERROR, exc=e, context=f'bizsight job={job_id}')
@@ -332,7 +332,7 @@ def get_states():
 @login_required
 @require_access('bizsight', 'limited')
 def get_planning_regions():
-    """Get Connecticut planning regions for 2024 data."""
+    """Get Connecticut planning regions (CRA data uses them from 2024 on)."""
     planning_regions = [
         {'code': '09110', 'name': 'Capitol Planning Region', 'geoid5': '09110'},
         {'code': '09120', 'name': 'Greater Bridgeport Planning Region', 'geoid5': '09120'},
@@ -656,20 +656,10 @@ def download():
         if not job_id:
             return jsonify({'error': 'No analysis session found. Please run an analysis first.'}), 400
         
-        # Check user permissions for export
-        user_permissions = get_user_permissions()
-        if not user_permissions.get('can_export', False):
-            return jsonify({
-                'error': 'Export functionality is not available for your account type.'
-            }), 403
-        
-        # Check if format is allowed (zip requires excel permission)
-        allowed_formats = user_permissions.get('export_formats', [])
-        check_format = 'excel' if format_type == 'zip' else format_type
-        if check_format not in allowed_formats:
-            return jsonify({
-                'error': f'Export format "{format_type}" is not available for your account type.'
-            }), 403
+        # The role's export_formats decide, on the server (export_gate).
+        refusal = export_refusal(get_user_permissions(), format_type)
+        if refusal:
+            return jsonify({'error': refusal}), 403
 
         # The stored result is the source of truth: the progress record lives in
         # one instance's memory, so a cached report opened later or served by

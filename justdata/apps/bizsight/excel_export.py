@@ -17,6 +17,40 @@ from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
 from openpyxl.utils import get_column_letter
 
 from justdata.shared.utils.no_data import dash_missing
+from justdata.apps.bizsight.money import AMOUNT_LABEL
+
+DOLLAR_FORMAT = '"$"#,##0'
+# Lender amount columns, in whole dollars, and their Excel headers (T6).
+LENDER_DOLLAR_HEADERS = {'Amt Total': AMOUNT_LABEL, 'Amt Under 100K': 'Amount under $100K',
+                         'Amt 100K 250K': 'Amount $100K-$250K', 'Amt 250K 1M': 'Amount $250K-$1M'}
+
+
+def _is_dollar_row(label) -> bool:
+    label = str(label)
+    return '%' not in label and 'amount' in label.lower()
+
+
+def write_dollar_rows(writer, df: pd.DataFrame, sheet: str, label_col: str):
+    """Write a table whose dollar rows ("Total loan amount", "Amount to LMI
+    Tracts") hold whole dollars as numbers with a dollar format."""
+    dash_missing(df).to_excel(writer, sheet_name=sheet, index=False)
+    ws = writer.sheets[sheet]
+    for r, label in enumerate(df[label_col].tolist(), start=2):
+        if _is_dollar_row(label):
+            for c in range(2, len(df.columns) + 1):
+                if isinstance(ws.cell(row=r, column=c).value, (int, float)):
+                    ws.cell(row=r, column=c).number_format = DOLLAR_FORMAT
+
+
+def write_dollar_columns(writer, df: pd.DataFrame, sheet: str, columns):
+    """Write a table whose listed columns hold whole dollars as numbers."""
+    dash_missing(df).to_excel(writer, sheet_name=sheet, index=False)
+    ws = writer.sheets[sheet]
+    for c, name in enumerate(df.columns, start=1):
+        if name in columns:
+            for r in range(2, len(df) + 2):
+                if isinstance(ws.cell(row=r, column=c).value, (int, float)):
+                    ws.cell(row=r, column=c).number_format = DOLLAR_FORMAT
 
 
 
@@ -156,7 +190,7 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         notes_content.append(('', 'Percent of loans to income tracts: (Loans in income category / Loans with a tract income classification) × 100'))
         notes_content.append(('', 'Percent of dollars to income tracts: (Dollars in income category / Dollars with a tract income classification) × 100'))
         notes_content.append(('', 'Loans with no tract income classification are left out of every tract income share (county, state, national and lender); totals include them.'))
-        notes_content.append(('', 'Amounts are shown in thousands of dollars unless otherwise noted.'))
+        notes_content.append(('', 'Amounts are in whole dollars.'))
         notes_content.append(('', 'Quartiles for map layers: Data divided into 4 equal groups (Q1 = lowest, Q4 = highest)'))
         notes_content.append(('', ''))
         
@@ -165,10 +199,10 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         notes_content.append(('', f'Section 2: County Summary - County-level aggregate data for {min(years)}-{max(years)}.'))
         notes_content.append(('', '  - Number of Loans tab: Shows loan counts by category and year.'))
         notes_content.append(('', '  - Amount of Loans tab: Shows loan amounts by category and year.'))
-        notes_content.append(('', 'Section 3: Comparison - Compares county 2024 data with state and national benchmarks.'))
+        notes_content.append(('', f'Section 3: Comparison - Compares county {max(years)} data with state and national benchmarks.'))
         notes_content.append(('', '  - Number of Loans tab: Loan count comparisons.'))
         notes_content.append(('', '  - Amount of Loans tab: Loan amount comparisons.'))
-        notes_content.append(('', 'Section 4: Top Lenders - Top lenders by number of loans for 2024 only.'))
+        notes_content.append(('', f'Section 4: Top Lenders - Top lenders by number of loans for {max(years)} only.'))
         notes_content.append(('', '  - Number of Loans tab: Loan count metrics by lender.'))
         notes_content.append(('', '  - Amount of Loans tab: Loan amount metrics by lender.'))
         notes_content.append(('', f'Section 5: Market Concentration Trends - HHI by year from {min(years)} to {max(years)}.'))
@@ -217,7 +251,7 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
                 if var_name:
                     if 'Total Loans' in var_name or ('Loans' in var_name and 'Amount' not in var_name):
                         number_rows.append(row)
-                    elif 'Amount' in var_name or 'Total Loan Amount' in var_name:
+                    elif 'amount' in var_name.lower():
                         amount_rows.append(row)
             
             # County Summary - Number of Loans
@@ -228,7 +262,7 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
             # County Summary - Amount of Loans
             if amount_rows:
                 amount_df = pd.DataFrame(amount_rows)
-                dash_missing(amount_df).to_excel(writer, sheet_name=sanitize_sheet_name('County Summary - Amount'), index=False)
+                write_dollar_rows(writer, amount_df, sanitize_sheet_name('County Summary - Amount'), 'Variable')
         
         # Section 3: Comparison Table - Split into Number and Amount tabs
         if comparison_table:
@@ -241,7 +275,7 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
             for row in comparison_table:
                 metric = row.get('Metric', row.get('metric', ''))
                 if metric:
-                    if 'Amount' in metric or metric == 'Total Loan Amount':
+                    if 'amount' in metric.lower():
                         amount_rows.append(row)
                     else:
                         number_rows.append(row)
@@ -254,7 +288,7 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
             # Comparison - Amount of Loans
             if amount_rows:
                 amount_df = pd.DataFrame(amount_rows)
-                dash_missing(amount_df).to_excel(writer, sheet_name=sanitize_sheet_name('Comparison - Amount'), index=False)
+                write_dollar_rows(writer, amount_df, sanitize_sheet_name('Comparison - Amount'), 'Metric')
         
         # Section 4: Top Lenders - Split into Number and Amount tabs
         if top_lenders_table:
@@ -264,7 +298,7 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
             number_cols = ['Lender Name', 'Num Total', 'Num Under 100K', 'Num 100K 250K', 'Num 250K 1M', 
                           'Numsb Under 1M', 'Low Income %', 'Moderate Income %',
                           'Middle or Upper Income %']
-            amount_cols = ['Lender Name', 'Amt Total (in $000s)', 'Amt Under 100K', 'Amt 100K 250K', 
+            amount_cols = ['Lender Name', 'Amt Total', 'Amt Under 100K', 'Amt 100K 250K', 
                           'Amt 250K 1M', 'Amtsb Under 1M %', 'Low Income Amt %', 'Moderate Income Amt %', 
                           'Middle or Upper Income Amt %']
             
@@ -280,8 +314,9 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
             
             # Top Lenders - Amount of Loans
             if amount_cols:
-                amount_df = lenders_df[amount_cols].copy()
-                dash_missing(amount_df).to_excel(writer, sheet_name=sanitize_sheet_name(f'Top Lenders - Amount ({max(years)})'), index=False)
+                amount_df = lenders_df[amount_cols].copy().rename(columns=LENDER_DOLLAR_HEADERS)
+                write_dollar_columns(writer, amount_df, sanitize_sheet_name(f'Top Lenders - Amount ({max(years)})'),
+                                     set(LENDER_DOLLAR_HEADERS.values()))
         
         # Section 5: HHI by Year
         if hhi_by_year:

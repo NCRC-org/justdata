@@ -3,7 +3,7 @@ from typing import Any, Dict, List
 
 import pandas as pd
 
-from justdata.apps.lendsight.report_builder.formatting import clean_mortgage_data
+from justdata.apps.lendsight.report_builder.formatting import apply_lender_names, clean_mortgage_data
 from justdata.apps.lendsight.report_builder.sections.concentration import (
     calculate_mortgage_hhi,
     create_market_concentration_table,
@@ -67,6 +67,8 @@ def build_mortgage_report(
 
     # Clean and prepare data
     df = clean_mortgage_data(df)
+    # Lenders are keyed by LEI; same-named LEIs get a distinguishing suffix.
+    df = apply_lender_names(df)
 
     # Calculate HHI for loan amounts in latest year (similar to deposits for branches)
     hhi_data = calculate_mortgage_hhi(df)

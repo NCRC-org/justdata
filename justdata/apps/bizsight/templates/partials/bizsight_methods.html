@@ -55,7 +55,6 @@
         <li><strong>&lt;100K / 100-250K / 250K-1M:</strong> Percentage of loans in each size category</li>
         <li><strong>Sm Biz:</strong> Percentage of loans to businesses with annual revenues under $1 million</li>
         <li><strong>Low / Mod / Mid/Upper:</strong> Percentage of loans in census tracts of each income level; the source data reports middle- and upper-income tracts together</li>
-        <li><strong>$000s:</strong> Dollar amounts expressed in thousands</li>
     </ul>
 
     <h4>Calculations</h4>
@@ -66,7 +65,8 @@
 
     <p><strong>Change Over Time:</strong> Change is calculated as the difference between the final year value and the baseline year value. For percentages, change is expressed in percentage points (pp). Positive changes are displayed in blue; negative changes in red.</p>
 
-    <p><strong>Dollar Amount Aggregation:</strong> Loan amounts are aggregated from individual lender reports. All dollar figures in tables are expressed in thousands ($000s) or millions ($M) as noted.</p>
+    <p><strong>Dollar Amount Aggregation:</strong> Loan amounts are aggregated from individual lender reports. The source reports amounts in thousands of dollars; BizSight converts them to whole dollars. Each figure is shown at its own scale: $25K under $1 million, $361.2M under $1 billion and $26.3B above that. The Excel download holds the full dollar amounts.</p>
+    <p><strong>Amount in LMI tracts:</strong> The header figure is Table 2's "Amount to LMI Tracts" row: dollars lent in low- and moderate-income census tracts. Its share is of dollars in tracts with an income level, the same share Table 2 shows, so it is not the share of all dollars when some loans have no tract classification.</p>
 
     <h5>Herfindahl-Hirschman Index (HHI)</h5>
     <p>A standard measure of market concentration used by regulators including the Department of Justice and Federal Trade Commission. HHI is calculated as the sum of squared market shares of all lenders in a market:</p>
@@ -79,6 +79,7 @@
         <li>HHI &gt; 2,500: High concentration</li>
     </ul>
     <p><strong>Note on HHI Calculation:</strong> In this report, HHI is calculated using the dollar amount of small business loans from all lenders that reported CRA data for the county, not just the top lenders shown in the tables. The statewide HHI applies the same calculation to the same lending data and years across every county in the state.</p>
+    <p><strong>Lender identity:</strong> Every lender figure (top lenders and both HHIs) is computed per lender, identified by its regulator (agency) code and CRA respondent ID together, never by name. A respondent ID is unique only within its agency, so two different banks can share one. Each lender shows the name from its most recent CRA lender record. Where two lenders in a report share a name, each gets its headquarters city and state, or its CRA ID if the record has none.</p>
 
     <h4>Abbreviations</h4>
     <ul>

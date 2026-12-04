@@ -29,9 +29,17 @@ from justdata.apps.lendsight.report_builder import (
     create_income_borrowers_table,
     create_income_tracts_table,
     create_minority_tracts_table,
-    calculate_mortgage_hhi_for_year
 )
 from justdata.apps.lendsight.hud_processor import get_hud_data_for_counties
+
+
+# A gap is only tested when there are enough loans to support a claim (Jay,
+# 2026-12-02): "If there aren't enough loans to test, then we don't make claims
+# about it." The lender needs MIN_LOANS_FOR_TEST loans in the year, and every
+# expected cell must be at least 5 (the chi-squared validity rule). Otherwise the
+# test returns None ("not tested"), never False ("not significant").
+MIN_LOANS_FOR_TEST = 30
+MIN_EXPECTED_CELL = 5
 
 
 def chi_squared_test_significant(
@@ -40,7 +48,7 @@ def chi_squared_test_significant(
     peer_with: int,
     peer_total: int,
     alpha: float = 0.05
-) -> bool:
+):
     """
     Perform chi-squared test to determine if the difference between subject and peer is statistically significant.
     
@@ -52,10 +60,11 @@ def chi_squared_test_significant(
         alpha: Significance level (default 0.05)
         
     Returns:
-        True if difference is statistically significant, False otherwise
+        True if significant, False if tested and not significant, None if there
+        were too few loans to test (no claim is made either way)
     """
-    if subject_total == 0 or peer_total == 0:
-        return False
+    if subject_total < MIN_LOANS_FOR_TEST or peer_total == 0:
+        return None
     
     # Create 2x2 contingency table
     # Row 1: Subject (with, without)
@@ -73,23 +82,18 @@ def chi_squared_test_significant(
     # with a warning if expected frequencies are too low
     
     if not SCIPY_AVAILABLE:
-        # If scipy is not available, return False (not significant)
+        # If scipy is not available, nothing is tested
         logger.debug(f"Chi-squared test skipped: scipy not available. Would test: subject={subject_with}/{subject_total}, peer={peer_with}/{peer_total}")
-        return False
+        return None
     
     try:
         chi2, p_value, dof, expected = chi2_contingency(contingency_table)
-        
-        # Check expected frequencies
-        if np.any(expected < 5):
-            # If expected frequencies are too low, chi-squared may not be appropriate
-            # But we'll still use it with a note that results may be less reliable
-            pass
-        
-        return p_value < alpha
+        if np.any(expected < MIN_EXPECTED_CELL):
+            return None  # too few loans for a valid test: make no claim
+        return bool(p_value < alpha)
     except Exception as e:
         logger.warning(f"Error in chi-squared test: {e}")
-        return False
+        return None
 
 
 def calculate_peer_average(df: pd.DataFrame, metric_col: str, total_col: str = 'total_originations') -> float:
@@ -189,8 +193,14 @@ def create_lender_comparison_table(
             else:
                 subject_value = 0.0
             
-            # Calculate peer average
-            if not peer_year_df.empty and metric_key in peer_year_df.columns:
+            # Calculate peer average. With no peer rows (or a zero peer denominator)
+            # there is nothing to compare, so the peer cell and difference show N/A.
+            peer_missing = peer_year_df.empty or metric_key not in peer_year_df.columns
+            if not peer_missing and metric_format == 'percentage':
+                peer_den = peer_year_df['total_originations'].sum() if 'total_originations' in peer_year_df.columns else 0
+                if not peer_den or pd.isna(peer_den):
+                    peer_missing = True
+            if not peer_missing:
                 if metric_format == 'percentage':
                     # For race/ethnicity metrics, use loans_with_demographic_data as denominator
                     is_race_metric = metric_key in ['hispanic_originations', 'black_originations', 'white_originations',
@@ -212,7 +222,6 @@ def create_lender_comparison_table(
                 else:  # count
                     peer_value = float(peer_year_df[metric_key].sum())
             else:
-                # If no peer data, set to 0.0 but still calculate diff
                 peer_value = 0.0
                 logger.debug(f"No peer data for {metric_key} in year {year}")
             
@@ -221,7 +230,7 @@ def create_lender_comparison_table(
             subject_total_count = 0
             peer_with_count = 0
             peer_total_count = 0
-            is_significant = False
+            is_significant = None
             
             if metric_format == 'percentage':
                 # Get raw counts for chi-squared test
@@ -271,7 +280,7 @@ def create_lender_comparison_table(
                 difference = float(subject_value) - float(peer_value)
                 if pd.isna(difference) or not isinstance(difference, (int, float)):
                     diff_str = 'N/A'
-                    is_significant = False
+                    is_significant = None
                 else:
                     diff_str = f"{difference:+.1f}pp"
                     # Add asterisk if significant and negative
@@ -293,6 +302,12 @@ def create_lender_comparison_table(
                     diff_str = 'N/A'
                 else:
                     diff_str = f"{int(difference):+,}"
+
+            if peer_missing:
+                peer_str = 'N/A'
+                diff_str = 'N/A'
+                difference = float('nan')
+                is_significant = None
             
             row[f'{year}_Subject'] = subject_str
             row[f'{year}_Peer'] = peer_str
@@ -304,9 +319,10 @@ def create_lender_comparison_table(
             else:
                 row[f'{year}_Diff'] = diff_str
                 row[f'{year}_Diff_Significant'] = is_significant
+                row[f'{year}_Diff_Tested'] = is_significant is not None
                 row[f'{year}_Diff_IsNegative'] = difference < 0 if isinstance(difference, (int, float)) and not pd.isna(difference) else False
                 # Debug logging
-                if diff_str == 'N/A' or diff_str == '':
+                if not peer_missing and (diff_str == 'N/A' or diff_str == ''):
                     logger.warning(f"Diff calculation issue for {metric_name} in year {year}: subject={subject_value}, peer={peer_value}, diff_str={diff_str}")
         
         rows.append(row)
@@ -521,7 +537,7 @@ def create_lender_neighborhood_demographics_comparison_table(
         subject_total_count = int(subject_year['total_originations'].sum()) if not subject_year.empty else 0
         peer_mmct_count = int(peer_year['mmct_originations'].sum()) if not peer_year.empty else 0
         peer_total_count = int(peer_year['total_originations'].sum()) if not peer_year.empty else 0
-        is_significant = False
+        is_significant = None
         if subject_total_count > 0 and peer_total_count > 0:
             is_significant = chi_squared_test_significant(
                 subject_mmct_count, subject_total_count,
@@ -536,6 +552,7 @@ def create_lender_neighborhood_demographics_comparison_table(
         mmct_row[f'{year}_Peer'] = f"{peer_pct:.1f}%"
         mmct_row[f'{year}_Diff'] = diff_str
         mmct_row[f'{year}_Diff_Significant'] = is_significant
+        mmct_row[f'{year}_Diff_Tested'] = is_significant is not None
         mmct_row[f'{year}_Diff_IsNegative'] = difference < 0
     rows.append(mmct_row)
     
@@ -577,7 +594,7 @@ def create_lender_neighborhood_demographics_comparison_table(
         difference = subject_pct - peer_pct
         
         # Chi-squared test for significance
-        is_significant = False
+        is_significant = None
         if subject_total > 0 and peer_total > 0:
             is_significant = chi_squared_test_significant(
                 subject_high, subject_total,
@@ -592,6 +609,7 @@ def create_lender_neighborhood_demographics_comparison_table(
         high_row[f'{year}_Peer'] = f"{peer_pct:.1f}%"
         high_row[f'{year}_Diff'] = diff_str
         high_row[f'{year}_Diff_Significant'] = is_significant
+        high_row[f'{year}_Diff_Tested'] = is_significant is not None
         high_row[f'{year}_Diff_IsNegative'] = difference < 0
     rows.append(high_row)
     
@@ -632,7 +650,7 @@ def create_lender_neighborhood_demographics_comparison_table(
         difference = subject_pct - peer_pct
         
         # Chi-squared test for significance
-        is_significant = False
+        is_significant = None
         if subject_total > 0 and peer_total > 0:
             is_significant = chi_squared_test_significant(
                 subject_middle, subject_total,
@@ -647,6 +665,7 @@ def create_lender_neighborhood_demographics_comparison_table(
         middle_row[f'{year}_Peer'] = f"{peer_pct:.1f}%"
         middle_row[f'{year}_Diff'] = diff_str
         middle_row[f'{year}_Diff_Significant'] = is_significant
+        middle_row[f'{year}_Diff_Tested'] = is_significant is not None
         middle_row[f'{year}_Diff_IsNegative'] = difference < 0
     rows.append(middle_row)
     
@@ -687,7 +706,7 @@ def create_lender_neighborhood_demographics_comparison_table(
         difference = subject_pct - peer_pct
         
         # Chi-squared test for significance
-        is_significant = False
+        is_significant = None
         if subject_total > 0 and peer_total > 0:
             is_significant = chi_squared_test_significant(
                 subject_moderate, subject_total,
@@ -702,6 +721,7 @@ def create_lender_neighborhood_demographics_comparison_table(
         moderate_row[f'{year}_Peer'] = f"{peer_pct:.1f}%"
         moderate_row[f'{year}_Diff'] = diff_str
         moderate_row[f'{year}_Diff_Significant'] = is_significant
+        moderate_row[f'{year}_Diff_Tested'] = is_significant is not None
         moderate_row[f'{year}_Diff_IsNegative'] = difference < 0
     rows.append(moderate_row)
     
@@ -742,7 +762,7 @@ def create_lender_neighborhood_demographics_comparison_table(
         difference = subject_pct - peer_pct
         
         # Chi-squared test for significance
-        is_significant = False
+        is_significant = None
         if subject_total > 0 and peer_total > 0:
             is_significant = chi_squared_test_significant(
                 subject_low, subject_total,
@@ -757,11 +777,34 @@ def create_lender_neighborhood_demographics_comparison_table(
         low_row[f'{year}_Peer'] = f"{peer_pct:.1f}%"
         low_row[f'{year}_Diff'] = diff_str
         low_row[f'{year}_Diff_Significant'] = is_significant
+        low_row[f'{year}_Diff_Tested'] = is_significant is not None
         low_row[f'{year}_Diff_IsNegative'] = difference < 0
     rows.append(low_row)
+
+    _blank_years_without_peers(rows, peer_df_copy, recent_years)
     
     result_df = pd.DataFrame(rows)
     return result_df
+
+
+def _blank_years_without_peers(rows: List[Dict], peer_df: pd.DataFrame, years: List[int]) -> None:
+    """Years with no peer loans have nothing to compare against. Show N/A in the
+    peer and difference cells of the share rows instead of a 0% peer value."""
+    for year in years:
+        if peer_df.empty or 'year' not in peer_df.columns or 'total_originations' not in peer_df.columns:
+            peer_total = 0
+        else:
+            peer_total = peer_df.loc[peer_df['year'] == year, 'total_originations'].sum()
+        if peer_total and not pd.isna(peer_total):
+            continue
+        for row in rows:
+            if row.get('Metric') == 'Total Loans':
+                continue
+            row[f'{year}_Peer'] = 'N/A'
+            row[f'{year}_Diff'] = 'N/A'
+            row[f'{year}_Diff_Significant'] = None
+            row[f'{year}_Diff_Tested'] = False
+            row[f'{year}_Diff_IsNegative'] = False
 
 
 def create_lender_loan_costs_comparison_table(
@@ -907,7 +950,8 @@ def build_lender_report(
     progress_tracker=None,
     action_taken: List[str] = None,
     all_metros_data: List[Dict[str, Any]] = None,  # Optional: All metros data for top metros table (not limited to selected geography)
-    geography_scope: str = None  # Optional: Geography scope ('custom', 'loan_cbsas', 'branch_cbsas', 'all_cbsas')
+    geography_scope: str = None,  # Optional: Geography scope ('custom', 'loan_cbsas', 'branch_cbsas', 'all_cbsas')
+    selected_counties: List[Dict[str, str]] = None  # Optional: [{'geoid5', 'name'}] for the custom county view
 ) -> Dict[str, Any]:
     """
     Build lender analysis report data structure.
@@ -1115,8 +1159,17 @@ def build_lender_report(
     # Section 1: Table 3 - Top Metros (CBSAs) by Loan Purpose
     # Skip this table if custom geography is selected (user selected specific counties, not metros)
     if geography_scope == 'custom':
-        logger.info("Skipping Section 1 Table 3 (Top Metros) - custom geography selected")
+        # Single-metro report: break the selected area down by county instead.
         report_data['top_metros'] = []
+        try:
+            from justdata.apps.dataexplorer.top_metros import build_county_view
+            national_total = None
+            if all_metros_data:
+                national_total = float(pd.DataFrame(all_metros_data)['total_originations'].astype(float).sum())
+            report_data['top_counties'] = build_county_view(subject_df, selected_counties or [], national_total)
+        except Exception as e:
+            logger.error(f"Error building county view: {e}", exc_info=True)
+            report_data['top_counties'] = None
     else:
         # Aggregate loans by CBSA and loan purpose
         if progress_tracker:
@@ -1187,61 +1240,12 @@ def build_lender_report(
                     metros_df['cbsa_code'] = metros_df[county_col].apply(lambda x: get_cbsa_info(x)['code'])
                     metros_df['cbsa_name'] = metros_df[county_col].apply(lambda x: get_cbsa_info(x)['name'])
                     
-                    # Now aggregate by CBSA
-                    if 'cbsa_code' in metros_df.columns and metros_df['cbsa_code'].notna().any():
-                        # Calculate total loans across all years for ranking (excluding null CBSAs)
-                        cbsa_df = metros_df[metros_df['cbsa_code'].notna()].copy()
-                        if not cbsa_df.empty:
-                            total_loans_by_cbsa = cbsa_df.groupby('cbsa_code')['total_originations'].sum().sort_values(ascending=False)
-                            
-                            # Get top 10 CBSAs (or all if less than 10)
-                            top_cbsa_codes = total_loans_by_cbsa.head(10).index.tolist()
-                            
-                            if len(top_cbsa_codes) < 10:
-                                # Show all CBSAs if less than 10
-                                top_cbsa_codes = total_loans_by_cbsa.index.tolist()
-                            
-                            # Aggregate all loans by CBSA
-                            from justdata.apps.dataexplorer.report_builder import filter_df_by_loan_purpose
-                            all_df = filter_df_by_loan_purpose(cbsa_df, 'all')
-                            purchase_df = filter_df_by_loan_purpose(cbsa_df, 'purchase')
-                            refinance_df = filter_df_by_loan_purpose(cbsa_df, 'refinance')
-                            equity_df = filter_df_by_loan_purpose(cbsa_df, 'equity')
-                            
-                            # Aggregate by CBSA for all loans
-                            cbsa_agg = all_df[all_df['cbsa_code'].isin(top_cbsa_codes)].groupby('cbsa_code').agg({
-                                'total_originations': 'sum',
-                                'cbsa_name': 'first'  # Get name from first occurrence
-                            }).reset_index()
-                            
-                            # Sort by total loans descending
-                            cbsa_agg = cbsa_agg.sort_values('total_originations', ascending=False)
-                            
-                            # Format for display and fill in loan purpose columns
-                            metros_list = []
-                            for _, row in cbsa_agg.iterrows():
-                                cbsa_code = str(row['cbsa_code'])
-                                # Get purchase loans for this CBSA
-                                purchase_count = int(purchase_df[purchase_df['cbsa_code'] == cbsa_code]['total_originations'].sum()) if not purchase_df.empty else 0
-                                # Get refinance loans for this CBSA
-                                refinance_count = int(refinance_df[refinance_df['cbsa_code'] == cbsa_code]['total_originations'].sum()) if not refinance_df.empty else 0
-                                # Get equity loans for this CBSA
-                                equity_count = int(equity_df[equity_df['cbsa_code'] == cbsa_code]['total_originations'].sum()) if not equity_df.empty else 0
-                                
-                                metros_list.append({
-                                    'cbsa_code': cbsa_code,
-                                    'cbsa_name': str(row.get('cbsa_name', cbsa_code)),
-                                    'all_loans': int(row['total_originations']),
-                                    'home_purchase': purchase_count,
-                                    'refinance': refinance_count,
-                                    'home_equity': equity_count
-                                })
-                            
-                            report_data['top_metros'] = metros_list
-                        else:
-                            report_data['top_metros'] = []
-                    else:
-                        report_data['top_metros'] = []
+                    # Metros holding at least 1% of the lender's loans (the same rule
+                    # as the "Loan CBSAs" geography), up to 10, then one "All other
+                    # metros" row and one "Non-metro areas" row so no loans drop out.
+                    # The Excel "All Metros" sheet still lists every metro.
+                    from justdata.apps.dataexplorer.top_metros import build_top_metros
+                    report_data['top_metros'] = build_top_metros(metros_df)
                 else:
                     report_data['top_metros'] = []
             else:
@@ -1338,38 +1342,6 @@ def build_lender_report(
     report_data['section2'] = {
         'years': recent_years,
         'by_purpose': section2_tables
-    }
-    
-    if progress_tracker:
-        progress_tracker.update_progress('building_report', 90, 'Building Section 3 (HHI)...')
-    
-    # Section 3: HHI Market Concentration by Loan Purpose
-    hhi_by_year_purpose = []
-    loan_purpose_map = {
-        '1': 'Home Purchase',
-        '31': 'Refinance',
-        '32': 'Refinance',
-        '2': 'Home Equity',
-        '4': 'Home Equity'
-    }
-    
-    for year in sorted(years):
-        year_df = subject_df[subject_df['year'] == year].copy()
-        year_data = {'year': year}
-        
-        # Calculate HHI for each loan purpose
-        for purpose_code, purpose_name in loan_purpose_map.items():
-            purpose_df = year_df[year_df['loan_purpose'] == purpose_code]
-            if not purpose_df.empty:
-                hhi_result = calculate_mortgage_hhi_for_year(purpose_df, year)
-                year_data[purpose_name] = hhi_result['hhi'] if hhi_result['hhi'] is not None else None
-            else:
-                year_data[purpose_name] = None
-        
-        hhi_by_year_purpose.append(year_data)
-    
-    report_data['section3'] = {
-        'hhi_by_year_purpose': hhi_by_year_purpose
     }
     
     # Convert all DataFrames and numpy types to JSON-serializable format

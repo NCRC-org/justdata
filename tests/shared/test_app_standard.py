@@ -39,7 +39,7 @@ def _preview(debug_app):
 def test_context_reads_the_registry():
     ctx = app_page_context("branchsight", form_id="f")
     assert ctx["app"].name == "BranchSight"
-    assert ctx["group_label"] == find_app("branchsight")[0] == "Analyze branches"
+    assert ctx["group_label"] == find_app("branchsight")[0] == "Reports"
     assert ctx["shows_juxtaposition"] is True
     with pytest.raises(ValueError):
         app_page_context("lendsight", form_id="f", exports=("docx",))

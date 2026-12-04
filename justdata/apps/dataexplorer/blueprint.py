@@ -57,11 +57,40 @@ def configure_template_loader(state):
     ])
 
 
+def report_panel_context():
+    """Context for report_panel.html, the one-page report setup on app_page.html."""
+    from justdata.shared.web.app_page import app_page_context
+    from justdata.shared.core.hmda_years import default_hmda_years, LATEST_HMDA_YEAR
+    years = default_hmda_years()
+    ctx = app_page_context(
+        'dataexplorer',
+        form_id='dePanelForm',
+        data_vintage=f'HMDA {years[0]} to {years[-1]}',
+        sources=[
+            {'name': 'HMDA', 'vintage': f'{years[0]} to {years[-1]} (CFPB)',
+             'url': 'https://www.consumerfinance.gov/data-research/hmda/'},
+            {'name': 'FDIC', 'vintage': 'Summary of Deposits and BankFind, for the Lender Report background'},
+            {'name': 'Census', 'vintage': 'American Community Survey, for the Area Report'},
+        ],
+        idle_message='Choose a report type and a lender or metro, then run the report. The report opens on its own page.',
+    )
+    ctx.update(analysis_years=years, latest_hmda_year=LATEST_HMDA_YEAR, version=__version__)
+    return ctx
+
+
 @dataexplorer_bp.route('/')
 @login_required
 @require_access('dataexplorer', 'full')
 def index():
-    """Main DataExplorer page - renders wizard."""
+    """Main DataExplorer page: the one-page report setup (report_panel.html)."""
+    return render_template('report_panel.html', **report_panel_context())
+
+
+@dataexplorer_bp.route('/wizard-legacy')
+@login_required
+@require_access('dataexplorer', 'full')
+def wizard_legacy():
+    """The former card wizard, kept until its removal is approved."""
     breadcrumb_items = [{'name': 'DataExplorer', 'url': '/dataexplorer'}]
     return render_template('wizard.html', version=__version__, app_name='DataExplorer', breadcrumb_items=breadcrumb_items)
 
@@ -83,6 +112,36 @@ def wizard():
     """Wizard page for guided analysis."""
     breadcrumb_items = [{'name': 'DataExplorer', 'url': '/dataexplorer'}]
     return render_template('wizard.html', version=__version__, app_name='DataExplorer', breadcrumb_items=breadcrumb_items)
+
+
+@dataexplorer_bp.route('/api/lender-markets', methods=['GET'])
+@require_access('dataexplorer', 'full')
+def api_lender_markets():
+    """The lender's metros in the latest HMDA year, ranked by loans (report panel)."""
+    from .panel_data import lender_markets
+    lei = (request.args.get('lei') or '').strip().upper()
+    try:
+        return jsonify({'success': True, **lender_markets(lei)})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        logger.error(f"Error getting lender markets for {lei}: {e}", exc_info=True)
+        return jsonify({'success': False, 'error': "The lender's metros could not be loaded."}), 500
+
+
+@dataexplorer_bp.route('/api/lender-markets/<code>/counties', methods=['GET'])
+@require_access('dataexplorer', 'full')
+def api_lender_market_counties(code):
+    """Every county in one metro with the lender's loans in each (report panel)."""
+    from .panel_data import lender_market_counties
+    lei = (request.args.get('lei') or '').strip().upper()
+    try:
+        return jsonify({'success': True, **lender_market_counties(lei, code)})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        logger.error(f"Error getting counties for {code}, lender {lei}: {e}", exc_info=True)
+        return jsonify({'success': False, 'error': 'The counties could not be loaded.'}), 500
 
 
 @dataexplorer_bp.route('/api/states', methods=['GET'])
@@ -665,6 +724,31 @@ def progress_handler(job_id):
     )
 
 
+# Area Report: the all-lender Section 3 tables (every lender in the area, for
+# the Excel download) can run to megabytes, so report pages and report-data
+# responses leave them out; the Excel button fetches them from the route below.
+ALL_LENDERS_KEY = 'section3_all_lenders'
+
+
+def _page_report_data(result):
+    report_data = (result or {}).get('report_data', {}) or {}
+    if ALL_LENDERS_KEY in report_data:
+        report_data = {k: v for k, v in report_data.items() if k != ALL_LENDERS_KEY}
+    return report_data
+
+
+@dataexplorer_bp.route('/api/report/<job_id>/all-lenders', methods=['GET'])
+@require_access('dataexplorer', 'full')
+def report_all_lenders(job_id):
+    """Section 3 tables for every lender in the area, by loan purpose (Excel download)."""
+    from justdata.shared.utils.progress_tracker import get_analysis_result
+    result = get_analysis_result(job_id)
+    if not result:
+        return jsonify({'success': False, 'error': 'Report not found. Run it again to download every lender.'}), 404
+    tables = ((result.get('report_data') or {}).get(ALL_LENDERS_KEY)) or {}
+    return jsonify({'success': True, 'by_purpose': tables})
+
+
 @dataexplorer_bp.route('/report/<job_id>', methods=['GET'])
 @require_access('dataexplorer', 'full')
 def show_report(job_id):
@@ -696,19 +780,42 @@ def show_report(job_id):
                                  job_id=job_id), 500
 
         metadata = result.get('metadata', {})
-        report_data = result.get('report_data', {})
+        report_data = _page_report_data(result)
 
         if metadata.get('lender'):
-            breadcrumb_items = [
-                {'name': 'DataExplorer', 'url': '/dataexplorer'},
-                {'name': 'Lender Analysis', 'url': f'/dataexplorer/report/{job_id}'}
-            ]
-            return render_template('lender_report_template.html',
+            # Lender Report on the shared JustData framework (lender_report.html).
+            from justdata.shared.web.app_page import find_app
+            group_label, app_entry = find_app('dataexplorer')
+            years = report_data.get('years') or metadata.get('years') or []
+            vintage = f"HMDA {min(years)} to {max(years)}" if years else None
+            return render_template('lender_report.html',
                                  report_data=report_data,
                                  metadata=metadata,
+                                 job_id=job_id,
+                                 app=app_entry,
+                                 group_label=group_label,
+                                 data_vintage=vintage,
+                                 help_url=None,
                                  version=__version__,
-                                 app_name='DataExplorer',
-                                 breadcrumb_items=breadcrumb_items)
+                                 app_name='DataExplorer')
+        elif request.args.get('legacy') != '1':
+            # Area Report on the shared JustData framework (area_report.html).
+            # ?legacy=1 still serves the former page for comparison until it is retired.
+            from justdata.shared.web.app_page import find_app
+            group_label, app_entry = find_app('dataexplorer')
+            years = (report_data.get('section2') or {}).get('years') or metadata.get('years') or []
+            vintage = f"HMDA {min(years)} to {max(years)}" if years else None
+            return render_template('area_report.html',
+                                 report_data=report_data,
+                                 metadata=metadata,
+                                 historical_census_data=result.get('historical_census_data', {}),
+                                 job_id=job_id,
+                                 app=app_entry,
+                                 group_label=group_label,
+                                 data_vintage=vintage,
+                                 help_url=None,
+                                 version=__version__,
+                                 app_name='DataExplorer')
         else:
             breadcrumb_items = [
                 {'name': 'DataExplorer', 'url': '/dataexplorer'},
@@ -777,7 +884,7 @@ def export_area_report_excel():
         # If we have cached data, use it
         if cached_result and cached_result.get('success'):
             logger.info(f"Using cached data for Excel export (job_id: {job_id})")
-            report_data = cached_result.get('report_data', {})
+            report_data = _page_report_data(cached_result)
             metadata = cached_result.get('metadata', {})
             census_data = cached_result.get('census_data', {})
             historical_census_data = cached_result.get('historical_census_data', {})
@@ -800,7 +907,7 @@ def export_area_report_excel():
                     'error': result.get('error', 'Failed to generate report data')
                 }), 500
 
-            report_data = result.get('report_data', {})
+            report_data = _page_report_data(result)
             metadata = result.get('metadata', {})
             census_data = result.get('census_data', {})
             historical_census_data = result.get('historical_census_data', {})
@@ -904,7 +1011,7 @@ def export_lender_report_excel():
         # If we have cached data, use it
         if cached_result and cached_result.get('success'):
             logger.info(f"Using cached data for Excel export (job_id: {job_id})")
-            report_data = cached_result.get('report_data', {})
+            report_data = _page_report_data(cached_result)
             metadata = cached_result.get('metadata', {})
             all_metros_data = cached_result.get('all_metros_data', [])
             peer_data = cached_result.get('peer_data', [])
@@ -922,7 +1029,7 @@ def export_lender_report_excel():
                     'error': result.get('error', 'Failed to generate report data')
                 }), 500
             
-            report_data = result.get('report_data', {})
+            report_data = _page_report_data(result)
             metadata = result.get('metadata', {})
             all_metros_data = result.get('all_metros_data', [])
             peer_data = result.get('peer_data', [])

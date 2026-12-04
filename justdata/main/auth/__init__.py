@@ -59,20 +59,9 @@ ADMIN_EMAILS = [
     'jedlebi@ncrc.org'
 ]
 
-# Senior Executive users (above staff, below admin)
-SENIOR_EXECUTIVE_EMAILS = [
-    'jvantol@ncrc.org',      # Jesse Van Tol
-    'eforsythe@ncrc.org',    # Eden Forsythe
-    'gdyson@ncrc.org',       # Gregory Dyson
-    'crountree@ncrc.org',    # Caitie Rountree
-    'mmathis@ncrc.org',      # Michael Mathis
-    'sterry@ncrc.org',       # Sabrina Terry
-    'tflynn@ncrc.org',       # Tara Flynn
-    'jmatthews@ncrc.org',    # Jacelyn Matthews
-    'awiltse@ncrc.org',      # Alyssa Wiltse
-    'testexec@justdata.ncrc.org',  # Test Executive Account
-    'testsenior@justdata.ncrc.org',  # Test Senior Executive (working login)
-]
+# Senior executives (above staff, below admin) are set in Administration, not in
+# code (Jay, 2026-12-03). The hard-coded SENIOR_EXECUTIVE_EMAILS list was removed;
+# determine_user_type keeps the stored senior_executive role on a trusted sign-in.
 
 # User types matching the 9-tier system
 UserType = Literal[
@@ -115,6 +104,9 @@ PRIVILEGED_ROLES = ['staff', 'senior_executive', 'admin']
 # Administration, BranchMapper, DotLender and DataExplorer are hidden from
 # staff and senior_executive. Routes read these rows through require_access.
 # Format: app_name: {user_type: access_level}
+# Who sees which app (Jay, 2026-12-01): everyone the three Sight apps; staff
+# and senior executives also MergerMeter and BranchMapper; every other app is
+# admin-only. tests/shared/test_app_access_rule.py pins this table.
 ACCESS_MATRIX = {
     # ========================================
     # AI-Driven Reports
@@ -150,23 +142,23 @@ ACCESS_MATRIX = {
         'admin': 'full'
     },
     'commentmaker': {
-        'public_anonymous': 'full',
-        'public_registered': 'full',
-        'member': 'full',
-        'member_premium': 'full',
-        'non_member_org': 'full',
-        'staff': 'full',
-        'senior_executive': 'full',
+        'public_anonymous': 'hidden',
+        'public_registered': 'hidden',
+        'member': 'hidden',
+        'member_premium': 'hidden',
+        'non_member_org': 'hidden',
+        'staff': 'hidden',
+        'senior_executive': 'hidden',
         'admin': 'full'
     },
     'justpolicy': {
-        'public_anonymous': 'full',
-        'public_registered': 'full',
-        'member': 'full',
-        'member_premium': 'full',
-        'non_member_org': 'full',
-        'staff': 'full',
-        'senior_executive': 'full',
+        'public_anonymous': 'hidden',
+        'public_registered': 'hidden',
+        'member': 'hidden',
+        'member_premium': 'hidden',
+        'non_member_org': 'hidden',
+        'staff': 'hidden',
+        'senior_executive': 'hidden',
         'admin': 'full'
     },
     'mergermeter': {
@@ -175,33 +167,33 @@ ACCESS_MATRIX = {
         'member': 'hidden',
         'member_premium': 'hidden',
         'non_member_org': 'hidden',
-        'staff': 'hidden',
-        'senior_executive': 'hidden',
+        'staff': 'full',
+        'senior_executive': 'full',
         'admin': 'full'
     },
     # ========================================
     # Interactive Tools
     # ========================================
     'branchmapper': {
-        'public_anonymous': 'locked',
-        'public_registered': 'locked',
-        'member': 'full',
-        'member_premium': 'full',
-        'non_member_org': 'full',
-        'staff': 'hidden',
-        'senior_executive': 'hidden',
+        'public_anonymous': 'hidden',
+        'public_registered': 'hidden',
+        'member': 'hidden',
+        'member_premium': 'hidden',
+        'non_member_org': 'hidden',
+        'staff': 'full',
+        'senior_executive': 'full',
         'admin': 'full'
     },
-    # Admin-only for every role (Jad, 2026-10-27, restated 2026-11-17): not part
-    # of the new JustData, so no other role sees it locked or open.
+    # Staff, senior executives and admins (Jay, 2026-12-03), like MergerMeter and
+    # BranchMapper. Was admin-only (Jad, 2026-10-27, restated 2026-11-17).
     'dataexplorer': {
         'public_anonymous': 'hidden',
         'public_registered': 'hidden',
         'member': 'hidden',
         'member_premium': 'hidden',
         'non_member_org': 'hidden',
-        'staff': 'hidden',
-        'senior_executive': 'hidden',
+        'staff': 'full',
+        'senior_executive': 'full',
         'admin': 'full'
     },
     'dotlender': {
@@ -218,6 +210,8 @@ ACCESS_MATRIX = {
     # ========================================
     # Administrative
     # ========================================
+    # Senior executives and admins (Jay, 2026-12-03). Admins mark senior leadership
+    # as senior_executive in Administration; determine_user_type keeps that role.
     'analytics': {
         'public_anonymous': 'hidden',
         'public_registered': 'hidden',
@@ -225,7 +219,7 @@ ACCESS_MATRIX = {
         'member_premium': 'hidden',
         'non_member_org': 'hidden',
         'staff': 'hidden',
-        'senior_executive': 'hidden',
+        'senior_executive': 'full',
         'admin': 'full'
     },
     'admin': {
@@ -255,8 +249,8 @@ ACCESS_MATRIX = {
         'member': 'hidden',
         'member_premium': 'hidden',
         'non_member_org': 'hidden',
-        'staff': 'full',
-        'senior_executive': 'full',
+        'staff': 'hidden',
+        'senior_executive': 'hidden',
         'admin': 'full'
     },
 
@@ -269,8 +263,8 @@ ACCESS_MATRIX = {
         'member': 'hidden',
         'member_premium': 'hidden',
         'non_member_org': 'hidden',
-        'staff': 'full',
-        'senior_executive': 'full',
+        'staff': 'hidden',
+        'senior_executive': 'hidden',
         'admin': 'full'
     }
 }
@@ -360,8 +354,13 @@ FEATURE_PERMISSIONS = {
     }
 }
 
+# Testers export like members: the tester agreement lets them share PDF and
+# Excel reports inside their own organization. Outside the testing site a
+# tester opens no app (ACCESS_MATRIX above), so this flag has no effect there.
 FEATURE_PERMISSIONS['tester'] = {
     **FEATURE_PERMISSIONS['public_registered'],
+    'can_export': True,
+    'export_formats': ['excel', 'pdf'],
     'description': 'External tester - the three Sight apps on the testing site only',
 }
 
@@ -562,10 +561,10 @@ def create_or_update_user_doc(uid: str, email: str, display_name: str = None,
 
 
 def is_allowlisted_email(email: str) -> bool:
-    """True if the address is on the admin or senior executive list."""
+    """True if the address is on the admin list."""
     if not email:
         return False
-    listed = {e.lower() for e in ADMIN_EMAILS + SENIOR_EXECUTIVE_EMAILS}
+    listed = {e.lower() for e in ADMIN_EMAILS}
     return email.lower() in listed
 
 
@@ -590,7 +589,7 @@ def determine_user_type(email: str, email_verified: bool = False,
 
     email_lower = email.lower()
 
-    # The admin and senior executive lists grant a role by address alone, so
+    # The admin list grants a role by address alone, so
     # the address must be verified first (Google sign-in arrives verified).
     # An unverified account on a listed address falls through to the rules below.
     if email_verified:
@@ -598,12 +597,16 @@ def determine_user_type(email: str, email_verified: bool = False,
         if email_lower in [e.lower() for e in ADMIN_EMAILS]:
             return 'admin'
 
-        # Check senior executive list
-        if email_lower in [e.lower() for e in SENIOR_EXECUTIVE_EMAILS]:
-            return 'senior_executive'
 
     # Check NCRC domain
     if email_lower.endswith('@ncrc.org'):
+        trusted = auth_provider == 'google.com' or email_verified
+        # An admin marks senior leadership as senior_executive in Administration
+        # (Jay, 2026-12-03). Keep that role on a trusted sign-in; before, every
+        # sign-in reset @ncrc.org accounts to staff. Admin is never kept this way:
+        # it comes only from ADMIN_EMAILS.
+        if trusted and current_type == 'senior_executive':
+            return 'senior_executive'
         # Google sign-in with @ncrc.org domain = trusted, give staff access
         if auth_provider == 'google.com':
             return 'staff'

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from justdata.main.landing_content import DATA_INVENTORY, PLATFORM_STATS
+from justdata.main.landing_content import DATA_INVENTORY
 
 PARTIALS = sorted((Path(__file__).resolve().parents[2]
                    / "justdata/shared/web/templates/partials").glob("home_*.html"))
@@ -32,10 +32,13 @@ def _home(app, user_type, signed_in=True):
 
 
 @pytest.mark.parametrize("user_type,signed_in,expected,absent", [
-    ("public_anonymous", False, ["Sign in", "Create an account"], ["Open the apps", "Request member access"]),
+    # Signed out, the hero offers only Create an account; Sign in is in the
+    # header and on the app cards (Jay, 2026-12-03).
+    ("public_anonymous", False, ["Create an account"], ["Sign in", "Open the apps", "Request member access"]),
     ("public_registered", True, ["Request member access"], ["Open the apps", "Create an account"]),
-    ("member", True, ["Open the apps"], ["Create an account", "Request member access"]),
-    ("non_member_org", True, ["Open the apps"], ["Create an account", "Request member access"]),
+    # Viewers who can open apps get their way in on the app cards, not the hero.
+    ("member", True, [], ["Open the apps", "Create an account", "Request member access", "Sign in"]),
+    ("non_member_org", True, [], ["Open the apps", "Create an account", "Request member access", "Sign in"]),
 ])
 def test_testing_landing_cta_matches_viewer(platform_app, monkeypatch, user_type, signed_in, expected, absent):
     monkeypatch.setenv("JUSTDATA_ENV", "testing")
@@ -55,18 +58,47 @@ def test_landing_renders_verified_facts_only(platform_app, monkeypatch):
     html = _home(platform_app, "public_anonymous", signed_in=False)
     for row in DATA_INVENTORY:
         assert row["name"] in html and row["vintage"] in html
-    for stat in PLATFORM_STATS:
-        assert stat["label"] in html
     for dropped in ("100%", "no licensed", "merger applications", "#methodology"):
         assert dropped not in html
 
 
-def test_landing_roster_counts_what_the_viewer_can_see(platform_app, monkeypatch):
+def _section(html, section_id):
+    start = html.index(f'id="{section_id}"')
+    return html[start:html.index("</section>", start)]
+
+
+@pytest.mark.parametrize("user_type,signed_in,button", [
+    ("public_anonymous", False, "Sign in to start a report"),
+    ("public_registered", True, "Request access to run reports"),
+    ("member", True, "Start a LendSight report"),
+])
+def test_landing_app_cards_are_the_three_reports(platform_app, monkeypatch, user_type, signed_in, button):
     monkeypatch.setenv("JUSTDATA_ENV", "testing")
-    html = _home(platform_app, "public_anonymous", signed_in=False)
-    assert "Three tools, one set of public records" in html
-    assert html.count('class="home-q"') == 3
-    assert "MergerMeter" not in html[html.index('id="home-q-h"'):html.index('id="roster"')]
+    html = _home(platform_app, user_type, signed_in)
+    cards = _section(html, "apps")
+    assert re.findall(r'data-card="([a-z]+)"', cards) == ["lendsight", "bizsight", "branchsight"]
+    assert button in cards
+    assert 'id="roster"' not in html and "MergerMeter" not in html
+    for gone in ('id="platformStats"', 'class="home-q"', "Go to the launcher", "All apps →"):
+        assert gone not in html
+    assert ("Each report covers one county." in cards) == (user_type == "member")
+
+
+@pytest.mark.parametrize("user_type,groups", [
+    ("staff", ["Staff tools"]),
+    ("senior_executive", ["Staff tools"]),
+    ("admin", ["Staff tools", "Admin tools"]),
+])
+def test_landing_staff_band_shows_only_the_groups_the_viewer_can_open(platform_app, monkeypatch, user_type, groups):
+    monkeypatch.setenv("JUSTDATA_ENV", "testing")
+    html = _home(platform_app, user_type)
+    band = _section(html, "roster")
+    assert "More tools for NCRC staff" in band
+    assert re.findall(r'class="home-roster-group-label">([^<]+)<', band) == groups
+    assert 'data-card="mergermeter"' in band and 'data-card="branchmapper"' in band
+    assert ('data-card="analytics"' in band) == (user_type in ("admin", "senior_executive"))
+    # The report apps stay on the cards above, not in the staff band.
+    assert 'data-card="lendsight"' not in band
 
 
 def test_landing_has_no_icons_and_small_partials():

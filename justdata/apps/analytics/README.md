@@ -1,7 +1,7 @@
 # Analytics
 
 Internal staff dashboard for JustData usage patterns, research activity maps,
-and coalition-building opportunities. Admin only (staff and senior_executive lost access 2026-10-27).
+and coalition-building opportunities. Admins and senior executives (senior_executive regained access 2026-12-03; staff lost it 2026-10-27).
 
 ## Blueprint
 

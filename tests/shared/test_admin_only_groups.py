@@ -1,10 +1,11 @@
-"""Both staff groups are admin-only (Jad, 2026-10-27, spec 05 line 2).
+"""Staff tools and Admin tools (Jay, 2026-12-01).
 
-MergerMeter, Analytics and Administration (Admin tools) and BranchMapper,
-DotLender and DataExplorer (In consolidation) are hidden from plain staff and
-senior_executive: not in the drawer, on /apps or in the landing roster, and
-their routes refuse those roles. Admin keeps all six. Checked on every deploy
-the matrix serves, with and without the testing overlay.
+Staff and senior_executive see the three Sight apps plus MergerMeter,
+BranchMapper and DataExplorer (Staff tools; DataExplorer since 2026-12-03).
+Analytics, Administration and DotLender (Admin tools) and CommentMaker, JustPolicy, Redlining and
+MemberView (no nav entry) are admin-only: not in the drawer, on /apps or in the
+landing roster for anyone else, and their routes refuse every other role.
+Checked on every deploy the matrix serves, with and without the testing overlay.
 """
 
 import pytest
@@ -12,9 +13,15 @@ import pytest
 from justdata.main.auth import get_access_row, get_app_access
 from justdata.shared.web.registry import resolve_registry
 
-ADMIN_ONLY = ("mergermeter", "analytics", "admin", "branchmapper", "dotlender", "dataexplorer")
-PAGES = {"mergermeter": "/mergermeter/", "analytics": "/analytics/", "admin": "/admin/users",
-         "branchmapper": "/branchmapper/", "dotlender": "/dotlender/", "dataexplorer": "/dataexplorer/"}
+STAFF_TOOLS = ("mergermeter", "branchmapper", "dataexplorer")
+ADMIN_ONLY = ("analytics", "admin", "dotlender",
+              "commentmaker", "justpolicy", "redlining", "memberview")
+PAGES = {"mergermeter": "/mergermeter/", "branchmapper": "/branchmapper/",
+         "analytics": "/analytics/", "admin": "/admin/users",
+         "dotlender": "/dotlender/", "dataexplorer": "/dataexplorer/",
+         "commentmaker": "/commentmaker/", "justpolicy": "/justpolicy/",
+         "redlining": "/redlining/", "memberview": "/memberview/"}
+NAV_ADMIN_ONLY = ("analytics", "admin", "dotlender")
 PLAIN_STAFF = ("staff", "senior_executive")
 
 
@@ -40,64 +47,81 @@ def _keys(user_type):
     return {i["key"] for g in groups for i in g["items"]}
 
 
+def _admin_only_for(user_type):
+    """Senior executives also open Analytics (Jay, 2026-12-03)."""
+    drop = {"analytics"} if user_type == "senior_executive" else set()
+    return [a for a in ADMIN_ONLY if a not in drop], [a for a in NAV_ADMIN_ONLY if a not in drop]
+
+
 @pytest.mark.parametrize("user_type", PLAIN_STAFF)
-def test_plain_staff_cannot_see_or_open_the_staff_groups(platform_app, user_type):
-    assert not _keys(user_type) & set(ADMIN_ONLY)
-    for app_name in ADMIN_ONLY:
+def test_plain_staff_cannot_see_or_open_admin_tools(platform_app, user_type):
+    admin_only, nav_admin_only = _admin_only_for(user_type)
+    assert not _keys(user_type) & set(admin_only)
+    for app_name in admin_only:
         assert get_app_access(app_name, user_type) == "hidden", app_name
     client = _client(platform_app, user_type)
     for path in ("/apps", "/"):
         html = client.get(path).get_data(as_text=True)
-        for app_name in ADMIN_ONLY:
+        for app_name in nav_admin_only:
             assert f'data-card="{app_name}"' not in html, (path, app_name)
             assert f'data-app="{app_name}"' not in html, (path, app_name)
             assert f'href="{PAGES[app_name]}"' not in html, (path, app_name)
-    for app_name, path in PAGES.items():
-        resp = client.get(path)
-        assert resp.status_code == 302, (app_name, resp.status_code)
+    for app_name in admin_only:
+        resp = client.get(PAGES[app_name])
+        # 404: the app is not registered on this deploy, so there is nothing to open.
+        assert resp.status_code in (302, 404), (app_name, resp.status_code)
 
 
 @pytest.mark.parametrize("user_type", PLAIN_STAFF)
-def test_plain_staff_keep_the_sight_apps(platform_app, user_type):
-    assert {"lendsight", "bizsight", "branchsight"} <= _keys(user_type)
+def test_plain_staff_get_the_staff_tools(platform_app, user_type):
+    assert {"lendsight", "bizsight", "branchsight", *STAFF_TOOLS} <= _keys(user_type)
+    for app_name in STAFF_TOOLS:
+        assert get_app_access(app_name, user_type) == "full", app_name
+    assert _client(platform_app, user_type).get("/mergermeter/").status_code == 200
 
 
-def test_admin_keeps_all_six(platform_app):
-    assert set(ADMIN_ONLY) <= _keys("admin")
+def test_admin_keeps_everything(platform_app):
+    assert set(STAFF_TOOLS) | set(NAV_ADMIN_ONLY) <= _keys("admin")
+    for app_name in (*STAFF_TOOLS, *ADMIN_ONLY):
+        assert get_app_access(app_name, "admin") == "full", app_name
     client = _client(platform_app, "admin")
     html = client.get("/apps").get_data(as_text=True)
-    for app_name in ADMIN_ONLY:
+    for app_name in (*STAFF_TOOLS, *NAV_ADMIN_ONLY):
         assert f'data-card="{app_name}"' in html, app_name
     for app_name in ("mergermeter", "dotlender", "admin"):
         assert client.get(PAGES[app_name]).status_code == 200, app_name
 
 
-@pytest.mark.parametrize("method,path", (("post", "/mergermeter/analyze"), ("get", "/dataexplorer/api/states"),
-                                         ("get", "/analytics/api/summary")))
+@pytest.mark.parametrize("method,path", (("get", "/analytics/api/summary"),))
 def test_plain_staff_api_calls_are_refused(platform_app, method, path):
     resp = getattr(_client(platform_app, "staff"), method)(path, json={} if method == "post" else None)
     assert resp.status_code in (302, 403), resp.status_code
 
 
-def test_admin_tools_heading_on_every_surface(platform_app):
-    """Renamed from Staff tools when both groups went admin-only (Jad, 2026-10-27)."""
-    client = _client(platform_app, "admin")
+def test_tool_headings_by_role(platform_app):
+    admin = _client(platform_app, "admin")
+    staff = _client(platform_app, "staff")
     for path in ("/apps", "/"):
-        html = client.get(path).get_data(as_text=True)
-        assert "Admin tools" in html, path
-        assert "Staff tools" not in html, path
+        html = admin.get(path).get_data(as_text=True)
+        assert "Admin tools" in html and "Staff tools" in html, path
+        html = staff.get(path).get_data(as_text=True)
+        assert "Staff tools" in html and "Admin tools" not in html, path
 
 
-NON_ADMIN = ("public_registered", "member", "member_premium", "non_member_org",
-             "tester", "staff", "senior_executive")
+NON_STAFF = ("public_registered", "member", "member_premium", "non_member_org", "tester")
 
 
-@pytest.mark.parametrize("user_type", NON_ADMIN)
-def test_dataexplorer_refuses_every_non_admin_role(platform_app, user_type):
-    """DataExplorer is out of the new JustData (Jay, 2026-11-13) and admin-only.
-    Its matrix row once said 'full' for member_premium and non_member_org,
-    behind the global staff gate and the testing overlay; pin the matrix and
-    the outcome for every role, not just plain staff."""
+@pytest.mark.parametrize("user_type", PLAIN_STAFF)
+def test_dataexplorer_opens_for_staff(user_type):
+    """DataExplorer joined Staff tools on 2026-12-03 (Jay)."""
+    assert get_app_access("dataexplorer", user_type) == "full"
+
+
+@pytest.mark.parametrize("user_type", NON_STAFF)
+def test_dataexplorer_refuses_every_non_staff_role(platform_app, user_type):
+    """Staff, senior executives and admins only. Its matrix row once said 'full'
+    for member_premium and non_member_org, behind the global staff gate and the
+    testing overlay; pin the matrix and the outcome for every other role."""
     # The matrix itself says hidden, not only the gates in front of it.
     assert get_app_access("dataexplorer", user_type) == "hidden"
     client = _client(platform_app, user_type)
@@ -108,3 +132,23 @@ def test_dataexplorer_refuses_every_non_admin_role(platform_app, user_type):
             resp.status_code == 200 and 'alt="NCRC - National Community Reinvestment Coalition"' in body)
         assert refused, (user_type, path, resp.status_code)
     assert 'data-card="dataexplorer"' not in client.get("/apps").get_data(as_text=True)
+
+
+def test_analytics_opens_for_senior_executives_not_staff():
+    assert get_app_access("analytics", "senior_executive") == "full"
+    assert get_app_access("analytics", "staff") == "hidden"
+    assert "analytics" in _keys("senior_executive") and "analytics" not in _keys("staff")
+
+
+def test_admin_set_senior_executive_survives_sign_in():
+    """Admins mark senior leadership in Administration (Jay, 2026-12-03); a
+    trusted @ncrc.org sign-in used to reset them to staff."""
+    from justdata.main.auth import determine_user_type
+    email = "leader@ncrc.org"  # not on any hard-coded list
+    assert determine_user_type(email, True, current_type="senior_executive", auth_provider="google.com") == "senior_executive"
+    assert determine_user_type(email, True, current_type="senior_executive", auth_provider="password") == "senior_executive"
+    # An unverified password sign-in does not keep it.
+    assert determine_user_type(email, False, current_type="senior_executive", auth_provider="password") == "public_registered"
+    # Staff stays staff, and admin is never kept this way (ADMIN_EMAILS only).
+    assert determine_user_type(email, True, current_type="staff", auth_provider="google.com") == "staff"
+    assert determine_user_type(email, True, current_type="admin", auth_provider="google.com") == "staff"

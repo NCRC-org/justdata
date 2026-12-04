@@ -377,10 +377,10 @@ APPS_PAGE_APPS = [
     "analytics", "admin",
 ]
 
-# Marker only ever present on the real home page (the stats bar section),
+# Marker only ever present on the real home page (the "What's inside" band),
 # never on the platform-wide access_restricted.html page a non-privileged
 # user gets instead -- see main/app.py's check_privileged_access.
-HOME_PAGE_MARKER = b'id="platformStats"'
+HOME_PAGE_MARKER = b'id="inside"'
 
 # Marker only ever present on the real /apps page (the launcher wrapper,
 # spec 03), never on access_restricted.html.

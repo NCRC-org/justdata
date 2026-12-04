@@ -21,6 +21,7 @@ from justdata.main.auth import (
     require_access, get_user_permissions, get_user_type, login_required,
     is_privileged_user,
 )
+from justdata.main.auth.export_gate import export_refusal
 from justdata.backend import (
     new_job_id, run_in_background, sse_response,
     identify_caller, lookup_cached_analysis, record_cache_hit, record_completion,
@@ -368,6 +369,13 @@ def download():
 
         if not job_id:
             return jsonify({'error': 'No analysis session found. Please run an analysis first.'}), 400
+
+        # The role's export_formats decide, on the server (export_gate). Before
+        # this the route checked app access only and served CSV and JSON to any
+        # role that could open BranchSight.
+        refusal = export_refusal(get_user_permissions(), format_type)
+        if refusal:
+            return jsonify({'error': refusal}), 403
 
         analysis_result = get_analysis_result_by_job_id(job_id)
         if not analysis_result and job_id in _result_fallback:

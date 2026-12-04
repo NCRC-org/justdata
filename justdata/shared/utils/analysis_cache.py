@@ -43,7 +43,33 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # BranchSight 2: bank Net Change matched on RSSD, not the name, plus the
 # Acquired column and opened, closed and acquired for the narrative (T4,
 # 2026-11-20).
-REPORT_REVISIONS = {'bizsight': 3, 'lendsight': 4, 'branchsight': 2, 'mergermeter': 1}
+# BranchSight 3: HHI, market share and the top-bank lists aggregate by RSSD,
+# not the name; same-named banks show their headquarters (2026-11-24).
+# BizSight 4: the state and national "$100K-$250K" amount share is built on
+# the BigQuery path the deployed services use (BZ-005, 2026-11-24).
+# LendSight 5: lenders keyed by LEI in top lenders, both HHIs and lender
+# counts; same-named LEIs show their headquarters (2026-12-01).
+# BizSight 5: amounts stored in whole dollars, one formatter for every figure,
+# and the LMI card read from Table 2 (T6, BZ-031, 2026-12-01).
+# LendSight 6: borrower income population shares use the corrected HUD middle
+# band (the file's "Middle Income" includes moderate), and minority-tract
+# population shares use FFIEC tract populations from shared.census instead of a
+# Census API call that always failed and fell back to tract counts (2026-12-03).
+# BizSight 6: adult population sums the right age groups for 2010, 2020 and the
+# ACS, and the ACS is the 2020 to 2024 release from shared/utils/acs_vintage.py
+# (2026-12-03).
+# BizSight 7: lenders keyed by agency code plus respondent ID in top lenders
+# and both HHIs, names from each lender's latest roster row, and benchmarks
+# always read from the corrected sb_county_summary (2026-12-03).
+# BizSight 8: window 2021 to 2025 with every year from config.SB_YEARS (comparison,
+# benchmarks, top lenders, HHI, summary totals, % change baseline, prompts), and
+# lenders with no roster row kept and named by agency and respondent ID (2026-12-03).
+# LendSight 7: de_hmda rebuilt without the duplicated Connecticut rows (PR #329),
+# summaries rebuilt from it, and lenders18 types refreshed from hmda.lenders
+# (2026-12-03).
+# MergerMeter 1: Mortgage Goals ~MINB counts minority borrowers, as the data sheets
+# define it, not LMI borrowers in majority-minority tracts (PR #281, 2026-11-28).
+REPORT_REVISIONS = {'bizsight': 8, 'lendsight': 7, 'branchsight': 3, 'mergermeter': 1}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 

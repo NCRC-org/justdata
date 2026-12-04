@@ -4,6 +4,7 @@ Generate State, CBSA, and National Benchmark Files
 Creates JSON files for all 50 states + DC + territories, all CBSAs, and national benchmarks.
 """
 
+from justdata.apps.bizsight.config import BizSightConfig
 import sys
 import json
 import os
@@ -28,7 +29,7 @@ STATE_FIPS_CODES = [
 ]
 
 
-def build_benchmark_dict(row, year=2024, geo_key=None, geo_value=None):
+def build_benchmark_dict(row, year=BizSightConfig.SB_LATEST_YEAR, geo_key=None, geo_value=None):
     """Build a benchmark dict from a query result row, using correct denominators."""
     total_loans = int(row.get('total_loans', 0))
     total_amount = float(row.get('total_amount', 0.0))
@@ -36,6 +37,7 @@ def build_benchmark_dict(row, year=2024, geo_key=None, geo_value=None):
     num_100k_250k = int(row.get('num_100k_250k', 0))
     num_250k_1m = int(row.get('num_250k_1m', 0))
     amt_under_100k = float(row.get('amt_under_100k', 0.0))
+    amt_100k_250k = float(row.get('amt_100k_250k', 0.0))
     amt_250k_1m = float(row.get('amt_250k_1m', 0.0))
     numsb_under_1m = int(row.get('numsb_under_1m', 0))
     amtsb_under_1m = float(row.get('amtsb_under_1m', 0.0))
@@ -68,6 +70,7 @@ def build_benchmark_dict(row, year=2024, geo_key=None, geo_value=None):
         'pct_loans_250k_1m': (num_250k_1m / total_loans * 100) if total_loans > 0 else 0.0,
         'pct_loans_sb_under_1m': (numsb_under_1m / total_loans * 100) if total_loans > 0 else 0.0,
         'pct_amount_under_100k': (amt_under_100k / total_amount * 100) if total_amount > 0 else 0.0,
+        'pct_amount_100k_250k': (amt_100k_250k / total_amount * 100) if total_amount > 0 else 0.0,
         'pct_amount_250k_1m': (amt_250k_1m / total_amount * 100) if total_amount > 0 else 0.0,
         'pct_amount_sb_under_1m': (amtsb_under_1m / total_amount * 100) if total_amount > 0 else 0.0,
         # LMI percentages (use known-income denominator)
@@ -111,7 +114,7 @@ def build_benchmark_dict(row, year=2024, geo_key=None, geo_value=None):
     return benchmark
 
 
-def generate_state_benchmark(state_fips, year=2024, bq_client=None):
+def generate_state_benchmark(state_fips, year=BizSightConfig.SB_LATEST_YEAR, bq_client=None):
     """Generate benchmark data for a single state."""
     try:
         state_query = bq_client.get_state_benchmarks(state_fips, year=year)
@@ -125,7 +128,7 @@ def generate_state_benchmark(state_fips, year=2024, bq_client=None):
         return None
 
 
-def generate_national_benchmark(year=2024, bq_client=None):
+def generate_national_benchmark(year=BizSightConfig.SB_LATEST_YEAR, bq_client=None):
     """Generate national benchmark data."""
     try:
         national_query = bq_client.get_national_benchmarks(year=year)
@@ -139,7 +142,7 @@ def generate_national_benchmark(year=2024, bq_client=None):
         return None
 
 
-def generate_cbsa_benchmarks(year=2024, bq_client=None):
+def generate_cbsa_benchmarks(year=BizSightConfig.SB_LATEST_YEAR, bq_client=None):
     """Generate benchmarks for all CBSAs using a single aggregated query."""
     project_id = bq_client.project_id
     sql = f"""
@@ -162,6 +165,7 @@ def generate_cbsa_benchmarks(year=2024, bq_client=None):
         SUM(COALESCE(a.num_100k_250k, 0)) as num_100k_250k,
         SUM(COALESCE(a.num_250k_1m, 0)) as num_250k_1m,
         SUM(COALESCE(a.amt_under_100k, 0)) as amt_under_100k,
+        SUM(COALESCE(a.amt_100k_250k, 0)) as amt_100k_250k,
         SUM(COALESCE(a.amt_250k_1m, 0)) as amt_250k_1m,
         SUM(COALESCE(a.numsbrev_under_1m, 0)) as numsb_under_1m,
         SUM(COALESCE(a.amtsbrev_under_1m, 0)) as amtsb_under_1m,
@@ -199,7 +203,7 @@ def main():
     print("GENERATING STATE, CBSA, AND NATIONAL BENCHMARK FILES")
     print("=" * 80)
     print(f"Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-    print(f"Year: 2024")
+    print(f"Year: {BizSightConfig.SB_LATEST_YEAR}")
     print()
 
     # Initialize BigQuery client
@@ -226,7 +230,7 @@ def main():
 
     for state_fips in STATE_FIPS_CODES:
         print(f"  State {state_fips}...", end=" ")
-        benchmark = generate_state_benchmark(state_fips, year=2024, bq_client=bq_client)
+        benchmark = generate_state_benchmark(state_fips, year=BizSightConfig.SB_LATEST_YEAR, bq_client=bq_client)
         if benchmark:
             state_benchmarks[state_fips] = benchmark
             state_file = output_dir / f"{state_fips}.json"
@@ -247,7 +251,7 @@ def main():
     print("=" * 80)
     print("GENERATING CBSA BENCHMARKS")
     print("=" * 80)
-    cbsa_benchmarks = generate_cbsa_benchmarks(year=2024, bq_client=bq_client)
+    cbsa_benchmarks = generate_cbsa_benchmarks(year=BizSightConfig.SB_LATEST_YEAR, bq_client=bq_client)
     cbsa_count = len(cbsa_benchmarks)
     print(f"Generated {cbsa_count} CBSA benchmarks")
 
@@ -265,7 +269,7 @@ def main():
     print("=" * 80)
     print("GENERATING NATIONAL BENCHMARK")
     print("=" * 80)
-    national_benchmark = generate_national_benchmark(year=2024, bq_client=bq_client)
+    national_benchmark = generate_national_benchmark(year=BizSightConfig.SB_LATEST_YEAR, bq_client=bq_client)
 
     if national_benchmark:
         national_file = output_dir / "national.json"
@@ -279,15 +283,15 @@ def main():
     if state_benchmarks and national_benchmark:
         consolidated_data = {
             'generated_at': datetime.now().isoformat(),
-            'year': 2024,
+            'year': BizSightConfig.SB_LATEST_YEAR,
             'states': {
-                fips: {'2024': bm} for fips, bm in state_benchmarks.items()
+                fips: {str(BizSightConfig.SB_LATEST_YEAR): bm} for fips, bm in state_benchmarks.items()
             },
             'cbsas': {
-                code: {'2024': bm} for code, bm in cbsa_benchmarks.items()
+                code: {str(BizSightConfig.SB_LATEST_YEAR): bm} for code, bm in cbsa_benchmarks.items()
             } if cbsa_benchmarks else {},
             'national': {
-                '2024': national_benchmark
+                str(BizSightConfig.SB_LATEST_YEAR): national_benchmark
             }
         }
 

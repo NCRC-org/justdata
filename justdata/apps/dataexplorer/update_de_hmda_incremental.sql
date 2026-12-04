@@ -71,18 +71,15 @@ SELECT
   CAST(h.activity_year AS INT64) as activity_year,
   h.county_code,
   c.county_state,
-  -- geoid5: Normalize Connecticut data to planning region codes
-  COALESCE(
-    CASE 
-      WHEN CAST(h.county_code AS STRING) LIKE '09%' 
-           AND CAST(h.county_code AS STRING) NOT LIKE '091%'
-           AND h.census_tract IS NOT NULL
-           AND ct_tract.geoid IS NOT NULL THEN
-        SUBSTR(LPAD(CAST(ct_tract.geoid AS STRING), 11, '0'), 1, 5)
-      ELSE NULL
-    END,
-    CAST(h.county_code AS STRING)
-  ) as geoid5,
+  -- geoid5: legacy Connecticut county codes (09001-09015, 2018-2023) become the
+  -- planning region of the row's full 11-digit tract, from shared.ct_tract_crosswalk.
+  -- A tract the crosswalk does not have keeps its legacy county code (never guessed).
+  CASE
+    WHEN CAST(h.county_code AS STRING) LIKE '09%'
+         AND CAST(h.county_code AS STRING) NOT LIKE '091%'
+    THEN COALESCE(ct_xwalk.planning_region_geoid5, CAST(h.county_code AS STRING))
+    ELSE CAST(h.county_code AS STRING)
+  END as geoid5,
   h.census_tract,
   h.census_tract as tract_code,
   
@@ -618,27 +615,28 @@ SELECT
   ) as is_mmct
 
 FROM `hdma1-242116.hmda.hmda` h
--- For 2022-2023 Connecticut data, join to shared.census to get planning region from tract
-LEFT JOIN `justdata-ncrc.shared.census` ct_tract
+-- Legacy Connecticut rows: full 11-digit tract to planning region. One row per
+-- tract, and only tracts in exactly one planning region, so the join never adds
+-- rows. (The old join matched the last 6 tract digits in every state and copied
+-- each legacy Connecticut loan into foreign counties, 2018-2023.)
+LEFT JOIN (
+  SELECT LPAD(CAST(tract_fips_2020 AS STRING), 11, '0') AS tract_fips_2020,
+         ANY_VALUE(LPAD(CAST(ce_fips_2022 AS STRING), 5, '0')) AS planning_region_geoid5
+  FROM `justdata-ncrc.shared.ct_tract_crosswalk`
+  GROUP BY 1
+  HAVING COUNT(DISTINCT ce_fips_2022) = 1
+) ct_xwalk
   ON CAST(h.county_code AS STRING) LIKE '09%'
-  AND CAST(h.county_code AS STRING) NOT LIKE '091%'  -- Legacy county codes only (2022-2023)
-  AND h.census_tract IS NOT NULL
-  -- Match on tract portion (last 6 digits) - tract numbers are stable
-  AND SUBSTR(LPAD(CAST(h.census_tract AS STRING), 11, '0'), 6, 6) = SUBSTR(LPAD(CAST(ct_tract.geoid AS STRING), 11, '0'), 6, 6)
+  AND CAST(h.county_code AS STRING) NOT LIKE '091%'
+  AND LPAD(CAST(h.census_tract AS STRING), 11, '0') = ct_xwalk.tract_fips_2020
 -- Join to shared.cbsa_to_county for county_state
 LEFT JOIN `justdata-ncrc.shared.cbsa_to_county` c
-  ON COALESCE(
-    -- For 2022-2023: Use planning region from tract (extracted above)
-    CASE 
-      WHEN CAST(h.county_code AS STRING) LIKE '09%' 
+  ON CASE
+      WHEN CAST(h.county_code AS STRING) LIKE '09%'
            AND CAST(h.county_code AS STRING) NOT LIKE '091%'
-           AND ct_tract.geoid IS NOT NULL THEN
-        SUBSTR(LPAD(CAST(ct_tract.geoid AS STRING), 11, '0'), 1, 5)
-      ELSE NULL
-    END,
-    -- For 2024: Use planning region code directly from county_code
-    CAST(h.county_code AS STRING)
-  ) = CAST(c.geoid5 AS STRING)
+      THEN COALESCE(ct_xwalk.planning_region_geoid5, CAST(h.county_code AS STRING))
+      ELSE CAST(h.county_code AS STRING)
+    END = CAST(c.geoid5 AS STRING)
 -- Join to current lenders lookup for lender name and type
 -- (replaced deprecated hmda.lenders18, which lacked the newest LEIs)
 LEFT JOIN `hdma1-242116.hmda.lenders` l

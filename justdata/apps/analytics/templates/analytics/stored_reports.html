@@ -1,0 +1,63 @@
+{% extends "base_app.html" %}
+{#
+  Stored reports browser (Tester Monitor, 2026-12-01): search, filter and page
+  through the report cache. Data: analytics/stored_reports.py.
+#}
+{% block title %}Stored reports | Analytics | JustData{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('analytics.static', filename='css/monitor.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="tm">
+  <section class="tm-top">
+    <div>
+      <h1 class="tm-title">Stored reports</h1>
+      <p class="tm-lede">Every report saved in this site's cache, newest first. <a href="{{ url_for('analytics.dashboard') }}">Back to the Monitor</a>.</p>
+    </div>
+    <form class="tm-filters" method="get" action="{{ url_for('analytics.stored_reports') }}" aria-label="Filters">
+      <label class="tm-field">Search county or FIPS code
+        <input type="search" name="q" value="{{ q }}" placeholder="Cook, or 17031" maxlength="80">
+      </label>
+      <label class="tm-field">App
+        <select name="app">
+          <option value="" {% if not app %}selected{% endif %}>All three apps</option>
+          {% for key, label in app_labels.items() %}
+          <option value="{{ key }}" {% if app == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="tm-field">Version
+        <select name="version">
+          <option value="all" {% if version == 'all' %}selected{% endif %}>All</option>
+          <option value="current" {% if version == 'current' %}selected{% endif %}>Current only</option>
+          <option value="old" {% if version == 'old' %}selected{% endif %}>Old version only</option>
+        </select>
+      </label>
+      <button type="submit" class="tm-btn">Search</button>
+      <a class="tm-btn tm-btn-secondary" href="{{ url_for('analytics.stored_reports_csv') }}?{{ request.query_string.decode() }}">Download CSV</a>
+    </form>
+  </section>
+
+  {% if error %}
+  <p class="tm-error" role="alert">{{ error }}</p>
+  {% else %}
+  <section class="tm-section" aria-label="Results">
+    <div class="tm-head">
+      <span class="tm-note">{{ page.total }} match{% if page.total != 1 %}es{% endif %}{% if page.total %}, page {{ page.page }} of {{ page.pages }}{% endif %}.
+        {% if page.total > csv_max %}The CSV holds the first {{ csv_max }}.{% endif %}
+        {% if page.capped %}The text matched many counties; only the first {{ 100 }} are searched by code. Type more of the name.{% endif %}</span>
+    </div>
+    {% include "analytics/_stored_table.html" %}
+    {% if page.pages > 1 %}
+    <nav class="tm-pager" aria-label="Pages">
+      {% if page.page > 1 %}<a class="tm-btn tm-btn-secondary" href="{{ url_for('analytics.stored_reports', app=app, q=q, version=version, page=page.page - 1) }}">Previous</a>{% endif %}
+      <span class="tm-note">Page {{ page.page }} of {{ page.pages }}</span>
+      {% if page.page < page.pages %}<a class="tm-btn tm-btn-secondary" href="{{ url_for('analytics.stored_reports', app=app, q=q, version=version, page=page.page + 1) }}">Next</a>{% endif %}
+    </nav>
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}
