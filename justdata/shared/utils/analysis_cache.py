@@ -67,7 +67,9 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # LendSight 7: de_hmda rebuilt without the duplicated Connecticut rows (PR #329),
 # summaries rebuilt from it, and lenders18 types refreshed from hmda.lenders
 # (2026-12-03).
-REPORT_REVISIONS = {'bizsight': 8, 'lendsight': 7, 'branchsight': 3}
+# MergerMeter 1: Mortgage Goals ~MINB counts minority borrowers, as the data sheets
+# define it, not LMI borrowers in majority-minority tracts (PR #281, 2026-11-28).
+REPORT_REVISIONS = {'bizsight': 8, 'lendsight': 7, 'branchsight': 3, 'mergermeter': 1}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 
@@ -183,6 +185,7 @@ def normalize_parameters(app_name: str, params: Dict[str, Any]) -> Dict[str, Any
             normalized['years'] = _normalize_years(params.get('years'))
     
     elif app_name.lower() == 'mergermeter':
+        normalized['revision'] = REPORT_REVISIONS['mergermeter']
         normalized['acquirer_lei'] = (params.get('acquirer_lei') or '').strip().upper()
         normalized['acquirer_rssd'] = (params.get('acquirer_rssd') or '').strip()
         normalized['target_lei'] = (params.get('target_lei') or '').strip().upper()
