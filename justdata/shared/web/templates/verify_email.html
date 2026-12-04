@@ -41,7 +41,8 @@
             } else if (!result.verified) {
                 if (!quiet) say("We don't see the verification yet. Click the link in the email, then try again.");
             } else if (result.admitted) {
-                window.location.href = '/apps';
+                // Home, like every other sign-in (Jay, 2026-12-04); it leads with the app cards.
+                window.location.href = '/';
             } else if (!quiet) {
                 say('Something went wrong. Please try again.');
             }
