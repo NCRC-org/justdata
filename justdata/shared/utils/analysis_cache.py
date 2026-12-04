@@ -69,7 +69,9 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # (2026-12-03).
 # MergerMeter 1: Mortgage Goals ~MINB counts minority borrowers, as the data sheets
 # define it, not LMI borrowers in majority-minority tracts (PR #281, 2026-11-28).
-REPORT_REVISIONS = {'bizsight': 8, 'lendsight': 7, 'branchsight': 3, 'mergermeter': 1}
+# MergerMeter 2: SB goals keep every baseline year and divide by the chosen number of years,
+# branch rows are one per CBSA code, and the export names the SOD year (2026-12-04).
+REPORT_REVISIONS = {'bizsight': 8, 'lendsight': 7, 'branchsight': 3, 'mergermeter': 2}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 
