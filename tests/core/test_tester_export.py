@@ -106,7 +106,7 @@ def branchsight(monkeypatch):
         c = app.test_client()
         with c.session_transaction() as s:
             s["user_type"] = role
-            s["firebase_user"] = {"uid": "t", "email": "t@example.org", "email_verified": True}
+            s["firebase_user"] = {"tester_checked_at": 1, "uid": "t", "email": "t@example.org", "email_verified": True}
         return c
     return client_as
 

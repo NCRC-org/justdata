@@ -360,9 +360,12 @@ def create_app():
         """?reason=unavailable when HubSpot could not be checked; anything else
         reads as not on the tester list. Says nothing about the account."""
         reason = 'unavailable' if request.args.get('reason') == 'unavailable' else 'not_listed'
+        # ?who=staff: the sign-in was an ncrc.org address (spec 08 addendum).
+        staff = request.args.get('who') == 'staff'
         return render_template(
             'access_refused.html',
             reason=reason,
+            staff=staff,
             app_description='JustData testing is open to invited testers.',
         )
 

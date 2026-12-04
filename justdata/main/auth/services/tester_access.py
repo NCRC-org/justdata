@@ -49,6 +49,9 @@ NOT_AUTHORIZED = "not_authorized"
 TOKEN_MISSING = "token_missing"
 HUBSPOT_UNAVAILABLE = "hubspot_unavailable"
 UNAVAILABLE_REASONS = (TOKEN_MISSING, HUBSPOT_UNAVAILABLE)
+# One of the two named admin accounts admitted because the check itself failed
+# (spec 08 addendum, 2026-12-01). Never for a missing contact or an unticked box.
+ADMIN_FALLBACK = "admin_fallback"
 
 # How /admin/users and the refusals page name each reason
 REASON_LABELS = {
@@ -249,12 +252,17 @@ def recent_refusals(limit: int = REFUSALS_SHOWN) -> list:
         return []
 
 
-def admit_or_refuse(uid: str, email: str, user_doc: dict, user_type: str) -> tuple:
-    """Admission for a non-staff sign-in on the testing deploy.
+def admit_or_refuse(uid: str, email: str, user_doc: dict, user_type: str,
+                    admin_fallback: bool = False) -> tuple:
+    """Admission for every sign-in on the testing deploy, staff included
+    (spec 08 addendum, 2026-12-01).
 
-    Returns (result, user_type). An admitted public user becomes 'tester';
-    member, member_premium and non_member_org keep their type, since the
-    Firestore users collection is shared with production.
+    Returns (result, user_type). An admitted public user becomes 'tester'; every
+    other role keeps its type (staff roles come from the verified domain and
+    the lists, never from HubSpot), since the Firestore users collection is
+    shared with production. admin_fallback is True only for a verified address
+    on ADMIN_EMAILS: such a sign-in is admitted when the check itself fails,
+    and is not recorded as an authorization, so it is never reused.
     """
     if recent_authorization(user_doc):
         result = AdmissionResult(True, AUTHORIZED, "recent_check")
@@ -263,6 +271,10 @@ def admit_or_refuse(uid: str, email: str, user_doc: dict, user_type: str) -> tup
 
     if not result.authorized:
         record_result(uid, result)
+        if admin_fallback and result.reason in UNAVAILABLE_REASONS:
+            print(f"[tester_access] admitted uid={uid} reason={ADMIN_FALLBACK} "
+                  f"check={result.reason} source={result.source}")
+            return AdmissionResult(True, ADMIN_FALLBACK, result.source), user_type
         log_refusal(uid, result)
         return result, user_type
 

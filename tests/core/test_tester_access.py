@@ -253,13 +253,106 @@ def test_recent_authorization_skips_hubspot_and_keeps_its_timestamp(unified_clie
     assert signin.db.updates == []
 
 
-def test_staff_skip_the_check(unified_client, signin, hubspot, mirror):
+# ---- Staff through the check (spec 08 addendum, 2026-12-01) ----------------
+
+def test_staff_go_through_the_check_and_keep_their_role(unified_client, signin, hubspot, mirror):
+    """A ticked staff contact is admitted; the role still comes from the
+    verified domain and the lists, never from HubSpot."""
     signin.user_doc = {"userType": "staff"}
     signin.email = "someone@ncrc.org"
+    hubspot.reply = _response(200, {ta.TESTER_PROPERTY: "true"})
     resp = _post_login(unified_client)
     assert resp.status_code == 200
     assert resp.get_json()["user_type"] == "staff"
-    assert hubspot.calls == []
+    assert len(hubspot.calls) == 1
+    with unified_client.session_transaction() as sess:
+        assert sess["firebase_user"]["tester_checked_at"]
+
+
+@pytest.mark.parametrize("role", ["staff", "senior_executive"])
+def test_unticked_staff_are_refused_with_the_staff_page(unified_client, signin, hubspot, mirror, role):
+    """An ncrc.org address alone admits no one."""
+    signin.user_doc = {"userType": role}
+    signin.email = "someone@ncrc.org"
+    hubspot.reply = _response(200, {ta.TESTER_PROPERTY: "false"})
+    resp = _post_login(unified_client)
+    assert resp.status_code == 403
+    assert resp.get_json()["redirect"] == "/access-refused?reason=not_listed&who=staff"
+    with unified_client.session_transaction() as sess:
+        assert "firebase_user" not in sess
+
+
+@pytest.mark.parametrize("ticked", ["false", None])
+def test_named_admin_is_refused_when_unticked_or_no_contact(unified_client, signin, hubspot, mirror, ticked):
+    signin.user_doc = {"userType": "admin"}
+    signin.email = "jedlebi@ncrc.org"
+    hubspot.reply = _response(200, {ta.TESTER_PROPERTY: ticked}) if ticked else _response(404)
+    resp = _post_login(unified_client)
+    assert resp.status_code == 403
+
+
+def test_named_admin_is_admitted_only_when_the_check_errors(unified_client, signin, hubspot, mirror):
+    signin.user_doc = {"userType": "admin"}
+    signin.email = "jedlebi@ncrc.org"
+    hubspot.reply = httpx.ConnectError("down")
+    mirror.error = True
+    resp = _post_login(unified_client)
+    assert resp.status_code == 200 and resp.get_json()["user_type"] == "admin"
+    # Not recorded as an authorization, so the 15-minute reuse never admits it.
+    assert all(u.get("testerAccess", {}).get("authorized") is not True for u in signin.db.updates)
+    assert signin.refusals == []
+
+
+def test_other_staff_get_no_fallback_when_the_check_errors(unified_client, signin, hubspot, mirror):
+    signin.user_doc = {"userType": "staff"}
+    signin.email = "someone@ncrc.org"
+    hubspot.reply = httpx.ConnectError("down")
+    mirror.error = True
+    resp = _post_login(unified_client)
+    assert resp.status_code == 403
+    assert resp.get_json()["redirect"] == "/access-refused?reason=unavailable&who=staff"
+
+
+def test_staff_refusal_page_wording(unified_client, monkeypatch):
+    monkeypatch.setenv("JUSTDATA_ENV", "testing")
+    page = unified_client.get("/access-refused?reason=not_listed&who=staff").get_data(as_text=True)
+    assert "Your NCRC account isn" in page and "on the tester list yet" in page
+    assert "Ask the JustData" in page and "justdata.org" in page
+    plain = unified_client.get("/access-refused?reason=not_listed").get_data(as_text=True)
+    assert "NCRC account" not in plain
+
+
+def test_a_session_without_the_stamp_is_signed_out_on_testing(unified_client, monkeypatch):
+    """Sessions opened before the check covered staff end on their next request."""
+    monkeypatch.setenv("JUSTDATA_ENV", "testing")
+    with unified_client.session_transaction() as sess:
+        sess["firebase_user"] = {"uid": "s", "email": "someone@ncrc.org", "email_verified": True}
+        sess["user_type"] = "staff"
+    unified_client.get("/apps")
+    with unified_client.session_transaction() as sess:
+        assert "firebase_user" not in sess
+
+
+def test_the_stamp_is_not_needed_off_testing(unified_client, monkeypatch):
+    monkeypatch.setenv("JUSTDATA_ENV", "production")
+    with unified_client.session_transaction() as sess:
+        sess["firebase_user"] = {"uid": "s", "email": "someone@ncrc.org", "email_verified": True}
+        sess["user_type"] = "staff"
+    unified_client.get("/apps")
+    with unified_client.session_transaction() as sess:
+        assert sess["firebase_user"]["uid"] == "s"
+
+
+def test_a_token_needs_its_own_stamped_session():
+    from justdata.main.auth.access_overlay import testing_session_ok
+    import os
+    os.environ["JUSTDATA_ENV"] = "testing"
+    try:
+        assert testing_session_ok({"uid": "a"}, {"uid": "a", "tester_checked_at": 1})
+        assert not testing_session_ok({"uid": "a"}, {"uid": "b", "tester_checked_at": 1})
+        assert not testing_session_ok({"uid": "a"}, None)
+    finally:
+        os.environ.pop("JUSTDATA_ENV", None)
 
 
 def test_no_check_off_the_testing_site(unified_client, signin, hubspot, mirror, monkeypatch):
@@ -332,3 +425,58 @@ def test_refusal_log_holds_uid_and_reason_only_with_90_day_partitions(monkeypatc
     assert set(row) == {"refused_at", "uid", "reason", "source"}
     assert row["uid"] == UID and row["reason"] == ta.NOT_AUTHORIZED
     assert EMAIL not in str(row)
+
+
+# ---------------------------------------------------------------------------
+# A session from before the stamp, with #320's reload after sign-in
+# ---------------------------------------------------------------------------
+
+@pytest.mark.skipif(not __import__("shutil").which("node"), reason="node not installed")
+@pytest.mark.parametrize("role", ["staff", "member", "tester"])
+def test_an_unstamped_session_signs_in_again_and_reloads_once(unified_client, signin, hubspot, mirror, role):
+    """After this deploys, every open session lacks the stamp. The page is drawn
+    signed out, Firebase signs the browser back in, the check stamps the new
+    session, and auth.js reloads exactly once onto a signed-in page: no loop."""
+    from tests.shared.test_signin_reload import _run
+
+    signin.user_doc = {"userType": role}
+    signin.email = "someone@ncrc.org" if role == "staff" else EMAIL
+    with unified_client.session_transaction() as sess:
+        sess["firebase_user"] = {"uid": UID, "email": signin.email, "email_verified": True}
+        sess["user_type"] = role
+
+    # 1. The old session draws the page signed out; that is what auth.js reads.
+    first = unified_client.get("/api/auth/status").get_json()
+    assert first["authenticated"] is False
+
+    # 2. Firebase restores the user and auth.js posts the token: the check admits.
+    hubspot.reply = _response(200, {ta.TESTER_PROPERTY: "true"})
+    login_reply = _post_login(unified_client).get_json()
+    assert login_reply["success"] is True
+    assert _run(serverSignedIn=first["authenticated"], loginResponse=login_reply)["reloads"] == 1
+
+    # 3. The reloaded page has a stamped session, so nothing reloads again.
+    second = unified_client.get("/api/auth/status").get_json()
+    assert second["authenticated"] is True
+    assert _run(serverSignedIn=second["authenticated"], loginResponse=login_reply)["reloads"] == 0
+
+
+@pytest.mark.skipif(not __import__("shutil").which("node"), reason="node not installed")
+def test_an_unstamped_unticked_session_is_refused_without_a_reload(unified_client, signin, hubspot, mirror):
+    """Refused: no reload, Firebase is signed out, and the browser goes to the
+    refusal page, which never reloads, so the next page load starts signed out."""
+    from tests.shared.test_signin_reload import _run
+
+    signin.user_doc = {"userType": "staff"}
+    signin.email = "someone@ncrc.org"
+    with unified_client.session_transaction() as sess:
+        sess["firebase_user"] = {"uid": UID, "email": signin.email, "email_verified": True}
+        sess["user_type"] = "staff"
+    assert unified_client.get("/api/auth/status").get_json()["authenticated"] is False
+
+    hubspot.reply = _response(200, {ta.TESTER_PROPERTY: "false"})
+    resp = _post_login(unified_client)
+    assert resp.status_code == 403
+    out = _run(serverSignedIn=False, loginResponse=resp.get_json())
+    assert out["reloads"] == 0 and out["redirect"] == "/access-refused?reason=not_listed&who=staff"
+    assert unified_client.get("/api/auth/status").get_json()["authenticated"] is False

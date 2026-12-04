@@ -38,7 +38,7 @@ def _client(app, user_type):
     client = app.test_client()
     with client.session_transaction() as s:
         s["user_type"] = user_type
-        s["firebase_user"] = {"uid": f"t-{user_type}", "email": "t@example.org", "email_verified": True}
+        s["firebase_user"] = {"tester_checked_at": 1, "uid": f"t-{user_type}", "email": "t@example.org", "email_verified": True}
     return client
 
 
