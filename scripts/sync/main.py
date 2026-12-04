@@ -100,7 +100,21 @@ SYNC_SQL = {
           AND CAST(d.year AS INT64) <= {max_year}
         GROUP BY d.year, d.geoid5, d.respondent_id, d.agency_code, l.sb_lender
     """,
+    # Copies only a de_hmda with one row per source row and no Connecticut loan
+    # outside Connecticut (the 2018-2023 suffix-join duplication, 2026-12-03).
+    # The script stops at a failed ASSERT and nothing is replaced.
     'de_hmda': """
+        ASSERT (
+          SELECT COUNT(*) FROM `{source_project}.justdata.de_hmda`
+          WHERE LPAD(CAST(county_code AS STRING), 5, '0') LIKE '09%'
+            AND LEFT(LPAD(CAST(geoid5 AS STRING), 5, '0'), 2) != '09'
+        ) = 0 AS 'de_hmda has Connecticut loans placed outside Connecticut: rebuild it with the crosswalk join before copying';
+        ASSERT NOT EXISTS (
+          SELECT 1
+          FROM (SELECT SAFE_CAST(activity_year AS INT64) AS y, COUNT(*) AS n FROM `{source_project}.hmda.hmda` GROUP BY y) r
+          FULL JOIN (SELECT activity_year AS y, COUNT(*) AS n FROM `{source_project}.justdata.de_hmda` GROUP BY y) d USING (y)
+          WHERE r.y >= 2018 AND IFNULL(r.n, -1) != IFNULL(d.n, -1)
+        ) AS 'de_hmda does not have exactly one row per source HMDA row in every year: do not copy it';
         CREATE OR REPLACE TABLE `{dest_project}.shared.de_hmda` AS
         SELECT * FROM `{source_project}.justdata.de_hmda`
     """,
