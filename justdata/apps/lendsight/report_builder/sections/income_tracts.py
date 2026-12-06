@@ -535,6 +535,8 @@ def get_tract_population_data_for_counties(df: pd.DataFrame, app_name: str = 'le
             FROM `{PROJECT_ID}.shared.census`
             WHERE SUBSTR(LPAD(geoid, 11, '0'), 1, 5) IN UNNEST(@counties)
               AND total_persons > 0
+              -- FFIEC adds a county summary row (tract 999999) for 1,747 counties; it is not a tract.
+              AND SUBSTR(LPAD(geoid, 11, '0'), 6, 6) != '999999'
         """
         job = client.query(sql, job_config=bigquery.QueryJobConfig(
             query_parameters=[bigquery.ArrayQueryParameter('counties', 'STRING', counties)]))
