@@ -897,19 +897,20 @@ def _build_top_lenders_table(data, max_rows=20):
                   reverse=True)[:max_rows]
 
     # Column definitions: (data_key, header_label, width_pt, align)
-    # Widths sized to fill ~698pt landscape width at 9.5pt data font
+    # Widths fill the landscape page (the name takes what is left); Type fits "Mortgage Company"
+    # and "Bank or Affiliate" on one line so 20 lenders fit one page (Jay, 2026-12-06).
     _COL_DEFS = [
-        ('Lender Name',        'Lender Name', 188, 'LEFT'),
-        ('Lender Type',        'Type',         82, 'LEFT'),
-        ('Total Loans',        'Total',        52, 'RIGHT'),
-        ('Hispanic (%)',       'Hisp.',        48, 'RIGHT'),
-        ('Black (%)',          'Black',        48, 'RIGHT'),
-        ('White (%)',          'White',        48, 'RIGHT'),
-        ('Asian (%)',          'Asian',        48, 'RIGHT'),
-        ('Multi-Racial (%)',   'Multi-R.',     50, 'RIGHT'),
-        ('LMIB (%)',           'LMIB',         48, 'RIGHT'),
-        ('LMICT (%)',          'LMICT',        48, 'RIGHT'),
-        ('MMCT (%)',           'MMCT',         48, 'RIGHT'),
+        ('Lender Name',        'Lender Name',   0, 'LEFT'),
+        ('Lender Type',        'Type',         94, 'LEFT'),
+        ('Total Loans',        'Total',         48, 'RIGHT'),
+        ('Hispanic (%)',       'Hisp.',         43, 'RIGHT'),
+        ('Black (%)',          'Black',         43, 'RIGHT'),
+        ('White (%)',          'White',         43, 'RIGHT'),
+        ('Asian (%)',          'Asian',         43, 'RIGHT'),
+        ('Multi-Racial (%)',   'Multi-R.',      55, 'RIGHT'),
+        ('LMIB (%)',           'LMIB',          46, 'RIGHT'),
+        ('LMICT (%)',          'LMICT',         48, 'RIGHT'),
+        ('MMCT (%)',           'MMCT',          48, 'RIGHT'),
     ]
 
     sample = rows[0]
@@ -923,6 +924,7 @@ def _build_top_lenders_table(data, max_rows=20):
 
     if not col_order:
         return Spacer(1, 0), False
+    widths = [w if w else L_USABLE_WIDTH - sum(widths) for w in widths]
 
     # Dynamically size Lender Name column based on longest name
     if 'Lender Name' in col_order:
@@ -1240,7 +1242,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     # Section 1: Race & Ethnicity
     s1_table, s1_has_data = _build_section1_table(demo_df)
     if s1_has_data:
-        # KeepTogether only on title+intro (table may be too tall for one page)
+        # Title, intro, table and source move together: a table is never split across pages
         story.append(KeepTogether([
             _h1('Section 1: Race &amp; Ethnicity in Mortgage Lending'),
             Paragraph(
@@ -1252,9 +1254,8 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
                 'report, with positive changes displayed in blue and negative changes in red.',
                 _TABLE_INTRO,
             ),
+            s1_table, _caption('Source: Home Mortgage Disclosure Act (HMDA) data'),
         ]))
-        story.append(s1_table)
-        story.append(_caption('Source: Home Mortgage Disclosure Act (HMDA) data'))
 
     # Section 1 AI narrative
     s1_narrative = ai.get('demographic_overview_discussion', '')
@@ -1280,9 +1281,8 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
                 'of the county residents that are in each income bracket as of 2020.',
                 _TABLE_INTRO,
             ),
+            s2t1, _caption('Source: HMDA data'),
         ]))
-        story.append(s2t1)
-        story.append(_caption('Source: HMDA data'))
 
     # ==================================================================
     # SECTION 2 AI + TABLES 2 & 3 (flows naturally)
@@ -1315,9 +1315,8 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
                 'AMFI) census tracts.',
                 _TABLE_INTRO,
             ),
+            s2t2, _caption('Source: HMDA data'),
         ]))
-        story.append(s2t2)
-        story.append(_caption('Source: HMDA data'))
 
     # Section 2c: Minority Tracts
     minority_tracts = report_data.get('minority_tracts')
@@ -1340,9 +1339,8 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
                    if _spans_2022(metadata.get('years')) else ''),
                 _TABLE_INTRO,
             ),
+            s2t3, _caption('Source: HMDA data'),
         ]))
-        story.append(s2t3)
-        story.append(_caption('Source: HMDA data'))
 
     # Combined Section 2 AI narrative
     s2_narrative_keys = ['income_tracts_discussion', 'minority_tracts_discussion',
@@ -1380,8 +1378,8 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
             _COMPACT_CAPTION,
         ))
         story.append(Spacer(1, 4))
-        story.append(s3_table)
-        story.append(_caption('Source: HMDA data. Complete lender list available in Excel export.'))
+        story.append(KeepTogether([s3_table, _caption('Source: HMDA data. Complete lender list available in '
+                                                      'Excel export.')]))
 
     # Return to portrait — PageBreak #4
     story.append(NextPageTemplate('full_width'))
@@ -1463,9 +1461,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
         market_conc, report_data.get('market_concentration_state') or [], metadata)
     if hhi_cmp_has:
         story.append(Spacer(1, 8))
-        story.append(_h2('County and statewide HHI'))
-        story.append(hhi_cmp_tbl)
-        story.append(_caption(HHI_METHOD_SENTENCE))
+        story.append(KeepTogether([_h2('County and statewide HHI'), hhi_cmp_tbl, _caption(HHI_METHOD_SENTENCE)]))
 
     # HHI AI narrative
     hhi_narrative = ai.get('market_concentration_discussion', '')
