@@ -85,7 +85,9 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # MergerMeter 3: the Notes sheet names the peer group the run actually used (QA F6, 2026-12-04).
 # BizSight 11, LendSight 11, BranchSight 6: section text written by the model from code-chosen
 # facts and checked per section; LendSight tract population shares found again (geoid5) (2026-12-06).
-REPORT_REVISIONS = {'bizsight': 11, 'lendsight': 11, 'branchsight': 6, 'mergermeter': 3}
+# BizSight 12, BranchSight 7: the overview, overview_source and section_sources are stored with the
+# report, so the page and PDF show the overview and the AI captions (2026-12-06).
+REPORT_REVISIONS = {'bizsight': 12, 'lendsight': 11, 'branchsight': 7, 'mergermeter': 3}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 
@@ -319,6 +321,22 @@ def _section_batches(sections: List[Dict[str, Any]]) -> List[List[Any]]:
     return batches
 
 
+def _append_section_sources(sections: List[Dict[str, Any]], ai_insights: Dict[str, Any], order: int) -> None:
+    """Store section_sources ({section key: "ai" or "template"}) as a dict
+    section, so the page and PDF know which sections the model arranged
+    (2026-12-06). Restored as a dict because it has no 'text' key."""
+    value = ai_insights.get('section_sources') if isinstance(ai_insights, dict) else None
+    if isinstance(value, dict) and value:
+        sections.append({
+            'section_name': 'section_sources',
+            'section_type': 'ai_narrative',
+            'section_category': 'ai_insights',
+            'section_data': dict(value),
+            'section_metadata': {},
+            'display_order': order,
+        })
+
+
 def extract_sections(app_name: str, result_data: Dict[str, Any]) -> List[Dict[str, Any]]:
     """
     Extract sections from result data based on app structure.
@@ -412,7 +430,10 @@ def extract_sections(app_name: str, result_data: Dict[str, Any]) -> List[Dict[st
                 })
                 display_order += 1
         
-        for insight_name in ['trends_analysis', 'bank_strategies', 'community_impact', 'hhi_trends_discussion']:
+        # overview, overview_source: the report overview and whether the model arranged it (2026-12-06);
+        # without them the page and PDF had no overview and no AI caption.
+        for insight_name in ['trends_analysis', 'bank_strategies', 'community_impact', 'hhi_trends_discussion',
+                             'overview', 'overview_source']:
             if insight_name in ai_insights:
                 sections.append({
                     'section_name': insight_name,
@@ -426,6 +447,9 @@ def extract_sections(app_name: str, result_data: Dict[str, Any]) -> List[Dict[st
                 })
                 display_order += 1
         
+        _append_section_sources(sections, ai_insights, display_order)
+        display_order += 1
+
         # Table introductions and narratives (nested)
         if 'table_introductions' in ai_insights:
             for table_name, intro_text in ai_insights['table_introductions'].items():
@@ -542,7 +566,9 @@ def extract_sections(app_name: str, result_data: Dict[str, Any]) -> List[Dict[st
             'comparison_number_discussion', 'comparison_amount_discussion',
             'top_lenders_number_discussion', 'top_lenders_amount_discussion',
             # Key findings
-            'key_findings'
+            'key_findings',
+            # The report overview and whether the model arranged it (2026-12-06)
+            'overview', 'overview_source',
         ]
         for insight_name in ai_insight_names:
             if insight_name in ai_insights and ai_insights[insight_name]:
@@ -557,6 +583,8 @@ def extract_sections(app_name: str, result_data: Dict[str, Any]) -> List[Dict[st
                     'display_order': display_order
                 })
                 display_order += 1
+        _append_section_sources(sections, ai_insights, display_order)
+        display_order += 1
     
     elif app_name.lower() == 'mergermeter':
         # Excel sheets as data tables
