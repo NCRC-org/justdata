@@ -162,6 +162,13 @@ def test_among_connectors_fit_only_their_kind():
     assert any("does not fit" in p for p in check(s, [pick("span"), pick("one", 0, "Among lenders,")]))
 
 
+def test_the_same_connector_is_not_used_twice_in_a_row():
+    s = ClaimSection("x", "T", [Claim(c, (f"{c} had 1% in 2025.",)) for c in "pqr"], max_claims=3)
+    twice = check(s, [pick("p"), pick("q", 0, "Also,"), pick("r", 0, "Also,")])
+    assert any("repeats the one on the sentence before" in p for p in twice)
+    assert check(s, [pick("p"), pick("q", 0, "Also,"), pick("r", 0, "At the same time,")]) == []
+
+
 def test_percentage_limit_is_checked_on_the_paragraph_as_shown():
     s = ClaimSection("x", "T", [Claim(c, (f"In 2025, {c} had 1% and 2% and 3%.",)) for c in "pqr"], max_claims=3)
     assert any("more than 6 percentages" in p for p in check(s, [pick("p"), pick("q"), pick("r")]))

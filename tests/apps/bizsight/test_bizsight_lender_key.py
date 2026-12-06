@@ -12,6 +12,8 @@ import re
 from pathlib import Path
 
 import pandas as pd
+
+from justdata.shared.utils.lender_names import proper_case
 import pytest
 
 from justdata.apps.bizsight.config import BizSightConfig
@@ -73,14 +75,15 @@ def test_all_sixteen_lenders_are_separate_in_top_lenders():
 
 
 def test_each_shared_id_shows_both_lenders_by_name():
-    names = set(create_top_lenders_table(_named(_rows()), year=2024)['Lender Name'])
+    # Names are shown in proper case (2026-12-06), so compare without case.
+    names = {n.casefold() for n in create_top_lenders_table(_named(_rows()), year=2024)['Lender Name']}
     for pair in (('NATIONAL EXCHANGE BANK & TRUST', 'PEOPLESBANK, A CODORUS VALLEY'),
                  ('HILLTOP', 'SOUTHERN BANK AND TRUST CO'),
                  ('CITY NATIONAL BANK OF FLORIDA', 'PATHFINDER BANK'),
                  ('NATIONAL COOPERATIVE BANK, N.A', 'HABIB AMERICAN BANK'),
                  ('PEOPLES UNITED BANK', 'CITY BANK')):
         for name in pair:
-            assert name in names, name
+            assert proper_case(name).casefold() in names, name
 
 
 def test_lenders_with_no_roster_name_show_agency_and_respondent_id():
@@ -114,8 +117,8 @@ def test_same_name_different_lenders_show_headquarters():
     twin['respondent_id'], twin['agency_code'] = '0000099999', '2'
     twin['hq_city'], twin['hq_state'] = 'WICHITA', 'KS'
     df = _named(pd.concat([df, twin], ignore_index=True))
-    shown = set(df.loc[df['lender_name'].str.startswith('CITY BANK'), 'lender_name'])
-    assert shown == {'CITY BANK (Lubbock, TX)', 'CITY BANK (Wichita, KS)'}
+    shown = set(df.loc[df['lender_name'].str.startswith('City Bank'), 'lender_name'])
+    assert shown == {'City Bank (Lubbock, TX)', 'City Bank (Wichita, KS)'}
 
 
 def test_county_hhi_counts_every_lender_once():
@@ -144,7 +147,7 @@ def test_a_2023_lender_shows_its_name():
     df = _rows(year=2023)
     df = _named(df)
     table = create_top_lenders_table(df, year=2023)
-    assert 'NATIONAL EXCHANGE BANK & TRUST' in set(table['Lender Name'])
+    assert 'National Exchange Bank & Trust' in set(table['Lender Name'])
     assert not any(n == 'Unknown' for n in table['Lender Name'])
 
 

@@ -12,6 +12,8 @@ from typing import Callable, Dict, Iterable, List, Optional
 
 import pandas as pd
 
+from justdata.shared.utils.lender_names import proper_case
+
 Headquarters = Callable[[Iterable[str]], Dict[str, str]]
 
 
@@ -27,7 +29,8 @@ def display_names(df: pd.DataFrame, key: str, name_col: str = 'lender_name',
     if 'year' in rows.columns:
         rows = rows.sort_values(['year', name_col], kind='stable')
     latest = rows.drop_duplicates(key, keep='last')
-    names = dict(zip(latest[key], latest[name_col]))
+    # HMDA and CRA names arrive in capitals; reports show proper case (2026-12-06).
+    names = {k: proper_case(v) for k, v in zip(latest[key], latest[name_col])}
 
     by_name: Dict[str, List[str]] = {}
     for ident, name in names.items():

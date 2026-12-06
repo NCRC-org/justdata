@@ -109,7 +109,7 @@ def create_lender_summary(df: pd.DataFrame, years: List[int] = None) -> pd.DataF
         net_change = total_originations_latest - total_originations_first
         
         lender_data.append({
-            'Lender Name': lender_name,  # Already uppercase from clean_mortgage_data
+            'Lender Name': lender_name,  # Proper case from clean_mortgage_data
             'Total Originations': total_originations_latest,
             'LMI Borrower Only Originations': f"{lmib_latest} ({lmib_pct}%)",
             'MMCT Only Originations': f"{mmct_latest} ({mmct_pct}%)",

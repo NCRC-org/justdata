@@ -371,7 +371,8 @@ Rules:
 - A connector is optional and must be one of: {connectors}. Use one only where it reads naturally, and
   never on a sentence that already opens with a phrase such as "In 2025," "Between ..." or "Statewide,".
   "In the same year," and "At the same time," only when the sentence before names exactly the same year or
-  years. "Among lenders," and "Among banks," only on a sentence about lenders or banks.
+  years. "Among lenders," and "Among banks," only on a sentence about lenders or banks. Never use the same
+  connector on two sentences in a row.
 - The claim marked (required) in a section must be included.
 - No more than six percentages in one paragraph (each wording shows its count): start a new paragraph
   before that, within the section's paragraph limit.
@@ -421,6 +422,7 @@ def check(section: ClaimSection, picks: list) -> List[str]:
     if len(picks) > section.max_claims:
         problems.append(f"{len(picks)} claims, limit {section.max_claims}")
     seen = set()
+    prev_join = ""                 # connector on the sentence before
     prev_years: Tuple[str, ...] = ()
     pct = 0                        # percentages so far in this paragraph
     first_in_para = True
@@ -465,6 +467,10 @@ def check(section: ClaimSection, picks: list) -> List[str]:
             problems.append(f"connector {join_!r} on {cid} needs a sentence before it about the same years")
         if join_ in _KIND_CONNECTOR and claim.kind != _KIND_CONNECTOR[join_]:
             problems.append(f"connector {join_!r} does not fit claim {cid}")
+        # "Also, ... Also, ..." reads as a list (Jay, 2026-12-06).
+        if join_ and join_ == prev_join:
+            problems.append(f"connector {join_!r} on {cid} repeats the one on the sentence before")
+        prev_join = join_
         pct += text.count("%")
         if pct > MAX_PERCENTAGES:
             problems.append(f"more than {MAX_PERCENTAGES} percentages in a paragraph at {cid}; start a new paragraph")
