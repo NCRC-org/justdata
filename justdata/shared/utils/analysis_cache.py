@@ -83,7 +83,9 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # code from templates, one validated AI overview (2026-12-04). BranchSight 5 also covers
 # the QA round 2 display fixes (FFIEC summary row left out of Geography Context).
 # MergerMeter 3: the Notes sheet names the peer group the run actually used (QA F6, 2026-12-04).
-REPORT_REVISIONS = {'bizsight': 10, 'lendsight': 10, 'branchsight': 5, 'mergermeter': 3}
+# BizSight 11, LendSight 11, BranchSight 6: section text written by the model from code-chosen
+# facts and checked per section; LendSight tract population shares found again (geoid5) (2026-12-06).
+REPORT_REVISIONS = {'bizsight': 11, 'lendsight': 11, 'branchsight': 6, 'mergermeter': 3}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 
