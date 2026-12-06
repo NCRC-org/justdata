@@ -24,8 +24,9 @@ from justdata.shared.analysis.ai_provider import AIAnalyzer, NCRC_STYLE_GUIDE
 from justdata.shared.analysis.narrative import templates as T
 from justdata.shared.analysis.narrative.facts import (
     Fact, FactSet, fmt_int, hhi_facts, parse_number, rank_facts, series_direction)
-from justdata.shared.analysis.narrative.generate import (
-    OVERVIEW_MAX_TOKENS, OverviewResult, generate_overview, overview_or_template)
+from justdata.shared.analysis.narrative.claims import (
+    CLAIMS_MAX_TOKENS, TRACT_BOUNDARY_YEAR, Claim, ClaimSection, Composed, ap, compose, crosses_tract_boundary,
+    hhi_claims, plural, rank_claims, sources)
 
 REPORT = "bank branch report (FDIC Summary of Deposits)"
 TERMS = ("SOD", "FDIC", "LMI", "LMI tract", "MMCT", "HHI", "DOJ", "FTC")
@@ -37,17 +38,16 @@ CATEGORIES = (('Total Branches', 'total', 'bank branches'),
 
 
 class BranchSightAnalyzer(AIAnalyzer):
-    """The one model call BranchSight makes: the overview."""
+    """BranchSight's one model call: choosing and ordering the report's claims."""
 
     def __init__(self, *args, **kwargs):
         kwargs.setdefault('style_guide', NCRC_STYLE_GUIDE)
         kwargs.setdefault('app_name', 'branchsight')
         super().__init__(*args, **kwargs)
 
-    def generate_overview(self, facts: FactSet, fallback) -> OverviewResult:
-        return generate_overview(facts, fallback,
-                                 lambda prompt: self._call_ai(prompt, max_tokens=OVERVIEW_MAX_TOKENS),
-                                 REPORT, TERMS)
+    def compose(self, sections: List[ClaimSection], place: str) -> Dict[str, Composed]:
+        return compose(sections, lambda prompt: self._call_ai(prompt, max_tokens=CLAIMS_MAX_TOKENS),
+                       REPORT, place, app='branchsight')
 
 
 def _rows(value) -> List[Dict[str, Any]]:
@@ -72,7 +72,7 @@ def build_facts(report_data: Dict[str, Any], counties: List[str], years: List[in
         if not row:
             continue
         values = {y: parse_number(row.get(str(y), row.get(y))) for y in years}
-        for y in (first, last):
+        for y in years:
             if values.get(y) is not None:
                 fs.add(Fact(f'branches.{key}.{y}', f'Number of {noun}, {y}', int(values[y]),
                             fmt_int(values[y]), 'count', (y,)))
@@ -97,7 +97,7 @@ def build_facts(report_data: Dict[str, Any], counties: List[str], years: List[in
 
     hhi_facts(fs, 'hhi', {int(r['year']): parse_number(r.get('hhi_value'))
                           for r in report_data.get('hhi_by_year') or [] if r.get('year') is not None},
-              'deposits', show_value=False)
+              'deposits')
     return fs
 
 
@@ -211,23 +211,114 @@ def _overview_subset(fs: FactSet) -> FactSet:
                      or (f.id.startswith('bank.branches.') and (f.rank or 9) <= 3))
 
 
+# ---- claims (Jay, 2026-12-06) -------------------------------------------------
+
+CATEGORY_NOUNS = {'lmi_only': 'branches in low- and moderate-income tracts that are not majority-minority',
+                  'mmct_only': 'branches in majority-minority tracts that are not low- or moderate-income',
+                  'both': 'branches in tracts that are both low- or moderate-income and majority-minority'}
+
+
+def _branch_claims(fs: FactSet) -> List[Claim]:
+    first, last = fs.first_year, fs.last_year
+    out = []
+    a, b = fs.get(f'branches.total.{first}'), fs.get(f'branches.total.{last}')
+    if a and b and first != last and int(a.value) >= 0 and int(b.value) >= 0:
+        net = int(b.value) - int(a.value)
+        if net == 0:
+            v = (f"{fs.place} had {ap(b.value)} bank branches in both {first} and {last}.",)
+        else:
+            word, change = ('fell', 'a net loss') if net < 0 else ('rose', 'a net gain')
+            v = (f"Bank branches in {fs.place} {word} from {ap(a.value)} in {first} to {ap(b.value)} in {last}, "
+                 f"{change} of {plural(abs(net), 'branch', 'branches')}.",
+                 f"Between {first} and {last}, bank branches in {fs.place} {word} from {ap(a.value)} to "
+                 f"{ap(b.value)}, {change} of {plural(abs(net), 'branch', 'branches')}.")
+        out.append(Claim('branches.total', v, priority=20, lead=True))
+    # Tract categories use 2020 census tracts from 2022: compare from 2022 on.
+    start = TRACT_BOUNDARY_YEAR if crosses_tract_boundary(first, last) else first
+    for key, noun in CATEGORY_NOUNS.items():
+        a, b = fs.get(f'branches.{key}.{start}'), fs.get(f'branches.{key}.{last}')
+        if not (a and b) or start == last or int(a.value) < 0 or int(b.value) < 0:
+            continue
+        first = start
+        x, y = int(a.value), int(b.value)
+        if x == y:
+            v = (f"The number of {noun} stayed at {ap(y)} from {first} to {last}.",)
+            pr = 2
+        else:
+            word = 'rose' if y > x else 'fell'
+            v = (f"The number of {noun} {word} from {ap(x)} in {first} to {ap(y)} in {last}.",
+                 f"Between {first} and {last}, the number of {noun} {word} from {ap(x)} to {ap(y)}.")
+            pr = 6 + abs(y - x)
+        out.append(Claim(f'branches.{key}', v, priority=pr, lead=x != y))
+    return out
+
+
+def _bank_claims(fs: FactSet) -> List[Claim]:
+    first, last = fs.first_year, fs.last_year
+    ranked = [fs.get(f'bank.branches.{i}') for i in range(1, 6)]
+    out = rank_claims('bank', ranked, last, 'branch', 'branches', 'had', 'had the most branches')
+    for f in [r for r in ranked if r is not None]:
+        net = fs.get(f'bank.net.{f.entity}')
+        if net is None or first == last:
+            continue
+        now, change = int(f.value), int(net.value)
+        before = now - change
+        if change == 0:
+            v = (f"{f.entity} had {plural(now, 'branch', 'branches')} in both {first} and {last}.",)
+            pr = 1
+        else:
+            word = 'down' if change < 0 else 'up'
+            v = (f"{f.entity} had {plural(now, 'branch', 'branches')} in {last}, {word} from {ap(before)} in "
+                 f"{first}.",)
+            pr = 4 + abs(change)
+        out.append(Claim(f'bank.net.{f.entity}', v, priority=pr, lead=abs(change) >= 2))
+    return out
+
+
+def report_claims(fs: FactSet, report_data: Dict[str, Any]) -> List[ClaimSection]:
+    last = fs.last_year
+    sections = []
+    if _rows(report_data.get('summary')):
+        sections.append(ClaimSection('table1', 'Table 1: branches by year and tract type', _branch_claims(fs),
+                                     note=T.census_note(fs.years)))
+    if _rows(report_data.get('by_bank')):
+        sections.append(ClaimSection('table2', f'Table 2: banks with the most branches in {last}', _bank_claims(fs)))
+    if report_data.get('hhi_by_year'):
+        sections.append(ClaimSection('hhi_trends_discussion', 'Chart: market concentration of deposits (HHI)',
+                                     hhi_claims(fs, 'bank deposits')))
+    by_id = {c.id: c for sec in sections for c in sec.claims}
+    head = [c for c in [by_id.get('branches.total')] +
+            sorted([c for c in by_id.values() if c.id.startswith('branches.') and c.id != 'branches.total'
+                    and c.lead], key=lambda c: -c.priority)[:2] +
+            [by_id.get('bank.leader'), by_id.get('hhi.level')] if c]
+    return [ClaimSection('overview', 'the report overview, read first', head, paragraphs=3, default=5, max_claims=5,
+                         must='branches.total')] + sections
+
+
 def build_narratives(report_data: Dict[str, Any], counties: List[str], years: List[int],
                      analyzer: Optional[BranchSightAnalyzer] = None) -> Dict[str, Any]:
-    """Every narrative key the page and PDF read. Only "overview" can come
-    from the model; overview_source says which."""
+    """Every narrative key the page and PDF read. Code writes every factual
+    sentence; the model, when available, chooses and orders them
+    (section_sources "ai"), otherwise code's own selection is used
+    ("template"). Key Findings are code only."""
     fs = build_facts(report_data, counties, years)
-    overview = overview_or_template(analyzer, _overview_subset(fs), lambda: template_overview(fs))
-    narratives = {}
-    if _rows(report_data.get('summary')):
-        narratives['table1'] = summary_text(fs)
-    if _rows(report_data.get('by_bank')):
-        narratives['table2'] = banks_text(fs, report_data)
+    sections = report_claims(fs, report_data)
+    texts = None
+    if analyzer is not None:
+        try:
+            texts = analyzer.compose(sections, fs.place)
+        except Exception:
+            texts = None
+    if texts is None:
+        texts = compose(sections, None, REPORT, fs.place, app='branchsight')
+    overview = texts.pop('overview')
     out = {
         'overview': overview.text,
         'overview_source': overview.source,
+        'section_sources': sources(texts),
         'key_findings': key_findings_text(fs),
-        'table_narratives': narratives,
+        'table_narratives': {k: texts[k].text for k in ('table1', 'table2') if k in texts},
     }
-    if report_data.get('hhi_by_year'):
-        out['hhi_trends_discussion'] = hhi_text(fs)
+    if 'hhi_trends_discussion' in texts:
+        out['hhi_trends_discussion'] = texts['hhi_trends_discussion'].text
     return out

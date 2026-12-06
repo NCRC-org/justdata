@@ -1,26 +1,21 @@
-"""The overview flow in each app with a stubbed model (Jay, 2026-12-04):
-a good overview passes on the first call; a bad one is retried once with its
-violations and then replaced by the template overview. The log line carries
-codes and counts, never the text."""
+"""The three apps' report text from structured claims, end to end with a stub
+model (Jay, 2026-12-06): every sentence shown is one code wrote; a well-formed
+selection is used, a bad one is retried and then replaced by code's own
+selection, and nothing the model adds beyond the fixed connectors reaches the
+page."""
 
 import json
+import re
 
 import pandas as pd
 import pytest
+
+from justdata.shared.analysis.narrative.claims import CONNECTORS
 
 LS_YEARS = [2020, 2021, 2022, 2023, 2024]
 BS_YEARS = [2021, 2022, 2023, 2024, 2025]
 BAD = ("LMI borrowers fell from 1,428 to 603 because of the Pandemic Protection Program, "
        "which traces back to redlining.")
-
-
-class Stub:
-    def __init__(self, *replies):
-        self.replies, self.prompts = list(replies), []
-
-    def __call__(self, prompt, **kwargs):
-        self.prompts.append(prompt)
-        return self.replies[min(len(self.prompts), len(self.replies)) - 1]
 
 
 def _ls_table(rows):
@@ -104,84 +99,96 @@ def branchsight_analyzer(stub):
     return analyzer
 
 
-def run_lendsight(stub):
-    from justdata.apps.lendsight.analysis import build_narratives
-    return build_narratives(lendsight_report(), ["Hillsborough County, Florida"], LS_YEARS, lendsight_analyzer(stub))
+
+def first_claims_model(join=""):
+    """A stub model that picks one claim per section: the required one, else
+    the first whose first wording names a year."""
+    calls = []
+
+    def ask(prompt, **kwargs):
+        calls.append(prompt)
+        out, key, required = {}, None, set()
+        for line in prompt.splitlines():
+            m = re.match(r"### (\S+)", line)
+            if m:
+                key = m.group(1)
+                continue
+            m = re.match(r"- (\S+?)(?: \*(?: \(required\))?)? \| v0: (.*)$", line)
+            if not (m and key):
+                continue
+            entry = [{"id": m.group(1), "v": 0, "join": join, "new_paragraph": False}]
+            if "(required)" in line:
+                out[key] = entry
+                required.add(key)
+            elif key not in out and re.search(r"\b20\d\d\b", m.group(2)):
+                out[key] = entry
+        return json.dumps(out)
+    ask.calls = calls
+    return ask
 
 
-def run_bizsight(stub):
-    from justdata.apps.bizsight.ai_analysis import build_narratives
-    return build_narratives(bizsight_result(), "Cook County, Illinois", "Illinois", BS_YEARS, bizsight_analyzer(stub))
-
-
-def run_branchsight(stub):
+def run(app, ask):
+    if app == "lendsight":
+        from justdata.apps.lendsight.analysis import build_narratives
+        return build_narratives(lendsight_report(), ["Hillsborough County, Florida"], LS_YEARS,
+                                lendsight_analyzer(ask) if ask else None)
+    if app == "bizsight":
+        from justdata.apps.bizsight.ai_analysis import build_narratives
+        return build_narratives(bizsight_result(), "Cook County, Illinois", "Illinois", BS_YEARS,
+                                bizsight_analyzer(ask) if ask else None)
     from justdata.apps.branchsight.analysis import build_narratives
-    return build_narratives(branchsight_report(), ["Lowndes County, Alabama"], LS_YEARS, branchsight_analyzer(stub))
+    return build_narratives(branchsight_report(), ["Lowndes County, Alabama"], LS_YEARS,
+                            branchsight_analyzer(ask) if ask else None)
 
 
-GOOD = {
-    "lendsight": (run_lendsight,
-                  "Originated mortgage loans in Hillsborough County, Florida went from 25,510 in 2020 to 15,701 in "
-                  "2024, a decrease of 38.5%. ROCKET MORTGAGE made the most loans in 2024, 1,204 loans.\n\n"
-                  "In 2024, 6.0% of loans went to Black borrowers, below their share of the population. "
-                  "The market was unconcentrated in 2024."),
-    "bizsight": (run_bizsight,
-                 "Small business loans in Cook County, Illinois went from 5,000 in 2021 to 4,500 in 2025, a decrease "
-                 "of 10.0%. AMERICAN EXPRESS NATIONAL BANK made the most loans in 2025. JPMORGAN CHASE BANK lent the "
-                 "largest dollar amount, $80.0M."),
-    "branchsight": (run_branchsight,
-                    "Lowndes County, Alabama had 35 bank branches in 2024, down from 40 in 2020. Truist Bank had the "
-                    "most branches in 2024. Deposits were highly concentrated in 2024."),
-}
+def texts(out):
+    keys = [k for k in out if k.endswith("_discussion") or k == "overview"]
+    return {k: out[k] for k in keys if isinstance(out[k], str)} | dict(out.get("table_narratives") or {})
 
 
-@pytest.mark.parametrize("app", sorted(GOOD))
-def test_good_overview_passes_on_the_first_call(app, capsys):
-    run, text = GOOD[app]
-    stub = Stub(text)
-    out = run(stub)
-    assert out["overview"] == text and out["overview_source"] == "ai"
-    assert len(stub.prompts) == 1
-    prompt = stub.prompts[0]
-    assert "Use ONLY the facts below" in prompt and "Restate them" in prompt
-    # The removed instructions: the redlining passage, NCRC report references, national patterns.
-    # ("redlining" itself appears only in the list of words the model may not use.)
-    for gone in ("effects persist", "legally banned", "MUST reference", "MUST include a hypertext",
-                 "Racial Wealth Gap", "national patterns from NCRC", "http"):
-        assert gone.lower() not in prompt.lower(), gone
-    log = [json.loads(l.split("] ", 1)[1]) for l in capsys.readouterr().out.splitlines()
-           if l.startswith("[narrative-validate]")]
-    assert log == [{"app": app, "job": log[0]["job"], "attempt": 1, "outcome": "pass", "violations": {}}]
+APPS = ("lendsight", "bizsight", "branchsight")
 
 
-@pytest.mark.parametrize("app", sorted(GOOD))
-def test_bad_overview_is_retried_once_then_replaced(app, capsys):
-    run, _ = GOOD[app]
-    stub = Stub(BAD, BAD)
-    out = run(stub)
-    assert len(stub.prompts) == 2
-    assert "IT BROKE THESE RULES" in stub.prompts[1] and "1,428" in stub.prompts[1]
+@pytest.mark.parametrize("app", APPS)
+def test_a_well_formed_selection_is_used_in_one_call(app):
+    ask = first_claims_model()
+    out = run(app, ask)
+    assert len(ask.calls) == 1
+    assert out["overview_source"] == "ai"
+    # A section with no claims (the BizSight sample has no dollar comparison rows) has no text to choose.
+    chosen = {k: v for k, v in out["section_sources"].items() if k != "comparison_amount_discussion"}
+    assert chosen and set(chosen.values()) == {"ai"}
+
+
+@pytest.mark.parametrize("app", APPS)
+def test_model_down_means_code_selection_everywhere(app):
+    def down(prompt, **kwargs):
+        raise RuntimeError("model error")
+    out = run(app, down)
     assert out["overview_source"] == "template" and out["overview"].strip()
-    assert "1,428" not in out["overview"] and "redlining" not in out["overview"]
-    printed = capsys.readouterr().out
-    lines = [l for l in printed.splitlines() if l.startswith("[narrative-validate]")]
-    assert [json.loads(l.split("] ", 1)[1])["outcome"] for l in lines] == ["fail", "fail", "template"]
-    assert all("1,428" not in l and "redlining" not in l for l in lines)   # codes only, no text
+    assert set(out["section_sources"].values()) == {"template"}
+    # The BizSight sample has no dollar comparison rows, so that section has no claims.
+    assert all(t.strip() for k, t in texts(out).items() if k != "comparison_amount_discussion")
 
 
-@pytest.mark.parametrize("app", sorted(GOOD))
-def test_retry_that_fixes_the_draft_is_used(app):
-    run, text = GOOD[app]
-    stub = Stub(BAD, text)
-    out = run(stub)
-    assert out["overview"] == text and out["overview_source"] == "ai" and len(stub.prompts) == 2
+@pytest.mark.parametrize("app", APPS)
+def test_words_the_model_adds_never_reach_the_page(app):
+    ask = first_claims_model(join="Because of redlining,")
+    out = run(app, ask)
+    assert len(ask.calls) == 3                      # two retries, then code's selection
+    assert set(out["section_sources"].values()) == {"template"}
+    assert all("redlining" not in t for t in texts(out).values())
 
 
-@pytest.mark.parametrize("app", sorted(GOOD))
-def test_model_error_falls_back_to_the_template(app):
-    run, _ = GOOD[app]
+def test_connectors_are_the_only_model_words():
+    assert "Because of redlining," not in CONNECTORS
 
-    def broken(prompt, **kwargs):
-        raise RuntimeError("API down")
-    out = run(broken)
-    assert out["overview_source"] == "template" and out["overview"].strip()
+
+def test_no_tract_change_claim_starts_before_2022():
+    from justdata.apps.lendsight.analysis import build_facts, report_claims
+    fs = build_facts(lendsight_report(), ["Hillsborough County, Florida"], LS_YEARS)
+    for sec in report_claims(fs):
+        if sec.key in ("income_tracts_discussion", "minority_tracts_discussion"):
+            for c in sec.claims:
+                if c.id.endswith(".change"):
+                    assert all("2020" not in v and "2021" not in v for v in c.variants), c.variants

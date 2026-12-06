@@ -215,7 +215,7 @@ def test_join_has_no_oxford_comma():
 # ---- live-model calibration (2026-12-04) -------------------------------------
 
 def test_loan_share_and_dollar_share_in_one_sentence_pass():
-    from tests.shared.test_narrative_overview import bizsight_result
+    from tests.shared.test_narrative_apps import bizsight_result
     from justdata.apps.bizsight.ai_analysis import build_facts
     from justdata.shared.analysis.narrative.validator import validate
     facts = build_facts(bizsight_result(), "Cook County, Illinois", "Illinois", [2021, 2022, 2023, 2024, 2025])
@@ -250,7 +250,7 @@ def test_oxford_comma_flags_lists_not_joined_clauses():
 
 
 def test_mixed_direction_wording_is_not_an_every_year_claim():
-    from tests.shared.test_narrative_overview import lendsight_report
+    from tests.shared.test_narrative_apps import lendsight_report
     from justdata.apps.lendsight.analysis import build_facts
     from justdata.shared.analysis.narrative.validator import validate
     fs = build_facts(lendsight_report(), ["Hillsborough County, Florida"], [2020, 2021, 2022, 2023, 2024])
