@@ -66,3 +66,31 @@ def test_header_names_the_ffiec_census_data():
     from justdata.shared.web.registry import NAV_GROUPS
     entry = [a for g in NAV_GROUPS for a in g.items if a.key == "branchsight"][0]
     assert entry.sources == ("FDIC SOD", "FFIEC census")
+
+
+def test_tract_context_leaves_out_the_ffiec_county_summary_row(monkeypatch):
+    """shared.census carries a county summary row with tract 999999 for about
+    1,750 counties. Counting it as a tract doubled the population (Fairfax
+    city VA showed 48,292 against a Census 2020 count of 24,146)."""
+    from justdata.apps.branchsight import data_utils
+    seen = {}
+
+    class Client:
+        def query(self, sql, job_config=None):
+            seen["sql"] = sql
+            return type("J", (), {"result": lambda self: []})()
+    monkeypatch.setattr(data_utils, "get_bigquery_client", lambda *a, **k: Client())
+    data_utils.tract_context.cache_clear()
+    data_utils.tract_context("51600")
+    data_utils.tract_context.cache_clear()
+    assert "NOT ENDS_WITH(LPAD(CAST(geoid AS STRING), 11, '0'), '999999')" in seen["sql"]
+
+
+def test_other_shared_census_readers_leave_out_the_summary_row():
+    from pathlib import Path
+    app = Path(__file__).resolve().parents[3] / "justdata"
+    exclusion = "'999999')"
+    for rel in ("apps/bizsight/utils/bigquery_client.py",
+                "shared/utils/connecticut_county_mapper.py",
+                "apps/dotlender/sql_templates/tract_race_shares.sql"):
+        assert exclusion in (app / rel).read_text(encoding="utf-8"), rel

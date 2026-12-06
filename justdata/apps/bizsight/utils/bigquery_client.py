@@ -338,6 +338,8 @@ class BigQueryClient:
         JOIN `{self.project_id}.shared.cbsa_to_county` g 
             ON SUBSTR(c.geoid, 1, 5) = LPAD(CAST(g.geoid5 AS STRING), 5, '0')
         WHERE LPAD(CAST(g.geoid5 AS STRING), 5, '0') = '{geoid5_padded}'
+            -- FFIEC county summary row (tract 999999) is not a tract
+            AND NOT ENDS_WITH(LPAD(CAST(c.geoid AS STRING), 11, '0'), '999999')
         LIMIT 1
         """
         

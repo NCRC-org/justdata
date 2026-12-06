@@ -45,7 +45,7 @@ from justdata.shared.pdf.components import (
     ai_narrative_to_flowables, format_change_cell,
 )
 from justdata.apps.branchsight.pdf_charts import (
-    render_branch_trend_chart, render_hhi_chart, chart_to_image,
+    render_branch_trend_chart, render_hhi_chart, chart_to_image, hhi_of,
 )
 from justdata.apps.branchsight.version import __version__
 from justdata.shared.utils.no_data import NO_DATA, is_missing
@@ -136,17 +136,18 @@ def _ai_tag():
     return Paragraph('AI-generated narrative \u2014 Anthropic Claude', _AI_TAG)
 
 
-def _ai_narrative_block(narrative_text):
-    """Wrap AI narrative in a light gray background box."""
+def _ai_narrative_block(narrative_text, ai=False):
+    """Narrative in a gray box; the AI label prints only when ai=True (model-written overview)."""
     if not narrative_text or not isinstance(narrative_text, str) or not narrative_text.strip():
         return []
 
-    inner = [_ai_tag()]
+    inner = [_ai_tag()] if ai else []
     inner.extend(ai_narrative_to_flowables(narrative_text, style=_INLINE_NARRATIVE))
-    inner.append(Paragraph(
-        'Above text is AI generated from NCRC data and analysis.',
-        _AI_DISCLAIMER,
-    ))
+    if ai:
+        inner.append(Paragraph(
+            'Above text is AI generated from NCRC data and analysis.',
+            _AI_DISCLAIMER,
+        ))
 
     box = Table(
         [[inner]],
@@ -563,10 +564,10 @@ def _build_hhi_table(hhi_by_year_data):
     for item in hhi_by_year_data:
         try:
             yr = int(item.get('year', 0))
-            hhi = float(item.get('hhi', 0))
+            hhi = hhi_of(item)  # same field as the web chart (hhi_value)
             if yr:
                 years.append(str(yr))
-                values.append(f'{int(hhi):,}' if hhi > 0 else '\u2014')
+                values.append(f'{round(hhi):,}' if hhi is not None and hhi > 0 else '\u2014')
         except (ValueError, TypeError):
             continue
 
@@ -641,6 +642,13 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
     story.extend(build_team_page())
     story.append(NextPageTemplate('full_width'))
     story.append(PageBreak())
+
+    # Overview: the one validated paragraph the model may write, labeled AI only when it did.
+    overview = ai.get('overview', '')
+    if overview and isinstance(overview, str) and overview.strip():
+        story.append(_h1('Overview'))
+        story.extend(_ai_narrative_block(overview, ai=ai.get('overview_source') == 'ai'))
+        story.append(Spacer(1, 6))
 
     # ==================================================================
     # KEY FINDINGS
@@ -938,10 +946,10 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
     # AI Disclosure
     meth_elements.append(Paragraph('AI Disclosure', _meth_h3))
     meth_elements.append(Paragraph(
-        'AI-generated narrative analysis is produced by Anthropic\u2019s Claude language '
-        'model. All quantitative data is derived directly from FDIC and Census sources. '
-        'AI narratives provide contextual interpretation and should be verified against '
-        'source data.',
+        'Section text and key findings are written by code from fixed templates, using '
+        'the figures in this report. The overview, when labeled AI-generated, is written '
+        'by Anthropic\u2019s Claude from a fixed list of those figures and checked by code '
+        'against them before it is used. All figures come from FDIC and Census data.',
         _METHODS_COMPACT))
 
     # KeepTogether on heading + first subsection

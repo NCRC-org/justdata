@@ -13,8 +13,7 @@ def test_queries_and_narrative_are_timed():
         for item in node.items
         if isinstance(item.context_expr, ast.Call) and getattr(item.context_expr.func, "id", "") == "timed"
     }
-    assert {"bq:tiered_summary", "bq:mortgage_report", "narrative:table_discussions",
-            "narrative:key_findings"} <= stages
+    assert {"bq:tiered_summary", "bq:mortgage_report", "narrative:overview"} <= stages
 
 
 def test_report_data_returns_perf(monkeypatch):

@@ -193,17 +193,20 @@ def _ai_tag():
     return Paragraph('AI-generated narrative \u2014 Anthropic Claude', _AI_TAG)
 
 
-def _ai_narrative_block(narrative_text):
+def _ai_narrative_block(narrative_text, ai=False):
+    # Section text is written by code from templates and prints without the
+    # AI label; ai=True only for an overview the model wrote.
     """Wrap AI narrative in a light gray background box."""
     if not narrative_text or not isinstance(narrative_text, str) or not narrative_text.strip():
         return []
 
-    inner = [_ai_tag()]
+    inner = [_ai_tag()] if ai else []
     inner.extend(ai_narrative_to_flowables(narrative_text, style=_INLINE_NARRATIVE))
-    inner.append(Paragraph(
-        'Above text is AI generated from NCRC data and analysis.',
-        _AI_DISCLAIMER,
-    ))
+    if ai:
+        inner.append(Paragraph(
+            'Above text is AI generated from NCRC data and analysis.',
+            _AI_DISCLAIMER,
+        ))
 
     box = Table(
         [[inner]],
@@ -298,6 +301,17 @@ def _is_amount(label):
     """A dollar row (not a share): "Total loan amount", "Amount to LMI Tracts"."""
     label = str(label)
     return '%' not in label and 'amount' in label.lower()
+
+
+def _fmt_row_value(label, val):
+    """One county-summary value by its row: dollars for amount rows
+    ($1.8M, as on the page), whole numbers for counts, percents for shares."""
+    label = str(label)
+    if _is_amount(label):
+        return format_money(val)
+    if '%' in label:
+        return _fmt_pct(val)
+    return _fmt_int(val)
 
 
 def _safe_float(val, default=0.0):
@@ -424,7 +438,9 @@ def _build_comparison_table(data_rows):
 
     VT_HEADER = HexColor('#2C5F8A')
 
-    header_row = [Paragraph(str(h), TABLE_HEADER_TEXT) for h in col_order]
+    # The change column mixes units (percent for totals, pp for shares), so
+    # its header drops the leading "%".
+    header_row = [Paragraph(str(h).replace('% Change', 'Change'), TABLE_HEADER_TEXT) for h in col_order]
 
     # Column widths
     metric_w = 180
@@ -442,14 +458,15 @@ def _build_comparison_table(data_rows):
         for col in col_order[1:]:
             val = row.get(col, '')
             if 'change' in col.lower():
-                # Format % change
+                # Share rows: percentage points of the share; totals: percent
                 if is_missing(val):
                     cells.append(NO_DATA)
                 else:
                     try:
                         v = float(val)
                         sign = '+' if v > 0 else ''
-                        cells.append(f'{sign}{v:.1f}%')
+                        unit = 'pp' if '%' in metric else '%'
+                        cells.append(f'{sign}{v:.1f}{unit}')
                     except (ValueError, TypeError):
                         cells.append(str(val) if val else '\u2014')
             elif is_total:
@@ -655,6 +672,14 @@ def generate_bizsight_pdf(result_data, metadata):
     story.append(NextPageTemplate('full_width'))
     story.append(PageBreak())
 
+    # Overview: the one paragraph the model may write (validated against the
+    # report's figures); labeled AI-generated only when it did.
+    overview = ai.get('overview', '')
+    if overview and isinstance(overview, str) and overview.strip():
+        story.append(_h1('Overview'))
+        story.extend(_ai_narrative_block(overview, ai=ai.get('overview_source') == 'ai'))
+        story.append(Spacer(1, 6))
+
     # ==================================================================
     # KEY FINDINGS
     # ==================================================================
@@ -760,13 +785,12 @@ def generate_bizsight_pdf(result_data, metadata):
         story.append(s1_table)
         story.append(_caption('Source: FFIEC CRA Small Business Lending Data'))
 
-    # Section 1 AI narratives
+    # Section 2 AI narratives: number, then amount, as on the page
     for key in ['county_summary_number_discussion', 'county_summary_amount_discussion']:
         narrative = ai.get(key, '')
         if narrative and isinstance(narrative, str) and narrative.strip():
             story.append(Spacer(1, 6))
             story.extend(_ai_narrative_block(narrative))
-            break  # Only show one narrative per section
 
     # ==================================================================
     # SECTION 2: LENDING BY CENSUS TRACT INCOME LEVEL
@@ -799,9 +823,9 @@ def generate_bizsight_pdf(result_data, metadata):
             year_cols = sorted([k for k in row.keys()
                                 if k != 'Variable' and str(k).strip().isdigit()])
             if year_cols:
-                vals = [f'{year_cols[-1]}: {_fmt_pct(row.get(year_cols[-1], 0))}']
+                vals = [f'{year_cols[-1]}: {_fmt_row_value(variable, row.get(year_cols[-1]))}']
                 if len(year_cols) > 1:
-                    vals.append(f'{year_cols[0]}: {_fmt_pct(row.get(year_cols[0], 0))}')
+                    vals.append(f'{year_cols[0]}: {_fmt_row_value(variable, row.get(year_cols[0]))}')
                 story.append(Paragraph(
                     f'<b>{variable}:</b> {", ".join(vals)}',
                     _COMPACT_BODY
@@ -838,9 +862,9 @@ def generate_bizsight_pdf(result_data, metadata):
             year_cols = sorted([k for k in row.keys()
                                 if k != 'Variable' and str(k).strip().isdigit()])
             if year_cols:
-                vals = [f'{year_cols[-1]}: {_fmt_pct(row.get(year_cols[-1], 0))}']
+                vals = [f'{year_cols[-1]}: {_fmt_row_value(variable, row.get(year_cols[-1]))}']
                 if len(year_cols) > 1:
-                    vals.append(f'{year_cols[0]}: {_fmt_pct(row.get(year_cols[0], 0))}')
+                    vals.append(f'{year_cols[0]}: {_fmt_row_value(variable, row.get(year_cols[0]))}')
                 story.append(Paragraph(
                     f'<b>{variable}:</b> {", ".join(vals)}',
                     _COMPACT_BODY
@@ -867,13 +891,12 @@ def generate_bizsight_pdf(result_data, metadata):
         story.append(s4_table)
         story.append(_caption('Source: FFIEC CRA Small Business Lending Data, NCRC Benchmarks'))
 
-    # Section 4 AI narratives
+    # Section 3 AI narratives: number, then amount, as on the page
     for key in ['comparison_number_discussion', 'comparison_amount_discussion']:
         narrative = ai.get(key, '')
         if narrative and isinstance(narrative, str) and narrative.strip():
             story.append(Spacer(1, 6))
             story.extend(_ai_narrative_block(narrative))
-            break
 
     # ==================================================================
     # SECTION 5: TOP LENDERS (LANDSCAPE)
@@ -901,13 +924,15 @@ def generate_bizsight_pdf(result_data, metadata):
     story.append(NextPageTemplate('full_width'))
     story.append(PageBreak())
 
-    # Lender AI narrative
-    for key in ['top_lenders_number_discussion', 'top_lenders_amount_discussion']:
-        narrative = ai.get(key, '')
-        if narrative and isinstance(narrative, str) and narrative.strip():
-            story.append(_h2('Lender Analysis'))
-            story.extend(_ai_narrative_block(narrative))
-            break
+    # Lender AI narratives: number, then amount, as on the page
+    lender_narratives = [ai.get(key, '') for key in ['top_lenders_number_discussion', 'top_lenders_amount_discussion']]
+    lender_narratives = [n for n in lender_narratives if n and isinstance(n, str) and n.strip()]
+    if lender_narratives:
+        story.append(_h2('Lender Analysis'))
+    for i, narrative in enumerate(lender_narratives):
+        if i:
+            story.append(Spacer(1, 6))
+        story.extend(_ai_narrative_block(narrative))
 
     # ==================================================================
     # SECTION 6: MARKET CONCENTRATION (HHI)
@@ -1081,10 +1106,10 @@ def generate_bizsight_pdf(result_data, metadata):
     # AI Disclosure
     meth_elements.append(Paragraph('AI Disclosure', _meth_h3))
     meth_elements.append(Paragraph(
-        'AI-generated narrative analysis is produced by Anthropic\u2019s Claude language '
-        'model. All quantitative data is derived directly from FFIEC CRA and Census sources. '
-        'AI narratives provide contextual interpretation and should be verified against '
-        'source data.',
+        'Section text and key findings are written by code from fixed templates, using '
+        'the figures in this report. The overview, when labeled AI-generated, is written '
+        'by Anthropic\u2019s Claude from a fixed list of those figures and checked by code '
+        'against them before it is used. All figures come from FFIEC CRA and Census data.',
         _METHODS_COMPACT))
 
     # Suggested Citation

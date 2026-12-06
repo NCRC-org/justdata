@@ -124,7 +124,7 @@
     var find = function (table, starts) { return (all[table] || []).filter(function (r) { return String(r.Metric || '').indexOf(starts) === 0; })[0]; };
     var tiles = [{ fig: bases[y] === null ? DASH : fmtInt(bases[y]), label: UNIT + ', ' + y, note: 'In the selected counties' }];
     [['loans_by_borrower_income', 'Low to Moderate Income Borrowers', 'To LMI borrowers', 'Population share'],
-     ['loans_by_neighborhood_income', 'Low to Moderate Income Census Tracts', 'In LMI census tracts', 'Share of tracts'],
+     ['loans_by_neighborhood_income', 'Low to Moderate Income Census Tracts', 'In LMI census tracts', 'Population share'],
      ['loans_by_neighborhood_demographics', 'Majority Minority', 'In majority-minority tracts', 'Population share']].forEach(function (t) {
       var r = find(t[0], t[1]);
       if (!r) return;

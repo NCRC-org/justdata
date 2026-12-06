@@ -205,7 +205,7 @@ def get_available_states() -> List[Dict[str, str]]:
         client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
         query = """
         SELECT DISTINCT
-            TRIM(SPLIT(county_state, ',')[SAFE_OFFSET(1)]) as state_name
+            TRIM(ARRAY_REVERSE(SPLIT(county_state, ','))[SAFE_OFFSET(0)]) as state_name
         FROM shared.cbsa_to_county
         WHERE county_state LIKE '%,%'
         ORDER BY state_name
@@ -424,7 +424,8 @@ def tract_context(geoid5: str) -> Dict:
     br_lmi is FFIEC income level low or moderate (tract median family income
     below 80% of the area median), and br_minority is a minority share of
     50% or more (checked against every 2025 branch, 2026-10-13). Tracts with
-    no population are left out.
+    no population are left out, and so is the FFIEC county summary row
+    (tract 999999), which repeats the county totals and would double them.
     """
     from google.cloud.bigquery import QueryJobConfig, ScalarQueryParameter
     client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
@@ -432,6 +433,7 @@ def tract_context(geoid5: str) -> Dict:
     rows = list(client.query(
         "SELECT year, income_level, minority_population, total_persons FROM shared.census "
         "WHERE CONCAT(state_code, county_code) = @geoid5 "
+        "AND NOT ENDS_WITH(LPAD(CAST(geoid AS STRING), 11, '0'), '999999') "
         "AND year = (SELECT MAX(year) FROM shared.census)",
         job_config=job_config).result())
     groups = {k: {'tracts': 0, 'population': 0} for k in ('all', 'lmi_only', 'mmct_only', 'both')}

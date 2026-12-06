@@ -249,7 +249,7 @@ def get_available_states() -> List[Dict[str, str]]:
         client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
         query = """
         SELECT DISTINCT 
-            TRIM(SPLIT(county_state, ',')[SAFE_OFFSET(1)]) as state_name
+            TRIM(ARRAY_REVERSE(SPLIT(county_state, ','))[SAFE_OFFSET(0)]) as state_name
         FROM shared.cbsa_to_county 
         WHERE county_state LIKE '%,%'
         ORDER BY state_name

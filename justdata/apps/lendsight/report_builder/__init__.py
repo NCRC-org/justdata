@@ -29,6 +29,8 @@ from justdata.apps.lendsight.report_builder.sections.income_indicators import (
 from justdata.apps.lendsight.report_builder.sections.income_tracts import (
     create_income_tracts_table,
     get_tract_population_data_for_counties,
+    minority_population_shares,
+    tract_income_population_shares,
 )
 from justdata.apps.lendsight.report_builder.sections.minority_tracts import (
     create_minority_tracts_table,
@@ -49,6 +51,8 @@ __all__ = [
     "create_income_borrowers_table",
     "create_income_tracts_table",
     "get_tract_population_data_for_counties",
+    "minority_population_shares",
+    "tract_income_population_shares",
     "create_minority_tracts_table",
     "create_top_lenders_detailed_table",
 ]

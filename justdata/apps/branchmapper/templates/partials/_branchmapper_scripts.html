@@ -309,6 +309,10 @@
                 renderBankOSCRMarkers(bank);
             }
 
+            // The chip was drawn before the data loaded; redraw it with the real count.
+            renderBankChips();
+            updateContextBar();
+
             const count = currentViewMode === 'sod' ? bank.branches.length : bank.oscrEvents.length;
             updateInfoPanel(`${bankName}: ${count} branches nationwide`);
         }

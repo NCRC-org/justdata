@@ -9,7 +9,10 @@ IN and Cincinnati, OH).
 
 "Before" is the old method, grouping on the cleaned name; "after" is the
 report's method. The pinned values are the before/after figures reported
-with the fix.
+with the fix, except that "before" now groups on the full cleaned name: the
+cleanup stopped cutting names over 30 characters on 2026-12-04, so a few
+names that the cut had merged now count separately (Cook 2023 749 -> 752,
+Cook 2025 604 -> 606, Marion 2023 444 -> 445).
 """
 from pathlib import Path
 
@@ -37,10 +40,10 @@ YEARS = [2023, 2024, 2025]
 
 # (county, year): (HHI before, HHI after, lenders before, lenders after)
 EXPECTED = {
-    ("17031", 2023): (229.70, 229.68, 749, 756),
+    ("17031", 2023): (229.69, 229.68, 752, 756),
     ("17031", 2024): (284.32, 284.32, 594, 595),
-    ("17031", 2025): (282.87, 282.86, 604, 609),
-    ("18097", 2023): (188.52, 188.21, 444, 450),
+    ("17031", 2025): (282.86, 282.86, 606, 609),
+    ("18097", 2023): (188.52, 188.21, 445, 450),
     ("18097", 2024): (209.83, 209.74, 394, 396),
     ("18097", 2025): (218.21, 218.13, 379, 381),
 }

@@ -73,7 +73,8 @@ def create_merger_excel(
     total_units: str = "",
     construction_method: str = "",
     not_reverse: str = "",
-    single_bank_mode: bool = False
+    single_bank_mode: bool = False,
+    peer_group: str = 'volume_50_200'
 ):
     """
     Create Excel workbook with merger analysis data.
@@ -132,7 +133,8 @@ def create_merger_excel(
         construction_method, not_reverse,
         single_bank_mode=single_bank_mode,
         baseline_years_hmda=baseline_years_hmda,
-        baseline_years_sb=baseline_years_sb
+        baseline_years_sb=baseline_years_sb,
+        peer_group=peer_group
     )
 
     # Create Assessment Areas sheet

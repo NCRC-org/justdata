@@ -1071,13 +1071,18 @@ def export_lender_report_excel():
         else:
             formatted_metros = []
         
-        return jsonify({
+        # NaN is not JSON: rows built with and without the *_Diff_Tested keys come
+        # back from pandas with NaN, Flask writes it bare and the browser's
+        # JSON.parse fails, so every lender Excel export showed "could not be
+        # created" (QA follow-up F2, 2026-12-04: 5 of 5 attempts, 42 to 48 NaN).
+        from justdata.shared.utils.json_utils import clean_nan_values
+        return jsonify(clean_nan_values({
             'success': True,
             'report_data': report_data,
             'all_metros_data': formatted_metros,
             'peer_data': peer_data if peer_data else [],
             'metadata': metadata
-        })
+        }))
         
     except Exception as e:
         logger.error(f"Error exporting lender report to Excel: {e}", exc_info=True)

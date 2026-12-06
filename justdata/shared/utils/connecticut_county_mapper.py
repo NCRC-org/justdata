@@ -238,6 +238,7 @@ def get_tracts_for_connecticut_selection(
             SUBSTR(LPAD(CAST(geoid AS STRING), 11, '0'), 1, 5) as geoid5
         FROM `justdata-ncrc.shared.census`
         WHERE SUBSTR(LPAD(CAST(geoid AS STRING), 11, '0'), 1, 5) IN ('{county_fips_str}')
+          AND NOT ENDS_WITH(LPAD(CAST(geoid AS STRING), 11, '0'), '999999')  -- FFIEC county summary row
         ORDER BY geoid11
         """
         

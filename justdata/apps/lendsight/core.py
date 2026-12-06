@@ -476,301 +476,35 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
         # Note: Excel report is now generated on-demand when user requests download
         # This improves performance and prevents timeouts during analysis
         
-        # Generate AI insights (optional if API key is configured)
+        # Narrative (Jay, 2026-12-04): code writes every section and the Key
+        # Findings from templates built on the tables above; the model writes
+        # the overview only, from a fact list, and it is validated (retried
+        # once, then replaced by the template overview). One model call per
+        # report, two at most.
+        from justdata.shared.analysis.ai_provider import convert_numpy_types
+        hhi_data = report_data.get('hhi', {})
         ai_insights = {}
+        ai_insights_enabled = False
+        if progress_tracker:
+            progress_tracker.update_progress('generating_ai', 90, 'Building charts and narrative')
         try:
-            from justdata.apps.lendsight.analysis import LendSightAnalyzer
-            from justdata.shared.analysis.ai_provider import convert_numpy_types
-            
-            # Prepare data for AI analysis
-            county_df = report_data.get('by_county', pd.DataFrame())
-            hhi_data = report_data.get('hhi', {})
-            raw_df = report_data.get('raw_data', pd.DataFrame())
-            
-            # Calculate final year's unique origination count
-            final_year_origination_count = 0
-            if not raw_df.empty and 'year' in raw_df.columns and 'total_originations' in raw_df.columns:
-                final_year = max(years)
-                final_year_df = raw_df[raw_df['year'] == final_year]
-                final_year_origination_count = int(final_year_df['total_originations'].sum())
-            
-            # Prepare table data for AI analysis
-            # Note: Converting DataFrames to dicts can be slow for large datasets
-            # We optimize by only converting what's needed and using efficient methods
-            if progress_tracker:
-                progress_tracker.update_progress('generating_ai', 88, 'Building charts and narrative')
-            
-            by_lender_df = report_data.get('by_lender', pd.DataFrame())
-            by_lender_data = convert_numpy_types(by_lender_df.to_dict('records') if not by_lender_df.empty else [])
-            
-            # Prepare demographic overview data
-            demographic_df = report_data.get('demographic_overview', pd.DataFrame())
-            demographic_data = convert_numpy_types(demographic_df.to_dict('records') if not demographic_df.empty else [])
-
-            # Prepare top lenders detailed data
-            top_lenders_detailed_df = report_data.get('top_lenders_detailed', pd.DataFrame())
-            top_lenders_detailed_data = convert_numpy_types(top_lenders_detailed_df.to_dict('records') if not top_lenders_detailed_df.empty else [])
-            
-            # Prepare market concentration data
-            market_concentration_data = report_data.get('market_concentration', [])
-            if isinstance(market_concentration_data, pd.DataFrame):
-                market_concentration_data = convert_numpy_types(market_concentration_data.to_dict('records') if not market_concentration_data.empty else [])
-            elif isinstance(market_concentration_data, list):
-                market_concentration_data = convert_numpy_types(market_concentration_data)
-            else:
-                market_concentration_data = []
-
-            # Prepare individual Section 2 table data for AI analysis
-            income_borrowers_df = report_data.get('income_borrowers', pd.DataFrame())
-            income_borrowers_data = convert_numpy_types(income_borrowers_df.to_dict('records') if not income_borrowers_df.empty else [])
-
-            income_tracts_df = report_data.get('income_tracts', pd.DataFrame())
-            income_tracts_data = convert_numpy_types(income_tracts_df.to_dict('records') if not income_tracts_df.empty else [])
-
-            minority_tracts_df = report_data.get('minority_tracts', pd.DataFrame())
-            minority_tracts_data = convert_numpy_types(minority_tracts_df.to_dict('records') if not minority_tracts_df.empty else [])
-            
-            # Safely get top lenders list
-            top_lenders_list = []
-            if not by_lender_df.empty and 'Lender Name' in by_lender_df.columns:
-                top_lenders_list = by_lender_df.head(5)['Lender Name'].tolist()
-            
-            # Validate data before passing to AI
-            if not clarified_counties:
-                raise ValueError("No counties available for AI analysis")
-            if not years:
-                raise ValueError("No years available for AI analysis")
-            
-            # Ensure counties is a list of strings
-            counties_list = [str(c) for c in clarified_counties] if clarified_counties else []
-            
-            ai_data = {
-                'counties': counties_list,
-                'years': years,
-                'final_year': max(years) if years else None,
-                'final_year_origination_count': final_year_origination_count,
-                'top_lenders': top_lenders_list,
-                'loan_purpose': loan_purpose if loan_purpose else ['purchase', 'refinance', 'equity'],  # Include loan purpose in AI data
-                'summary_data': convert_numpy_types(report_data.get('summary', {}).to_dict('records') if not report_data.get('summary', pd.DataFrame()).empty else []),
-                'demographic_overview': demographic_data,
-                'income_borrowers': income_borrowers_data,  # Section 2 Table 1: Lending to Income Borrowers
-                'income_tracts': income_tracts_data,  # Section 2 Table 2: Lending to Census Tracts by Income
-                'minority_tracts': minority_tracts_data,  # Section 2 Table 3: Lending to Census Tracts by Minority Pop
-                'top_lenders_detailed': top_lenders_detailed_data,
-                'market_concentration': market_concentration_data,
-                'market_concentration_state': report_data.get('market_concentration_state') or [],
-                'trends_data': convert_numpy_types(report_data.get('trends', {}).to_dict('records') if not report_data.get('trends', pd.DataFrame()).empty else []),
-                'hhi': convert_numpy_types(hhi_data),
-                'county_data': convert_numpy_types(county_df.to_dict('records') if not county_df.empty else []),
-                'by_lender': by_lender_data,
-                'census_data': convert_numpy_types(census_data)  # Include Census data for context
-            }
-
-            # Debug: Log what data is being passed to AI
-            print("[DEBUG] AI data summary:")
-            print(f"  - demographic_overview: {len(demographic_data)} records")
-            print(f"  - income_borrowers: {len(income_borrowers_data)} records")
-            print(f"  - income_tracts: {len(income_tracts_data)} records")
-            print(f"  - minority_tracts: {len(minority_tracts_data)} records")
-            print(f"  - top_lenders_detailed: {len(top_lenders_detailed_data)} records")
-            print(f"  - census_data: {len(census_data) if census_data else 0} counties")
-
-            # Validate that we have data before calling AI
-            if len(demographic_data) == 0:
-                print("[WARNING] demographic_overview is empty - AI may return empty discussion")
-            if len(income_borrowers_data) == 0:
-                print("[WARNING] income_borrowers is empty - AI may return empty discussion")
-            if len(top_lenders_detailed_data) == 0:
-                print("[WARNING] top_lenders_detailed is empty - AI may return empty discussion")
-            
-            if progress_tracker:
-                progress_tracker.update_progress('generating_ai', 90, 'Building charts and narrative')
-            
-            # Initialize analyzer
-            print("Initializing AI analyzer...")
-            print(f"Counties for AI: {clarified_counties}")
-            print(f"Years for AI: {years}")
-            print(f"Final year origination count: {final_year_origination_count}")
-            
-            # Check for API key before initializing (using unified environment system)
-            from justdata.shared.utils.unified_env import ensure_unified_env_loaded, get_unified_config
-            
-            # Ensure unified environment is loaded (primary method)
-            ensure_unified_env_loaded(verbose=False)
-            config = get_unified_config(load_env=False, verbose=False)
-            claude_api_key = config.get('CLAUDE_API_KEY')
+            from justdata.apps.lendsight.analysis import LendSightAnalyzer, build_narratives
             analyzer = None
-            ai_insights = {}
-            ai_insights_enabled = False  # Track whether AI insights are enabled
-            
-            # Debug: Show what we found
-            print("[DEBUG] Checking for Claude API key...")
-            print(f"  CLAUDE_API_KEY from os.getenv: {os.getenv('CLAUDE_API_KEY') is not None}")
-            print(f"  ANTHROPIC_API_KEY from os.getenv: {os.getenv('ANTHROPIC_API_KEY') is not None}")
-            print(f"  Final claude_api_key result: {claude_api_key is not None}")
-            
-            if not claude_api_key:
-                print("[WARNING] CLAUDE_API_KEY not set - AI insights will not be generated")
-                print("[INFO] To enable AI insights, set CLAUDE_API_KEY environment variable in Render dashboard")
-                print("[INFO] Skipping AI analysis and continuing with report generation...")
-                ai_insights_enabled = False
-            else:
-                # Update environment variable with cleaned key
-                os.environ['CLAUDE_API_KEY'] = claude_api_key
-                ai_insights_enabled = True  # API key exists, AI should be enabled
-                print(f"[INFO] CLAUDE_API_KEY is set (length: {len(claude_api_key)})")
             try:
                 analyzer = LendSightAnalyzer()
-                print("AI analyzer initialized successfully")
-                ai_insights_enabled = True  # Analyzer initialized successfully
+                ai_insights_enabled = True
             except Exception as init_error:
-                print(f"Failed to initialize AI analyzer: {init_error}")
-                import traceback
-                traceback.print_exc()
-                print("[WARNING] AI analyzer initialization failed, continuing without AI insights")
-                analyzer = None
-                ai_insights_enabled = False  # Analyzer failed to initialize
-            
-            # Generate AI insights with progress tracking (only if analyzer was successfully initialized)
-            # NOTE: demographic_overview_intro, income_neighborhood_intro, and top_lenders_detailed_intro
-            # are hardcoded in JavaScript, so we don't need AI calls for those.
-            
-            if analyzer:
-                # Call 1: the four section discussions in one combined call.
-                # Any discussion it leaves empty (a failed call, a reply cut
-                # off at max_tokens, invalid JSON, a missing key) is written by
-                # its own call, each in its own try, so one failure cannot
-                # blank another section. Section 4 (market concentration)
-                # used to have no single-section call, so it was always blank
-                # whenever the combined call failed (Workflow 13277127143).
-                if progress_tracker:
-                    progress_tracker.update_ai_progress(1, 3, 'Table Discussions (Combined)')
-                print("  Generating all table discussions (combined call)...")
-                discussions = {}
-                try:
-                    with timed('narrative:table_discussions'):
-                        discussions = analyzer.generate_all_table_discussions(ai_data) or {}
-                except Exception as gen_error:
-                    print(f"  [ERROR] Combined table discussions failed: {type(gen_error).__name__}")
-                single_section = {
-                    'demographic_overview_discussion': analyzer.generate_demographic_overview_discussion,
-                    'income_neighborhood_discussion': analyzer.generate_income_neighborhood_discussion,
-                    'top_lenders_detailed_discussion': analyzer.generate_top_lenders_detailed_discussion,
-                    'market_concentration_discussion': analyzer.generate_market_concentration_discussion,
-                }
-                for key, generate in single_section.items():
-                    text = (discussions.get(key) or '').strip()
-                    if not text:
-                        print(f"  {key} empty after the combined call; generating it on its own...")
-                        try:
-                            with timed(f'narrative:{key}'):
-                                text = (generate(ai_data) or '').strip()
-                        except Exception as e:
-                            print(f"  [WARNING] {key} failed: {type(e).__name__}")
-                            text = ''
-                    ai_insights[key] = text
-
-                # Section 2's three table narratives, each on its own
-                for key, generate in (
-                        ('income_borrowers_discussion', analyzer.generate_income_borrowers_discussion),
-                        ('income_tracts_discussion', analyzer.generate_income_tracts_discussion),
-                        ('minority_tracts_discussion', analyzer.generate_minority_tracts_discussion)):
-                    try:
-                        with timed(f'narrative:{key}'):
-                            ai_insights[key] = generate(ai_data)
-                    except Exception as e:
-                        print(f"    [WARNING] Failed to generate {key}: {type(e).__name__}")
-                        ai_insights[key] = ''
-                
-                # Call 2: Key findings (intro paragraph is now generated in JavaScript)
-                if progress_tracker:
-                    progress_tracker.update_ai_progress(2, 3, 'Key Findings')
-                print("  Generating key findings...")
-                try:
-                    with timed('narrative:key_findings'):
-                        ai_insights['key_findings'] = analyzer.generate_key_findings(ai_data)
-                    print("  [OK] Key findings generated successfully")
-                except Exception as gen_error:
-                    print(f"  [ERROR] Error generating key findings: {gen_error}")
-                    import traceback
-                    traceback.print_exc()
-                    # Don't raise - continue without key findings
-                
-                # Optional calls (only if needed - these may not be displayed in the report)
-                # Call 3: Trends analysis (if needed)
-                if progress_tracker:
-                    progress_tracker.update_ai_progress(3, 3, 'Trends Analysis')
-                print("  Generating trends analysis...")
-                try:
-                    with timed('narrative:trends'):
-                        ai_insights['trends_analysis'] = analyzer.generate_trends_analysis(ai_data)
-                    print("  [OK] Trends analysis generated successfully")
-                except Exception as gen_error:
-                    print(f"  [WARNING] Error generating trends analysis (non-critical): {gen_error}")
-                    ai_insights['trends_analysis'] = ""
-                
-                # Note: lender_strategies and community_impact are not currently displayed in the report template
-                # so we skip them to reduce API calls
-                
-                # Generate table-specific introductions and narratives
-                print("Generating table introductions and narratives...")
-                table_introductions = {}
-                table_narratives = {}
-                try:
-                    if not report_data.get('summary', pd.DataFrame()).empty:
-                        table_introductions['table1'] = analyzer.generate_table_introduction('table1', ai_data)
-                        table_narratives['table1'] = analyzer.generate_table_narrative('table1', ai_data)
-                    if not report_data.get('by_lender', pd.DataFrame()).empty:
-                        table_introductions['table2'] = analyzer.generate_table_introduction('table2', ai_data)
-                        table_narratives['table2'] = analyzer.generate_table_narrative('table2', ai_data)
-                    if not report_data.get('by_county', pd.DataFrame()).empty and len(clarified_counties) > 1:
-                        table_introductions['table3'] = analyzer.generate_table_introduction('table3', ai_data)
-                        table_narratives['table3'] = analyzer.generate_table_narrative('table3', ai_data)
-                except Exception as intro_error:
-                    print(f"Error generating table introductions/narratives: {intro_error}")
-                    import traceback
-                    traceback.print_exc()
-                    # Don't raise - continue without table intros/narratives
-                
-                ai_insights['table_introductions'] = table_introductions
-                ai_insights['table_narratives'] = table_narratives
-                
-                print("AI insights generated successfully")
-            else:
-                print("[INFO] Skipping AI insights generation (no API key or analyzer not initialized)")
-                ai_insights = {}
-                ai_insights_enabled = False  # Ensure flag is set when skipping
-            
+                # No key, AI switched off or no client: every section is
+                # still written; the overview uses its template.
+                print(f"[INFO] Overview uses its template (AI unavailable: {type(init_error).__name__})")
+            with timed('narrative:overview'):
+                ai_insights = build_narratives(report_data, clarified_counties, years, analyzer)
         except Exception as e:
             import traceback
-            error_type = type(e).__name__
-            try:
-                error_message = str(e).encode('ascii', 'replace').decode('ascii')
-            except:
-                error_message = "An error occurred during AI analysis"
-            
-            print(f"AI analysis skipped: {error_type}: {error_message}")
-            print("Full traceback:")
+            print(f"[ERROR] Narrative failed: {type(e).__name__}")
             traceback.print_exc()
-            
-            if "API key" in error_message or "No API key" in error_message:
-                error_msg = "AI analysis not available - API key not configured or service unavailable."
-            elif "No counties" in error_message or "No years" in error_message:
-                error_msg = f"AI analysis not available - {error_message}"
-            else:
-                error_msg = f"AI analysis not available - Error: {error_type}: {error_message}"
-            
-            ai_insights = {
-                'executive_summary': error_msg,
-                'key_findings': error_msg,
-                'trends_analysis': error_msg,
-                'lender_strategies': error_msg,
-                'community_impact': error_msg,
-                'table_introductions': {},
-                'table_narratives': {},
-                'methods': 'Methods section not available - AI analysis failed.'
-            }
-        
+            ai_insights = {}
+
         # Finalize - but don't mark as complete yet!
         # The blueprint.py will call progress_tracker.complete() AFTER storing results to BigQuery
         if progress_tracker:

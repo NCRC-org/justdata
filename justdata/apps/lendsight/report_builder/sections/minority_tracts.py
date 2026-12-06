@@ -12,6 +12,7 @@ from justdata.apps.lendsight.report_builder.sections.income_indicators import (
 from justdata.shared.utils.no_data import NO_DATA, fmt_pp_change, fmt_share
 from justdata.apps.lendsight.report_builder.sections.income_tracts import (
     get_tract_population_data_for_counties,
+    minority_population_shares,
 )
 
 def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
@@ -47,78 +48,15 @@ def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
         lambda x: classify_tract_minority_quartile(x, quartiles)
     )
     
-    # Get tract-level population data from Census API
+    # Population Share: the share of the area's PEOPLE in each quartile, from FFIEC
+    # tract populations (shared.census), keyed on the full 11-digit tract GEOID. A
+    # tract without a population figure is not counted; there is no fallback to
+    # counting tracts (Jay, 2026-12-04).
     tract_pop_data = get_tract_population_data_for_counties(df)
-    
-    # Calculate population shares based on actual population in tracts
-    unique_tracts = df[['tract_code', 'minority_quartile', 'tract_minority_population_percent']].drop_duplicates()
-    total_tracts = len(unique_tracts)
-    quartile_shares = {}
-    
-    # Calculate MMCT population share using actual population data
-    if tract_pop_data and len(tract_pop_data) > 0:
-        total_population = 0
-        mmct_population = 0
-        quartile_populations = {'low': 0, 'moderate': 0, 'middle': 0, 'high': 0}
-        
-        # Get state and county FIPS from dataframe to construct full tract codes
-        if 'state_fips' in df.columns and 'county_fips' in df.columns:
-            # Create a mapping of tract_code to state/county for constructing full GEOID
-            tract_to_fips = df[['tract_code', 'state_fips', 'county_fips']].drop_duplicates()
-            tract_fips_map = {}
-            for _, row in tract_to_fips.iterrows():
-                tract_code_short = str(row['tract_code']).zfill(6)  # 6-digit tract code
-                state_fips = str(int(row['state_fips'])).zfill(2)
-                county_fips = str(int(row['county_fips'])).zfill(3)
-                full_tract_code = f"{state_fips}{county_fips}{tract_code_short}"  # 11-digit GEOID
-                tract_fips_map[tract_code_short] = full_tract_code
-        
-        for _, tract_row in unique_tracts.iterrows():
-            tract_code_short = str(tract_row['tract_code']).zfill(6)  # 6-digit tract code
-            tract_minority_pct = tract_row['tract_minority_population_percent']
-            quartile = tract_row['minority_quartile']
-            
-            # Construct full 11-digit tract code for lookup
-            full_tract_code = tract_fips_map.get(tract_code_short) if 'tract_fips_map' in locals() else None
-            
-            if full_tract_code and full_tract_code in tract_pop_data:
-                pop = tract_pop_data[full_tract_code]['total_population']
-                total_population += pop
-                
-                # Check if MMCT (>= 50% minority)
-                if tract_minority_pct >= 50:
-                    mmct_population += pop
-                
-                # Add to quartile population
-                if quartile in quartile_populations:
-                    quartile_populations[quartile] += pop
-        
-        # Calculate population shares
-        if total_population > 0:
-            quartile_shares['mmct'] = (mmct_population / total_population) * 100
-            quartile_shares['low'] = (quartile_populations['low'] / total_population) * 100
-            quartile_shares['moderate'] = (quartile_populations['moderate'] / total_population) * 100
-            quartile_shares['middle'] = (quartile_populations['middle'] / total_population) * 100
-            quartile_shares['high'] = (quartile_populations['high'] / total_population) * 100
-        else:
-            # Fallback to tract distribution if no population data
-            if total_tracts > 0:
-                mmct_tracts = unique_tracts[unique_tracts['tract_minority_population_percent'] >= 50]
-                quartile_shares['mmct'] = (len(mmct_tracts) / total_tracts * 100) if total_tracts > 0 else 0
-                quartile_shares['low'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'low']) / total_tracts * 100
-                quartile_shares['moderate'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'moderate']) / total_tracts * 100
-                quartile_shares['middle'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'middle']) / total_tracts * 100
-                quartile_shares['high'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'high']) / total_tracts * 100
-    else:
-        # Fallback to tract distribution if Census API data not available
-        if total_tracts > 0:
-            mmct_tracts = unique_tracts[unique_tracts['tract_minority_population_percent'] >= 50]
-            quartile_shares['mmct'] = (len(mmct_tracts) / total_tracts * 100) if total_tracts > 0 else 0
-            quartile_shares['low'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'low']) / total_tracts * 100
-            quartile_shares['moderate'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'moderate']) / total_tracts * 100
-            quartile_shares['middle'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'middle']) / total_tracts * 100
-            quartile_shares['high'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'high']) / total_tracts * 100
-    
+    tract_cols = [c for c in ('state_fips', 'county_fips', 'tract_code', 'minority_quartile',
+                              'tract_minority_population_percent') if c in df.columns]
+    quartile_shares = minority_population_shares(df[tract_cols].drop_duplicates(), tract_pop_data)
+
     # Aggregate by year
     yearly_data = []
     for year in sorted(years):
@@ -154,9 +92,8 @@ def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
     for year in sorted(years):
         result_data[str(year)] = []
     
-    # Add Population Share column (if quartile shares calculated)
-    if quartile_shares:
-        result_data['Population Share (%)'] = []
+    # Population Share column, always shown: a dash when no tract has a population figure.
+    result_data['Population Share (%)'] = []
     
     # Add change column
     if len(years) >= 2:
@@ -205,11 +142,7 @@ def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
                 metric_changes.append((None, None))
         
         # Add Population Share column
-        if quartile_shares:
-            if pop_share is not None:
-                result_data['Population Share (%)'].append(f"{pop_share:.1f}%")
-            else:
-                result_data['Population Share (%)'].append("")
+        result_data['Population Share (%)'].append(f"{pop_share:.1f}%" if pop_share is not None else NO_DATA)
         
         # Calculate percentage change
         if len(years) >= 2 and len(metric_changes) >= 2:
@@ -231,8 +164,7 @@ def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
             total_loans_row[str(year)] = NO_DATA
     
     # Add Population Share column for Total Loans (empty)
-    if quartile_shares:
-        total_loans_row['Population Share (%)'] = ""
+    total_loans_row['Population Share (%)'] = ""
     
     # Add Change column for Total Loans (percentage change from first to last year)
     if len(years) >= 2:

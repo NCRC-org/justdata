@@ -6,6 +6,19 @@ from justdata.shared.utils.bigquery_client import escape_sql_string
 
 logger = logging.getLogger(__name__)
 
+_PURPOSE_CODES = {'purchase': "h.loan_purpose = '1'",
+                  'refinance': "h.loan_purpose IN ('31','32')",
+                  'equity': "h.loan_purpose IN ('2','4')"}
+
+
+def loan_purpose_clause(purposes: Optional[List[str]]) -> str:
+    """SQL for the wizard's loan purposes ('purchase', 'refinance', 'equity');
+    1=1 for none or all three. Same codes as mortgage_report.sql."""
+    picked = [_PURPOSE_CODES[p] for p in (purposes or []) if p in _PURPOSE_CODES]
+    if not picked or len(picked) == len(_PURPOSE_CODES):
+        return "1=1"
+    return "(" + " OR ".join(picked) + ")"
+
 
 def apply_filters_to_sql_template(sql_template: str, query_filters: Dict[str, Any]) -> str:
     """

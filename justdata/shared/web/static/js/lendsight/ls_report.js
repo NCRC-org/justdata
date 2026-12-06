@@ -43,8 +43,14 @@
     return { first: ys[0], last: ys[ys.length - 1], text: ys.length > 1 ? ys[0] + ' to ' + ys[ys.length - 1] : String(ys[0] || '') };
   }
 
-  function narrative(id, text, expected) {
-    root.AppReport.narrative($(id), text, expected);
+  function narrative(id, text, expected, isAi) {
+    root.AppReport.narrative($(id), text, expected, isAi);
+  }
+
+  /** The 2022 tract boundary notes, shown only when the years include 2021 and 2022. */
+  function censusNotes(span) {
+    var spans = span.first <= 2021 && span.last >= 2022;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-ls-census-note]'), function (el) { el.hidden = !spans; });
   }
 
   function intro(metadata, span, p) {
@@ -202,10 +208,12 @@
     var p = purposes(metadata);
     var ai = metadata.ai_insights || {};
     intro(metadata, span, p);
+    censusNotes(span);
     summary(data, span);
     tables(data, metadata, span);
-    // Expected slots are the ones core.run_analysis always asks for; the three
-    // per-table income narratives come only from its fallback path.
+    // Section text and Key Findings are written by code (analysis.py); the
+    // overview is the one AI slot, captioned only when the model wrote it.
+    narrative('lsAiOverview', ai.overview, false, ai.overview_source === 'ai');
     narrative('lsKeyFindings', ai.key_findings, true);
     narrative('lsDemographicNarrative', ai.demographic_overview_discussion, true);
     narrative('lsIncomeBorrowersNarrative', ai.income_borrowers_discussion, false);

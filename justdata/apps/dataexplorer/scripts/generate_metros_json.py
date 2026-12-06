@@ -75,7 +75,9 @@ def generate_metros_json():
         results = execute_query(client, query)
         
         # Results are already sorted by name from the query
-        metros = results
+        # Undo the Mac Roman mojibake in the source names ("Bayam—n" -> "Bayamón")
+        from justdata.shared.utils.mojibake import repair_place_name
+        metros = [dict(m, name=repair_place_name(m.get('name'))) for m in results]
         
         print(f"Found {len(metros)} metros (after deduplication)")
         

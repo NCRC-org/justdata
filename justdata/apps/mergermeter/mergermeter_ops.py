@@ -1361,6 +1361,7 @@ def _perform_analysis(job_id, form_data):
             'target_name': target_name,
             'acquirer_name_short': acquirer_name_short,
             'single_bank_mode': single_bank_mode,
+            'peer_group': peer_group,  # the Notes sheet names the peer group used (QA F6, 2026-12-04)
             'excel_filename': excel_file.name  # Store the actual filename for later retrieval
         }
         

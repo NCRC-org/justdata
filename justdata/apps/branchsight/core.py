@@ -4,16 +4,14 @@ BranchSight core analysis logic - FULLY FUNCTIONAL.
 Adapted from ncrc-test-apps branchsight.
 """
 
-import contextvars
 import os
-from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import pandas as pd
 from typing import Dict
 from datetime import datetime, timezone
 from .config import SOD_YEARS
 from .data_utils import find_exact_county_match, execute_branch_query
-from justdata.shared.reporting.report_builder import build_report, bank_changes_for_narrative
+from justdata.shared.reporting.report_builder import build_report
 from justdata.shared.utils.error_ref import GENERIC_ERROR
 from justdata.shared.utils.perf import perf_stages, start_perf, timed
 
@@ -152,140 +150,30 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
         if progress_tracker:
             progress_tracker.update_progress('building_report', message='Aggregating results')
 
-        # Generate AI insights (optional if API key is configured)
+        # Narrative (Jay, 2026-12-04): code writes the Key Findings and every
+        # section from templates built on the tables above; the model writes
+        # the overview only, from a fact list, validated, retried once, then
+        # replaced by the template overview. One model call per report, two
+        # at most.
+        if progress_tracker:
+            progress_tracker.update_progress('generating_ai')
         ai_insights = {}
         try:
-            from .analysis import BranchSightAnalyzer
-            from justdata.shared.analysis.ai_provider import convert_numpy_types
-
-            # Prepare data for AI analysis
-            county_df = report_data.get('by_county', pd.DataFrame())
-            hhi_data = report_data.get('hhi', {})
-            raw_df = report_data.get('raw_data', pd.DataFrame())
-
-            # Calculate final year's unique branch count (not summed across years)
-            final_year_branch_count = 0
-            if not raw_df.empty and 'year' in raw_df.columns and 'uninumbr' in raw_df.columns:
-                final_year = max(years)
-                final_year_df = raw_df[raw_df['year'] == final_year]
-                final_year_branch_count = final_year_df['uninumbr'].nunique()
-
-            # Prepare table data for AI analysis
-            by_bank_df = report_data.get('by_bank', pd.DataFrame())
-            by_bank_data = convert_numpy_types(by_bank_df.to_dict('records') if not by_bank_df.empty else [])
-
-            # Safely get top banks list
-            top_banks_list = []
-            if not by_bank_df.empty and 'Bank Name' in by_bank_df.columns:
-                top_banks_list = by_bank_df.head(5)['Bank Name'].tolist()
-
-            # Validate data before passing to AI
-            if not clarified_counties:
-                raise ValueError("No counties available for AI analysis")
-            if not years:
-                raise ValueError("No years available for AI analysis")
-
-            # Ensure counties is a list of strings
-            counties_list = [str(c) for c in clarified_counties] if clarified_counties else []
-
-            ai_data = {
-                'counties': counties_list,
-                'years': years,
-                'final_year': max(years) if years else None,
-                'final_year_branch_count': final_year_branch_count,  # Use final year count, not total
-                'top_banks': top_banks_list,
-                'summary_data': convert_numpy_types(report_data.get('summary', {}).to_dict('records') if not report_data.get('summary', pd.DataFrame()).empty else []),
-                'trends_data': convert_numpy_types(report_data.get('trends', {}).to_dict('records') if not report_data.get('trends', pd.DataFrame()).empty else []),
-                'hhi': convert_numpy_types(hhi_data),
-                'hhi_by_year': convert_numpy_types(report_data.get('hhi_by_year', [])),
-                'county_data': convert_numpy_types(county_df.to_dict('records') if not county_df.empty else []),
-                'by_bank': by_bank_data,
-                # Opened, closed and acquired, precomputed per bank (T4).
-                'bank_changes': convert_numpy_types(bank_changes_for_narrative(raw_df, years)) if not raw_df.empty else {},
-            }
-
-            if progress_tracker:
-                progress_tracker.update_progress('generating_ai')
-
-            # Initialize analyzer - this may raise an exception if API key is missing
-            print("Initializing AI analyzer...")
-            print(f"Counties for AI: {clarified_counties}")
-            print(f"Years for AI: {years}")
-            print(f"Final year branch count: {final_year_branch_count}")
-
+            from .analysis import BranchSightAnalyzer, build_narratives
+            analyzer = None
             try:
                 analyzer = BranchSightAnalyzer()
-                print("AI analyzer initialized successfully")
             except Exception as init_error:
-                print(f"Failed to initialize AI analyzer: {init_error}")
-                import traceback
-                traceback.print_exc()
-                raise Exception(f"AI analyzer initialization failed: {init_error}. Please check API key configuration.")
-
-            # Generate AI insights: Key Findings and table narratives for the three report sections
-            # Note: Executive Summary is now generated in JavaScript, not via AI
-            ai_insights = {}
-
-            # The narratives are independent calls, so they run in parallel.
-            # Each runs in a copy of this context, so its timed() stage lands in
-            # this run's perf list. A failed narrative is left out; the page
-            # shows the missing-narrative line in its place.
-            tasks = {'key_findings': lambda: analyzer.generate_key_findings(ai_data)}
-            if not report_data.get('summary', pd.DataFrame()).empty:
-                tasks['table1'] = lambda: analyzer.generate_table_narrative('table1', ai_data)
-            if not report_data.get('by_bank', pd.DataFrame()).empty:
-                tasks['table2'] = lambda: analyzer.generate_table_narrative('table2', ai_data)
-            if not report_data.get('by_county', pd.DataFrame()).empty and len(clarified_counties) > 1:
-                tasks['table3'] = lambda: analyzer.generate_table_narrative('table3', ai_data)
-            if report_data.get('hhi_by_year'):
-                tasks['hhi_trends'] = lambda: analyzer.generate_hhi_trends_narrative(ai_data)
-
-            def run_narrative(name, fn):
-                with timed(f'narrative:{name}'):
-                    return fn()
-
-            texts = {}
-            with timed('narrative:all'), ThreadPoolExecutor(max_workers=len(tasks)) as pool:
-                futures = {pool.submit(contextvars.copy_context().run, run_narrative, name, fn): name
-                           for name, fn in tasks.items()}
-                for done_count, future in enumerate(as_completed(futures), 1):
-                    name = futures[future]
-                    try:
-                        text = future.result()
-                        if text and text.strip():
-                            texts[name] = text
-                        else:
-                            print(f"  [WARNING] {name} narrative is empty")
-                    except Exception as e:
-                        print(f"  [ERROR] {name} narrative failed: {e}")
-                    if progress_tracker:
-                        progress_tracker.update_ai_progress(done_count, len(tasks), 'Writing the narrative')
-
-            ai_insights['key_findings'] = texts.get('key_findings')
-            ai_insights['table_narratives'] = {k: texts[k] for k in ('table1', 'table2', 'table3') if k in texts}
-            if 'hhi_trends' in texts:
-                ai_insights['hhi_trends_discussion'] = texts['hhi_trends']
-
-            # Methods section is hardcoded in the template (not AI-generated)
-            print("AI insights generated successfully")
-
+                # No key, AI switched off or no client: the sections are still
+                # written; the overview uses its template.
+                print(f"[INFO] Overview uses its template (AI unavailable: {type(init_error).__name__})")
+            with timed('narrative:all'):
+                ai_insights = build_narratives(report_data, clarified_counties, years, analyzer)
         except Exception as e:
             import traceback
-            error_type = type(e).__name__
-            # Safely encode error message to avoid Unicode issues
-            try:
-                error_message = str(e).encode('ascii', 'replace').decode('ascii')
-            except:
-                error_message = "An error occurred during AI analysis"
-
-            print(f"AI analysis skipped: {error_type}: {error_message}")
-            print("Full traceback:")
-            traceback.print_exc()  # Print full traceback for debugging
-
-            ai_insights = {
-                'key_findings': None,
-                'table_narratives': {}
-            }
+            print(f"[ERROR] Narrative failed: {type(e).__name__}")
+            traceback.print_exc()
+            ai_insights = {'key_findings': None, 'table_narratives': {}}
 
         if progress_tracker:
             progress_tracker.update_progress('finalizing', 98, 'Aggregating results')

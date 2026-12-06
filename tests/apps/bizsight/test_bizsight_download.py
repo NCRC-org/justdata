@@ -78,4 +78,6 @@ def test_workbook_names_the_years_it_holds(tmp_path):
     notes = " ".join(str(c.value) for row in wb["Methods & Definitions"].iter_rows() for c in row if c.value)
     assert "2018" not in notes and "aggregate data for 2020-2024" in notes and "HHI by year from 2020 to 2024" in notes
     header = [c.value for c in wb["Comparison - Number"][1]]
-    assert "% Change Since 2020" in header and "% Change Since 2018" not in header
+    # The change column holds pp for share rows and % for totals (QA 2026-12-04),
+    # so its header carries no "%".
+    assert "Change Since 2020" in header and "Change Since 2018" not in header

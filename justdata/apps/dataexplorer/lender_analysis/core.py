@@ -16,6 +16,9 @@ from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 from justdata.apps.dataexplorer.data_utils import get_peer_lenders, validate_years
 from justdata.apps.dataexplorer.lender_report_builder import build_lender_report
 from justdata.apps.lendsight.core import load_sql_template
+# The wizard's loan purposes reach the subject-lender queries (QA follow-up F4,
+# 2026-12-04: '@loan_purpose' was hard-coded to 'all', so the filter was ignored).
+from justdata.apps.lendsight.data_utils import loan_purpose_param
 from justdata.shared.utils.bigquery_client import (
     escape_sql_string,
     execute_query,
@@ -1143,7 +1146,7 @@ def run_lender_analysis(
                     sql = sql.replace("AND h.activity_year = @year", f"AND h.activity_year IN ({years_int_str})")
                     if '@year' in sql:
                         sql = sql.replace('@year', f"'{years_str}'")
-                sql = sql.replace('@loan_purpose', "'all'")
+                sql = sql.replace('@loan_purpose', f"'{loan_purpose_param(query_filters.get('loan_purpose'))}'")
                 
                 # Apply filters to the SQL template
                 sql = apply_filters_to_sql_template(sql, query_filters)
@@ -1253,7 +1256,7 @@ def run_lender_analysis(
                 sql = sql.replace("AND h.activity_year = @year", f"AND h.activity_year IN ({years_int_str})")
                 if '@year' in sql:
                     sql = sql.replace('@year', f"'{years_str}'")
-            sql = sql.replace('@loan_purpose', "'all'")
+            sql = sql.replace('@loan_purpose', f"'{loan_purpose_param(query_filters.get('loan_purpose'))}'")
             
             # Apply filters (this will replace the hardcoded filters in the template)
             sql = apply_filters_to_sql_template(sql, query_filters)
@@ -1380,7 +1383,7 @@ def run_lender_analysis(
                         sql = sql.replace("AND h.activity_year = @year", f"AND h.activity_year IN ({years_int_str})")
                         if '@year' in sql:
                             sql = sql.replace('@year', f"'{years_str}'")
-                    sql = sql.replace('@loan_purpose', "'all'")
+                    sql = sql.replace('@loan_purpose', f"'{loan_purpose_param(query_filters.get('loan_purpose'))}'")
                     
                     # Apply filters to the SQL template
                     sql = apply_filters_to_sql_template(sql, query_filters)

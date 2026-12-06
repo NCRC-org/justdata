@@ -79,3 +79,28 @@ def test_screen_draws_gaps_and_dashes():
     assert "var NO_DATA = '\\u2014'" in js
     assert 'num(d.hhi_value) || 0' not in js
     assert "? '-'" not in js and "return '-'" not in js
+
+
+def test_pdf_hhi_row_and_chart_read_the_report_field():
+    """The report stores HHI as hhi_value (the web chart's field); the PDF read
+    'hhi' and showed a dash for every year (QA round 2, 2026-12-04)."""
+    from justdata.apps.branchsight.pdf_charts import render_hhi_chart
+    from justdata.apps.branchsight.pdf_report import _build_hhi_table
+    hhi = calculate_hhi_by_year(_branches(), YEARS)
+    table, has = _build_hhi_table(hhi)
+    row = table._cellvalues[1]
+    assert has and row[0] == 'HHI'
+    assert row[YEARS.index(2023) + 1] == NO_DATA          # no data that year
+    assert row[YEARS.index(2024) + 1] == '5,556'           # shares 1/3 and 2/3
+    assert render_hhi_chart(hhi) is not None
+
+
+def test_excel_has_an_hhi_sheet(tmp_path):
+    hhi = calculate_hhi_by_year(_branches(), YEARS)
+    path = tmp_path / 'br.xlsx'
+    save_excel_report({'summary': create_summary_table(_branches(), ['x'], YEARS), 'hhi_by_year': hhi},
+                      str(path), metadata={})
+    sheet = load_workbook(path)['Market Concentration (HHI)']
+    rows = list(sheet.iter_rows(min_row=2, values_only=True))
+    assert [r[0] for r in rows] == YEARS
+    assert dict(rows)[2023] == NO_DATA and round(dict(rows)[2024]) == 5556

@@ -12,6 +12,7 @@ from typing import List, Dict, Optional
 import numpy as np
 
 from justdata.shared.utils.name_utils import strip_trailing_punctuation
+from justdata.apps.bizsight.share_change import share_pp_changes
 
 
 def safe_int(value, default=0):
@@ -514,6 +515,29 @@ def create_comparison_table(county_df: pd.DataFrame, state_benchmarks: Dict, nat
         }
     ]
     
+    # Share rows: the change is in percentage points of the share, as on the
+    # page (a share that fell from 40% to 35% is -5.0pp), not the relative
+    # change of the counts or dollars behind it.
+    share_change = share_pp_changes(county_baseline_data, {
+        'Loans Under $100K (% of Total)': county_pct_under_100k,
+        'Loans $100K-$250K (% of Total)': county_pct_100k_250k,
+        'Loans $250K-$1M (% of Total)': county_pct_250k_1m,
+        'Loans to Businesses Under $1M Revenue (% of Total)': county_pct_sb_under_1m,
+        'Loans to Low Income Tracts (% of Classified Loans)': county_pct_loans_low_income,
+        'Loans to Moderate Income Tracts (% of Classified Loans)': county_pct_loans_moderate_income,
+        'Loans to Middle- or Upper-Income Tracts (% of Classified Loans)': county_pct_loans_upper_income,
+        'Amount Under $100K (% of Total)': county_pct_amt_under_100k,
+        'Amount $100K-$250K (% of Total)': county_pct_amt_100k_250k,
+        'Amount $250K-$1M (% of Total)': county_pct_amt_250k_1m,
+        'Amount to Businesses Under $1M Revenue (% of Total)': county_pct_amt_sb_under_1m,
+        'Amount to Low Income Tracts (% of Classified Amount)': county_pct_amount_low_income,
+        'Amount to Moderate Income Tracts (% of Classified Amount)': county_pct_amount_moderate_income,
+        'Amount to Middle- or Upper-Income Tracts (% of Classified Amount)': county_pct_amount_upper_income,
+    })
+    for row in comparison_data:
+        if row['Metric'] in share_change:
+            row[change_col] = share_change[row['Metric']]
+
     print(f"DEBUG: create_comparison_table: Built {len(comparison_data)} rows of comparison data")
     if comparison_data:
         print(f"DEBUG: create_comparison_table: First row sample: {comparison_data[0]}")

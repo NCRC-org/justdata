@@ -10,6 +10,7 @@
     <div class="report-prose">
       <p>This report provides a comprehensive analysis of small business lending activity in <span data-bs="place">the selected county</span> for the most recent five years (<span data-bs="first-year"></span>-<span data-bs="last-year"></span>). The analysis is based on data collected under the <a href="{{ ncrc_report_url('cra') }}" target="_blank" rel="noopener">Community Reinvestment Act</a> (CRA), which requires large banks to report the small business loans they originate or purchase. Small business loans are defined as loans with original amounts of $1 million or less for commercial and industrial purposes.</p>
       <div id="bsIntro"></div>
+      {% with id="bsOverviewNarrative", ai=True %}{% include "partials/bizsight_narrative.html" %}{% endwith %}
     </div>
     <ul class="bs-notes">
       <li class="app-note"><strong>Data Coverage.</strong> This report includes tract-level and county-level data on small business lending, including loan counts and amounts by loan size categories, lending to businesses with revenues under $1 million, and lending in Low- and Moderate-Income (LMI) census tracts.</li>

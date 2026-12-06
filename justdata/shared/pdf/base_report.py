@@ -109,6 +109,14 @@ def _draw_header_footer(canvas, doc):
     canvas.restoreState()
 
 
+def cover_label(doc) -> str:
+    """The cover's "<App> Report" label. app_name may carry a subtitle
+    after an em dash ("BizSight — Small Business Lending Analysis");
+    the label uses the app name only."""
+    app_name = getattr(doc, 'app_name', None) or 'LendSight'
+    return f"{app_name.split(chr(0x2014))[0].strip()} Report"
+
+
 def _draw_cover(canvas, doc):
     """Draw ink-friendly cover: dark blue header band + white page."""
     canvas.saveState()
@@ -150,11 +158,11 @@ def _draw_cover(canvas, doc):
     cx = PAGE_W / 2
     text_color = Color(*navy_rgb)
 
-    # "LendSight Report" label
+    # "<App> Report" label, from the app that built the PDF
     y = band_bottom - 50
     canvas.setFont(BODY_FONT, 11)
     canvas.setFillColor(HexColor('#666666'))
-    canvas.drawCentredString(cx, y, 'LendSight Report')
+    canvas.drawCentredString(cx, y, cover_label(doc))
 
     # Main title
     title = getattr(doc, 'cover_title', 'Mortgage Lending Analysis')

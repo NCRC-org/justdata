@@ -4,7 +4,6 @@ BizSight Core Analysis Logic
 Single-county small business lending analysis with map visualization.
 """
 
-import contextvars
 import sys
 import json
 import pandas as pd
@@ -21,7 +20,7 @@ from justdata.apps.bizsight.utils.bigquery_client import BigQueryClient
 from justdata.shared.utils.progress_tracker import ProgressTracker
 from justdata.apps.bizsight.report_builder import apply_lender_names, create_top_lenders_table, create_county_summary_table, create_comparison_table, calculate_hhi_by_year, calculate_hhi_for_lenders, classified_totals, statewide_hhi_by_year, safe_int, safe_float
 from justdata.apps.bizsight.ai_analysis import BizSightAnalyzer
-from justdata.apps.bizsight.money import narrative_rows, report_to_dollars
+from justdata.apps.bizsight.money import report_to_dollars
 from justdata.shared.utils.error_ref import GENERIC_ERROR, user_error
 from justdata.shared.utils.perf import perf_stages, start_perf, timed
 
@@ -919,234 +918,40 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             'top_lenders': top_lenders_df
         }
         
-        # Generate AI narratives
+        # Narrative (Jay, 2026-12-04): code writes every section from templates
+        # built on the tables above (amounts already in whole dollars); the
+        # model writes the overview only, from a fact list, validated, retried
+        # once, then replaced by the template overview. One model call per
+        # report, two at most.
         if progress_tracker:
             progress_tracker.update_progress('generating_ai', 90, 'Building charts and narrative')
-        
-        # Initialize all AI insights keys with empty strings (ensures keys exist even if threads fail)
-        ai_insights = {
-            'county_summary_number_discussion': "",
-            'county_summary_amount_discussion': "",
-            'comparison_number_discussion': "",
-            'comparison_amount_discussion': "",
-            'top_lenders_number_discussion': "",
-            'top_lenders_amount_discussion': "",
-            'hhi_trends_discussion': ""
-        }
-        ai_insights_enabled = False  # Track whether AI insights are enabled
-        
-        # Check for API key before initializing (using unified environment system)
-        from justdata.shared.utils.unified_env import ensure_unified_env_loaded, get_unified_config
-        from justdata.shared.utils.env_utils import is_local_development
-        
-        # Ensure unified environment is loaded (primary method)
-        ensure_unified_env_loaded(verbose=False)
-        config = get_unified_config(load_env=False, verbose=False)
-        claude_api_key = config.get('CLAUDE_API_KEY')
-        
-        if not claude_api_key:
-            print("[WARNING] CLAUDE_API_KEY not set - AI insights will not be generated")
-            if is_local_development():
-                print("[INFO] To enable AI insights locally, add CLAUDE_API_KEY to your .env file")
-            else:
-                print("[INFO] To enable AI insights, set CLAUDE_API_KEY environment variable in Render dashboard")
-            print("[INFO] Skipping AI analysis and continuing with report generation...")
-            ai_insights_enabled = False
-        else:
-            # Update environment variable with cleaned key
-            import os
-            os.environ['CLAUDE_API_KEY'] = claude_api_key
-            ai_insights_enabled = True  # API key exists, AI should be enabled
-        
+        ai_insights = {}
+        ai_insights_enabled = False
         try:
-            if not claude_api_key:
-                raise Exception("No API key found for provider: claude")
-            print("DEBUG: Initializing AI analyzer for key findings generation...", flush=True)
-            ai_analyzer = BizSightAnalyzer()
-            print("DEBUG: AI analyzer initialized successfully", flush=True)
-            ai_insights_enabled = True  # Analyzer initialized successfully
-            ai_data = {
-                'county_name': county_name,
-                'state_name': county_data.get('state_name', ''),
-                'years': years,
-                # Amounts reach the narrative already formatted (T6).
-                'county_summary_table': narrative_rows(county_summary_df.to_dict('records') if not county_summary_df.empty else [], 'Variable'),
-                'comparison_table': narrative_rows(comparison_df.to_dict('records') if not comparison_df.empty else [], 'Metric'),
-                'top_lenders_table': narrative_rows(top_lenders_df.to_dict('records') if not top_lenders_df.empty else []),
-                'hhi': {
-                    'value': hhi_value,
-                    'concentration_level': hhi_concentration,
-                    'year': latest_year
-                } if hhi_value is not None else None
+            from justdata.apps.bizsight.ai_analysis import build_narratives
+            ai_analyzer = None
+            try:
+                ai_analyzer = BizSightAnalyzer()
+                ai_insights_enabled = True
+            except Exception as init_error:
+                # No key, AI switched off or no client: the sections are still
+                # written; the overview uses its template.
+                print(f"[INFO] Overview uses its template (AI unavailable: {type(init_error).__name__})")
+            narrative_input = {
+                'county_summary_table': county_summary_df.to_dict('records') if not county_summary_df.empty else [],
+                'comparison_table': comparison_df.to_dict('records') if not comparison_df.empty else [],
+                'top_lenders_table': top_lenders_df.to_dict('records') if not top_lenders_df.empty else [],
+                'hhi_by_year': hhi_by_year,
             }
-
-            # Debug: Log data being passed to AI
-            print("DEBUG: AI data being prepared:", flush=True)
-            print(f"DEBUG:   county_name: {ai_data['county_name']}", flush=True)
-            print(f"DEBUG:   years: {ai_data['years']}", flush=True)
-            print(f"DEBUG:   county_summary_table length: {len(ai_data['county_summary_table'])}", flush=True)
-            print(f"DEBUG:   comparison_table length: {len(ai_data['comparison_table'])}", flush=True)
-            print(f"DEBUG:   top_lenders_table length: {len(ai_data['top_lenders_table'])}", flush=True)
-            if ai_data['county_summary_table']:
-                print(f"DEBUG:   county_summary_table first item keys: {list(ai_data['county_summary_table'][0].keys())}", flush=True)
-
-            # Generate AI insights with timeout protection (using threading for Windows compatibility)
-            import threading
-            import queue
-            
-            result_queue = queue.Queue()
-            
-            def generate_county_number():
-                try:
-                    result = ai_analyzer.generate_county_summary_number_discussion(ai_data)
-                    result_queue.put(('county_number', result))
-                except Exception as e:
-                    print(f"Warning: Failed to generate county summary number discussion: {e}")
-                    import traceback
-                    traceback.print_exc()
-                    result_queue.put(('county_number', ""))
-
-            def generate_county_amount():
-                try:
-                    result = ai_analyzer.generate_county_summary_amount_discussion(ai_data)
-                    result_queue.put(('county_amount', result))
-                except Exception as e:
-                    print(f"Warning: Failed to generate county summary amount discussion: {e}")
-                    import traceback
-                    traceback.print_exc()
-                    result_queue.put(('county_amount', ""))
-
-            def generate_comparison_number():
-                try:
-                    result = ai_analyzer.generate_comparison_number_discussion(ai_data)
-                    result_queue.put(('comparison_number', result))
-                except Exception as e:
-                    print(f"Warning: Failed to generate comparison number discussion: {e}")
-                    import traceback
-                    traceback.print_exc()
-                    result_queue.put(('comparison_number', ""))
-
-            def generate_comparison_amount():
-                try:
-                    result = ai_analyzer.generate_comparison_amount_discussion(ai_data)
-                    result_queue.put(('comparison_amount', result))
-                except Exception as e:
-                    print(f"Warning: Failed to generate comparison amount discussion: {e}")
-                    import traceback
-                    traceback.print_exc()
-                    result_queue.put(('comparison_amount', ""))
-
-            def generate_lenders_number():
-                try:
-                    result = ai_analyzer.generate_top_lenders_number_discussion(ai_data)
-                    result_queue.put(('lenders_number', result))
-                except Exception as e:
-                    print(f"Warning: Failed to generate top lenders number discussion: {e}")
-                    import traceback
-                    traceback.print_exc()
-                    result_queue.put(('lenders_number', ""))
-
-            def generate_lenders_amount():
-                try:
-                    result = ai_analyzer.generate_top_lenders_amount_discussion(ai_data)
-                    result_queue.put(('lenders_amount', result))
-                except Exception as e:
-                    print(f"Warning: Failed to generate top lenders amount discussion: {e}")
-                    import traceback
-                    traceback.print_exc()
-                    result_queue.put(('lenders_amount', ""))
-            
-            def generate_hhi_trends():
-                try:
-                    hhi_trends_data = {
-                        'county_name': county_name,
-                        'state_name': county_data.get('state_name', ''),
-                        'hhi_by_year': hhi_by_year
-                    }
-                    result = ai_analyzer.generate_hhi_trends_discussion(hhi_trends_data)
-                    result_queue.put(('hhi_trends', result))
-                except Exception as e:
-                    print(f"Warning: Failed to generate HHI trends discussion: {e}")
-                    import traceback
-                    traceback.print_exc()
-                    result_queue.put(('hhi_trends', ""))
-            
-            # Start all AI calls in separate threads (7 threads total: 6 table narratives + 1 HHI)
-            county_number_thread = threading.Thread(target=contextvars.copy_context().run, args=(generate_county_number,), daemon=True)
-            county_amount_thread = threading.Thread(target=contextvars.copy_context().run, args=(generate_county_amount,), daemon=True)
-            comparison_number_thread = threading.Thread(target=contextvars.copy_context().run, args=(generate_comparison_number,), daemon=True)
-            comparison_amount_thread = threading.Thread(target=contextvars.copy_context().run, args=(generate_comparison_amount,), daemon=True)
-            lenders_number_thread = threading.Thread(target=contextvars.copy_context().run, args=(generate_lenders_number,), daemon=True)
-            lenders_amount_thread = threading.Thread(target=contextvars.copy_context().run, args=(generate_lenders_amount,), daemon=True)
-            hhi_trends_thread = threading.Thread(target=contextvars.copy_context().run, args=(generate_hhi_trends,), daemon=True)
-
             with timed('narrative:all_sections'):
-                county_number_thread.start()
-                county_amount_thread.start()
-                comparison_number_thread.start()
-                comparison_amount_thread.start()
-                lenders_number_thread.start()
-                lenders_amount_thread.start()
-                hhi_trends_thread.start()
-
-                # Wait for all with 30 second timeout each
-                county_number_thread.join(timeout=30)
-                county_amount_thread.join(timeout=30)
-                comparison_number_thread.join(timeout=30)
-                comparison_amount_thread.join(timeout=30)
-                lenders_number_thread.join(timeout=30)
-                lenders_amount_thread.join(timeout=30)
-                hhi_trends_thread.join(timeout=30)
-            
-            # Collect results
-            while not result_queue.empty():
-                try:
-                    key, value = result_queue.get_nowait()
-                    if key == 'county_number':
-                        ai_insights['county_summary_number_discussion'] = value
-                    elif key == 'county_amount':
-                        ai_insights['county_summary_amount_discussion'] = value
-                    elif key == 'comparison_number':
-                        ai_insights['comparison_number_discussion'] = value
-                    elif key == 'comparison_amount':
-                        ai_insights['comparison_amount_discussion'] = value
-                    elif key == 'lenders_number':
-                        ai_insights['top_lenders_number_discussion'] = value
-                    elif key == 'lenders_amount':
-                        ai_insights['top_lenders_amount_discussion'] = value
-                    elif key == 'hhi_trends':
-                        ai_insights['hhi_trends_discussion'] = value
-                except queue.Empty:
-                    break
-
-            # If threads are still alive, they timed out
-            if county_number_thread.is_alive():
-                print("Warning: County summary number AI analysis timed out after 30 seconds")
-            if county_amount_thread.is_alive():
-                print("Warning: County summary amount AI analysis timed out after 30 seconds")
-            if comparison_number_thread.is_alive():
-                print("Warning: Comparison number AI analysis timed out after 30 seconds")
-            if comparison_amount_thread.is_alive():
-                print("Warning: Comparison amount AI analysis timed out after 30 seconds")
-            if lenders_number_thread.is_alive():
-                print("Warning: Top lenders number AI analysis timed out after 30 seconds")
-            if lenders_amount_thread.is_alive():
-                print("Warning: Top lenders amount AI analysis timed out after 30 seconds")
+                ai_insights = build_narratives(narrative_input, county_name, county_data.get('state_name', ''),
+                                               years, ai_analyzer)
         except Exception as e:
-            print(f"Warning: AI analysis failed completely: {e}")
             import traceback
+            print(f"[ERROR] Narrative failed: {type(e).__name__}")
             traceback.print_exc()
-            ai_insights = {
-                'county_summary_number_discussion': "",
-                'county_summary_amount_discussion': "",
-                'comparison_number_discussion': "",
-                'comparison_amount_discussion': "",
-                'top_lenders_number_discussion': "",
-                'top_lenders_amount_discussion': "",
-                'hhi_trends_discussion': ""
-            }
-            ai_insights_enabled = False  # Ensure flag is set when AI fails
-        
+            ai_insights = {}
+
         # Debug: Log AI insights status
         print(f"[DEBUG] AI insights status: enabled={ai_insights_enabled}, keys={list(ai_insights.keys())}", flush=True)
         for key, value in ai_insights.items():
