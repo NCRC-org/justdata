@@ -210,9 +210,10 @@
     // captioned only when the model wrote it.
     R.narrative($('brAiOverview'), ai.overview, false, ai.overview_source === 'ai');
     R.narrative($('brKeyFindings'), ai.key_findings, true);
-    R.narrative($('brSummaryNarrative'), tn.table1, rows.length > 0);
-    R.narrative($('brBankNarrative'), tn.table2, (data.by_bank || []).length > 0);
-    R.narrative($('brHhiNarrative'), ai.hhi_trends_discussion || ai.market_concentration_discussion, (data.hhi_by_year || []).length > 0);
+    R.narrative($('brSummaryNarrative'), tn.table1, rows.length > 0, R.isAi(ai, 'table1'));
+    R.narrative($('brBankNarrative'), tn.table2, (data.by_bank || []).length > 0, R.isAi(ai, 'table2'));
+    R.narrative($('brHhiNarrative'), ai.hhi_trends_discussion || ai.market_concentration_discussion, (data.hhi_by_year || []).length > 0,
+      R.isAi(ai, 'hhi_trends_discussion'));
 
     var raw = data.raw_data || [];
     geography(raw.length ? String(raw[0].geoid5 || '') : '');

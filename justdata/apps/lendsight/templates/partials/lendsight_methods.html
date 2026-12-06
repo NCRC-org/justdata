@@ -42,7 +42,7 @@
     {# National race-combination shares for multi-racial borrowers are held out
        until verified against their source and year (Jad, 2026-10-07). Do not
        reinstate figures from memory. #}
-    <p><strong>Population Share:</strong> The percentage of the population (for borrower income categories) or census tracts (for tract income and minority categories) in each category, based on Census Bureau and HUD data.</p>
+    <p><strong>Population Share:</strong> The percentage of the population in each category. For borrower income it comes from HUD Low-Mod Summary Data; for tract income and minority categories it is the share of the county’s people living in tracts of that category, from FFIEC census tract populations. A tract without a population figure is left out.</p>
 
     <h4>Calculations</h4>
     <p><strong>Race and Ethnicity Classification:</strong> Race and ethnicity are determined from HMDA applicant fields:</p>
@@ -82,6 +82,9 @@
       <li><strong>Step 4:</strong> For each year, calculate the share of originations in tracts within each category.</li>
     </ol>
     <p class="ls-quartiles" id="lsQuartiles" hidden></p>
+
+    <h4>How the report text is written</h4>
+    <p>The figures, tables and charts in this report come from public data and NCRC&rsquo;s own code. The text is not written by AI alone. NCRC&rsquo;s code writes every sentence that states a number, a change or a comparison, using the figures in the tables. Where text is labeled AI selected, an AI model (Claude, developed by Anthropic) chose which of those sentences to show, their order and the paragraph breaks, and may add a few joining words from a fixed list, such as &ldquo;Also.&rdquo; It cannot change a figure or write a sentence of its own. Code checks these choices against fixed rules and may use another wording of the same sentence to avoid repetition. Because the AI chooses what to show, the tables may hold findings the text does not mention. Key findings are chosen and written by code alone. If the AI is not available, the code makes these choices and the text carries no AI label.</p>
 
     <h4>Abbreviations</h4>
     <ul>

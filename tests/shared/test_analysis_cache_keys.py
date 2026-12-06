@@ -89,7 +89,8 @@ def test_lendsight_key_carries_its_report_revision():
     # 8: real tract population shares, no tract-count fallback (2026-12-04)
     # 9: full lender names and lender type labels (QA round 2, 2026-12-04)
     # 10: narratives from templates and one validated AI overview (2026-12-04)
-    assert normalize_parameters('lendsight', params)['revision'] == 10
+    # 11: section text by the model from code-chosen facts; tract populations found (2026-12-06)
+    assert normalize_parameters('lendsight', params)['revision'] == 11
 
 
 MERGERMETER_FORM = {

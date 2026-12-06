@@ -9,8 +9,8 @@
  *   AppReport.narrative(block, text, expected, isAi)
  *       Fill a narrative slot: <div class="app-narrative" hidden>
  *         <div class="report-prose" data-narrative-text></div>
- *         <p class="app-ai-caption">Above text is AI generated ...</p></div>
- *       Only the AI overview slot has the caption; isAi false (template
+ *         <p class="app-ai-caption">Sentences above are written by NCRC's code ... AI selected and arranged them.</p></div>
+ *       Slots the model can arrange carry the caption; isAi false (template
  *       fallback text) hides it. With text: narrative plus caption. Without: an expected slot shows
  *       AppStates.NARRATIVE_MISSING and no caption; an optional one stays hidden.
  *   AppReport.charts.ready()                  lazy-loads Chart.js and the
@@ -73,6 +73,13 @@
       return;
     }
     block.hidden = false;
+  }
+
+  // True when the model wrote this section's text (section_sources, 2026-12-06);
+  // false for template text, so its AI caption hides.
+  function isAi(ai, key) {
+    var sources = (ai || {}).section_sources || {};
+    return sources[key] === 'ai';
   }
 
   // ---- Charts -------------------------------------------------------------
@@ -198,6 +205,7 @@
     esc: esc,
     formatNarrative: formatNarrative,
     narrative: narrative,
+    isAi: isAi,
     charts: { ready: ready, token: token, thresholds: thresholds, draw: draw },
     sortableTable: sortableTable,
     sortNumber: sortNumber

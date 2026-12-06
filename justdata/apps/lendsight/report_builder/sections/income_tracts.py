@@ -497,6 +497,26 @@ def minority_population_shares(unique_tracts: pd.DataFrame, tract_pop_data: Dict
     return population_shares(unique_tracts, tract_pop_data, cats, ['mmct', 'low', 'moderate', 'middle', 'high'])
 
 
+def _county_codes(df: pd.DataFrame) -> List[str]:
+    """5-digit county codes in the dataframe. LendSight's HMDA rows carry geoid5
+    and the 11-digit tract_code, not state_fips and county_fips, so a lookup on
+    those alone found no county and every Population Share showed a dash (testing,
+    2026-12-06). DataExplorer rows carry state_fips and county_fips."""
+    codes = set()
+    if 'geoid5' in df.columns:
+        codes |= {str(v).zfill(5) for v in df['geoid5'].dropna().unique() if str(v).strip().isdigit()}
+    if not codes and 'state_fips' in df.columns and 'county_fips' in df.columns:
+        codes |= {f"{int(r.state_fips):02d}{int(r.county_fips):03d}"
+                  for r in df[['state_fips', 'county_fips']].dropna().drop_duplicates().itertuples()}
+    if not codes and 'tract_code' in df.columns:
+        codes |= {str(v).zfill(11)[:5] for v in df['tract_code'].dropna().unique()
+                  if str(v).strip().isdigit() and len(str(v).strip()) >= 10}
+    if not codes:
+        logger.warning("No county codes in dataframe (geoid5, state_fips/county_fips or tract_code). "
+                       "Cannot look up tract population.")
+    return sorted(codes)
+
+
 def get_tract_population_data_for_counties(df: pd.DataFrame, app_name: str = 'lendsight') -> Dict[str, Dict[str, Any]]:
     """
     Tract population and minority share for every county in the dataframe, from
@@ -512,12 +532,7 @@ def get_tract_population_data_for_counties(df: pd.DataFrame, app_name: str = 'le
         Dictionary mapping the 11-digit tract GEOID to
         {total_population, minority_percentage}.
     """
-    if 'state_fips' not in df.columns or 'county_fips' not in df.columns:
-        logger.warning("state_fips or county_fips not in dataframe. Cannot look up tract population.")
-        return {}
-
-    counties = sorted({f"{int(r.state_fips):02d}{int(r.county_fips):03d}"
-                       for r in df[['state_fips', 'county_fips']].dropna().drop_duplicates().itertuples()})
+    counties = _county_codes(df)
     if not counties:
         return {}
 

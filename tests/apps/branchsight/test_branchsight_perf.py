@@ -33,15 +33,16 @@ def test_queries_are_timed():
 
 
 def test_one_model_call_and_sections_from_templates(monkeypatch):
-    """Sections and Key Findings are code; the model writes the overview only
-    (2026-12-04), so a failed model call leaves every section in place."""
+    """Code writes every sentence; the model only chooses and orders them in
+    one call (2026-12-06), so a failed model call leaves every section in
+    place with code's own selection."""
     import pandas as pd
     import justdata.apps.branchsight.analysis as analysis
     calls = []
 
     class FakeAnalyzer:
-        def generate_overview(self, facts, fallback):
-            calls.append(facts)
+        def compose(self, sections, place):
+            calls.append(sections)
             raise RuntimeError("model error")
 
     monkeypatch.setattr(analysis, "BranchSightAnalyzer", FakeAnalyzer)
@@ -56,7 +57,8 @@ def test_one_model_call_and_sections_from_templates(monkeypatch):
     ai = out["ai_insights"]
     assert len(calls) <= 1
     assert set(ai["table_narratives"]) == {"table1", "table2"}
-    assert "highly concentrated" in ai["hhi_trends_discussion"] and "5,000" not in ai["hhi_trends_discussion"]
+    # The HHI value is stated with its band (Jay, 2026-12-06: the band alone read as empty).
+    assert "highly concentrated" in ai["hhi_trends_discussion"] and "5,000" in ai["hhi_trends_discussion"]
     stages = {p["stage"] for p in out["metadata"]["perf"]}
     assert "narrative:all" in stages
 

@@ -211,7 +211,7 @@ def _caption(text):
 
 def _ai_tag():
     """AI-generated narrative label."""
-    return Paragraph('AI-generated narrative \u2014 Anthropic Claude', _AI_TAG)
+    return Paragraph('AI-selected narrative \u2014 Anthropic Claude', _AI_TAG)
 
 
 def _inline_two_col(text, style=None):
@@ -374,7 +374,7 @@ def _ai_narrative_block(narrative_text, ai=False):
     inner.extend(ai_narrative_to_flowables(narrative_text, style=_INLINE_NARRATIVE))
     if ai:
         inner.append(Paragraph(
-            'Above text is AI generated from NCRC data and analysis.',
+            'Sentences above are written by NCRC\u2019s code from its data. AI selected and arranged them.',
             _AI_DISCLAIMER,
         ))
 
@@ -1260,7 +1260,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     s1_narrative = ai.get('demographic_overview_discussion', '')
     if s1_narrative and isinstance(s1_narrative, str) and s1_narrative.strip():
         story.append(Spacer(1, 6))
-        story.extend(_ai_narrative_block(s1_narrative))
+        story.extend(_ai_narrative_block(s1_narrative, ai=(ai.get('section_sources') or {}).get('demographic_overview_discussion') == 'ai'))
 
     # Section 2 header + first sub-table (Borrower Income)
     income_borrowers = report_data.get('income_borrowers')
@@ -1292,7 +1292,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     # Income borrowers AI narrative
     ib_narrative = ai.get('income_borrowers_discussion', '')
     if ib_narrative and isinstance(ib_narrative, str) and ib_narrative.strip():
-        story.extend(_ai_narrative_block(ib_narrative))
+        story.extend(_ai_narrative_block(ib_narrative, ai=(ai.get('section_sources') or {}).get('income_borrowers_discussion') == 'ai'))
 
     market_conc = report_data.get('market_concentration', [])
     if isinstance(market_conc, pd.DataFrame):
@@ -1347,16 +1347,16 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     # Combined Section 2 AI narrative
     s2_narrative_keys = ['income_tracts_discussion', 'minority_tracts_discussion',
                          'income_neighborhood_discussion']
-    s2_narrative = ''
+    s2_narrative, s2_key = '', ''
     for key in s2_narrative_keys:
         text = ai.get(key, '')
         if text and isinstance(text, str) and text.strip():
-            s2_narrative = text
+            s2_narrative, s2_key = text, key
             break
 
     if s2_narrative:
         story.append(Spacer(1, 4))
-        story.extend(_ai_narrative_block(s2_narrative))
+        story.extend(_ai_narrative_block(s2_narrative, ai=(ai.get('section_sources') or {}).get(s2_key) == 'ai'))
 
     # ==================================================================
     # SECTION 3: TOP LENDERS (LANDSCAPE) — PageBreak #3 and #4
@@ -1391,7 +1391,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     lender_narrative = ai.get('top_lenders_detailed_discussion', '')
     if lender_narrative and isinstance(lender_narrative, str) and lender_narrative.strip():
         story.append(_h2('Lender Analysis'))
-        story.extend(_ai_narrative_block(lender_narrative))
+        story.extend(_ai_narrative_block(lender_narrative, ai=(ai.get('section_sources') or {}).get('top_lenders_detailed_discussion') == 'ai'))
 
     # ==================================================================
     # SECTION 4: MARKET CONCENTRATION (flows naturally)
@@ -1471,7 +1471,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     hhi_narrative = ai.get('market_concentration_discussion', '')
     if hhi_narrative and isinstance(hhi_narrative, str) and hhi_narrative.strip():
         story.append(Spacer(1, 4))
-        story.extend(_ai_narrative_block(hhi_narrative))
+        story.extend(_ai_narrative_block(hhi_narrative, ai=(ai.get('section_sources') or {}).get('market_concentration_discussion') == 'ai'))
 
     # ==================================================================
     # TRENDS ANALYSIS (flows naturally after Section 4)
@@ -1620,12 +1620,12 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
         meth_elements.append(Paragraph(f'&bull; {a}', _meth_bullet))
 
     # AI Disclosure
-    meth_elements.append(Paragraph('AI Disclosure', _meth_h3))
+    meth_elements.append(Paragraph('How the report text is written', _meth_h3))
     meth_elements.append(Paragraph(
-        'Section text and key findings are written by code from fixed templates, using '
-        'the figures in this report. The overview, when labeled AI-generated, is written '
-        'by Anthropic\u2019s Claude from a fixed list of those figures and checked by code '
-        'against them before it is used. All figures come from HMDA and Census data.',
+        'The figures, tables and charts in this report come from public data and NCRC\u2019s own code. The text is not written by AI alone. NCRC\u2019s code writes every sentence that states a number, a change or a comparison, using '
+        'the figures in the tables. Where text is labeled AI selected, an AI model (Claude, developed by Anthropic) chose which of those sentences to show, their order and the paragraph breaks, and may add a few joining words from a '
+        'fixed list, such as \u201cAlso.\u201d It cannot change a figure or write a sentence of its own. Code checks these choices against fixed rules and may use another wording of the same sentence to avoid repetition. Because the '
+        'AI chooses what to show, the tables may hold findings the text does not mention. Key findings are chosen and written by code alone. If the AI is not available, the code makes these choices and the text carries no AI label. All figures come from HMDA and Census data.',
         _METHODS_COMPACT))
 
     # KeepTogether ONLY on heading + first subsection header

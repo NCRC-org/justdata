@@ -17,14 +17,17 @@ kept, empty, so stored results still render).
 
 from typing import Any, Dict, List, Optional
 
+import re
+
 import pandas as pd
 
 from justdata.shared.analysis.ai_provider import AIAnalyzer, NCRC_STYLE_GUIDE
 from justdata.shared.analysis.narrative import templates as T
 from justdata.shared.analysis.narrative.facts import (
-    Fact, FactSet, hhi_facts, parse_number, rank_facts, round_half_up, share_table_facts, slug)
-from justdata.shared.analysis.narrative.generate import (
-    OVERVIEW_MAX_TOKENS, OverviewResult, generate_overview, overview_or_template)
+    Fact, FactSet, hhi_facts, keywords, parse_number, rank_facts, round_half_up, share_table_facts, slug)
+from justdata.shared.analysis.narrative.claims import (
+    CLAIMS_MAX_TOKENS, Claim, ClaimSection, Composed, compose, hhi_claims, plural, rank_claims,
+    share_claims, sources, total_claim)
 
 REPORT = "mortgage lending report (HMDA originated mortgage loans)"
 TERMS = ("HMDA", "LMI", "LMI borrower", "LMI tract", "MMCT", "HHI", "DOJ", "FTC",
@@ -34,12 +37,12 @@ TERMS = ("HMDA", "LMI", "LMI borrower", "LMI tract", "MMCT", "HHI", "DOJ", "FTC"
 # paragraphs carry. The overview says above or below the population share and
 # leaves the population figure to the tables, and the model follows a stated
 # split far better than a count (live-model runs, 2026-12-04).
-LAYOUT = ("Exactly two short paragraphs. First paragraph: the change in total loans, then each race and "
-          "ethnicity group's share of loans in the last year, saying whether it is above or below that "
-          "group's population share. Second paragraph: the shares of loans to LMI borrowers, in LMI census "
-          "tracts and in majority-minority census tracts, each above or below its population share, then "
-          "the top lenders and market concentration. Do not quote population share figures: the tables "
-          "show them.")
+LAYOUT = ("Exactly two short paragraphs. First paragraph: the change in total loans, then the race and "
+          "ethnicity groups named under Lead with, saying whether each is above or below its population "
+          "share; do not list every group. Second paragraph: the shares of loans to LMI borrowers, in LMI "
+          "census tracts and in majority-minority census tracts, each above or below its population share "
+          "where the fact says so, then the lender with the most loans and the market concentration band. "
+          "Do not quote population share figures: the tables show them.")
 
 # Lender types as the top lenders table shows them (formatting.map_lender_type).
 LENDER_TYPES = {"Bank": "Bank or Affiliate", "Bank or Affiliate": "Bank or Affiliate",
@@ -57,17 +60,17 @@ MMCT = "Majority Minority Census Tracts"
 
 
 class LendSightAnalyzer(AIAnalyzer):
-    """The one model call LendSight makes: the overview."""
+    """LendSight's one model call: choosing and ordering the report's claims."""
 
     def __init__(self, *args, **kwargs):
         kwargs.setdefault('style_guide', NCRC_STYLE_GUIDE)
         kwargs.setdefault('app_name', 'lendsight')
         super().__init__(*args, **kwargs)
 
-    def generate_overview(self, facts: FactSet, fallback) -> OverviewResult:
-        return generate_overview(facts, fallback,
-                                 lambda prompt: self._call_ai(prompt, max_tokens=OVERVIEW_MAX_TOKENS),
-                                 REPORT, TERMS, layout=LAYOUT)
+    def compose(self, sections: List[ClaimSection], place: str) -> Dict[str, Composed]:
+        """The one model call: choose and order code-written claims."""
+        return compose(sections, lambda prompt: self._call_ai(prompt, max_tokens=CLAIMS_MAX_TOKENS),
+                       REPORT, place, app='lendsight')
 
 
 # ---- reading the report tables ---------------------------------------------
@@ -110,6 +113,32 @@ def build_facts(report_data: Dict[str, Any], counties: List[str], years: List[in
                n=int(total_last.value) if total_last else None, top=5)
     for name, _, _ in ranked[:5]:
         fs.add_name(name)
+    # Lender types for the lender section: each top lender's type and how many
+    # of the ten largest are each type, as the table's Lender Type column shows.
+    type_of = {str(r.get('Lender Name')): LENDER_TYPES.get(str(r.get('Lender Type') or '').strip())
+               for r in lenders}
+    types = {str(name): type_of.get(str(name)) for name, _, _ in ranked[:10]}
+    for i, (name, _, _) in enumerate(ranked[:5], 1):
+        if types.get(str(name)):
+            fs.add(Fact(f'lender.type.{i}', f'Lender type of {name}', types[str(name)], types[str(name)],
+                        'text', entity=str(name)))
+    if types:
+        fs.add(Fact('lender.table_size', f'Number of lenders in the top lenders table, {last}', len(types),
+                    str(len(types)), 'count', (last,) if last else ()))
+    counts = {}
+    for t in types.values():
+        if t:
+            counts[t] = counts.get(t, 0) + 1
+    for t, n in counts.items():
+        fs.add(Fact(f'lender.types.{slug(t)}', f'Lenders of type {t} among the {len(types)} with the most '
+                    f'loans in {last}', n, str(n), 'count', (last,) if last else ()))
+
+    # Quartile rows carry their breakpoints in the label ("(34.8%-54.5%)"); the
+    # model quoted them as figures. The table shows them; the facts do not.
+    for f in fs.facts:
+        if f.id.startswith('minority_tracts.'):
+            f.label = re.sub(r'\s*\([^)]*\)', '', f.label)
+            f.keywords = keywords(f.label)
 
     mc = _rows(report_data.get('market_concentration'))
     all_loans = next((r for r in mc if str(r.get('Loan Purpose', '')).lower() == 'all loans'), None)
@@ -141,9 +170,23 @@ def _overview_subset(fs: FactSet) -> FactSet:
         # Population figures stay out of the overview (the tables show them); the
         # last-year share fact still says above or below.
         if f.id.startswith('race.') and f.id.endswith(f'.{last}'):
-            return True
+            return f.id in lead or f.id == f'race.total.{last}'
         return any(f.id == f'{p}.{last}' for p in keep_prefix)
+    lead = set(gap_leaders(fs, 'race', last))
     return fs.subset(keep)
+
+
+def gap_leaders(fs: FactSet, prefix: str, last: int, top: int = 2, min_gap: float = 2.0) -> List[str]:
+    """Ids of the last-year share facts furthest from their population share
+    (at least min_gap points, with an above or below verdict), largest first."""
+    out = []
+    for f in fs.usable():
+        if not (f.id.startswith(prefix + '.') and f.id.endswith(f'.{last}') and f.unit == 'pct'):
+            continue
+        pop = fs.get(f.id.rsplit('.', 1)[0] + '.population')
+        if pop is not None and f.compare in ('above', 'below') and abs(f.value - pop.value) >= min_gap:
+            out.append((abs(f.value - pop.value), f.id))
+    return [i for _, i in sorted(out, reverse=True)[:top]]
 
 
 # ---- section text ----------------------------------------------------------
@@ -234,7 +277,7 @@ def income_borrowers_text(fs: FactSet) -> str:
 def income_tracts_text(fs: FactSet) -> str:
     holders = {LMI_TRACTS: "LMI census tracts", "Low Income Census Tracts": "low-income census tracts",
                "Moderate Income Census Tracts": "moderate-income census tracts"}
-    return _table_text(fs, 'tract_income', holders, 'were in', "share of the area's census tracts",
+    return _table_text(fs, 'tract_income', holders, 'were in', "share of the area's population living in those tracts",
                        T.census_note(fs.years))
 
 
@@ -244,7 +287,7 @@ def minority_tracts_text(fs: FactSet) -> str:
         f = fs.get(f'{key}.{fs.last_year}')
         if f and f.label.startswith('High Minority Census Tracts'):
             holders[f.label.split(',')[0]] = "the quarter of tracts with the highest minority shares"
-    return _table_text(fs, 'minority_tracts', holders, 'were in', "share of the area's census tracts",
+    return _table_text(fs, 'minority_tracts', holders, 'were in', "share of the area's population living in those tracts",
                        T.census_note(fs.years))
 
 
@@ -318,9 +361,9 @@ def key_findings_text(fs: FactSet) -> str:
             (f'borrower_income.{slug(LMI_BORROWERS)}', 'LMI borrowers', 'LMI borrowers', 'went to',
              'share of the population in that income group'),
             (f'tract_income.{slug(LMI_TRACTS)}', 'LMI tracts', 'LMI census tracts', 'were in',
-             "share of the area's census tracts"),
+             "share of the area's population living in those tracts"),
             (f'minority_tracts.{slug(MMCT)}', 'Majority-minority tracts', 'majority-minority census tracts',
-             'were in', "share of the area's census tracts")):
+             'were in', "share of the area's population living in those tracts")):
         f, pop = fs.get(f'{key}.{last}'), fs.get(f'{key}.population')
         if f:
             items.append((title, T.share_vs_population(last, f.display, 'loans', holder, verb,
@@ -345,23 +388,133 @@ def template_overview(fs: FactSet) -> str:
     return T.paragraph(parts)
 
 
+# ---- claims (Jay, 2026-12-06) -------------------------------------------------
+
+RACE_NOUNS = {"White": "White borrowers", "Black": "Black borrowers", "Hispanic": "Hispanic borrowers",
+              "Asian": "Asian borrowers", "Native American": "Native American borrowers",
+              "Hawaiian/Pacific Islander": "Hawaiian and Pacific Islander borrowers",
+              "Multi-Racial": "Multiracial borrowers"}
+INCOME_NOUNS = {"Low to Moderate Income Borrowers": "low- and moderate-income borrowers",
+                "Low Income Borrowers": "low-income borrowers", "Moderate Income Borrowers": "moderate-income borrowers",
+                "Middle Income Borrowers": "middle-income borrowers", "Upper Income Borrowers": "upper-income borrowers"}
+TRACT_NOUNS = {"Low to Moderate Income Census Tracts": "low- and moderate-income census tracts",
+               "Low Income Census Tracts": "low-income census tracts",
+               "Moderate Income Census Tracts": "moderate-income census tracts",
+               "Middle Income Census Tracts": "middle-income census tracts",
+               "Upper Income Census Tracts": "upper-income census tracts"}
+MINORITY_NOUNS = {"Majority Minority Census Tracts": "majority-minority census tracts",
+                  "Low Minority Census Tracts": "tracts in the lowest minority-share quartile",
+                  "Moderate Minority Census Tracts": "tracts in the second minority-share quartile",
+                  "Middle Minority Census Tracts": "tracts in the third minority-share quartile",
+                  "High Minority Census Tracts": "tracts in the highest minority-share quartile"}
+# Quartile cutoffs are set across the whole metro area (CBSA), so a county need
+# not have a quarter of its tracts in each (Codex, 2026-12-06).
+QUARTILE_NOTE = ("Minority-share quartiles are set from all census tracts in the metro area, so a county "
+                 "need not have a quarter of its tracts in each quartile.")
+LENDER_TYPE_PLURAL = {"Mortgage Company": ("mortgage company", "mortgage companies"),
+                      "Bank or Affiliate": ("bank or bank affiliate", "banks or bank affiliates"),
+                      "Credit Union": ("credit union", "credit unions")}
+
+
+def _groups(fs: FactSet, prefix: str, nouns: Dict[str, str]) -> Dict[str, str]:
+    """{fact slug: row name} for a share table's rows that have a noun."""
+    out = {}
+    for f in fs.facts:
+        if f.id.startswith(prefix + '.') and f.id.endswith('.population'):
+            name = f.label.split(',')[0].strip()
+            if name in nouns:
+                out[f.id[len(prefix) + 1:].rsplit('.', 1)[0]] = name
+    return out
+
+
+def _lender_type_claim(fs: FactSet) -> List[Claim]:
+    size = fs.get('lender.table_size')
+    counts = [(f.label.split('type ')[1].split(' among')[0], int(f.value)) for f in fs.facts
+              if f.id.startswith('lender.types.')]
+    counts = [(t, n) for t, n in counts if t in LENDER_TYPE_PLURAL]
+    if not size or not counts:
+        return []
+    counts.sort(key=lambda tn: -tn[1])
+    parts = [f"{plural(n, *LENDER_TYPE_PLURAL[t])}" for t, n in counts]
+    parts = [p.replace("one ", "one was a ", 1) if p.startswith("one ") else p for p in parts]
+    verb_parts = [p if " was a " in p else p.replace(" ", " were ", 1) for p in parts]
+    return [Claim('lender.types', (
+        f"Of the {plural(size.value, 'lender', 'lenders')} with the most loans in {fs.last_year}, "
+        f"{T.join(verb_parts)}.",
+    ), priority=6, kind='lender')]
+
+
+def report_claims(fs: FactSet) -> List[ClaimSection]:
+    """Every section's claim pool. Code writes each sentence; the model picks."""
+    last = fs.last_year
+    note = T.census_note(fs.years)
+    race = share_claims(fs, 'race', _groups(fs, 'race', RACE_NOUNS), RACE_NOUNS.get,
+                        base='loans with race or ethnicity data')
+    income = share_claims(fs, 'borrower_income', _groups(fs, 'borrower_income', INCOME_NOUNS), INCOME_NOUNS.get,
+                          headline=[slug(LMI_BORROWERS)])
+    tracts = share_claims(fs, 'tract_income', _groups(fs, 'tract_income', TRACT_NOUNS), TRACT_NOUNS.get,
+                          tract=True, headline=[slug(LMI_TRACTS)])
+    minority = share_claims(fs, 'minority_tracts', _groups(fs, 'minority_tracts', MINORITY_NOUNS),
+                            MINORITY_NOUNS.get, tract=True, headline=[slug(MMCT)])
+    lenders = rank_claims('lender', [fs.get(f'lender.count.{i}') for i in range(1, 6)], last,
+                          'loan', 'loans', 'made', 'made the most loans') + _lender_type_claim(fs)
+    hhi = hhi_claims(fs, 'mortgage lending')
+    sections = [
+        ClaimSection('demographic_overview_discussion', 'Table 1: loans by race and ethnicity', race, max_claims=3),
+        ClaimSection('income_borrowers_discussion', 'Table: loans by borrower income', income, max_claims=3),
+        ClaimSection('income_tracts_discussion', 'Table: loans by census tract income', tracts, note=note, max_claims=3),
+        ClaimSection('minority_tracts_discussion', 'Table: loans by census tract minority share', minority,
+                     note=' '.join(t for t in (QUARTILE_NOTE, note) if t), max_claims=3),
+        ClaimSection('top_lenders_detailed_discussion', f'Table: lenders with the most loans in {last}', lenders),
+        ClaimSection('market_concentration_discussion', 'Table: market concentration (HHI)', hhi),
+    ]
+    total = fs.get(f'race.total.{fs.first_year}'), fs.get(f'race.total.{last}')
+    head = []
+    if all(total) and fs.first_year != last:
+        head.append(total_claim('overview.total', 'originated mortgage loans', fs.place, total[0], total[1],
+                                fs.get('race.total.change')))
+    by_id = {c.id: c for sec in sections for c in sec.claims}
+    race_leads = sorted([c for c in race if c.id.endswith('.share')], key=lambda c: -c.priority)[:2]
+    for c in race_leads + [by_id.get(f'borrower_income.{slug(LMI_BORROWERS)}.share'),
+                           by_id.get(f'tract_income.{slug(LMI_TRACTS)}.share'),
+                           by_id.get(f'minority_tracts.{slug(MMCT)}.share'),
+                           by_id.get('lender.leader'), by_id.get('hhi.level')]:
+        if c is not None:
+            head.append(c)
+    overview = ClaimSection('overview', 'the report overview, read first', head, paragraphs=3, default=7, max_claims=7,
+                            must='overview.total')
+    return [overview] + sections
+
+
 def build_narratives(report_data: Dict[str, Any], counties: List[str], years: List[int],
                      analyzer: Optional[LendSightAnalyzer] = None) -> Dict[str, Any]:
-    """Every narrative key the page, PDF and stored results use. Only
-    "overview" can come from the model; overview_source says which."""
+    """Every narrative key the page, PDF and stored results use. Code writes
+    every factual sentence; the model, when available, chooses and orders them
+    (section_sources "ai"), otherwise code's own selection is used
+    ("template"). Key Findings and the neighborhood summary are code only."""
     fs = build_facts(report_data, counties, years)
-    result = overview_or_template(analyzer, _overview_subset(fs), lambda: template_overview(fs))
+    sections = report_claims(fs)
+    texts = None
+    if analyzer is not None:
+        try:
+            texts = analyzer.compose(sections, fs.place)
+        except Exception:
+            texts = None
+    if texts is None:
+        texts = compose(sections, None, REPORT, fs.place, app='lendsight')
+    overview = texts.pop('overview')
     return {
-        'overview': result.text,
-        'overview_source': result.source,
+        'overview': overview.text,
+        'overview_source': overview.source,
+        'section_sources': sources(texts),
         'key_findings': key_findings_text(fs),
-        'demographic_overview_discussion': demographic_text(fs),
-        'income_borrowers_discussion': income_borrowers_text(fs),
-        'income_tracts_discussion': income_tracts_text(fs),
-        'minority_tracts_discussion': minority_tracts_text(fs),
+        'demographic_overview_discussion': texts['demographic_overview_discussion'].text,
+        'income_borrowers_discussion': texts['income_borrowers_discussion'].text,
+        'income_tracts_discussion': texts['income_tracts_discussion'].text,
+        'minority_tracts_discussion': texts['minority_tracts_discussion'].text,
         'income_neighborhood_discussion': neighborhood_text(fs),
-        'top_lenders_detailed_discussion': lenders_text(fs, report_data),
-        'market_concentration_discussion': concentration_text(fs, report_data),
+        'top_lenders_detailed_discussion': texts['top_lenders_detailed_discussion'].text,
+        'market_concentration_discussion': texts['market_concentration_discussion'].text,
         'trends_analysis': '',
         'table_introductions': {},
         'table_narratives': {},

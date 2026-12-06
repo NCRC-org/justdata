@@ -190,7 +190,7 @@ def _caption(text):
 
 
 def _ai_tag():
-    return Paragraph('AI-generated narrative \u2014 Anthropic Claude', _AI_TAG)
+    return Paragraph('AI-selected narrative \u2014 Anthropic Claude', _AI_TAG)
 
 
 def _ai_narrative_block(narrative_text, ai=False):
@@ -204,7 +204,7 @@ def _ai_narrative_block(narrative_text, ai=False):
     inner.extend(ai_narrative_to_flowables(narrative_text, style=_INLINE_NARRATIVE))
     if ai:
         inner.append(Paragraph(
-            'Above text is AI generated from NCRC data and analysis.',
+            'Sentences above are written by NCRC\u2019s code from its data. AI selected and arranged them.',
             _AI_DISCLAIMER,
         ))
 
@@ -790,7 +790,7 @@ def generate_bizsight_pdf(result_data, metadata):
         narrative = ai.get(key, '')
         if narrative and isinstance(narrative, str) and narrative.strip():
             story.append(Spacer(1, 6))
-            story.extend(_ai_narrative_block(narrative))
+            story.extend(_ai_narrative_block(narrative, ai=(ai.get('section_sources') or {}).get(key) == 'ai'))
 
     # ==================================================================
     # SECTION 2: LENDING BY CENSUS TRACT INCOME LEVEL
@@ -896,7 +896,7 @@ def generate_bizsight_pdf(result_data, metadata):
         narrative = ai.get(key, '')
         if narrative and isinstance(narrative, str) and narrative.strip():
             story.append(Spacer(1, 6))
-            story.extend(_ai_narrative_block(narrative))
+            story.extend(_ai_narrative_block(narrative, ai=(ai.get('section_sources') or {}).get(key) == 'ai'))
 
     # ==================================================================
     # SECTION 5: TOP LENDERS (LANDSCAPE)
@@ -925,14 +925,14 @@ def generate_bizsight_pdf(result_data, metadata):
     story.append(PageBreak())
 
     # Lender AI narratives: number, then amount, as on the page
-    lender_narratives = [ai.get(key, '') for key in ['top_lenders_number_discussion', 'top_lenders_amount_discussion']]
-    lender_narratives = [n for n in lender_narratives if n and isinstance(n, str) and n.strip()]
+    lender_narratives = [(key, ai.get(key, '')) for key in ['top_lenders_number_discussion', 'top_lenders_amount_discussion']]
+    lender_narratives = [(k, n) for k, n in lender_narratives if n and isinstance(n, str) and n.strip()]
     if lender_narratives:
         story.append(_h2('Lender Analysis'))
-    for i, narrative in enumerate(lender_narratives):
+    for i, (key, narrative) in enumerate(lender_narratives):
         if i:
             story.append(Spacer(1, 6))
-        story.extend(_ai_narrative_block(narrative))
+        story.extend(_ai_narrative_block(narrative, ai=(ai.get('section_sources') or {}).get(key) == 'ai'))
 
     # ==================================================================
     # SECTION 6: MARKET CONCENTRATION (HHI)
@@ -1020,7 +1020,7 @@ def generate_bizsight_pdf(result_data, metadata):
     hhi_narrative = ai.get('hhi_trends_discussion', '')
     if hhi_narrative and isinstance(hhi_narrative, str) and hhi_narrative.strip():
         story.append(Spacer(1, 4))
-        story.extend(_ai_narrative_block(hhi_narrative))
+        story.extend(_ai_narrative_block(hhi_narrative, ai=(ai.get('section_sources') or {}).get('hhi_trends_discussion') == 'ai'))
 
     # ==================================================================
     # SECTION 7: METHODOLOGY
@@ -1104,12 +1104,12 @@ def generate_bizsight_pdf(result_data, metadata):
         _METHODS_COMPACT))
 
     # AI Disclosure
-    meth_elements.append(Paragraph('AI Disclosure', _meth_h3))
+    meth_elements.append(Paragraph('How the report text is written', _meth_h3))
     meth_elements.append(Paragraph(
-        'Section text and key findings are written by code from fixed templates, using '
-        'the figures in this report. The overview, when labeled AI-generated, is written '
-        'by Anthropic\u2019s Claude from a fixed list of those figures and checked by code '
-        'against them before it is used. All figures come from FFIEC CRA and Census data.',
+        'The figures, tables and charts in this report come from public data and NCRC\u2019s own code. The text is not written by AI alone. NCRC\u2019s code writes every sentence that states a number, a change or a '
+        'comparison, using the figures in the tables. Where text is labeled AI selected, an AI model (Claude, developed by Anthropic) chose which of those sentences to show, their order and the paragraph breaks, and may '
+        'add a few joining words from a fixed list, such as \u201cAlso.\u201d It cannot change a figure or write a sentence of its own. Code checks these choices against fixed rules and may use another wording of the '
+        'same sentence to avoid repetition. Because the AI chooses what to show, the tables may hold findings the text does not mention. If the AI is not available, the code makes these choices and the text carries no AI label. All figures come from FFIEC CRA and Census data.',
         _METHODS_COMPACT))
 
     # Suggested Citation
