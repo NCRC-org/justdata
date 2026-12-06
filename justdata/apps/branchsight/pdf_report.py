@@ -379,18 +379,13 @@ def _build_bank_table(bank_data, max_rows=20):
     rows = sorted(rows, key=lambda x: int(str(x.get('_total_branches', x.get('Total Branches', 0))).replace(',', '') or 0),
                   reverse=True)[:max_rows]
 
-    # Column definitions: (data_key, header_label, width_pt)
+    # (data_key, header_label, width_pt). Bank Name takes the rest of the page width, so names and
+    # "New to this county" stay on one line and the list fits one landscape page (Jay, 2026-12-06).
     _COL_DEFS = [
-        ('Bank Name', 'Bank Name', 104),
-        ('Total Branches', 'Branches', 54),
-        ('Deposits ($ Millions)', 'Deposits ($M)', 54),
-        ('LMI Only Branches', 'LMI Only', 56),
-        ('MMCT Only Branches', 'MMCT Only', 56),
-        ('Both LMICT/MMCT Branches', 'Both', 50),
-        ('Net Change', 'Net Chg.', 48),
-        ('Acquired', 'Acquired', 52),
-        ('Transferred Out', 'Transf. Out', 52),
-    ]
+        ('Bank Name', 'Bank Name', 0), ('Total Branches', 'Branches', 56), ('Deposits ($ Millions)', 'Deposits ($M)', 60),
+        ('LMI Only Branches', 'LMI Only', 64), ('MMCT Only Branches', 'MMCT Only', 64),
+        ('Both LMICT/MMCT Branches', 'Both', 64), ('Net Change', 'Net Chg.', 78),
+        ('Acquired', 'Acquired', 56), ('Transferred Out', 'Transf. Out', 56)]
 
     # Filter to columns that exist in data
     sample = rows[0]
@@ -406,11 +401,17 @@ def _build_bank_table(bank_data, max_rows=20):
 
     # Check if this needs landscape (7+ columns with many rows)
     needs_landscape = len(col_order) >= 7 and len(rows) > 15
+    page_w = L_USABLE_WIDTH if needs_landscape else USABLE_WIDTH
+    if not needs_landscape:
+        widths = [w if w else 104 for w in widths]
+        widths = [w * page_w / sum(widths) for w in widths]
+    else:
+        widths = [w if w else page_w - sum(widths) for w in widths]
 
     # Lender-name paragraph style
     _bank_name = ParagraphStyle(
-        'BankNameCompact', fontName='Georgia', fontSize=9.5,
-        leading=12, textColor=HexColor('#333333'),
+        'BankNameCompact', fontName='Georgia', fontSize=9.5 if len(rows) <= 16 else 9,
+        leading=12 if len(rows) <= 16 else 11, textColor=HexColor('#333333'),
     )
     _hdr = ParagraphStyle(
         'BankHeader', fontName='Georgia-Bold', fontSize=8.5,
@@ -450,27 +451,20 @@ def _build_bank_table(bank_data, max_rows=20):
         ('TEXTCOLOR', (0, 0), (-1, 0), white),
         ('FONTNAME', (0, 0), (-1, 0), 'Georgia-Bold'),
         ('FONTSIZE', (0, 0), (-1, 0), 10),
-        ('FONTSIZE', (0, 1), (-1, -1), 9.5),
+        ('FONTSIZE', (0, 1), (-1, -1), 9.5 if num_rows <= 17 else 9),
         ('FONTNAME', (0, 1), (-1, -1), 'Georgia'),
         ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
         ('ALIGN', (0, 0), (0, -1), 'LEFT'),
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-        ('TOPPADDING', (0, 0), (-1, -1), 3),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
+        ('TOPPADDING', (0, 0), (-1, -1), 3 if num_rows <= 17 else 1),  # 20 banks fit one page
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 3 if num_rows <= 17 else 1),
         ('LEFTPADDING', (0, 0), (-1, -1), 5),
         ('RIGHTPADDING', (0, 0), (-1, -1), 5),
         ('GRID', (0, 0), (-1, -1), 0.4, HexColor('#E0E0E0')),
         ('LINEBELOW', (0, 0), (-1, 0), 1, VT_HEADER),
-    ]
-
-    # Alternating row backgrounds
-    for i in range(1, num_rows):
-        if i % 2 == 0:
-            style_cmds.append(('BACKGROUND', (0, i), (-1, i), HexColor('#F8FAFB')))
-
+    ] + [('BACKGROUND', (0, i), (-1, i), HexColor('#F8FAFB')) for i in range(2, num_rows, 2)]
     table = Table(table_data, colWidths=widths, repeatRows=1, hAlign='LEFT')
     table.setStyle(TS(style_cmds))
-
     return table, True, needs_landscape
 
 
@@ -678,9 +672,8 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
                 'Net Change is calculated from the first to last year of the analysis period.',
                 _TABLE_INTRO,
             ),
+            s1_table, _caption('Source: FDIC Summary of Deposits (SOD), compiled by NCRC'),
         ]))
-        story.append(s1_table)
-        story.append(_caption('Source: FDIC Summary of Deposits (SOD), compiled by NCRC'))
 
     # Section 1 AI narrative
     table_narratives = ai.get('table_narratives', {})

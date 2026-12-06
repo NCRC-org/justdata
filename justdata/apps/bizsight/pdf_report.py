@@ -781,9 +781,8 @@ def generate_bizsight_pdf(result_data, metadata):
                 'low-to-moderate income (LMI) census tracts.',
                 _TABLE_INTRO,
             ),
+            s1_table, _caption('Source: FFIEC CRA Small Business Lending Data'),
         ]))
-        story.append(s1_table)
-        story.append(_caption('Source: FFIEC CRA Small Business Lending Data'))
 
     # Section 2 AI narratives: number, then amount, as on the page
     for key in ['county_summary_number_discussion', 'county_summary_amount_discussion']:
@@ -887,9 +886,8 @@ def generate_bizsight_pdf(result_data, metadata):
                 'in low-to-moderate income census tracts.',
                 _TABLE_INTRO,
             ),
+            s4_table, _caption('Source: FFIEC CRA Small Business Lending Data, NCRC Benchmarks'),
         ]))
-        story.append(s4_table)
-        story.append(_caption('Source: FFIEC CRA Small Business Lending Data, NCRC Benchmarks'))
 
     # Section 3 AI narratives: number, then amount, as on the page
     for key in ['comparison_number_discussion', 'comparison_amount_discussion']:
@@ -917,8 +915,7 @@ def generate_bizsight_pdf(result_data, metadata):
             _COMPACT_CAPTION,
         ))
         story.append(Spacer(1, 4))
-        story.append(s5_table)
-        story.append(_caption('Source: FFIEC CRA Small Business Lending Data'))
+        story.append(KeepTogether([s5_table, _caption('Source: FFIEC CRA Small Business Lending Data')]))
 
     # Return to portrait — PageBreak #4
     story.append(NextPageTemplate('full_width'))
@@ -1008,13 +1005,12 @@ def generate_bizsight_pdf(result_data, metadata):
             dict({'Market': state_label}, **{c: fmt(d.get('state_hhi_value')) for c, d in zip(year_cols, hhi_years)}),
         ]
         story.append(Spacer(1, 8))
-        story.append(_h2('County and statewide HHI'))
-        story.append(build_data_table(
+        story.append(KeepTogether([_h2('County and statewide HHI'), build_data_table(
             table_rows, ['Market'] + year_cols, [2.0 * inch] + [0.8 * inch] * len(year_cols),
-            header_labels=['Market'] + year_cols, use_paragraph_col0=True))
-        story.append(_caption('HHI is the sum of the squared market shares (0 to 10,000) of each lender\u2019s '
-                              'total small business loan amount, for the county and, separately, for every county '
-                              'in the state, from the same CRA data and years.'))
+            header_labels=['Market'] + year_cols, use_paragraph_col0=True),
+            _caption('HHI is the sum of the squared market shares (0 to 10,000) of each lender\u2019s '
+                     'total small business loan amount, for the county and, separately, for every county '
+                     'in the state, from the same CRA data and years.')]))
 
     # HHI AI narrative
     hhi_narrative = ai.get('hhi_trends_discussion', '')
