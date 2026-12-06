@@ -12,7 +12,6 @@ import io
 import pandas as pd
 import pytest
 from openpyxl import load_workbook
-from pypdf import PdfReader
 
 from justdata.apps.bizsight.pdf_report import generate_bizsight_pdf
 from justdata.apps.bizsight.excel_export import save_bizsight_excel_report
@@ -95,6 +94,8 @@ def _result():
 
 @pytest.fixture(scope="module")
 def pdf_text():
+    # pypdf is a local test aid, not in requirements.txt; CI skips the PDF text checks.
+    PdfReader = pytest.importorskip("pypdf").PdfReader
     buf = generate_bizsight_pdf(_result(), {"county_data": {"name": "Test County, Kentucky"},
                                             "years": YEARS, "county_name": "Test County"})
     text = "\n".join(p.extract_text() for p in PdfReader(io.BytesIO(buf.getvalue())).pages)
