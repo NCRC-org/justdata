@@ -45,7 +45,7 @@ from justdata.shared.pdf.components import (
     ai_narrative_to_flowables, format_change_cell,
 )
 from justdata.apps.branchsight.pdf_charts import (
-    render_branch_trend_chart, render_hhi_chart, chart_to_image,
+    render_branch_trend_chart, render_hhi_chart, chart_to_image, hhi_of,
 )
 from justdata.apps.branchsight.version import __version__
 from justdata.shared.utils.no_data import NO_DATA, is_missing
@@ -563,10 +563,10 @@ def _build_hhi_table(hhi_by_year_data):
     for item in hhi_by_year_data:
         try:
             yr = int(item.get('year', 0))
-            hhi = float(item.get('hhi', 0))
+            hhi = hhi_of(item)  # same field as the web chart (hhi_value)
             if yr:
                 years.append(str(yr))
-                values.append(f'{int(hhi):,}' if hhi > 0 else '\u2014')
+                values.append(f'{round(hhi):,}' if hhi is not None and hhi > 0 else '\u2014')
         except (ValueError, TypeError):
             continue
 

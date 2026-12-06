@@ -53,6 +53,23 @@ def write_dollar_columns(writer, df: pd.DataFrame, sheet: str, columns):
                     ws.cell(row=r, column=c).number_format = DOLLAR_FORMAT
 
 
+PP_FORMAT = '+0.0"pp";-0.0"pp";0.0"pp"'
+PCT_CHANGE_FORMAT = '+0.0"%";-0.0"%";0.0"%"'
+
+
+def write_comparison(writer, df: pd.DataFrame, sheet: str):
+    """Comparison sheet. The change column is labeled per row: share rows
+    hold the change of the share in percentage points ("pp", as on the page),
+    total rows the relative change in percent. The header drops its "%"."""
+    df = df.rename(columns={c: c.replace('% Change', 'Change') for c in df.columns if str(c).startswith('% Change')})
+    write_dollar_rows(writer, df, sheet, 'Metric')
+    ws = writer.sheets[sheet]
+    for c, name in enumerate(df.columns, start=1):
+        if str(name).startswith('Change'):
+            for r, metric in enumerate(df['Metric'].tolist(), start=2):
+                if isinstance(ws.cell(row=r, column=c).value, (int, float)):
+                    ws.cell(row=r, column=c).number_format = PP_FORMAT if '%' in str(metric) else PCT_CHANGE_FORMAT
+
 
 def sanitize_sheet_name(name: str, max_length: int = 31) -> str:
     """
@@ -202,9 +219,10 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         notes_content.append(('', f'Section 3: Comparison - Compares county {max(years)} data with state and national benchmarks.'))
         notes_content.append(('', '  - Number of Loans tab: Loan count comparisons.'))
         notes_content.append(('', '  - Amount of Loans tab: Loan amount comparisons.'))
+        notes_content.append(('', f'  - Change Since {min(years)}: for share rows (% of total or % of classified), the change in percentage points (pp); for total rows, the percent change.'))
         notes_content.append(('', f'Section 4: Top Lenders - Top lenders by number of loans for {max(years)} only.'))
         notes_content.append(('', '  - Number of Loans tab: Loan count metrics by lender.'))
-        notes_content.append(('', '  - Amount of Loans tab: Loan amount metrics by lender.'))
+        notes_content.append(('', '  - Amount of Loans tab: Loan amount metrics by lender, ranked by total loan amount.'))
         notes_content.append(('', f'Section 5: Market Concentration Trends - HHI by year from {min(years)} to {max(years)}.'))
         notes_content.append(('', ''))
         
@@ -282,13 +300,11 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
             
             # Comparison - Number of Loans
             if number_rows:
-                number_df = pd.DataFrame(number_rows)
-                dash_missing(number_df).to_excel(writer, sheet_name=sanitize_sheet_name('Comparison - Number'), index=False)
+                write_comparison(writer, pd.DataFrame(number_rows), sanitize_sheet_name('Comparison - Number'))
             
             # Comparison - Amount of Loans
             if amount_rows:
-                amount_df = pd.DataFrame(amount_rows)
-                write_dollar_rows(writer, amount_df, sanitize_sheet_name('Comparison - Amount'), 'Metric')
+                write_comparison(writer, pd.DataFrame(amount_rows), sanitize_sheet_name('Comparison - Amount'))
         
         # Section 4: Top Lenders - Split into Number and Amount tabs
         if top_lenders_table:
@@ -314,7 +330,13 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
             
             # Top Lenders - Amount of Loans
             if amount_cols:
-                amount_df = lenders_df[amount_cols].copy().rename(columns=LENDER_DOLLAR_HEADERS)
+                amount_df = lenders_df[amount_cols].copy()
+                if 'Amt Total' in amount_df.columns:
+                    # The amount sheet ranks lenders by dollars, not by loan count
+                    order = pd.to_numeric(amount_df['Amt Total'], errors='coerce').sort_values(
+                        ascending=False, na_position='last', kind='stable').index
+                    amount_df = amount_df.loc[order].reset_index(drop=True)
+                amount_df = amount_df.rename(columns=LENDER_DOLLAR_HEADERS)
                 write_dollar_columns(writer, amount_df, sanitize_sheet_name(f'Top Lenders - Amount ({max(years)})'),
                                      set(LENDER_DOLLAR_HEADERS.values()))
         

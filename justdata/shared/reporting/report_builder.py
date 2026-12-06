@@ -682,7 +682,14 @@ def save_excel_report(report_data: Dict[str, pd.DataFrame], output_path: str, me
             
             if multiple_counties:
                 dash_missing(report_data['by_county']).to_excel(writer, sheet_name=sanitize_sheet_name('Section 3: County by County'), index=False)
-        
+
+        # Market Concentration: HHI by year, the figures the page's chart draws
+        hhi_rows = report_data.get('hhi_by_year')
+        if isinstance(hhi_rows, list) and hhi_rows:
+            hhi_df = pd.DataFrame([{'Year': r.get('year'), 'HHI (deposits)': r.get('hhi_value', r.get('hhi'))}
+                                   for r in hhi_rows])
+            dash_missing(hhi_df).to_excel(writer, sheet_name=sanitize_sheet_name('Market Concentration (HHI)'), index=False)
+
         # Raw Data sheet
         if 'raw_data' in report_data and not report_data['raw_data'].empty:
             report_data['raw_data'].to_excel(writer, sheet_name=sanitize_sheet_name('Raw Data'), index=False)

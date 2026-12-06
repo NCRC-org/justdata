@@ -6,9 +6,9 @@ import pandas as pd
 import numpy as np
 
 from justdata.apps.lendsight.report_builder.formatting import (
-    abbreviate_long_lender_name,
     correct_lender_name_capitalization,
     lender_key,
+    lender_type_label,
 )
 
 def create_top_lenders_table_for_excel(df: pd.DataFrame, years: List[int]) -> pd.DataFrame:
@@ -68,7 +68,7 @@ def create_top_lenders_table_for_excel(df: pd.DataFrame, years: List[int]) -> pd
         
         lender_data.append({
             'Lender Name': lender_name,  # Already uppercase from clean_mortgage_data
-            'Lender Type': lender_type if lender_type else '',
+            'Lender Type': lender_type_label(lender_type) if lender_type else '',
             'Total Loans': total,
             'Hispanic (%)': (hispanic / loans_with_demo * 100) if loans_with_demo > 0 else None,
             'Black (%)': (black / loans_with_demo * 100) if loans_with_demo > 0 else None,

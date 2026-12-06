@@ -59,7 +59,7 @@
 }
 
 /* Top lenders */
-.ls-lenders th[scope="row"] { font-weight: var(--fw-semibold); }
+.ls-lenders th[scope="row"] { font-weight: var(--fw-semibold); white-space: normal; min-width: 12rem; }  /* full names wrap */
 
 /* Methods */
 .ls-quartiles { background: var(--color-bg-muted); padding: var(--s-2) var(--s-3); }

@@ -599,7 +599,8 @@ def build_mergermeter_workbook(
         total_units=total_units,
         construction_method=construction_method,
         not_reverse=not_reverse,
-        single_bank_mode=single_bank_mode
+        single_bank_mode=single_bank_mode,
+        peer_group=(metadata or {}).get('peer_group', 'volume_50_200')
     )
     
     logger.info(f"Excel workbook saved to: {output_path}")

@@ -153,11 +153,23 @@ def render_branch_trend_chart(branch_counts_by_year):
 # ---------------------------------------------------------------------------
 # HHI bar chart (deposit market concentration)
 # ---------------------------------------------------------------------------
+def hhi_of(item):
+    """The HHI of one hhi_by_year entry, or None for no data. The report
+    stores it as 'hhi_value' (calculate_hhi_by_year, the web chart's field);
+    'hhi' is the older key."""
+    val = item.get('hhi_value', item.get('hhi'))
+    try:
+        val = float(val)
+    except (TypeError, ValueError):
+        return None
+    return None if val != val else val
+
+
 def render_hhi_chart(hhi_by_year_data):
     """Render bar chart of HHI values with threshold lines.
 
     Args:
-        hhi_by_year_data: list of dicts with 'year' and 'hhi' keys.
+        hhi_by_year_data: list of dicts with 'year' and 'hhi_value' keys.
 
     Returns:
         BytesIO containing PNG image bytes, or None if insufficient data.
@@ -170,8 +182,8 @@ def render_hhi_chart(hhi_by_year_data):
     for item in hhi_by_year_data:
         try:
             yr = int(item.get('year', 0))
-            hhi = float(item.get('hhi', 0))
-            if yr and hhi > 0:
+            hhi = hhi_of(item)
+            if yr and hhi is not None and hhi > 0:
                 years.append(yr)
                 values.append(hhi)
         except (ValueError, TypeError):

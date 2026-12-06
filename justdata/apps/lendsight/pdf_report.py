@@ -887,8 +887,8 @@ def _build_top_lenders_table(data, max_rows=20):
     # Column definitions: (data_key, header_label, width_pt, align)
     # Widths sized to fill ~698pt landscape width at 9.5pt data font
     _COL_DEFS = [
-        ('Lender Name',        'Lender Name', 210, 'LEFT'),
-        ('Lender Type',        'Type',         60, 'LEFT'),
+        ('Lender Name',        'Lender Name', 188, 'LEFT'),
+        ('Lender Type',        'Type',         82, 'LEFT'),
         ('Total Loans',        'Total',        52, 'RIGHT'),
         ('Hispanic (%)',       'Hisp.',        48, 'RIGHT'),
         ('Black (%)',          'Black',        48, 'RIGHT'),
@@ -956,7 +956,8 @@ def _build_top_lenders_table(data, max_rows=20):
             elif col == 'Total Loans':
                 cells.append(_fmt_val(val, is_total_row=True))
             elif col == 'Lender Type':
-                cells.append(str(val))
+                # Full label (Bank or Affiliate, Mortgage Company), wrapped
+                cells.append(Paragraph(pdf_text(val), _lender_name))
             else:
                 # Demographic percentage — show one decimal
                 try:

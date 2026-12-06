@@ -17,7 +17,7 @@
     countiesUrl: function (code) { return BASE + '/counties-by-state/' + encodeURIComponent(code); },
     stateValue: function (s) { return s.code || s.name; },
     countyValue: function (c) { return c.name; },
-    countyLabel: function (c) { return c.name; }
+    countyLabel: function (c) { return c.county_name ? c.county_name + (c.state_name ? ', ' + c.state_name : '') : c.name; }
   };
   var picker = root.AppRun.geoPicker(geo);
 

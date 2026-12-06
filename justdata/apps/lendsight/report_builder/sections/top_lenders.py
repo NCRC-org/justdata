@@ -5,14 +5,14 @@ from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 import numpy as np
 
-from justdata.apps.lendsight.report_builder.formatting import lender_key, map_lender_type
+from justdata.apps.lendsight.report_builder.formatting import lender_key, lender_type_label
 
 def create_top_lenders_detailed_table(df: pd.DataFrame, years: List[int]) -> pd.DataFrame:
     """
     Create detailed table showing top lenders by total loans in most recent year.
     
     For each lender, shows:
-    - Lender Type (Bank, Mortgage, or Credit Union)
+    - Lender Type (Bank or Affiliate, Mortgage Company, or Credit Union)
     - Total loans/applications (most recent year)
     - Share to each race/ethnic group (using same methodology as demographic overview)
     - Share to income and neighborhood indicators (LMIB, LMICT, MMCT)
@@ -171,8 +171,8 @@ def create_top_lenders_detailed_table(df: pd.DataFrame, years: List[int]) -> pd.
         # Calculate percentages for race/ethnicity (denominator = loans with demographic data)
         denominator_demo = loans_with_demo if loans_with_demo > 0 else total
         
-        # Map lender type to simplified name
-        mapped_lender_type = map_lender_type(lender['lender_type']) if lender['lender_type'] else ''
+        # Lender type display label (Bank or Affiliate, Mortgage Company, Credit Union)
+        mapped_lender_type = lender_type_label(lender['lender_type']) if lender['lender_type'] else ''
         
         # Calculate percentages for income/neighborhood (denominator = total loans)
         row_data = {

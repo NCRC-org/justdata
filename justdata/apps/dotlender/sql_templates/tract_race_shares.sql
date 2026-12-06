@@ -33,6 +33,8 @@ WITH c AS (
   FROM `justdata-ncrc.shared.census`
   WHERE year = (SELECT MAX(year) FROM `justdata-ncrc.shared.census`)
     AND total_persons >= 10
+    -- FFIEC county summary row (tract 999999) is not a tract
+    AND NOT ENDS_WITH(LPAD(CAST(geoid AS STRING), 11, '0'), '999999')
 )
 SELECT
   c.geoid,

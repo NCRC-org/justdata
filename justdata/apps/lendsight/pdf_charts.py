@@ -6,6 +6,7 @@ Includes both full-size charts and compact mini-charts for inline use.
 """
 
 import os
+import textwrap
 from io import BytesIO
 
 import matplotlib
@@ -16,6 +17,8 @@ import matplotlib.font_manager as fm
 import numpy as np
 from reportlab.platypus import Image
 from reportlab.lib.units import inch
+
+from justdata.apps.lendsight.report_builder.formatting import abbreviate_long_lender_name
 
 # ---------------------------------------------------------------------------
 # Register Georgia fonts with matplotlib so charts use Georgia instead of
@@ -345,11 +348,14 @@ def render_lender_bars_chart(data, top_n=8):
     # Sort and take top N
     rows = sorted(rows, key=lambda x: float(x.get('Total Loans', 0) or 0), reverse=True)[:top_n]
 
-    names = [str(r.get('Lender Name', ''))[:25] for r in rows]
+    # Word abbreviations only (COMPANY -> CO), wrapped to two lines: never
+    # cut or drop words from a lender name.
+    names = [textwrap.fill(abbreviate_long_lender_name(str(r.get('Lender Name', '')), 25), 25)
+             for r in rows]
     totals = [float(r.get('Total Loans', 0) or 0) for r in rows]
     types = [str(r.get('Lender Type', '')) for r in rows]
 
-    type_colors = {'Bank': NAVY, 'Credit Union': TEAL}
+    type_colors = {'Bank': NAVY, 'Bank or Affiliate': NAVY, 'Credit Union': TEAL}
     colors = [type_colors.get(t, BAR_COLOR) for t in types]
 
     fig, ax = plt.subplots(figsize=(3.3, 2.0), dpi=150)

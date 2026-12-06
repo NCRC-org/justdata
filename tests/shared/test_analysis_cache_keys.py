@@ -86,7 +86,9 @@ def test_lendsight_key_carries_its_report_revision():
     # 5: lenders keyed by LEI, same-named LEIs suffixed (2026-12-01)
     # 6: HUD middle band corrected; tract populations from the FFIEC file (2026-12-03)
     # 7: de_hmda Connecticut rebuild, summaries and lenders18 types (2026-12-03)
-    assert normalize_parameters('lendsight', params)['revision'] == 8
+    # 9: full lender names and lender type labels (QA round 2, 2026-12-04;
+    #    8 is set on another branch)
+    assert normalize_parameters('lendsight', params)['revision'] == 9
 
 
 MERGERMETER_FORM = {

@@ -60,7 +60,7 @@ def get_available_counties(state_code: str = None) -> List[Dict]:
                 county_name = ''
                 state_name = ''
                 if county_state and ',' in county_state:
-                    parts = county_state.split(',', 1)
+                    parts = county_state.rsplit(',', 1)
                     county_name = parts[0].strip()
                     state_name = parts[1].strip() if len(parts) > 1 else ''
                 else:

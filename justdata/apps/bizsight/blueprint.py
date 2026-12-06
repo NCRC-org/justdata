@@ -13,6 +13,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 from justdata.shared.utils.report_time import download_stamp
+from justdata.shared.utils.mojibake import repair_place_name
 from justdata.main.auth import require_access, get_user_permissions, get_user_type, login_required, is_privileged_user
 from justdata.main.auth.export_gate import export_refusal
 from justdata.backend import (
@@ -399,7 +400,7 @@ def get_counties_by_state(state_code):
                 SUBSTR(LPAD(CAST(geoid5 AS STRING), 5, '0'), 1, 2) as state_fips,
                 SUBSTR(LPAD(CAST(geoid5 AS STRING), 5, '0'), 3, 3) as county_fips
             FROM `justdata-ncrc.shared.cbsa_to_county`
-            WHERE LOWER(TRIM(SPLIT(county_state, ',')[SAFE_OFFSET(1)])) = LOWER('{escaped_state_code}')
+            WHERE LOWER(TRIM(ARRAY_REVERSE(SPLIT(county_state, ','))[SAFE_OFFSET(0)])) = LOWER('{escaped_state_code}')
                 AND county_state IS NOT NULL
                 AND TRIM(county_state) != ''
             ORDER BY county_state
@@ -431,14 +432,14 @@ def get_counties_by_state(state_code):
             county_name = ''
             state_name = ''
             if row.county_state and ',' in row.county_state:
-                parts = row.county_state.split(',', 1)
+                parts = row.county_state.rsplit(',', 1)
                 county_name = parts[0].strip()
                 state_name = parts[1].strip() if len(parts) > 1 else ''
 
             counties.append({
                 'geoid5': geoid5,
                 'name': row.county_state,
-                'county_name': county_name,
+                'county_name': repair_place_name(county_name),  # label only; 'name' stays as stored
                 'state_name': state_name,
                 'state_fips': state_fips,
                 'county_fips': county_fips

@@ -185,7 +185,10 @@ def _generate_peer_data_sheet_for_excel(
             return []
         counties_list = "', '".join(counties_escaped)
         
-        peer_query = load_sql("peer_data.sql").format(PROJECT_ID=PROJECT_ID, action_taken_clause=action_taken_clause, construction_clause=construction_clause, counties_list=counties_list, loan_type_clause=loan_type_clause, occupancy_clause=occupancy_clause, peer_leis_str=peer_leis_str, reverse_clause=reverse_clause, total_units_clause=total_units_clause, years_int_str=years_int_str)
+        from justdata.apps.dataexplorer.lender_analysis.filters import loan_purpose_clause
+        purpose_clause = loan_purpose_clause(query_filters.get('loan_purpose'))
+
+        peer_query = load_sql("peer_data.sql").format(PROJECT_ID=PROJECT_ID, action_taken_clause=action_taken_clause, construction_clause=construction_clause, counties_list=counties_list, loan_type_clause=loan_type_clause, occupancy_clause=occupancy_clause, peer_leis_str=peer_leis_str, purpose_clause=purpose_clause, reverse_clause=reverse_clause, total_units_clause=total_units_clause, years_int_str=years_int_str)
         
         peer_results = execute_query(client, peer_query)
         

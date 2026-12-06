@@ -71,10 +71,13 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # define it, not LMI borrowers in majority-minority tracts (PR #281, 2026-11-28).
 # MergerMeter 2: SB goals keep every baseline year and divide by the chosen number of years,
 # branch rows are one per CBSA code, and the export names the SOD year (2026-12-04).
-# LendSight 8: tract population shares are real population (the 11-digit tract GEOID now
-# matches FFIEC tract populations) and a tract without a population figure is left out;
-# no fallback to counting tracts; the tract income table uses population too (2026-12-04).
-REPORT_REVISIONS = {'bizsight': 8, 'lendsight': 8, 'branchsight': 3, 'mergermeter': 2}
+# LendSight 9: full lender names (no cut to first and last word) and the lender
+# type labels Bank or Affiliate, Mortgage Company, Credit Union (QA round 2,
+# 2026-12-04). Revision 8 is taken by another branch.
+# BizSight 9: the comparison change column holds percentage points for share rows,
+# and the county minority threshold leaves out the FFIEC county summary row
+# (tract 999999) (QA round 2, 2026-12-04).
+REPORT_REVISIONS = {'bizsight': 9, 'lendsight': 9, 'branchsight': 3, 'mergermeter': 2}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 
