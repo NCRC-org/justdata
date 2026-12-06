@@ -206,6 +206,8 @@
     formatNarrative: formatNarrative,
     narrative: narrative,
     isAi: isAi,
+    // First year on 2020 census tracts; tract shares are not compared across it.
+    TRACT_BOUNDARY_YEAR: 2022,
     charts: { ready: ready, token: token, thresholds: thresholds, draw: draw },
     sortableTable: sortableTable,
     sortNumber: sortNumber

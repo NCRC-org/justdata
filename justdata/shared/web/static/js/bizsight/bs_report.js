@@ -55,34 +55,31 @@
 
   // ---- Summary strip --------------------------------------------------------
 
+  function ppNote(now, then, firstYear) {
+    if (now === null || then === null) return '';
+    var d = now - then;
+    return (d >= 0 ? '+' : '') + d.toFixed(1) + 'pp since ' + firstYear;
+  }
+
+  // Four cards, like LendSight and BranchSight (Jay, 2026-12-06): loans and
+  // dollars with their change, then two shares of loans. The per-loan average
+  // card was dropped; the tables show loans and dollars. The LMI tract share has
+  // no change note when the years cross the census tract boundary year.
   function summary(s, county, years) {
     var first = years[0], last = years[years.length - 1];
     function at(variable, year) { var r = rowFor(county, variable); return r ? num(r[year]) : null; }
     var loans = num(s.total_loans), amount = num(s.total_loan_amount);
     var loans0 = at('Total Loans', first), amount0 = at('Total loan amount', first);
-    var avg = loans && amount !== null ? amount / loans : null;
-    var avg0 = loans0 && amount0 !== null ? amount0 / loans0 : null;
-    var sb = num(s.amtsb_under_1m);
-    var sbPct0 = at('Amount to Businesses Under $1M Revenue (% of Total)', first);
-    var sb0 = amount0 !== null && sbPct0 !== null ? amount0 * sbPct0 / 100 : null;
-    // BZ-031: the LMI card is Table 2's "Amount to LMI Tracts" row, and its
-    // label states the basis: the share is of dollars in tracts with an
-    // income level, the same share Table 2 shows.
-    var lmiRow = rowFor(county, 'Amount to LMI Tracts');
-    var lmi = lmiRow ? num(lmiRow[last]) : num(s.lmi_tract_amount);
-    var lmi0 = lmiRow ? num(lmiRow[first]) : num(s.lmi_tract_amount_first_year);
-    var lmiShare = at('Amount to LMI Tracts (% of Classified Amount)', last);
+    var SB = 'Loans to Businesses Under $1M Revenue (% of Total)', LMI = 'Loans to LMI Tracts (% of Classified Loans)';
+    var crossesTracts = Number(first) < R.TRACT_BOUNDARY_YEAR && Number(last) >= R.TRACT_BOUNDARY_YEAR;
 
     var items = [
       { figure: fmtInt(loans), label: 'Small business loans, ' + last, note: changeNote(pctChange(loans, loans0), first) },
       { figure: money(amount), label: 'Amount of loans, ' + last, note: changeNote(pctChange(amount, amount0), first) },
-      { figure: money(avg), label: 'Average loan amount, ' + last, note: changeNote(pctChange(avg, avg0), first) },
-      { figure: money(sb), label: 'To businesses under $1M revenue, ' + last, note: changeNote(pctChange(sb, sb0), first) },
-      // A zero here is zero LMI-tract dollars, not proof the county has no
-      // LMI tracts (BZ-039), so no note is drawn from it.
-      { figure: money(lmi),
-        label: 'In LMI tracts, ' + last + (lmiShare === null ? '' : ' (' + fmtPct(lmiShare) + ' of dollars in tracts with an income level)'),
-        note: changeNote(pctChange(lmi, lmi0), first) }
+      { figure: fmtPct(at(SB, last)), label: 'To businesses under $1M revenue, ' + last,
+        note: ppNote(at(SB, last), at(SB, first), first) },
+      { figure: fmtPct(at(LMI, last)), label: 'In LMI tracts, ' + last,
+        note: 'Of loans with a tract income level' + (crossesTracts ? '' : '; ' + ppNote(at(LMI, last), at(LMI, first), first)) }
     ];
     $('bsSummary').innerHTML = items.map(function (i) {
       return '<div><p class="app-summary-figure">' + esc(i.figure) + '</p><p class="app-summary-label">' + esc(i.label) + '</p>' +
