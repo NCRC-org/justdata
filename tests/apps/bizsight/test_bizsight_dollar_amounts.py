@@ -88,9 +88,12 @@ def test_lmi_card_reproduces_from_table_2():
     c = county.set_index('Variable')['2024']
     classified = 800_000  # ROW: $1,000K total, $200K with no tract classification
     assert c[LMI_AMOUNT_LABEL] == pytest.approx(c['Amount to LMI Tracts (% of Classified Amount)'] / 100 * classified)
+    # The summary card now shows the share of loans in LMI tracts (Table 1), with its basis
+    # (four cards like the other apps, 2026-12-06).
     js = (JS / 'bs_report.js').read_text()
-    assert "rowFor(county, 'Amount to LMI Tracts')" in js
-    assert "of dollars in tracts with an income level" in js
+    assert "Loans to LMI Tracts (% of Classified Loans)" in js
+    assert "Of loans with a tract income level" in js
+    assert "Average loan amount" not in js
 
 
 def test_narrative_gets_formatted_amounts():
