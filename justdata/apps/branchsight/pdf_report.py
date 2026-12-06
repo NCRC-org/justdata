@@ -137,9 +137,7 @@ def _ai_tag():
 
 
 def _ai_narrative_block(narrative_text, ai=False):
-    # Section text is written by code from templates and prints without the
-    # AI label; ai=True only for an overview the model wrote.
-    """Wrap AI narrative in a light gray background box."""
+    """Narrative in a gray box; the AI label prints only when ai=True (model-written overview)."""
     if not narrative_text or not isinstance(narrative_text, str) or not narrative_text.strip():
         return []
 
@@ -645,8 +643,7 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
     story.append(NextPageTemplate('full_width'))
     story.append(PageBreak())
 
-    # Overview: the one paragraph the model may write (validated against the
-    # report's figures); labeled AI-generated only when it did.
+    # Overview: the one validated paragraph the model may write, labeled AI only when it did.
     overview = ai.get('overview', '')
     if overview and isinstance(overview, str) and overview.strip():
         story.append(_h1('Overview'))

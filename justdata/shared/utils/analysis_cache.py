@@ -71,10 +71,19 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # define it, not LMI borrowers in majority-minority tracts (PR #281, 2026-11-28).
 # MergerMeter 2: SB goals keep every baseline year and divide by the chosen number of years,
 # branch rows are one per CBSA code, and the export names the SOD year (2026-12-04).
+# LendSight 8: tract population shares are real population (the 11-digit tract GEOID now
+# matches FFIEC tract populations) and a tract without a population figure is left out;
+# no fallback to counting tracts; the tract income table uses population too (2026-12-04).
+# LendSight 9: full lender names (no cut to first and last word) and the lender
+# type labels Bank or Affiliate, Mortgage Company, Credit Union (QA round 2, 2026-12-04).
+# BizSight 9: the comparison change column holds percentage points for share rows,
+# and the county minority threshold leaves out the FFIEC county summary row
+# (tract 999999) (QA round 2, 2026-12-04).
 # BizSight 10, LendSight 10, BranchSight 5: section narratives and Key Findings written by
-# code from templates, one validated AI overview (2026-12-04). LendSight skips 8 and 9 and
-# BizSight 9, which other branches use; BranchSight skips 4.
-REPORT_REVISIONS = {'bizsight': 10, 'lendsight': 10, 'branchsight': 5, 'mergermeter': 2}
+# code from templates, one validated AI overview (2026-12-04). BranchSight 5 also covers
+# the QA round 2 display fixes (FFIEC summary row left out of Geography Context).
+# MergerMeter 3: the Notes sheet names the peer group the run actually used (QA F6, 2026-12-04).
+REPORT_REVISIONS = {'bizsight': 10, 'lendsight': 10, 'branchsight': 5, 'mergermeter': 3}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 

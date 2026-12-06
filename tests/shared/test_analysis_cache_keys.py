@@ -86,8 +86,9 @@ def test_lendsight_key_carries_its_report_revision():
     # 5: lenders keyed by LEI, same-named LEIs suffixed (2026-12-01)
     # 6: HUD middle band corrected; tract populations from the FFIEC file (2026-12-03)
     # 7: de_hmda Connecticut rebuild, summaries and lenders18 types (2026-12-03)
-    # 10: narratives from templates and one validated AI overview (2026-12-04; 8 and 9 are
-    # used by other branches)
+    # 8: real tract population shares, no tract-count fallback (2026-12-04)
+    # 9: full lender names and lender type labels (QA round 2, 2026-12-04)
+    # 10: narratives from templates and one validated AI overview (2026-12-04)
     assert normalize_parameters('lendsight', params)['revision'] == 10
 
 
