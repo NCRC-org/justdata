@@ -24,7 +24,8 @@ LONG = "MANUFACTURERS AND TRADERS TRUST COMPANY"
 
 def test_clean_mortgage_data_keeps_the_full_lender_name():
     df = clean_mortgage_data(pd.DataFrame({"lender_name": [LONG.lower(), "AMERICAN PACIFIC MORTGAGE CORPORATION"]}))
-    assert list(df["lender_name"]) == [LONG, "AMERICAN PACIFIC MORTGAGE CORPORATION"]
+    # Proper case for display (2026-12-06), full name kept
+    assert list(df["lender_name"]) == ["Manufacturers and Traders Trust Company", "American Pacific Mortgage Corporation"]
 
 
 def test_abbreviation_never_drops_words():

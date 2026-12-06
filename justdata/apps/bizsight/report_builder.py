@@ -8,6 +8,7 @@ import pandas as pd
 
 from justdata.apps.bizsight.config import BizSightConfig
 from justdata.shared.reporting.lender_identity import display_names, place
+from justdata.shared.utils.lender_names import proper_case
 from typing import List, Dict, Optional
 import numpy as np
 
@@ -586,9 +587,10 @@ def clean_lender_name(name: str) -> str:
             name = name[:-len(suffix)]
             break
 
-    # Strip trailing commas/periods from FFIEC source data
+    # Strip trailing commas/periods from FFIEC source data; CRA names arrive in
+    # capitals and are shown in proper case (2026-12-06).
     name = strip_trailing_punctuation(name)
-    return name
+    return proper_case(name, force=True)
 
 
 def lender_key(df: pd.DataFrame) -> str:
@@ -804,7 +806,7 @@ def create_top_lenders_table(df: pd.DataFrame, year: int = BizSightConfig.SB_LAT
         cleaned_lender_name = lender_name if key == 'lender_key' else clean_lender_name(lender_name)
         
         lender_row = {
-            'Lender Name': cleaned_lender_name.upper() if isinstance(cleaned_lender_name, str) else str(cleaned_lender_name),
+            'Lender Name': proper_case(cleaned_lender_name) if isinstance(cleaned_lender_name, str) else str(cleaned_lender_name),
             'Num Total': num_total,
             'Num Under 100K': num_under_100k,
             'Num Under 100K %': num_under_100k_pct,

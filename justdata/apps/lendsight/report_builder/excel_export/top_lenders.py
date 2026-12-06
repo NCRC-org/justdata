@@ -67,7 +67,7 @@ def create_top_lenders_table_for_excel(df: pd.DataFrame, years: List[int]) -> pd
         loans_no_data = total - loans_with_demo
         
         lender_data.append({
-            'Lender Name': lender_name,  # Already uppercase from clean_mortgage_data
+            'Lender Name': lender_name,  # Proper case from clean_mortgage_data
             'Lender Type': lender_type_label(lender_type) if lender_type else '',
             'Total Loans': total,
             'Hispanic (%)': (hispanic / loans_with_demo * 100) if loans_with_demo > 0 else None,

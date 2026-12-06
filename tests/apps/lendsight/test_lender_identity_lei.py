@@ -94,10 +94,10 @@ def test_hhi_and_lender_count_before_and_after(rows, hq, key):
 def test_same_named_lenders_get_their_headquarters(rows, hq):
     _, df = county(rows, "18097", hq)
     names = df.drop_duplicates("lei").set_index("lei")["lender_name"]
-    assert names["549300CABYW2DE2UTD57"] == "CITIZENS BANK (Mooresville, IN)"
-    assert names["DRMSV1Q0EKMEXLAU1P80"] == "CITIZENS BANK (Providence, RI)"
-    assert names["549300E0S1LZYZ9QNX81"] == "FIRST FINANCIAL BANK (Terre Haute, IN)"
-    assert names["MV4O55SH8HO6KQSGW013"] == "FIRST FINANCIAL BANK (Cincinnati, OH)"
+    assert names["549300CABYW2DE2UTD57"] == "Citizens Bank (Mooresville, IN)"
+    assert names["DRMSV1Q0EKMEXLAU1P80"] == "Citizens Bank (Providence, RI)"
+    assert names["549300E0S1LZYZ9QNX81"] == "First Financial Bank (Terre Haute, IN)"
+    assert names["MV4O55SH8HO6KQSGW013"] == "First Financial Bank (Cincinnati, OH)"
     # Every LEI shows a name no other LEI in the report shows.
     assert names.is_unique
 
@@ -107,7 +107,7 @@ def test_top_lenders_and_lender_summary_are_one_row_per_lei(rows, hq):
     latest = df[df.year == 2024]
     summary = create_lender_summary(df, [2024])
     assert len(summary) == latest["lei"].nunique()
-    citizens = summary[summary["Lender Name"].str.startswith("CITIZENS BANK (")]
+    citizens = summary[summary["Lender Name"].str.startswith("Citizens Bank (")]
     assert len(citizens) == 2
     hhi = calculate_mortgage_hhi(df[df.year <= 2024])
     assert len({l["lender_name"] for l in hhi["top_lenders"]}) == len(hhi["top_lenders"])
@@ -131,18 +131,18 @@ def test_failed_headquarters_lookup_shows_the_lei():
         raise RuntimeError("panel unavailable")
 
     names = display_names(df, "lei", headquarters=broken, id_label="LEI")
-    assert names == {"A1": "PEOPLES BANK (LEI A1)", "B2": "PEOPLES BANK (LEI B2)"}
+    assert names == {"A1": "Peoples Bank (LEI A1)", "B2": "Peoples Bank (LEI B2)"}
 
 
 def test_same_city_adds_the_lei():
     df = pd.DataFrame({"year": [2024, 2024], "lei": ["A1", "B2"], "lender_name": ["PEOPLES BANK"] * 2})
     names = display_names(df, "lei", headquarters=lambda ids: {i: "Tulsa, OK" for i in ids}, id_label="LEI")
-    assert names == {"A1": "PEOPLES BANK (Tulsa, OK; LEI A1)", "B2": "PEOPLES BANK (Tulsa, OK; LEI B2)"}
+    assert names == {"A1": "Peoples Bank (Tulsa, OK; LEI A1)", "B2": "Peoples Bank (Tulsa, OK; LEI B2)"}
 
 
 def test_latest_year_name_is_shown():
     df = pd.DataFrame({"year": [2023, 2025], "lei": ["A1", "A1"], "lender_name": ["OLD NAME", "NEW NAME"]})
-    assert display_names(df, "lei", id_label="LEI") == {"A1": "NEW NAME"}
+    assert display_names(df, "lei", id_label="LEI") == {"A1": "New Name"}
 
 
 def test_statewide_hhi_groups_by_lei():

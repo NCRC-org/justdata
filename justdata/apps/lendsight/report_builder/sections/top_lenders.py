@@ -176,7 +176,7 @@ def create_top_lenders_detailed_table(df: pd.DataFrame, years: List[int]) -> pd.
         
         # Calculate percentages for income/neighborhood (denominator = total loans)
         row_data = {
-            'Lender Name': lender_name,  # Already uppercase from clean_mortgage_data
+            'Lender Name': lender_name,  # Proper case from clean_mortgage_data
             'Lender Type': mapped_lender_type,
             'Total Loans': f"{total:,}"
         }

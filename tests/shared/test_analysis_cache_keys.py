@@ -90,7 +90,8 @@ def test_lendsight_key_carries_its_report_revision():
     # 9: full lender names and lender type labels (QA round 2, 2026-12-04)
     # 10: narratives from templates and one validated AI overview (2026-12-04)
     # 11: section text by the model from code-chosen facts; tract populations found (2026-12-06)
-    assert normalize_parameters('lendsight', params)['revision'] == 11
+    # 12: lender names in proper case (2026-12-06)
+    assert normalize_parameters('lendsight', params)['revision'] == 12
 
 
 MERGERMETER_FORM = {

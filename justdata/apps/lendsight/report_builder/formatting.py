@@ -182,12 +182,12 @@ def clean_mortgage_data(df: pd.DataFrame) -> pd.DataFrame:
     if 'year' in df.columns:
         df['year'] = pd.to_numeric(df['year'], errors='coerce').astype('Int64')
 
-    # Fill missing lender names and convert to uppercase. Names are not
-    # shortened: report tables show the full name and wrap it.
+    # Fill missing lender names and show them in proper case (HMDA names arrive
+    # in capitals, 2026-12-06). Names are not shortened: tables wrap them.
     if 'lender_name' in df.columns:
         df['lender_name'] = df['lender_name'].fillna('Unknown Lender')
-        # Convert all lender names to uppercase for display
-        df['lender_name'] = df['lender_name'].apply(lambda x: str(x).upper() if x else x)
+        from justdata.shared.utils.lender_names import proper_case
+        df['lender_name'] = df['lender_name'].apply(lambda x: proper_case(str(x), force=True) if x else x)
         # Strip trailing commas/periods from FFIEC source data
         df['lender_name'] = df['lender_name'].apply(strip_trailing_punctuation)
 
