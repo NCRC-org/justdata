@@ -46,13 +46,15 @@ def test_comparison_rows_pair_county_and_state():
 
 
 def test_narrative_may_compare_but_not_explain():
-    from justdata.apps.lendsight.analysis import LendSightAnalyzer
-    analyzer = object.__new__(LendSightAnalyzer)
-    block = analyzer._market_concentration_block([{"Loan Purpose": "All Loans", "2024": 305}],
-                                                 [{"state": "Illinois", "rows": [{"Loan Purpose": "All Loans", "2024": 200}]}])
-    assert "more or less concentrated than its state" in block
-    assert "MUST NOT suggest why" in block
-    assert "Statewide HHI" not in analyzer._market_concentration_block([], None)
+    from justdata.apps.lendsight.analysis import build_facts, concentration_text
+    from justdata.shared.analysis.narrative.validator import validate
+    report = {"market_concentration": [{"Loan Purpose": "All Loans", "2024": 305}],
+              "market_concentration_state": [{"state": "Illinois", "rows": [{"Loan Purpose": "All Loans", "2024": 200}]}]}
+    fs = build_facts(report, ["Cook County, Illinois"], [2024])
+    text = concentration_text(fs, report)
+    assert "the county HHI of 305 was higher than the Illinois statewide HHI of 200" in text
+    assert validate(text, fs) == []
+    assert "statewide" not in concentration_text(fs, {"market_concentration": report["market_concentration"]})
 
 
 def test_page_workbook_and_methods_show_the_state_figure(tmp_path):

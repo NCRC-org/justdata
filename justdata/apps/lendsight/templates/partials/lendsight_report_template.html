@@ -8,21 +8,23 @@
   <section class="app-result-section" id="lsOverview">
     <h3>Overview</h3>
     <div class="ls-split">
-      <div class="report-prose" id="lsIntro"></div>
+      <div>
+        <div class="report-prose" id="lsIntro"></div>
+        {% with id="lsAiOverview", ai=True %}{% include "partials/lendsight_narrative.html" %}{% endwith %}
+      </div>
       <figure class="app-figure">
         <figcaption class="app-figure-title">Population demographics</figcaption>
         <div class="app-chart app-chart"><canvas id="lsCensusChart" role="img" aria-label="Population by race and ethnicity in the 2010 Census, 2020 Census and the most recent American Community Survey"></canvas></div>
         <p class="app-empty" id="lsCensusEmpty" hidden>Census demographic data is not available for the selected geography.</p>
       </figure>
     </div>
-    <p class="app-note"><strong>Note:</strong> It is important to note that shifting census boundaries that took effect in 2022 resulted in a 30% increase in the number of majority-minority census tracts nationally. The vast majority of these newly designated majority-minority tracts are not low-to-moderate income tracts.</p>
+    <p class="app-note" data-ls-census-note hidden><strong>Note:</strong> It is important to note that shifting census boundaries that took effect in 2022 resulted in a 30% increase in the number of majority-minority census tracts nationally. The vast majority of these newly designated majority-minority tracts are not low-to-moderate income tracts.</p>
     <p class="app-caption" id="lsCensusCaption"><strong>Source:</strong> U.S. Census Bureau American Community Survey (ACS) 5-year estimates. Data represents the most recent available ACS 5-year period and is shown for reference years in the analysis. Groups representing less than 1% of the total population are excluded from this table.</p>
   </section>
 
   <section class="app-result-section" id="lsKeyFindings" hidden>
     <h3>Key findings</h3>
     <div class="report-prose ls-findings" data-narrative-text></div>
-    <p class="app-ai-caption">Above text is AI generated from NCRC data and analysis</p>
   </section>
 
   <section class="app-result-section" id="lsSection1">
@@ -44,12 +46,12 @@
     {% with id="lsIncomeBorrowersNarrative" %}{% include "partials/lendsight_narrative.html" %}{% endwith %}
 
     <h4 class="app-table-title">Table 2: Lending to Census Tracts by Income Level</h4>
-    <p class="app-table-intro">This table shows lending activity by census tract income level over the selected time period. Census tract income is classified relative to the area median family income, as defined by HUD. The table shows lending to Low to Moderate Income Census Tracts (≤80% of AMFI) and their breakdown by Low Income (≤50% of AMFI), Moderate Income (&gt;50% and ≤80% of AMFI), Middle Income (&gt;80% and ≤120% of AMFI), and Upper Income (&gt;120% of AMFI) census tracts. <strong>Note:</strong> Between 2021 and 2022, boundary changes substantially increased the number of tracts with higher minority populations.</p>
+    <p class="app-table-intro">This table shows lending activity by census tract income level over the selected time period. Census tract income is classified relative to the area median family income, as defined by HUD. The table shows lending to Low to Moderate Income Census Tracts (≤80% of AMFI) and their breakdown by Low Income (≤50% of AMFI), Moderate Income (&gt;50% and ≤80% of AMFI), Middle Income (&gt;80% and ≤120% of AMFI), and Upper Income (&gt;120% of AMFI) census tracts.<span data-ls-census-note hidden> <strong>Note:</strong> Between 2021 and 2022, boundary changes substantially increased the number of tracts with higher minority populations.</span></p>
     <div class="app-table-wrap"><table class="app-table ls-table" id="lsIncomeTractsTable"><thead></thead><tbody></tbody></table></div>
     {% with id="lsIncomeTractsNarrative" %}{% include "partials/lendsight_narrative.html" %}{% endwith %}
 
     <h4 class="app-table-title">Table 3: Lending to Census Tracts by Minority Population</h4>
-    <p class="app-table-intro">This table shows lending activity by census tract minority population. "Majority-Minority" tracts have more than 50% residents of color — this is a fixed national threshold. Because that single threshold tells very different stories in different geographies (nearly all tracts qualify in South Florida; almost none in rural Iowa), this table also divides tracts into four quartile groups based on the actual distribution of minority population percentages across all census tracts in the CBSA. Quartile boundaries are specific to this geography. <strong>Note:</strong> Between 2021 and 2022, shifting census boundaries resulted in a ~30% increase in majority-minority census tract designations nationally.</p>
+    <p class="app-table-intro">This table shows lending activity by census tract minority population. "Majority-Minority" tracts have more than 50% residents of color — this is a fixed national threshold. Because that single threshold tells very different stories in different geographies (nearly all tracts qualify in South Florida; almost none in rural Iowa), this table also divides tracts into four quartile groups based on the actual distribution of minority population percentages across all census tracts in the CBSA. Quartile boundaries are specific to this geography.<span data-ls-census-note hidden> <strong>Note:</strong> Between 2021 and 2022, shifting census boundaries resulted in a ~30% increase in majority-minority census tract designations nationally.</span></p>
     <div class="app-table-wrap"><table class="app-table ls-table" id="lsMinorityTractsTable"><thead></thead><tbody></tbody></table></div>
     {% with id="lsMinorityTractsNarrative" %}{% include "partials/lendsight_narrative.html" %}{% endwith %}
 
@@ -58,7 +60,6 @@
     <div class="ls-overview" id="lsNeighborhoodOverview" hidden>
       <h4 class="app-table-title">Neighborhood overview</h4>
       <div class="report-prose" data-narrative-text></div>
-      <p class="app-ai-caption">Above text is AI generated from NCRC data and analysis</p>
     </div>
   </section>
 

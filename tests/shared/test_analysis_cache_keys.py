@@ -67,7 +67,7 @@ def test_bizsight_key_carries_its_report_revision():
     from justdata.shared.utils import analysis_cache
     params = {'county_data': {'geoid5': '17031'}, 'years': '2020,2021,2022,2023,2024'}
     # 2: classified-loan denominator; 3: no data is an em dash, not 0.0 (2026-11-17)
-    assert normalize_parameters('bizsight', params)['revision'] == analysis_cache.REPORT_REVISIONS['bizsight'] >= 3
+    assert normalize_parameters('bizsight', params)['revision'] == analysis_cache.REPORT_REVISIONS['bizsight'] >= 10
     current = generate_cache_key('bizsight', params)
     old = dict(analysis_cache.REPORT_REVISIONS)
     try:
@@ -86,9 +86,9 @@ def test_lendsight_key_carries_its_report_revision():
     # 5: lenders keyed by LEI, same-named LEIs suffixed (2026-12-01)
     # 6: HUD middle band corrected; tract populations from the FFIEC file (2026-12-03)
     # 7: de_hmda Connecticut rebuild, summaries and lenders18 types (2026-12-03)
-    # 9: full lender names and lender type labels (QA round 2, 2026-12-04;
-    #    8 is set on another branch)
-    assert normalize_parameters('lendsight', params)['revision'] == 9
+    # 10: narratives from templates and one validated AI overview (2026-12-04; 8 and 9 are
+    # used by other branches)
+    assert normalize_parameters('lendsight', params)['revision'] == 10
 
 
 MERGERMETER_FORM = {
@@ -116,7 +116,8 @@ def test_branchsight_key_carries_its_report_revision():
     """BranchSight results cached before the no-data change (zeros for missing
     years, HHI years dropped) are not reused (2026-11-17)."""
     from justdata.shared.utils import analysis_cache
-    assert normalize_parameters('branchsight', BRANCHSIGHT_PARAMS)['revision'] == analysis_cache.REPORT_REVISIONS['branchsight'] >= 1
+    # 5: narratives from templates and one validated AI overview (2026-12-04)
+    assert normalize_parameters('branchsight', BRANCHSIGHT_PARAMS)['revision'] == analysis_cache.REPORT_REVISIONS['branchsight'] >= 5
     current = generate_cache_key('branchsight', BRANCHSIGHT_PARAMS)
     old = dict(analysis_cache.REPORT_REVISIONS)
     try:

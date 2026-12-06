@@ -8,6 +8,7 @@
   <section class="app-result-section" id="brOverview">
     <h3>Executive Summary</h3>
     <div class="report-prose" id="brExecutiveSummary"></div>
+    {% with id="brAiOverview", ai=True %}{% include "partials/branchsight_narrative.html" %}{% endwith %}
     <p class="app-note app-note--caution" id="brCensusNote" hidden><strong>Census boundaries.</strong> It is important to note that shifting census boundaries that took effect in 2022 resulted in a 30% increase in the number of majority-minority census tracts nationally. The vast majority of these newly designated majority-minority tracts are not low-to-moderate income tracts.</p>
     <h4 class="app-table-title">Key Findings</h4>
     {% with id="brKeyFindings" %}{% include "partials/branchsight_narrative.html" %}{% endwith %}

@@ -276,6 +276,8 @@
     $('bsLendersAmountIntro').textContent = 'Table 2 shows the same top lenders ranked by loan amount for ' + last + '. Comparing this table to Table 1 reveals differences in lending patterns - some lenders may originate many small loans while others focus on fewer, larger transactions.';
 
     var ai = res.ai_insights || {};
+    // Sections are written by code; the overview is the one AI slot, captioned only when the model wrote it.
+    R.narrative($('bsOverviewNarrative'), ai.overview, false, ai.overview_source === 'ai');
     R.narrative($('bsCountyNumberNarrative'), ai.county_summary_number_discussion, true);
     R.narrative($('bsCountyAmountNarrative'), ai.county_summary_amount_discussion, true);
     R.narrative($('bsComparisonNumberNarrative'), ai.comparison_number_discussion, true);

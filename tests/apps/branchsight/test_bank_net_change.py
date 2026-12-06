@@ -116,11 +116,14 @@ def test_narrative_gets_opened_closed_and_acquired_separately(counties):
     assert totals["latest"] - totals["first"] == 133 - 120
 
 
-def test_narrative_prompt_forbids_calling_acquired_opened():
-    from justdata.apps.branchsight import analysis
-    source = Path(analysis.__file__).read_text()
-    assert "Never describe acquired branches as opened" in source
-    assert "bank_changes" in source
+def test_narrative_never_calls_acquired_opened():
+    from justdata.shared.analysis.narrative import templates as T
+    text = T.bank_change("Bank A", 2017, 2025, "12", 3, 2, 1)
+    assert "opened" not in text and "closed" not in text
+    assert "Two of its 2025 branches belonged to another institution in 2017" in text
+    assert "one of its 2017 branches belonged to another institution in 2025" in text
+    assert T.bank_change("Bank B", 2017, 2025, "4", "New to this county", 0, 0) == \
+        "Bank B had four branches in 2025 and none in 2017."
 
 
 def test_note_is_on_screen_in_excel_and_in_the_pdf(tmp_path, counties):

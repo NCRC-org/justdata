@@ -88,33 +88,19 @@ def test_comparison_columns_are_named_for_the_run_years():
     assert first["County (2025)"] == 120 and first["% Change Since 2021"] == pytest.approx(20.0)
 
 
-def test_prompts_name_the_run_years(monkeypatch):
+def test_narrative_names_the_run_years():
+    """Every year the narrative names is a run year (sections are code from 2026-12-04)."""
     from justdata.apps.bizsight import ai_analysis
-    seen = []
-
-    class FakeAI:  # no AI client is created (JUSTDATA_AI_DISABLED); prompts are only recorded
-        def generate_text(self, prompt, *a, **k):
-            seen.append(prompt)
-            return ""
-
-    analyzer = object.__new__(ai_analysis.BizSightAnalyzer)
-    analyzer.ai = FakeAI()
-    data = {"county_name": "Cook County, Illinois", "state_name": "Illinois", "years": [2021, 2022, 2023, 2024, 2025],
-            "comparison_table": [{"Metric": "Total Loans"}], "top_lenders_table": [{"Lender Name": "A"}],
-            "hhi_by_year": [{"year": y, "hhi_value": 400 + y % 10} for y in range(2021, 2026)]}
-    for method in ("generate_comparison_number_discussion", "generate_comparison_amount_discussion",
-                   "generate_comparison_discussion", "generate_top_lenders_number_discussion",
-                   "generate_top_lenders_amount_discussion", "generate_top_lenders_discussion",
-                   "generate_hhi_trends_discussion"):
-        getattr(analyzer, method)(data)
-    assert len(seen) == 7
-    for prompt in seen:
-        assert "2025" in prompt
-        for line in prompt.splitlines():
-            if not ALLOWED.search(line):
-                assert "2020" not in line, line
-    hhi = seen[-1]
-    assert "from 2021 to 2025" in hhi and "Baseline (2021) HHI" in hhi and "Most recent (2025) HHI" in hhi
+    years = BizSightConfig.SB_YEARS
+    result = {"county_summary_table": [dict({"Variable": "Total Loans"}, **{str(y): 100 + i for i, y in enumerate(years)})],
+              "comparison_table": [{"Metric": "Total Loans", f"County ({years[-1]})": 104}],
+              "top_lenders_table": [{"Lender Name": "A BANK", "Num Total": 40, "Amt Total": 900000}],
+              "hhi_by_year": [{"year": y, "hhi_value": 400 + y % 10} for y in years]}
+    out = ai_analysis.build_narratives(result, "Cook County, Illinois", "Illinois", years)
+    text = " ".join(v for v in out.values() if isinstance(v, str))
+    assert str(years[-1]) in text and str(years[0]) in text
+    named = {int(y) for y in re.findall(r"\b20\d\d\b", text)}
+    assert named <= set(years), named
 
 
 def test_default_request_uses_the_config_window(monkeypatch):

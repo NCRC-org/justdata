@@ -30,10 +30,15 @@ def test_statewide_query_dedupes_like_the_county():
 
 
 def test_narrative_may_compare_but_not_explain():
-    from justdata.apps.bizsight.ai_analysis import BizSightAnalyzer
-    text = BizSightAnalyzer._statewide_hhi_text([{"year": 2024, "hhi_value": 517, "state_hhi_value": 377, "state_name": "Illinois"}])
-    assert "more or less concentrated than Illinois" in text and "MUST NOT suggest why" in text
-    assert BizSightAnalyzer._statewide_hhi_text([{"year": 2024, "hhi_value": 517}]) == ""
+    from justdata.apps.bizsight.ai_analysis import build_facts, hhi_text
+    from justdata.shared.analysis.narrative.validator import validate
+    result = {"hhi_by_year": [{"year": 2024, "hhi_value": 517, "state_hhi_value": 377, "state_name": "Illinois"}]}
+    fs = build_facts(result, "Cook County, Illinois", "Illinois", [2024])
+    text = hhi_text(fs, "Illinois")
+    assert "the county HHI of 517 was higher than the Illinois statewide HHI of 377" in text
+    assert validate(text, fs) == []
+    fs = build_facts({"hhi_by_year": [{"year": 2024, "hhi_value": 517}]}, "Cook County, Illinois", "Illinois", [2024])
+    assert "statewide" not in hhi_text(fs, "Illinois")
 
 
 def test_page_workbook_and_methods_show_the_state_figure(tmp_path):

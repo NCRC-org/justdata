@@ -136,17 +136,20 @@ def _ai_tag():
     return Paragraph('AI-generated narrative \u2014 Anthropic Claude', _AI_TAG)
 
 
-def _ai_narrative_block(narrative_text):
+def _ai_narrative_block(narrative_text, ai=False):
+    # Section text is written by code from templates and prints without the
+    # AI label; ai=True only for an overview the model wrote.
     """Wrap AI narrative in a light gray background box."""
     if not narrative_text or not isinstance(narrative_text, str) or not narrative_text.strip():
         return []
 
-    inner = [_ai_tag()]
+    inner = [_ai_tag()] if ai else []
     inner.extend(ai_narrative_to_flowables(narrative_text, style=_INLINE_NARRATIVE))
-    inner.append(Paragraph(
-        'Above text is AI generated from NCRC data and analysis.',
-        _AI_DISCLAIMER,
-    ))
+    if ai:
+        inner.append(Paragraph(
+            'Above text is AI generated from NCRC data and analysis.',
+            _AI_DISCLAIMER,
+        ))
 
     box = Table(
         [[inner]],
@@ -642,6 +645,14 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
     story.append(NextPageTemplate('full_width'))
     story.append(PageBreak())
 
+    # Overview: the one paragraph the model may write (validated against the
+    # report's figures); labeled AI-generated only when it did.
+    overview = ai.get('overview', '')
+    if overview and isinstance(overview, str) and overview.strip():
+        story.append(_h1('Overview'))
+        story.extend(_ai_narrative_block(overview, ai=ai.get('overview_source') == 'ai'))
+        story.append(Spacer(1, 6))
+
     # ==================================================================
     # KEY FINDINGS
     # ==================================================================
@@ -938,10 +949,10 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
     # AI Disclosure
     meth_elements.append(Paragraph('AI Disclosure', _meth_h3))
     meth_elements.append(Paragraph(
-        'AI-generated narrative analysis is produced by Anthropic\u2019s Claude language '
-        'model. All quantitative data is derived directly from FDIC and Census sources. '
-        'AI narratives provide contextual interpretation and should be verified against '
-        'source data.',
+        'Section text and key findings are written by code from fixed templates, using '
+        'the figures in this report. The overview, when labeled AI-generated, is written '
+        'by Anthropic\u2019s Claude from a fixed list of those figures and checked by code '
+        'against them before it is used. All figures come from FDIC and Census data.',
         _METHODS_COMPACT))
 
     # KeepTogether on heading + first subsection

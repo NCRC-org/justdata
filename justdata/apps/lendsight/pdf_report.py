@@ -350,7 +350,18 @@ def _compact_key_findings(findings_text):
     return callout
 
 
-def _ai_narrative_block(narrative_text):
+def _spans_2022(years):
+    """True when the report's years include 2021 and 2022 (the tract boundary change)."""
+    try:
+        ys = sorted(int(y) for y in (years if isinstance(years, (list, tuple)) else str(years).split(',')) if str(y).strip())
+    except ValueError:
+        return False
+    return bool(ys) and ys[0] <= 2021 and ys[-1] >= 2022
+
+
+def _ai_narrative_block(narrative_text, ai=False):
+    # Section text is written by code from templates and prints without the
+    # AI label; ai=True only for an overview the model wrote.
     """Wrap AI narrative in a light gray background box.
 
     Returns a list of flowables: [gray_box_table] that contains
@@ -359,12 +370,13 @@ def _ai_narrative_block(narrative_text):
     if not narrative_text or not isinstance(narrative_text, str) or not narrative_text.strip():
         return []
 
-    inner = [_ai_tag()]
+    inner = [_ai_tag()] if ai else []
     inner.extend(ai_narrative_to_flowables(narrative_text, style=_INLINE_NARRATIVE))
-    inner.append(Paragraph(
-        'Above text is AI generated from NCRC data and analysis.',
-        _AI_DISCLAIMER,
-    ))
+    if ai:
+        inner.append(Paragraph(
+            'Above text is AI generated from NCRC data and analysis.',
+            _AI_DISCLAIMER,
+        ))
 
     box = Table(
         [[inner]],
@@ -1189,6 +1201,14 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
             'Source: U.S. Census Bureau \u2014 2010 &amp; 2020 Decennial Census, American Community Survey'
         ))
 
+    # Overview: the one paragraph the model may write (validated against the
+    # report's figures); labeled AI-generated only when it did.
+    overview = ai.get('overview', '')
+    if overview and isinstance(overview, str) and overview.strip():
+        story.append(_h1('Overview'))
+        story.extend(_ai_narrative_block(overview, ai=ai.get('overview_source') == 'ai'))
+        story.append(Spacer(1, 6))
+
     # Key findings
     key_findings = ai.get('key_findings', '')
     if key_findings and isinstance(key_findings, str) and key_findings.strip():
@@ -1313,9 +1333,11 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
                 'different stories in different geographies, this table also divides tracts '
                 'into four quartile groups based on the actual distribution of minority '
                 'population percentages across all census tracts in the CBSA. Quartile '
-                'boundaries are specific to this geography. Note: Between 2021 and 2022, '
-                'shifting census boundaries resulted in a ~30% increase in majority-minority '
-                'census tract designations nationally.',
+                'boundaries are specific to this geography.'
+                # The boundary note only when the years include 2021 and 2022
+                + (' Note: Between 2021 and 2022, shifting census boundaries resulted in a ~30% '
+                   'increase in majority-minority census tract designations nationally.'
+                   if _spans_2022(metadata.get('years')) else ''),
                 _TABLE_INTRO,
             ),
         ]))
@@ -1600,10 +1622,10 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     # AI Disclosure
     meth_elements.append(Paragraph('AI Disclosure', _meth_h3))
     meth_elements.append(Paragraph(
-        'AI-generated narrative analysis is produced by Anthropic\u2019s Claude language '
-        'model. All quantitative data is derived directly from HMDA and Census sources. '
-        'AI narratives provide contextual interpretation and should be verified against '
-        'source data.',
+        'Section text and key findings are written by code from fixed templates, using '
+        'the figures in this report. The overview, when labeled AI-generated, is written '
+        'by Anthropic\u2019s Claude from a fixed list of those figures and checked by code '
+        'against them before it is used. All figures come from HMDA and Census data.',
         _METHODS_COMPACT))
 
     # KeepTogether ONLY on heading + first subsection header

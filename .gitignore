@@ -212,6 +212,8 @@ test_results.txt
 
 # Local working data / one-off scripts (never commit)
 analysis/
+# ...but the shared AI and narrative modules are code (narrative/, 2026-12-04)
+!justdata/shared/analysis/
 widgets/
 branch_activity_*.json
 branch_activity_*.xlsx

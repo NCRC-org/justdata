@@ -101,8 +101,9 @@ def test_narrative_gets_formatted_amounts():
     m = {r['Metric']: r for r in narrative_rows(comparison.to_dict('records'), 'Metric')}
     assert m[AMOUNT_LABEL]['National (2024)'] == '$70.0M'
     assert narrative_rows(lenders.to_dict('records'))[0]['Amt Total'] == '$25K'
-    core = (ROOT / 'justdata/apps/bizsight/core.py').read_text()
-    assert core.count('narrative_rows(') == 3
+    # The narrative quotes dollars as the page shows them (format_money), from facts (2026-12-04).
+    narrative = (ROOT / 'justdata/apps/bizsight/ai_analysis.py').read_text()
+    assert 'format_money(' in narrative
 
 
 def test_excel_holds_dollars_with_a_dollar_format(tmp_path):

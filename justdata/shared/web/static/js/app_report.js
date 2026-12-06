@@ -6,11 +6,12 @@
  *   AppReport.formatNarrative(text)           AI narrative -> HTML (escaped
  *                                             first; **bold**, [text](https://...)
  *                                             links and "•" bullets)
- *   AppReport.narrative(block, text, expected)
+ *   AppReport.narrative(block, text, expected, isAi)
  *       Fill a narrative slot: <div class="app-narrative" hidden>
  *         <div class="report-prose" data-narrative-text></div>
  *         <p class="app-ai-caption">Above text is AI generated ...</p></div>
- *       With text: narrative plus caption. Without: an expected slot shows
+ *       Only the AI overview slot has the caption; isAi false (template
+ *       fallback text) hides it. With text: narrative plus caption. Without: an expected slot shows
  *       AppStates.NARRATIVE_MISSING and no caption; an optional one stays hidden.
  *   AppReport.charts.ready()                  lazy-loads Chart.js and the
  *                                             annotation plugin once
@@ -56,13 +57,14 @@
     }).join('');
   }
 
-  function narrative(block, text, expected) {
+  function narrative(block, text, expected, isAi) {
     if (!block) return;
     var target = block.querySelector('[data-narrative-text]');
     var caption = block.querySelector('.app-ai-caption');
     if (text && String(text).trim()) {
       target.innerHTML = formatNarrative(text);
-      if (caption) caption.hidden = false;
+      // The caption is only in the AI slot; it hides when that slot holds the template text.
+      if (caption) caption.hidden = isAi === false;
     } else if (expected) {
       target.innerHTML = '<p class="app-narrative-missing">' + esc(root.AppStates.NARRATIVE_MISSING) + '</p>';
       if (caption) caption.hidden = true;
