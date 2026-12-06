@@ -82,3 +82,17 @@ def test_no_tract_count_fallback_left_in_the_code():
     for mod in (minority_tracts, income_tracts, coordinator):
         src = inspect.getsource(mod)
         assert "/ total_tracts" not in src and "/ total_valid_tracts" not in src, mod.__name__
+
+
+def test_county_codes_from_lendsight_rows_without_state_and_county_fips():
+    """LendSight's HMDA rows carry geoid5 and the 11-digit tract_code only. The
+    lookup read state_fips and county_fips, found no county, and every
+    Population Share showed a dash on testing (Montgomery County, MD, 2026-12-06)."""
+    from justdata.apps.lendsight.report_builder.sections.income_tracts import _county_codes
+    lendsight_rows = pd.DataFrame({"geoid5": ["24031", "24031"], "tract_code": ["24031700101", "24031700200"]})
+    assert _county_codes(lendsight_rows) == ["24031"]
+    tract_only = pd.DataFrame({"tract_code": ["9001010100"]})   # leading zero dropped
+    assert _county_codes(tract_only) == ["09001"]
+    dataexplorer_rows = pd.DataFrame({"state_fips": [24], "county_fips": [31]})
+    assert _county_codes(dataexplorer_rows) == ["24031"]
+    assert _county_codes(pd.DataFrame({"year": [2025]})) == []
