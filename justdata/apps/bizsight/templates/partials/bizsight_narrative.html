@@ -1,8 +1,7 @@
-{# One narrative slot (AppReport.narrative); hidden until filled. Sections are
-   written by code from templates; the AI caption is drawn only in the slot the
-   model can write (include with ai=True), and hidden when that text is the
-   template fallback. #}
+{# One narrative slot (AppReport.narrative); hidden until filled. Slots the model
+   can write are included with ai=True; their caption hides when the text is the
+   template fallback (section_sources, 2026-12-06). #}
 <div class="app-narrative" id="{{ id }}" hidden>
   <div class="report-prose" data-narrative-text></div>
-  {% if ai %}<p class="app-ai-caption">Above text is AI generated from NCRC data and analysis</p>{% endif %}
+  {% if ai %}<p class="app-ai-caption">Sentences above are written by NCRC&rsquo;s code from its data. AI selected and arranged them.</p>{% endif %}
 </div>

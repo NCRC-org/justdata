@@ -226,11 +226,11 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         notes_content.append(('', f'Section 5: Market Concentration Trends - HHI by year from {min(years)} to {max(years)}.'))
         notes_content.append(('', ''))
         
-        notes_content.append(('AI-Generated Content Disclosure', ''))
-        notes_content.append(('', 'This report includes AI-generated narrative analysis of small business lending data.'))
-        notes_content.append(('', 'The AI-generated content provides contextual analysis and interpretation of data patterns.'))
+        notes_content.append(('How the Report Text Is Written', ''))
+        notes_content.append(('', 'This workbook holds the data only. In the web and PDF report, NCRC’s code writes every sentence that states a number, a change or a comparison.'))
+        notes_content.append(('', 'An AI model (Claude, developed by Anthropic) selects and orders those sentences; it cannot change a figure or write a sentence of its own.'))
         notes_content.append(('', 'All data and statistics are sourced from the databases described above.'))
-        notes_content.append(('', 'AI Model: Narratives generated using Claude AI (Anthropic).'))
+        notes_content.append(('', 'See the report’s Methods section for details.'))
         notes_content.append(('', ''))
         
         notes_content.append(('Data Access', ''))

@@ -133,7 +133,7 @@ def _caption(text):
 
 
 def _ai_tag():
-    return Paragraph('AI-generated narrative \u2014 Anthropic Claude', _AI_TAG)
+    return Paragraph('AI-selected narrative \u2014 Anthropic Claude', _AI_TAG)
 
 
 def _ai_narrative_block(narrative_text, ai=False):
@@ -145,7 +145,7 @@ def _ai_narrative_block(narrative_text, ai=False):
     inner.extend(ai_narrative_to_flowables(narrative_text, style=_INLINE_NARRATIVE))
     if ai:
         inner.append(Paragraph(
-            'Above text is AI generated from NCRC data and analysis.',
+            'Sentences above are written by NCRC\u2019s code from its data. AI selected and arranged them.',
             _AI_DISCLAIMER,
         ))
 
@@ -687,7 +687,7 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
     s1_narrative = table_narratives.get('table1', '')
     if s1_narrative and isinstance(s1_narrative, str) and s1_narrative.strip():
         story.append(Spacer(1, 6))
-        story.extend(_ai_narrative_block(s1_narrative))
+        story.extend(_ai_narrative_block(s1_narrative, ai=(ai.get('section_sources') or {}).get('table1') == 'ai'))
 
     # ==================================================================
     # BRANCH TREND CHART
@@ -748,7 +748,7 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
     s2_narrative = table_narratives.get('table2', '')
     if s2_narrative and isinstance(s2_narrative, str) and s2_narrative.strip():
         story.append(Spacer(1, 6))
-        story.extend(_ai_narrative_block(s2_narrative))
+        story.extend(_ai_narrative_block(s2_narrative, ai=(ai.get('section_sources') or {}).get('table2') == 'ai'))
 
     # ==================================================================
     # SECTION 3: MARKET CONCENTRATION (HHI)
@@ -823,7 +823,7 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
         hhi_narrative = ai.get('hhi_trends_discussion', '')
         if hhi_narrative and isinstance(hhi_narrative, str) and hhi_narrative.strip():
             story.append(Spacer(1, 6))
-            story.extend(_ai_narrative_block(hhi_narrative))
+            story.extend(_ai_narrative_block(hhi_narrative, ai=(ai.get('section_sources') or {}).get('hhi_trends_discussion') == 'ai'))
 
     # ==================================================================
     # METHODOLOGY
@@ -944,12 +944,12 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
         meth_elements.append(Paragraph(f'&bull; {a}', _meth_bullet))
 
     # AI Disclosure
-    meth_elements.append(Paragraph('AI Disclosure', _meth_h3))
+    meth_elements.append(Paragraph('How the report text is written', _meth_h3))
     meth_elements.append(Paragraph(
-        'Section text and key findings are written by code from fixed templates, using '
-        'the figures in this report. The overview, when labeled AI-generated, is written '
-        'by Anthropic\u2019s Claude from a fixed list of those figures and checked by code '
-        'against them before it is used. All figures come from FDIC and Census data.',
+        'The figures, tables and charts in this report come from public data and NCRC\u2019s own code. The text is not written by AI alone. NCRC\u2019s code writes every sentence that states a number, a change or a comparison, using '
+        'the figures in the tables. Where text is labeled AI selected, an AI model (Claude, developed by Anthropic) chose which of those sentences to show, their order and the paragraph breaks, and may add a few joining words from a '
+        'fixed list, such as \u201cAlso.\u201d It cannot change a figure or write a sentence of its own. Code checks these choices against fixed rules and may use another wording of the same sentence to avoid repetition. Because the '
+        'AI chooses what to show, the tables may hold findings the text does not mention. Key findings are chosen and written by code alone. If the AI is not available, the code makes these choices and the text carries no AI label. All figures come from FDIC and Census data.',
         _METHODS_COMPACT))
 
     # KeepTogether on heading + first subsection
