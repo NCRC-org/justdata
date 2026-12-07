@@ -111,12 +111,12 @@
     var head = '';
     if (has2022) {
       head += '<tr class="ls-boundary-row"><th></th>' + (hasPop ? '<th></th>' : '') + (bars ? '<th></th>' : '') +
-        years.map(function (y) { return y === '2022' ? '<th class="ls-boundary">New census boundaries</th>' : '<th></th>'; }).join('') +
+        years.map(function (y) { return y === '2022' ? '<th class="ls-boundary"><span class="ls-boundary-label">New census boundaries</span></th>' : '<th></th>'; }).join('') +
         '<th></th>' + (changeCol ? '<th></th>' : '') + '</tr>';
     }
     head += '<tr><th scope="col">' + esc(opts.metricLabel || 'Metric') + '</th>' +
       (hasPop ? '<th scope="col" class="num ls-pop">Pop. share</th>' : '') +
-      (bars ? '<th scope="col" class="ls-bars-col">Pop. vs lending</th>' : '') +
+      (bars ? '<th scope="col" class="ls-bars-col"><span class="ls-head-pop">Population</span> vs <span class="ls-head-lend">lending</span></th>' : '') +
       years.map(function (y) { return '<th scope="col" class="' + yearClass(y) + '">' + esc(y) + '</th>'; }).join('') +
       '<th scope="col" class="is-latest">Trend</th>' + (changeCol ? '<th scope="col" class="num is-latest">Change</th>' : '') + '</tr>';
     table.tHead.innerHTML = head;

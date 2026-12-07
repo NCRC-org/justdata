@@ -538,8 +538,15 @@ def too_few_claims(fs: FactSet, prefix: str, whose: str, against: str, tract: bo
     30-loan floor: how many loans there were and that no comparison is made."""
     last = fs.last_year
     total = fs.get(f'race.total.{last}')
-    if total is None or total.value is None:
-        return []
+    if total is None or total.value is None or int(total.value) == 0:
+        # No loans at all in the last year (Oglala Lakota County, SD, 2025):
+        # say so, so the table's dashes are explained (2026-12-07).
+        if not fs.years:
+            return []
+        return [Claim(f'{prefix}.too_few', (
+            f"Lenders reported no home loans in {fs.place} in {last}, so the report makes no comparison of "
+            f"{whose}'s share of loans with {against}.",
+        ), priority=20, lead=True)]
     n = int(total.value)
     # Only a table with fewer loans than the floor says so. A table left
     # without comparisons for another reason (no population shares) gets no
