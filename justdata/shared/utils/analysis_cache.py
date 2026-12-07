@@ -94,7 +94,10 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # and the checked "What this means" paragraphs (2026-12-06).
 # LendSight 19, MergerMeter 4: two lenders' monthly 2025 incomes made annual; MergerMeter
 # borrower income over loans that reported an income above zero (2026-12-07).
-REPORT_REVISIONS = {'bizsight': 18, 'lendsight': 19, 'branchsight': 12, 'mergermeter': 4}
+# LendSight 20, MergerMeter 5: legacy Connecticut loans on 2010 tracts (2018-2021) placed in
+# their planning region (de_hmda and both LendSight summaries rebuilt). BizSight 19: 2025 and
+# 2023 lender rosters loaded, so no 2025 lender shows as "Unknown" (2026-12-07).
+REPORT_REVISIONS = {'bizsight': 19, 'lendsight': 20, 'branchsight': 12, 'mergermeter': 5}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 

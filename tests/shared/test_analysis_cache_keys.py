@@ -97,7 +97,9 @@ def test_lendsight_key_carries_its_report_revision():
     # 16: borrower income shares over loans with income above zero (2026-12-07)
     # 17: woven reruns remember every refusal (2026-12-07)
     # 18: no-loan statement for a last year with no loans (2026-12-07)
-    assert normalize_parameters('lendsight', params)['revision'] == 19
+    # 19: two lenders' monthly 2025 incomes made annual (2026-12-07)
+    # 20: legacy Connecticut loans on 2010 tracts placed in their planning region (2026-12-07)
+    assert normalize_parameters('lendsight', params)['revision'] == 20
 
 
 MERGERMETER_FORM = {
