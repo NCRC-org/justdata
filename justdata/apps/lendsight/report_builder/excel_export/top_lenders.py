@@ -10,6 +10,7 @@ from justdata.apps.lendsight.report_builder.formatting import (
     lender_key,
     lender_type_label,
 )
+from justdata.apps.lendsight.report_builder.income_base import MIN_INCOME_BASE, income_base
 
 def create_top_lenders_table_for_excel(df: pd.DataFrame, years: List[int]) -> pd.DataFrame:
     """
@@ -61,6 +62,7 @@ def create_top_lenders_table_for_excel(df: pd.DataFrame, years: List[int]) -> pd
         hopi = int(lender_df['hopi_originations'].sum())
         
         lmib = int(lender_df['lmib_originations'].sum())
+        lmib_base = income_base(lender_df)   # loans with reported income (2026-12-07)
         lmict = int(lender_df['lmict_originations'].sum())
         mmct = int(lender_df['mmct_originations'].sum())
         
@@ -77,7 +79,7 @@ def create_top_lenders_table_for_excel(df: pd.DataFrame, years: List[int]) -> pd
             'Native American (%)': (native_american / loans_with_demo * 100) if loans_with_demo > 0 else None,
             'Hawaiian/Pacific Islander (%)': (hopi / loans_with_demo * 100) if loans_with_demo > 0 else None,
             'Multi-Racial (%)': (multi_racial / loans_with_demo * 100) if loans_with_demo > 0 else None,
-            'LMIB (%)': (lmib / total * 100) if total > 0 else 0.0,
+            'LMIB (%)': (lmib / lmib_base * 100) if lmib_base >= MIN_INCOME_BASE else None,
             'LMICT (%)': (lmict / total * 100) if total > 0 else 0.0,
             'MMCT (%)': (mmct / total * 100) if total > 0 else 0.0,
             'No Data (%)': (loans_no_data / total * 100) if total > 0 else 0.0

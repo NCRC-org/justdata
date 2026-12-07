@@ -6,6 +6,7 @@ import pandas as pd
 import numpy as np
 from justdata.shared.utils.no_data import fmt_share
 from justdata.apps.lendsight.report_builder.formatting import lender_key
+from justdata.apps.lendsight.report_builder.income_base import income_base
 
 def create_mortgage_summary_table(df: pd.DataFrame, counties: List[str], years: List[int]) -> pd.DataFrame:
     """
@@ -101,7 +102,9 @@ def create_lender_summary(df: pd.DataFrame, years: List[int] = None) -> pd.DataF
         both_latest = int(lender_latest[(lender_latest['lmib_originations'] > 0) & (lender_latest['mmct_originations'] > 0)]['total_originations'].sum())
         
         # Calculate percentages
-        lmib_pct = round((lmib_latest / total_originations_latest * 100), 1) if total_originations_latest > 0 else 0.0
+        # LMI borrower share over loans with reported income (2026-12-07).
+        base_latest = income_base(lender_latest)
+        lmib_pct = round((lmib_latest / base_latest * 100), 1) if base_latest > 0 else 0.0
         mmct_pct = round((mmct_latest / total_originations_latest * 100), 1) if total_originations_latest > 0 else 0.0
         both_pct = round((both_latest / total_originations_latest * 100), 1) if total_originations_latest > 0 else 0.0
         
@@ -168,7 +171,8 @@ def create_mortgage_county_summary(df: pd.DataFrame, counties: List[str] = None,
         num_lenders = county_df[lender_key(county_df)].nunique()
         
         # Calculate percentages
-        lmib_pct = round((lmib / total_originations * 100), 1) if total_originations > 0 else None
+        base = income_base(county_df)
+        lmib_pct = round((lmib / base * 100), 1) if base > 0 else None
         mmct_pct = round((mmct / total_originations * 100), 1) if total_originations > 0 else None
         both_pct = round((both / total_originations * 100), 1) if total_originations > 0 else None
         

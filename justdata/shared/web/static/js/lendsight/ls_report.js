@@ -103,6 +103,13 @@
       isDetail: function (m) { return /^(Low|Moderate)\s+Income\s+Borrower/i.test(m); },
       shorten: function (m) { return m.replace(/\s+Income\s+Borrowers?/i, '').replace('Low-to-Moderate', 'Low to Moderate'); }
     });
+    // Loans left out of the borrower income shares (zero or no reported
+    // income), for the latest year (2026-12-07).
+    var excl = (data.income_exclusions || []).filter(function (r) { return r && r.note; });
+    if (excl.length && $('lsIncomeBorrowersNote')) {
+      $('lsIncomeBorrowersNote').innerHTML = '<strong>Note:</strong> ' + esc(excl[excl.length - 1].note);
+      $('lsIncomeBorrowersNote').hidden = false;
+    }
     T.unified($('lsIncomeTractsTable'), data.income_tracts, {
       metricLabel: 'Tract Median Income', isAggregate: lowMod,
       isDetail: function (m) { return /^(Low|Moderate)\s+Income\s+Census/i.test(m); },
@@ -135,7 +142,7 @@
     T.lenders($('lsLendersTable'), data.top_lenders_detailed, { type: $('lsLenderType'), expand: $('lsLendersExpand') });
     $('lsLendersCaption').innerHTML = '<strong>Source:</strong> Home Mortgage Disclosure Act (HMDA) data, compiled and maintained in NCRC\'s curated databases. ' +
       '<strong>Year:</strong> ' + esc(span.last) + ' (most recent year in report). <strong>Methodology:</strong> Lenders are sorted in descending order by total loans. ' +
-      'Race/ethnicity percentages use denominator = loans with demographic data. Income and neighborhood indicator percentages use denominator = total loans. ' +
+      'Race/ethnicity percentages use denominator = loans with demographic data. The LMI borrower percentage uses denominator = loans with reported income above zero, and shows a dash for a lender with fewer than 30 such loans. Neighborhood indicator percentages use denominator = total loans. ' +
       'Only race/ethnicity groups representing ≥1% of overall lending are included. <strong>Note:</strong> All categories are in percentages. ' +
       '<strong>Abbreviations:</strong> Native Am. = Native American; Hawaiian/PI = Hawaiian/Pacific Islander. | <strong>Counties:</strong> ' + esc((metadata.counties || []).join(', '));
   }

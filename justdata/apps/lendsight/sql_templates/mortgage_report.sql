@@ -58,6 +58,22 @@ SELECT
     COUNTIF(h.is_moderate_income_borrower) as moderate_income_borrower_originations,
     COUNTIF(h.is_middle_income_borrower) as middle_income_borrower_originations,
     COUNTIF(h.is_upper_income_borrower) as upper_income_borrower_originations,
+    -- Borrower income over loans that reported income above zero (2026-12-07).
+    -- Loans with no reported income (zero or less) are flagged low-income in
+    -- de_hmda; LendSight leaves them, blank incomes
+    -- and loans with no income group out of its borrower income shares. The
+    -- columns above stay as they are for DataExplorer until its own switch.
+    COUNTIF(h.income > 0 AND (h.is_low_income_borrower OR h.is_moderate_income_borrower
+            OR h.is_middle_income_borrower OR h.is_upper_income_borrower)) as income_reported_originations,
+    COUNTIF(h.income > 0 AND h.is_lmib) as lmib_reported_originations,
+    COUNTIF(h.income > 0 AND h.is_low_income_borrower) as low_income_borrower_reported_originations,
+    COUNTIF(h.income > 0 AND h.is_moderate_income_borrower) as moderate_income_borrower_reported_originations,
+    COUNTIF(h.income > 0 AND h.is_middle_income_borrower) as middle_income_borrower_reported_originations,
+    COUNTIF(h.income > 0 AND h.is_upper_income_borrower) as upper_income_borrower_reported_originations,
+    COUNTIF(h.income <= 0) as zero_income_originations,
+    COUNTIF(h.income IS NULL) as no_income_originations,
+    COUNTIF(h.income > 0 AND NOT COALESCE(h.is_low_income_borrower OR h.is_moderate_income_borrower
+            OR h.is_middle_income_borrower OR h.is_upper_income_borrower, FALSE)) as unplaced_income_originations,
     -- Tract category counts (using pre-computed flags from de_hmda)
     COUNTIF(h.is_lmict) as lmict_originations,
     COUNTIF(h.is_low_income_tract) as low_income_tract_originations,
