@@ -116,11 +116,14 @@ SELECT
   c.county_state,
   -- geoid5: legacy Connecticut county codes (09001-09015, 2018-2023) become the
   -- planning region of the row's full 11-digit tract, from shared.ct_tract_crosswalk.
-  -- A tract the crosswalk does not have keeps its legacy county code (never guessed).
+  -- A tract the crosswalk does not have falls back to shared.ct_tract10_planning_region
+  -- (2010 tracts wholly inside one planning region, 2018-2021 HMDA); a tract
+  -- neither table has keeps its legacy county code (never guessed).
   CASE
     WHEN CAST(h.county_code AS STRING) LIKE '09%'
          AND CAST(h.county_code AS STRING) NOT LIKE '091%'
-    THEN COALESCE(ct_xwalk.planning_region_geoid5, CAST(h.county_code AS STRING))
+    THEN COALESCE(ct_xwalk.planning_region_geoid5, ct_xwalk10.planning_region_geoid5,
+                  CAST(h.county_code AS STRING))
     ELSE CAST(h.county_code AS STRING)
   END as geoid5,
   h.census_tract,
@@ -673,12 +676,22 @@ LEFT JOIN (
   ON CAST(h.county_code AS STRING) LIKE '09%'
   AND CAST(h.county_code AS STRING) NOT LIKE '091%'
   AND LPAD(CAST(h.census_tract AS STRING), 11, '0') = ct_xwalk.tract_fips_2020
+-- Fallback for legacy Connecticut rows the 2020 crosswalk misses (2010 tracts,
+-- 2018-2021): a 2010 tract is in this table only when every 2020 tract it
+-- intersects is in ct_tract_crosswalk and all are in one planning region
+-- (scripts/migration/34_ct_tract10_planning_region.sql). One row per tract, so
+-- the join never adds rows; it is used only when ct_xwalk has no match.
+LEFT JOIN `justdata-ncrc.shared.ct_tract10_planning_region` ct_xwalk10
+  ON CAST(h.county_code AS STRING) LIKE '09%'
+  AND CAST(h.county_code AS STRING) NOT LIKE '091%'
+  AND LPAD(CAST(h.census_tract AS STRING), 11, '0') = ct_xwalk10.tract_fips_2010
 -- Join to shared.cbsa_to_county for county_state
 LEFT JOIN `justdata-ncrc.shared.cbsa_to_county` c
   ON CASE
       WHEN CAST(h.county_code AS STRING) LIKE '09%'
            AND CAST(h.county_code AS STRING) NOT LIKE '091%'
-      THEN COALESCE(ct_xwalk.planning_region_geoid5, CAST(h.county_code AS STRING))
+      THEN COALESCE(ct_xwalk.planning_region_geoid5, ct_xwalk10.planning_region_geoid5,
+                    CAST(h.county_code AS STRING))
       ELSE CAST(h.county_code AS STRING)
     END = CAST(c.geoid5 AS STRING)
 -- Join to current lenders lookup for lender name and type
