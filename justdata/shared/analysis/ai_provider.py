@@ -90,6 +90,8 @@ AI_PRICING = {
     'claude-sonnet-5': {'input': 3.00, 'output': 15.00},
     # List price, early November 2026 (verify against the bill).
     'claude-opus-5-5': {'input': 4.00, 'output': 20.00},
+    'claude-haiku-5-5': {'input': 0.10, 'output': 0.50},
+    'claude-sonnet-5-5': {'input': 2.00, 'output': 10.00},
     'claude-3-5-sonnet-20241022': {'input': 3.00, 'output': 15.00},
     'claude-3-opus-20240229': {'input': 15.00, 'output': 75.00},
     'claude-3-haiku-20240307': {'input': 0.25, 'output': 1.25},

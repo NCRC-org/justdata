@@ -184,6 +184,8 @@ def woven_model(extra=""):
 
     def ask(prompt, **kwargs):
         calls.append((prompt, kwargs))
+        if prompt.startswith("You check one section"):
+            return '{"ok": true}'   # the second model's check passes
         slots = re.findall(r"^  \{(f\d+)\} -> ", prompt, flags=re.M)
         must = re.search(r"must use \{(f\d+)\}", prompt)
         chosen = ([must.group(1)] if must else []) + [k for k in slots if not must or k != must.group(1)]
@@ -201,8 +203,13 @@ def test_a_woven_narrative_that_passes_is_shown(app):
     assert out["overview_source"] == "woven" and out["overview_woven"].strip()
     assert out["overview"].startswith(out["overview_intro"]) and out["overview"].endswith(out["overview_woven"])
     assert "woven" in out["section_sources"].values() and "ai" not in out["section_sources"].values()
-    # Every call is the woven narrative's: Claude Opus 5.5, by effort.
-    assert all(k.get("model") == "claude-opus-5-5" and k.get("effort") in ("low", "medium") for _, k in ask.calls)
+    # Every call is the woven narrative's, Claude Opus 5.5 by effort, or the
+    # second model's check of a narrative that passed code's checks.
+    writes = [k for p, k in ask.calls if not p.startswith("You check one section")]
+    checks = [k for p, k in ask.calls if p.startswith("You check one section")]
+    assert writes and all(k.get("model") == "claude-opus-5-5" and k.get("effort") in ("low", "medium", "high")
+                          for k in writes)
+    assert checks and all(k.get("model") == "claude-haiku-5-5" for k in checks)
 
 
 @pytest.mark.parametrize("app", APPS)
@@ -236,3 +243,41 @@ def test_no_tract_change_claim_starts_before_2022():
             for c in sec.claims:
                 if c.id.endswith(".change"):
                     assert all("2020" not in v and "2021" not in v for v in c.variants), c.variants
+
+
+def small_county_report():
+    """A county with too few loans in the last year for any share comparison."""
+    report = lendsight_report()
+    total = ("Total Loans", ["30", "26", "21", "18", "14"], "", "-53.3%")
+    report["demographic_overview"] = _ls_table([total, ("Black", ["10.0%", "7.7%", "9.5%", "5.6%", "7.1%"], "5.0%", "-2.9pp")])
+    report["income_borrowers"] = _ls_table([total, ("Low to Moderate Income Borrowers",
+                                                    ["40.0%", "38.5%", "42.9%", "38.9%", "35.7%"], "45.0%", "-4.3pp")])
+    report["income_tracts"] = _ls_table([total, ("Low to Moderate Income Census Tracts",
+                                                 ["50.0%", "46.2%", "47.6%", "50.0%", "50.0%"], "60.0%", "+0.0pp")])
+    report["minority_tracts"] = _ls_table([total, ("Majority Minority Census Tracts",
+                                                   ["0.0%", "0.0%", "0.0%", "0.0%", "0.0%"], "0.0%", "+0.0pp")])
+    return report
+
+
+def test_a_county_with_too_few_loans_says_so_in_every_share_table():
+    # Jay, 2026-12-07: for counties like McDowell County, explain that there are
+    # too few loans to provide meaningful analysis.
+    from justdata.apps.lendsight.analysis import build_facts, report_claims
+    fs = build_facts(small_county_report(), ["McDowell County, West Virginia"], LS_YEARS)
+    by_key = {s.key: s for s in report_claims(fs)}
+    for key in ("demographic_overview_discussion", "income_borrowers_discussion",
+                "income_tracts_discussion", "minority_tracts_discussion"):
+        claims = by_key[key].claims
+        assert [c.id.endswith(".too_few") for c in claims] == [True], (key, [c.id for c in claims])
+        text = claims[0].variants[0]
+        assert "14 home loans in McDowell County, West Virginia, too few to compare" in text
+        assert "fewer than 30 loans" in text
+
+
+def test_a_too_few_section_is_woven_from_its_one_statement():
+    from justdata.apps.lendsight.analysis import build_narratives
+    ask = woven_model()
+    out = build_narratives(small_county_report(), ["McDowell County, West Virginia"], LS_YEARS, lendsight_analyzer(ask))
+    for key in ("demographic_overview_discussion", "income_borrowers_discussion"):
+        assert out["section_sources"][key] == "woven", out["section_sources"]
+        assert "too few to compare" in texts(out)[key]

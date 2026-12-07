@@ -37,6 +37,17 @@ WEAVE_MAX_TOKENS = 6000
 MIN_SENTENCES, MAX_SENTENCES = 4, 10
 # The last attempt runs at this effort: a draft refused twice gets more thought.
 WEAVE_LAST_EFFORT = "medium"
+# A section is rerun until it passes, not shown as code's sentences (Jay,
+# 2026-12-07). Each attempt is told what the last one got wrong; effort rises
+# as attempts go on. The ceiling only bounds cost and time: reaching it is an
+# error to fix, logged as such, and the section then shows code's sentences.
+WEAVE_EFFORTS = ("low", "low", "medium", "medium", "high", "high")
+# A second model reads each narrative that passed code's checks, beside the
+# figures and statements it was written from, and refuses anything they do
+# not support (2026-12-07). It only judges, so a small model will do.
+VERIFY_MODEL = "claude-haiku-5-5"
+VERIFY_EFFORT = "low"
+VERIFY_MAX_TOKENS = 3000
 # The prompt asks for max_sentences; a draft this many over still stands.
 SENTENCE_SLACK = 3
 
@@ -61,7 +72,11 @@ _VERDICT = re.compile(r"\b(?:less|more|limited|unequal|reduced|easier|harder)\s+
 # How lending or deposits are spread, said of this place without a slot ("lending
 # here is spread across many lenders"): the statement slots say it.
 _SPREAD = re.compile(r"\b(?:many|few|spread|held by|dominat\w*|concentrat\w*|competitive)\b", re.I)
-_THIS_PLACE = re.compile(r"\b(?:here|this (?:city|county|area)|the (?:city|county))\b", re.I)
+# "Here", "this county": the sentence speaks for the place. "The county" alone
+# does not: "a share above or below the state's describes the county's own mix"
+# is how to read the table, and the prompt asks for it (live test, 2026-12-07:
+# BizSight's comparison section failed every report on this).
+_THIS_PLACE = re.compile(r"\b(?:here|this (?:city|county|area|market))\b", re.I)
 
 
 @dataclass
@@ -189,7 +204,10 @@ def check(raw: str, section: WeaveSection) -> List[str]:
         for phrase, category in banned_phrases(own):          # the model's words; code's statements stand
             if phrase.lower() in E.EXPLAIN_ALLOWED or phrase.lower() in E._CAUSAL_WORDS:
                 continue
-            if phrase.lower() in " ".join(section.definitions.values()).lower():
+            # A word the section's own statements or definitions use ("national"
+            # in a county, state and nation comparison) is the section's subject.
+            if phrase.lower() in " ".join(list(section.definitions.values())
+                                           + list(section.facts.values())).lower():
                 continue
             if category == "editorial" and not stated:
                 continue
@@ -329,27 +347,114 @@ Rules (code checks each one; a draft that breaks one is not shown):
 Reply with the narrative only, paragraphs separated by a blank line."""
 
 
-def weave_one(section: WeaveSection, ask: Callable[[str], str], retries: int = 2,
-              ask_last: Optional[Callable[[str], str]] = None) -> Tuple[str, List[str], int]:
-    """(printed narrative or '', the last problems, attempts). ask_last, when
-    given, makes the final attempt (the same model at a higher effort)."""
+def sources(section: WeaveSection) -> str:
+    """What the narrative may state: every figure, statement and definition
+    behind its slots, as the reader will see them."""
+    lines = [f"Place: {section.common.get('place', '')}. Year: {section.common.get('year', '')}."
+             + (f" First year: {section.common.get('first_year')}." if section.common.get('first_year') else "")]
+    for g in section.groups:
+        bits = [f"{label.split(';')[0].format(**section.common)}: {g.slots[k][0]}"
+                for k, label in SLOT_LABELS if k in g.slots and k != "per10"]
+        if "per10" in g.slots:
+            bits.append(f"loans-for-every-10: {g.slots['per10'][0]}")
+        lines.append(f"- {g.name}: " + "; ".join(bits))
+    for v in section.facts.values():
+        lines.append(f"- {v.strip()}")
+    for v in section.definitions.values():
+        lines.append(f"- Definition: {v}")
+    return "\n".join(lines)
+
+
+def verify_prompt(text: str, section: WeaveSection) -> str:
+    return f"""You check one section of a public report before it is published. The report's code computed every
+figure; an AI wrote the prose around them. Your job is to catch any sentence that says something the
+facts below do not support. You do not edit; you judge.
+
+Section: {section.title}. {section.about}
+
+Facts (the only things the section may state about this place; all are correct):
+{sources(section)}
+
+The section as written:
+<<<
+{text}
+>>>
+
+Refuse a sentence when it:
+- states a figure, year, count, ranking or comparison that the facts do not give, or gives one wrongly
+  (above for below, rose for fell, the wrong group or lender for a figure);
+- says why a figure is what it is (a cause, a guess, a motive), or gives a verdict (discrimination,
+  barriers, underserved, unfair, less access, left out, shut out);
+- says what happened to people (more families bought homes, fewer businesses got credit) when the facts
+  count loans or branches;
+- describes this place's lending, branches or market in a way the facts do not support, such as calling a
+  market concentrated when the facts say it is not.
+Do not refuse a sentence that explains, in general terms that are true anywhere, what a measure means or
+why it matters to people ("a home loan is how many families come to own a home"). The section sits beside its
+own table or chart, and the report goes on to other tables on lenders, neighborhoods and borrowers: do not
+refuse a sentence that points the reader to them in general terms ("the table shows each group", "the rest of
+the report"), unless it says what they show about this place that the facts do not give. Do not refuse a
+sentence for style. When in doubt about a general sentence, let it stand; when in doubt about a claim about this
+place, refuse it.
+
+Reply with JSON only: {{"ok": true}} or {{"ok": false, "problems": ["the sentence, and what is wrong with it", ...]}}."""
+
+
+def parse_verdict(reply: str) -> Tuple[bool, List[str]]:
+    """(ok, problems) from the checker's reply. A reply that cannot be read
+    counts as a refusal, so nothing unchecked is shown."""
+    import json
+    m = re.search(r"\{.*\}", (reply or "").replace("```json", "").replace("```", ""), re.S)
+    try:
+        data = json.loads(m.group(0)) if m else None
+    except ValueError:
+        data = None
+    if not isinstance(data, dict) or "ok" not in data:
+        return False, ["the checker's reply could not be read"]
+    problems = [str(p) for p in (data.get("problems") or []) if str(p).strip()]
+    return (bool(data["ok"]) and not problems), problems
+
+
+def weave_one(section: WeaveSection, ask: Callable[..., str], retries: int = len(WEAVE_EFFORTS) - 1,
+              ask_last: Optional[Callable[[str], str]] = None,
+              verify: Optional[Callable[[str], str]] = None) -> Tuple[str, List[str], int]:
+    """(printed narrative or '', the last problems, attempts). ask(prompt,
+    effort) writes; each attempt uses the next effort in WEAVE_EFFORTS and is
+    told what the last one got wrong. verify(prompt), when given, is the
+    second model's check of a narrative that passed code's checks. ask_last
+    is kept for callers that pass a one-argument ask."""
     problems: List[str] = []
     for attempt in range(1, retries + 2):
+        effort = WEAVE_EFFORTS[min(attempt - 1, len(WEAVE_EFFORTS) - 1)]
         try:
-            last = attempt == retries + 1 and attempt > 1
-            raw = (ask_last if last and ask_last else ask)(build_prompt(section, problems))
+            try:
+                raw = ask(build_prompt(section, problems), effort)
+            except TypeError:
+                last = attempt == retries + 1 and attempt > 1
+                raw = (ask_last if last and ask_last else ask)(build_prompt(section, problems))
         except Exception as exc:
-            return "", [f"model call failed: {exc!r}"], attempt
+            problems = [f"model call failed: {exc!r}"]
+            continue
         raw = re.sub(r"^```\w*|```$", "", (raw or "").strip()).strip()
         problems = check(raw, section)
-        if not problems:
-            text = fill(raw, section)
-            return (text + ("\n\n" + section.note if section.note else "")), [], attempt
+        if problems:
+            continue
+        text = fill(raw, section)
+        if verify is not None:
+            try:
+                ok, found = parse_verdict(verify(verify_prompt(text, section)))
+            except Exception as exc:
+                ok, found = False, [f"the checker could not be reached: {exc!r}"]
+            if not ok:
+                problems = ["a second reader refused: " + p for p in (found or ["no reason given"])]
+                continue
+        return (text + ("\n\n" + section.note if section.note else "")), [], attempt
     return "", problems, attempt
 
 
-def weave(sections: Sequence[WeaveSection], ask: Optional[Callable[[str], str]], app: str = "",
-          retries: int = 2, ask_last: Optional[Callable[[str], str]] = None) -> Dict[str, str]:
+def weave(sections: Sequence[WeaveSection], ask: Optional[Callable[..., str]], app: str = "",
+          retries: int = len(WEAVE_EFFORTS) - 1, ask_last: Optional[Callable[[str], str]] = None,
+          verify: Optional[Callable[[str], str]] = None) -> Dict[str, str]:
     """{section key: narrative} for the sections whose narrative passed every
     check. One model call per section, run side by side."""
     if ask is None or not sections:
@@ -357,9 +462,11 @@ def weave(sections: Sequence[WeaveSection], ask: Optional[Callable[[str], str]],
     out: Dict[str, str] = {}
     with ThreadPoolExecutor(max_workers=min(4, len(sections))) as pool:
         for section, (text, problems, attempts) in zip(sections, pool.map(
-                lambda s: weave_one(s, ask, retries, ask_last), sections)):
+                lambda s: weave_one(s, ask, retries, ask_last, verify), sections)):
+            # Reaching the ceiling is an error to fix, not a normal outcome.
+            outcome = "pass" if text else "EXHAUSTED"
             print(f'[narrative-weave] {{"app": "{app}", "section": "{section.key}", "attempts": {attempts}, '
-                  f'"outcome": "{"pass" if text else "fail"}", "problems": {len(problems)}}}', flush=True)
+                  f'"outcome": "{outcome}", "problems": {len(problems)}}}', flush=True)
             for p in problems[:4]:
                 print(f"[narrative-weave]   {section.key}: {p}", flush=True)
             if text:
