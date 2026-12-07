@@ -14,6 +14,11 @@ import numpy as np
 
 from justdata.shared.utils.name_utils import strip_trailing_punctuation
 from justdata.apps.bizsight.share_change import share_pp_changes
+import re
+
+# A bank's charter suffix at the end of a CRA name: ", N.A.", " NA", ", N A",
+# ", National Association", or "NA" run onto "CO." ("TRUST CO.NA").
+_CHARTER_SUFFIX = re.compile(r'(?:,?\s+(?:N\.?\s?A\.?|NATIONAL ASSOCIATION)|(?<=\.)NA)\s*$', re.IGNORECASE)
 
 
 def safe_int(value, default=0):
@@ -570,22 +575,10 @@ def clean_lender_name(name: str) -> str:
     if 'AMERICAN EXPRESS NATIONAL BANK' in name.upper():
         return 'American Express'
     
-    # Remove common suffixes (case-insensitive)
-    suffixes = [
-        ' National Bank',
-        ' N.A.',
-        ' NA',
-        ' National Association',
-        ' Bank, National Association',
-        ', National Association',
-        ' Bank N.A.',
-        ' Bank NA'
-    ]
-    
-    for suffix in suffixes:
-        if name.upper().endswith(suffix.upper()):
-            name = name[:-len(suffix)]
-            break
+    # Drop the charter suffix: N.A., NA, "N A", National Association, and the
+    # CRA spelling "CO.NA". "National Bank" is part of the name and stays:
+    # "Old National Bank" is not "Old" (2026-12-06).
+    name = _CHARTER_SUFFIX.sub('', name)
 
     # Strip trailing commas/periods from FFIEC source data; CRA names arrive in
     # capitals and are shown in proper case (2026-12-06).

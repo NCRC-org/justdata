@@ -1318,6 +1318,18 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
             s2t2, _caption('Source: HMDA data'),
         ]))
 
+    def _section_narrative(key):
+        # Each table's own narrative follows it (Jay, 2026-12-06): before this,
+        # one narrative stood for all of Section 2, so Table 2 had none.
+        text = ai.get(key, '')
+        if text and isinstance(text, str) and text.strip():
+            story.append(Spacer(1, 4))
+            story.extend(_ai_narrative_block(text, ai=(ai.get('section_sources') or {}).get(key) == 'ai'))
+            return True
+        return False
+
+    tracts_said = s2t2_has and _section_narrative('income_tracts_discussion')
+
     # Section 2c: Minority Tracts
     minority_tracts = report_data.get('minority_tracts')
     s2t3, s2t3_has = _build_section2_minority_tracts_table(minority_tracts)
@@ -1342,19 +1354,10 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
             s2t3, _caption('Source: HMDA data'),
         ]))
 
-    # Combined Section 2 AI narrative
-    s2_narrative_keys = ['income_tracts_discussion', 'minority_tracts_discussion',
-                         'income_neighborhood_discussion']
-    s2_narrative, s2_key = '', ''
-    for key in s2_narrative_keys:
-        text = ai.get(key, '')
-        if text and isinstance(text, str) and text.strip():
-            s2_narrative, s2_key = text, key
-            break
-
-    if s2_narrative:
-        story.append(Spacer(1, 4))
-        story.extend(_ai_narrative_block(s2_narrative, ai=(ai.get('section_sources') or {}).get(s2_key) == 'ai'))
+    minority_said = s2t3_has and _section_narrative('minority_tracts_discussion')
+    # Older reports carry one combined Section 2 narrative instead.
+    if not (tracts_said or minority_said):
+        _section_narrative('income_neighborhood_discussion')
 
     # ==================================================================
     # SECTION 3: TOP LENDERS (LANDSCAPE) — PageBreak #3 and #4
