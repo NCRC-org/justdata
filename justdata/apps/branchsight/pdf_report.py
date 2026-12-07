@@ -39,6 +39,7 @@ from justdata.shared.pdf.styles import (
     HEADLINE_FONT_BOLD, HEADER_BG, ALT_ROW_BG, MEDIUM_GRAY,
     build_table_style, markdown_to_reportlab, pdf_text,
 )
+from justdata.shared.pdf import narrative_block as _nb
 from justdata.shared.pdf.components import (
     latest_year,
     build_data_table, build_key_findings, build_source_caption,
@@ -136,31 +137,18 @@ def _ai_tag():
     return Paragraph('AI-selected narrative \u2014 Anthropic Claude', _AI_TAG)
 
 
-def _ai_narrative_block(narrative_text, ai=False):
-    """Narrative in a gray box; the AI label prints only when ai=True (model-written overview)."""
-    if not narrative_text or not isinstance(narrative_text, str) or not narrative_text.strip():
+def _ai_narrative_block(narrative_text, ai=False, explanation=''):
+    """The gray narrative box, one piece per paragraph, with the checked "What
+    this means" paragraph when there is one (shared with LendSight, 2026-12-07)."""
+    return _nb.narrative_block(narrative_text, ai=ai, explanation=explanation)
+
+
+def _narrative(ai, key, text):
+    """One section's narrative box after a small gap, or nothing."""
+    if not (text and isinstance(text, str) and text.strip()):
         return []
-
-    inner = [_ai_tag()] if ai else []
-    inner.extend(ai_narrative_to_flowables(narrative_text, style=_INLINE_NARRATIVE))
-    if ai:
-        inner.append(Paragraph(
-            'Sentences above are written by NCRC\u2019s code from its data. AI selected and arranged them.',
-            _AI_DISCLAIMER,
-        ))
-
-    box = Table(
-        [[inner]],
-        colWidths=[USABLE_WIDTH - 8],
-        style=TS([
-            ('BACKGROUND', (0, 0), (-1, -1), HexColor('#F0F0F0')),
-            ('LEFTPADDING', (0, 0), (-1, -1), 12),
-            ('RIGHTPADDING', (0, 0), (-1, -1), 12),
-            ('TOPPADDING', (0, 0), (-1, -1), 10),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 10),
-        ]),
-    )
-    return [box]
+    return [Spacer(1, 6)] + _ai_narrative_block(text, ai=(ai.get('section_sources') or {}).get(key) == 'ai',
+                                                explanation=_nb.explanation(ai, key))
 
 
 def _compact_key_findings(findings_text):
@@ -658,10 +646,14 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
     # ==================================================================
     summary_df = report_data.get('summary')
     s1_table, s1_has = _build_summary_table(summary_df)
+    table_narratives = ai.get('table_narratives', {})
+    s1_narrative = _narrative(ai, 'table1', table_narratives.get('table1', ''))
 
     if s1_has:
         story.append(Spacer(1, 24))
-        story.append(KeepTogether([
+        # The table shares a page with the start of its narrative; nothing is
+        # scaled down (Jay, 2026-12-07).
+        story.extend(_nb.on_one_page([
             _h1('Section 1: Yearly Breakdown'),
             Paragraph(
                 'This table shows the annual branch counts for the selected geography '
@@ -673,14 +665,9 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
                 _TABLE_INTRO,
             ),
             s1_table, _caption('Source: FDIC Summary of Deposits (SOD), compiled by NCRC'),
-        ]))
-
-    # Section 1 AI narrative
-    table_narratives = ai.get('table_narratives', {})
-    s1_narrative = table_narratives.get('table1', '')
-    if s1_narrative and isinstance(s1_narrative, str) and s1_narrative.strip():
-        story.append(Spacer(1, 6))
-        story.extend(_ai_narrative_block(s1_narrative, ai=(ai.get('section_sources') or {}).get('table1') == 'ai'))
+        ] + s1_narrative, s1_table))
+    else:
+        story.extend(s1_narrative)
 
     # ==================================================================
     # BRANCH TREND CHART
@@ -689,13 +676,11 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
     trend_buf = render_branch_trend_chart(summary_rows)
     if trend_buf:
         story.append(Spacer(1, 16))
-        trend_img = chart_to_image(trend_buf, width=USABLE_WIDTH * 0.7,
-                                   height_inches=2.5)
+        trend_img = _nb.image_at_width(trend_buf, USABLE_WIDTH)   # its own shape, never squeezed
         if trend_img:
-            story.append(trend_img)
-            story.append(_caption(
+            story.append(KeepTogether([trend_img, _caption(
                 'Source: FDIC Summary of Deposits. Shows total unique branch locations per year.'
-            ))
+            )]))
 
     # ==================================================================
     # SECTION 2: BANK NETWORKS
@@ -727,21 +712,19 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
                 _TABLE_INTRO,
             ),
         ]))
-        story.append(s2_table)
-        story.append(_caption(BANK_CHANGE_NOTE))
-        story.append(_caption(
-            'Source: FDIC Summary of Deposits. Full bank list available in Excel export.'
-        ))
-
+        s2_narrative = _narrative(ai, 'table2', table_narratives.get('table2', ''))
+        tail = [_caption(BANK_CHANGE_NOTE),
+                _caption('Source: FDIC Summary of Deposits. Full bank list available in Excel export.')]
         if s2_landscape:
+            story.extend([s2_table] + tail)
             story.append(NextPageTemplate('full_width'))
             story.append(PageBreak())
-
-    # Section 2 AI narrative
-    s2_narrative = table_narratives.get('table2', '')
-    if s2_narrative and isinstance(s2_narrative, str) and s2_narrative.strip():
-        story.append(Spacer(1, 6))
-        story.extend(_ai_narrative_block(s2_narrative, ai=(ai.get('section_sources') or {}).get('table2') == 'ai'))
+            story.extend(s2_narrative)
+        else:
+            # The bank table with the start of its narrative (2026-12-07).
+            story.extend(_nb.on_one_page([s2_table, KeepTogether(tail)] + s2_narrative, s2_table))
+    else:
+        story.extend(_narrative(ai, 'table2', table_narratives.get('table2', '')))
 
     # ==================================================================
     # SECTION 3: MARKET CONCENTRATION (HHI)
@@ -780,7 +763,7 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
 
         hhi_chart_buf = render_hhi_chart(hhi_by_year)
         chart_w = USABLE_WIDTH * 0.63
-        hhi_chart_img = chart_to_image(hhi_chart_buf, width=chart_w, height_inches=2.5)
+        hhi_chart_img = _nb.image_at_width(hhi_chart_buf, chart_w)     # its own shape, never squeezed
 
         if hhi_chart_img:
             gap = 14
@@ -808,15 +791,14 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
 
         # HHI table
         hhi_table, hhi_has = _build_hhi_table(hhi_by_year)
+        hhi_narrative = _narrative(ai, 'hhi_trends_discussion', ai.get('hhi_trends_discussion', ''))
         if hhi_has:
+            # The table whole, with the start of its narrative (2026-12-07: its
+            # header row was left alone at the foot of a page).
             story.append(Spacer(1, 8))
-            story.append(hhi_table)
-
-        # HHI AI narrative
-        hhi_narrative = ai.get('hhi_trends_discussion', '')
-        if hhi_narrative and isinstance(hhi_narrative, str) and hhi_narrative.strip():
-            story.append(Spacer(1, 6))
-            story.extend(_ai_narrative_block(hhi_narrative, ai=(ai.get('section_sources') or {}).get('hhi_trends_discussion') == 'ai'))
+            story.extend(_nb.on_one_page([hhi_table, Spacer(1, 0)] + hhi_narrative, hhi_table))
+        else:
+            story.extend(hhi_narrative)
 
     # ==================================================================
     # METHODOLOGY

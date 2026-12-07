@@ -47,6 +47,7 @@ from justdata.shared.pdf.styles import (
     HEADLINE_FONT_BOLD, HEADER_BG, ALT_ROW_BG, MEDIUM_GRAY,
     build_table_style, markdown_to_reportlab, pdf_text,
 )
+from justdata.shared.pdf import narrative_block as _nb
 from justdata.shared.pdf.components import (
     latest_year,
     build_data_table, build_key_findings,
@@ -193,33 +194,22 @@ def _ai_tag():
     return Paragraph('AI-selected narrative \u2014 Anthropic Claude', _AI_TAG)
 
 
-def _ai_narrative_block(narrative_text, ai=False):
-    # Section text is written by code from templates and prints without the
-    # AI label; ai=True only for an overview the model wrote.
-    """Wrap AI narrative in a light gray background box."""
-    if not narrative_text or not isinstance(narrative_text, str) or not narrative_text.strip():
-        return []
+def _ai_narrative_block(narrative_text, ai=False, explanation=''):
+    """The gray narrative box, one piece per paragraph, with the checked "What
+    this means" paragraph when there is one (shared with LendSight, 2026-12-07)."""
+    return _nb.narrative_block(narrative_text, ai=ai, explanation=explanation)
 
-    inner = [_ai_tag()] if ai else []
-    inner.extend(ai_narrative_to_flowables(narrative_text, style=_INLINE_NARRATIVE))
-    if ai:
-        inner.append(Paragraph(
-            'Sentences above are written by NCRC\u2019s code from its data. AI selected and arranged them.',
-            _AI_DISCLAIMER,
-        ))
 
-    box = Table(
-        [[inner]],
-        colWidths=[USABLE_WIDTH - 8],
-        style=TS([
-            ('BACKGROUND', (0, 0), (-1, -1), HexColor('#F0F0F0')),
-            ('LEFTPADDING', (0, 0), (-1, -1), 12),
-            ('RIGHTPADDING', (0, 0), (-1, -1), 12),
-            ('TOPPADDING', (0, 0), (-1, -1), 10),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 10),
-        ]),
-    )
-    return [box]
+def _narratives(ai, keys):
+    """The narrative boxes for these sections, in order, each after a small gap."""
+    out = []
+    for key in keys:
+        text = ai.get(key, '')
+        if text and isinstance(text, str) and text.strip():
+            out.append(Spacer(1, 6))
+            out.extend(_ai_narrative_block(text, ai=(ai.get('section_sources') or {}).get(key) == 'ai',
+                                           explanation=_nb.explanation(ai, key)))
+    return out
 
 
 def _compact_key_findings(findings_text):
@@ -763,34 +753,8 @@ def generate_bizsight_pdf(result_data, metadata):
     ):
         story.append(Paragraph(note, _COMPACT_BODY))
 
-    # ==================================================================
-    # SECTION 2: COUNTY SUMMARY (market overview, tract income, small businesses)
-    # ==================================================================
-    story.append(Spacer(1, 24))
-
-    s1_table, s1_has = _build_county_summary_table(county_summary_data)
-    if s1_has:
-        story.append(KeepTogether([
-            _h1('Section 2: County Summary'),
-            _h2('Market Overview'),
-            Paragraph(
-                'This table shows aggregate small business lending activity in the county '
-                'using Community Reinvestment Act (CRA) data reported by financial institutions '
-                'to the FFIEC. Data includes loan counts and amounts by loan size category, '
-                'lending to businesses with revenue under $1 million, and lending in '
-                'low-to-moderate income (LMI) census tracts.',
-                _TABLE_INTRO,
-            ),
-            s1_table, _caption('Source: FFIEC CRA Small Business Lending Data'),
-        ]))
-
-    # Section 2 AI narratives: number, then amount, as on the page
-    for key in ['county_summary_number_discussion', 'county_summary_amount_discussion']:
-        narrative = ai.get(key, '')
-        if narrative and isinstance(narrative, str) and narrative.strip():
-            story.append(Spacer(1, 6))
-            story.extend(_ai_narrative_block(narrative, ai=(ai.get('section_sources') or {}).get(key) == 'ai'))
-
+    # The two term blocks sit under the Introduction, where they define what the
+    # tables use and fill its page (2026-12-07; they followed Section 2 before).
     # ==================================================================
     # SECTION 2: LENDING BY CENSUS TRACT INCOME LEVEL
     # ==================================================================
@@ -872,12 +836,39 @@ def generate_bizsight_pdf(result_data, metadata):
         story.append(_caption('Source: FFIEC CRA Small Business Lending Data'))
 
     # ==================================================================
+    # SECTION 2: COUNTY SUMMARY (market overview, tract income, small businesses)
+    # ==================================================================
+    story.append(Spacer(1, 24))
+
+    s1_table, s1_has = _build_county_summary_table(county_summary_data)
+    s2_narratives = _narratives(ai, ['county_summary_number_discussion', 'county_summary_amount_discussion'])
+    if s1_has:
+        # The table shares a page with the start of its narrative; nothing is
+        # scaled down (Jay, 2026-12-07).
+        story.extend(_nb.on_one_page([
+            _h1('Section 2: County Summary'),
+            _h2('Market Overview'),
+            Paragraph(
+                'This table shows aggregate small business lending activity in the county '
+                'using Community Reinvestment Act (CRA) data reported by financial institutions '
+                'to the FFIEC. Data includes loan counts and amounts by loan size category, '
+                'lending to businesses with revenue under $1 million, and lending in '
+                'low-to-moderate income (LMI) census tracts.',
+                _TABLE_INTRO,
+            ),
+            s1_table, _caption('Source: FFIEC CRA Small Business Lending Data'),
+        ] + s2_narratives, s1_table))
+    else:
+        story.extend(s2_narratives)
+
+    # ==================================================================
     # SECTION 4: GEOGRAPHIC COMPARISON
     # ==================================================================
     s4_table, s4_has = _build_comparison_table(comparison_data)
+    s3_narratives = _narratives(ai, ['comparison_number_discussion', 'comparison_amount_discussion'])
     if s4_has:
         story.append(Spacer(1, 24))
-        story.append(KeepTogether([
+        story.extend(_nb.on_one_page([
             _h1('Section 3: County, State, and National Comparison'),
             Paragraph(
                 'This table compares the county\u2019s small business lending metrics against '
@@ -887,14 +878,9 @@ def generate_bizsight_pdf(result_data, metadata):
                 _TABLE_INTRO,
             ),
             s4_table, _caption('Source: FFIEC CRA Small Business Lending Data, NCRC Benchmarks'),
-        ]))
-
-    # Section 3 AI narratives: number, then amount, as on the page
-    for key in ['comparison_number_discussion', 'comparison_amount_discussion']:
-        narrative = ai.get(key, '')
-        if narrative and isinstance(narrative, str) and narrative.strip():
-            story.append(Spacer(1, 6))
-            story.extend(_ai_narrative_block(narrative, ai=(ai.get('section_sources') or {}).get(key) == 'ai'))
+        ] + s3_narratives, s4_table))
+    else:
+        story.extend(s3_narratives)
 
     # ==================================================================
     # SECTION 5: TOP LENDERS (LANDSCAPE)
@@ -922,14 +908,10 @@ def generate_bizsight_pdf(result_data, metadata):
     story.append(PageBreak())
 
     # Lender AI narratives: number, then amount, as on the page
-    lender_narratives = [(key, ai.get(key, '')) for key in ['top_lenders_number_discussion', 'top_lenders_amount_discussion']]
-    lender_narratives = [(k, n) for k, n in lender_narratives if n and isinstance(n, str) and n.strip()]
+    lender_narratives = _narratives(ai, ['top_lenders_number_discussion', 'top_lenders_amount_discussion'])
     if lender_narratives:
-        story.append(_h2('Lender Analysis'))
-    for i, (key, narrative) in enumerate(lender_narratives):
-        if i:
-            story.append(Spacer(1, 6))
-        story.extend(_ai_narrative_block(narrative, ai=(ai.get('section_sources') or {}).get(key) == 'ai'))
+        story.append(KeepTogether([_h2('Lender Analysis'), lender_narratives[1]]))   # heading with its first paragraph
+        story.extend(lender_narratives[2:])
 
     # ==================================================================
     # SECTION 6: MARKET CONCENTRATION (HHI)
@@ -967,7 +949,7 @@ def generate_bizsight_pdf(result_data, metadata):
     # HHI chart
     hhi_chart_buf = render_hhi_chart(hhi_by_year)
     chart_w = USABLE_WIDTH * 0.63
-    hhi_chart_img = chart_to_image(hhi_chart_buf, width=chart_w, height_inches=2.6)
+    hhi_chart_img = _nb.image_at_width(hhi_chart_buf, chart_w)     # its own shape, never squeezed
 
     if hhi_chart_img:
         gap = 14
@@ -1013,10 +995,7 @@ def generate_bizsight_pdf(result_data, metadata):
                      'in the state, from the same CRA data and years.')]))
 
     # HHI AI narrative
-    hhi_narrative = ai.get('hhi_trends_discussion', '')
-    if hhi_narrative and isinstance(hhi_narrative, str) and hhi_narrative.strip():
-        story.append(Spacer(1, 4))
-        story.extend(_ai_narrative_block(hhi_narrative, ai=(ai.get('section_sources') or {}).get('hhi_trends_discussion') == 'ai'))
+    story.extend(_narratives(ai, ['hhi_trends_discussion']))
 
     # ==================================================================
     # SECTION 7: METHODOLOGY

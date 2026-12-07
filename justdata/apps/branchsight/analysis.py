@@ -16,6 +16,7 @@ list, through justdata.shared.analysis.narrative.generate: validated,
 retried once, then replaced by the template overview if it still fails.
 """
 
+import re
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
@@ -27,6 +28,9 @@ from justdata.shared.analysis.narrative.facts import (
 from justdata.shared.analysis.narrative.claims import (
     CLAIMS_MAX_TOKENS, TRACT_BOUNDARY_YEAR, Claim, ClaimSection, Composed, ap, compose, crosses_tract_boundary,
     hhi_claims, plural, rank_claims, sources)
+from justdata.shared.analysis.narrative.explain import (
+    EXPLAIN_MAX_TOKENS, Direction, Domain, ExplainItem, explain)
+from justdata.shared.analysis.narrative.glossary import hhi_band
 
 REPORT = "bank branch report (FDIC Summary of Deposits)"
 TERMS = ("SOD", "FDIC", "LMI", "LMI tract", "MMCT", "HHI", "DOJ", "FTC")
@@ -49,6 +53,11 @@ class BranchSightAnalyzer(AIAnalyzer):
         return compose(sections, lambda prompt: self._call_ai(prompt, max_tokens=CLAIMS_MAX_TOKENS),
                        REPORT, place, app='branchsight')
 
+    def explain(self, items: List[ExplainItem], place: str, names: List[str]) -> Dict[str, str]:
+        """The second model call: a plain-words paragraph per section, checked."""
+        return explain(items, lambda prompt: self._call_ai(prompt, max_tokens=EXPLAIN_MAX_TOKENS),
+                       REPORT, place, names, domain=DOMAIN)
+
 
 def _rows(value) -> List[Dict[str, Any]]:
     if isinstance(value, pd.DataFrame):
@@ -57,7 +66,9 @@ def _rows(value) -> List[Dict[str, Any]]:
 
 
 def _place(counties: List[str]) -> str:
-    counties = [str(c) for c in counties or []]
+    # The Census Bureau writes independent cities "Richmond city"; readers
+    # know them as "Richmond City" (Jay, 2026-12-07).
+    counties = [re.sub(r"\b city(?=,|$)", " City", str(c)) for c in counties or []]
     return counties[0] if len(counties) == 1 else T.join(counties) if len(counties) <= 3 else \
         f"the {len(counties)} selected counties"
 
@@ -184,7 +195,8 @@ def key_findings_text(fs: FactSet) -> str:
     year, band = _latest_band(fs)
     if band:
         items.append(("Market concentration",
-                      f"Deposits were {band.display} in {year} under the DOJ/FTC bands, based on the HHI."))
+                      f"Deposits booked in the area were {band.display} in {year} under the DOJ/FTC bands, based on "
+                      "the HHI, which counts deposits where banks book them."))
     return "\n".join(f"\u2022 **{t}:** {s}" for t, s in items if s)
 
 
@@ -218,6 +230,11 @@ CATEGORY_NOUNS = {'lmi_only': 'branches in low- and moderate-income tracts that 
                   'both': 'branches in tracts that are both low- or moderate-income and majority-minority'}
 
 
+def _mid(fs: FactSet) -> str:
+    """The place mid-sentence: AP closes "City, Virginia," with a comma."""
+    return fs.place + ("," if "," in fs.place else "")
+
+
 def _branch_claims(fs: FactSet) -> List[Claim]:
     first, last = fs.first_year, fs.last_year
     out = []
@@ -228,9 +245,9 @@ def _branch_claims(fs: FactSet) -> List[Claim]:
             v = (f"{fs.place} had {ap(b.value)} bank branches in both {first} and {last}.",)
         else:
             word, change = ('fell', 'a net loss') if net < 0 else ('rose', 'a net gain')
-            v = (f"Bank branches in {fs.place} {word} from {ap(a.value)} in {first} to {ap(b.value)} in {last}, "
+            v = (f"Bank branches in {_mid(fs)} {word} from {ap(a.value)} in {first} to {ap(b.value)} in {last}, "
                  f"{change} of {plural(abs(net), 'branch', 'branches')}.",
-                 f"Between {first} and {last}, bank branches in {fs.place} {word} from {ap(a.value)} to "
+                 f"Between {first} and {last}, bank branches in {_mid(fs)} {word} from {ap(a.value)} to "
                  f"{ap(b.value)}, {change} of {plural(abs(net), 'branch', 'branches')}.")
         out.append(Claim('branches.total', v, priority=20, lead=True))
     # Tract categories use 2020 census tracts from 2022: compare from 2022 on.
@@ -279,20 +296,204 @@ def report_claims(fs: FactSet, report_data: Dict[str, Any]) -> List[ClaimSection
     last = fs.last_year
     sections = []
     if _rows(report_data.get('summary')):
-        sections.append(ClaimSection('table1', 'Table 1: branches by year and tract type', _branch_claims(fs),
-                                     note=T.census_note(fs.years)))
+        sections.append(ClaimSection('table1', 'Table 1: branches by year and tract type',
+                                     _branch_claims(fs) + share_claims(fs), note=T.census_note(fs.years),
+                                     default=4, max_claims=5))
     if _rows(report_data.get('by_bank')):
-        sections.append(ClaimSection('table2', f'Table 2: banks with the most branches in {last}', _bank_claims(fs)))
+        sections.append(ClaimSection('table2', f'Table 2: banks with the most branches in {last}',
+                                     _bank_claims(fs) + top_banks_claim(fs, report_data)
+                                     + bank_change_claim(fs, report_data), default=4, max_claims=6))
     if report_data.get('hhi_by_year'):
         sections.append(ClaimSection('hhi_trends_discussion', 'Chart: market concentration of deposits (HHI)',
-                                     hhi_claims(fs, 'bank deposits')))
+                                     hhi_claims(fs, 'bank deposits'), note=booked_note(fs, report_data)))
+    head = overview_claims(fs, sections, report_data)
+    return [ClaimSection('overview', 'the report overview, read first', head, paragraphs=3, default=7, max_claims=7,
+                         min_claims=min(5, len(head)), must='branches.total')] + sections
+
+
+# ---- deeper narratives (Jay, 2026-12-07) ----------------------------------------
+# The same two layers as LendSight and BizSight: code writes comparison
+# sentences the tables do not spell out (shares of branches by tract type, the
+# largest banks' share, how many banks gained or lost branches), and the model
+# writes a checked "What this means" paragraph under each section. Deposits
+# per branch are left out: the FDIC books a bank's deposits where it chooses,
+# often its main office, so they say little about a branch.
+
+DOMAIN = Domain(
+    reader="banks and bank branches",
+    pattern=("which neighborhoods have bank branches nearby and which do not, and why a\n  reader would care "
+             "where banks open and close branches"),
+    exceptions='"the banks with the most branches" (the table\'s title)',
+    no_people=("the report counts branches,\n  not customers, and a branch closing is not a count of people "
+               "who lost a bank"),
+    whole="the number of bank branches as a whole",
+    example_level="had fewer branches at the end of the period than at the start",
+    example_extra="compared with the first year",
+    terms_example=("what a low- or moderate-income census tract is, what a majority-minority\n  tract is, "
+                   "what a bank's deposits are"),
+    lenders="- for banks, why it matters which banks keep branches in a community.",
+)
+
+# Shares rest on 30 or more branches (the report's small-sample rule).
+MIN_BRANCHES = 30
+
+# The HHI counts deposits where banks book them. In some cases a bank books an
+# extraordinarily large amount at one office, often a main office (Richmond
+# City, 2026: one Bank of America office held 64.1% of the city's deposits).
+# No threshold can tell those offices from a small town's genuinely dominant
+# bank without mistakes, so every report says it plainly instead (Jay,
+# 2026-12-07).
+BOOKED_NOTE = ("The HHI counts deposits at the office where each bank books them. In some cases a bank books an "
+               "extraordinarily large amount of deposits at one office, often its main office, including deposits "
+               "gathered far beyond the area, and that can throw off the HHI.")
+
+
+def booked_note(fs: FactSet, report_data: Dict[str, Any]) -> str:
+    """Code's note under the HHI, in every report that has one."""
+    return BOOKED_NOTE if any(fs.get(f'hhi.{y}') is not None for y in fs.years) else ''
+
+
+def share_claims(fs: FactSet) -> List[Claim]:
+    """The share of branches in low- and moderate-income tracts and in
+    majority-minority tracts in the last year, from Table 1's counts. A
+    branch in a tract that is both counts in each."""
+    last = fs.last_year
+    total = fs.get(f'branches.total.{last}')
+    if total is None or int(total.value) < MIN_BRANCHES:
+        return []
+    n = int(total.value)
+    get = lambda k: fs.get(f'branches.{k}.{last}')
+    lmi_only, mmct_only, both = get('lmi_only'), get('mmct_only'), get('both')
+    if None in (lmi_only, mmct_only, both):
+        return []
+    lmi, mmct = int(lmi_only.value) + int(both.value), int(mmct_only.value) + int(both.value)
+    pct = lambda k: f"{k / n * 100:.1f}%"
+    return [Claim('branches.shares', (
+        f"In {last}, {ap(lmi)} of the {ap(n)} branches in {fs.place}, {pct(lmi)}, were in low- and "
+        f"moderate-income census tracts, and {ap(mmct)}, {pct(mmct)}, were in majority-minority tracts.",
+        f"Of the {ap(n)} branches in {_mid(fs)} in {last}, {pct(lmi)} were in low- and moderate-income census "
+        f"tracts and {pct(mmct)} in majority-minority tracts.",
+    ), priority=12, lead=True)]
+
+
+def top_banks_claim(fs: FactSet, report_data: Dict[str, Any], k: int = 3) -> List[Claim]:
+    """How many of the area's branches the k banks with the most hold."""
+    last = fs.last_year
+    total = fs.get(f'branches.total.{last}')
+    banks = sorted((parse_number(b.get('Total Branches')) or 0 for b in _rows(report_data.get('by_bank'))),
+                   reverse=True)
+    if total is None or int(total.value) < MIN_BRANCHES or len(banks) <= k or banks[k - 1] == banks[k]:
+        return []                      # too few branches, or a tie at the cut
+    held, n = int(sum(banks[:k])), int(total.value)
+    return [Claim('bank.top_share', (
+        f"The {ap(k)} banks with the most branches had {ap(held)} of the {ap(n)} branches in {last}, or "
+        f"{held / n * 100:.1f}%.",
+    ), priority=10, lead=True)]
+
+
+def bank_change_claim(fs: FactSet, report_data: Dict[str, Any]) -> List[Claim]:
+    """How many of the banks in the table had more, fewer or the same number of
+    branches at the end of the period, from its Net Change column."""
+    first, last = fs.first_year, fs.last_year
+    rows = _rows(report_data.get('by_bank'))
+    if first == last or len(rows) < 3:
+        return []
+    more = fewer = same = new = 0
+    for b in rows:
+        v = b.get('Net Change')
+        if isinstance(v, str) and 'new' in v.lower():
+            new += 1
+            continue
+        x = parse_number(v)
+        if x is None:
+            return []                  # a value the claim cannot read
+        more, fewer, same = more + (x > 0), fewer + (x < 0), same + (x == 0)
+    parts = [f"{ap(more)} had more branches in {last} than in {first}" if more else '',
+             f"{ap(fewer)} had fewer" if fewer else '',
+             f"{ap(same)} had the same number" if same else '',
+             f"{ap(new)} {'was' if new == 1 else 'were'} new to the area" if new else '']
+    parts = [p for p in parts if p]
+    return [Claim('bank.changes', (
+        f"Of the {ap(len(rows))} banks with branches in {_mid(fs)} in {last}, {T.join(parts)}.",
+    ), priority=9, lead=fewer > 0)]
+
+
+def overview_intro(fs: FactSet) -> str:
+    """What the report covers and its source. Fixed text, so always true."""
+    first, last = fs.first_year, fs.last_year
+    span = f"from {first} through {last}" if first != last else f"in {last}"
+    place = fs.place + ("," if "," in fs.place else "")
+    return (f"This report describes bank branches in {place} {span}. It uses the FDIC’s Summary of "
+            "Deposits, which every FDIC-insured bank files each year, listing its branches and the deposits "
+            "booked at each as of June 30. Credit unions are not included. The report counts branches in "
+            "low- and moderate-income census tracts and in majority-minority tracts, shows which banks have the "
+            "most branches and how their numbers changed, and measures how concentrated deposits are among "
+            "banks.")
+
+
+# By the HHI, which counts deposits where banks book them (see BOOKED_NOTE): the
+# sentence never says a few banks hold most of what people keep here.
+HHI_PLAIN = {
+    "unconcentrated": "Deposits booked here were unconcentrated by the HHI, spread across many banks.",
+    "moderately concentrated": "Deposits booked here were moderately concentrated by the HHI.",
+    "highly concentrated": "Deposits booked here were highly concentrated by the HHI.",
+}
+
+
+def overview_claims(fs: FactSet, sections: List[ClaimSection],
+                    report_data: Optional[Dict[str, Any]] = None) -> List[Claim]:
     by_id = {c.id: c for sec in sections for c in sec.claims}
-    head = [c for c in [by_id.get('branches.total')] +
-            sorted([c for c in by_id.values() if c.id.startswith('branches.') and c.id != 'branches.total'
-                    and c.lead], key=lambda c: -c.priority)[:2] +
-            [by_id.get('bank.leader'), by_id.get('hhi.level')] if c]
-    return [ClaimSection('overview', 'the report overview, read first', head, paragraphs=3, default=5, max_claims=5,
-                         must='branches.total')] + sections
+    out = [by_id[c] for c in ('branches.total', 'branches.shares', 'bank.top_share', 'bank.changes', 'bank.leader')
+           if c in by_id]
+    out += sorted([c for c in by_id.values() if c.id in ('branches.lmi_only', 'branches.mmct_only', 'branches.both')
+                   and c.lead], key=lambda c: -c.priority)[:2]
+    years = [y for y in fs.years if fs.get(f'hhi.{y}') is not None]
+    hhi = fs.get(f'hhi.{years[-1]}') if years else None
+    if hhi is not None and isinstance(hhi.value, (int, float)) and 0 < float(hhi.value) <= 10000:
+        out.append(Claim('overview.hhi', (
+            # Its year, so it may stand anywhere in a paragraph (2026-12-07).
+            f"In {hhi.years[0]}, " + HHI_PLAIN[hhi_band(hhi.value)][0].lower() + HHI_PLAIN[hhi_band(hhi.value)][1:],),
+            priority=8))
+    return out
+
+
+TRACT_WORDS = {
+    'lmi_only': ('low- and moderate-income tracts that are not majority-minority',),
+    'mmct_only': ('majority-minority tracts that are not low- or moderate-income',),
+    'both': ('tracts that are both low- or moderate-income and majority-minority',),
+}
+FOCUS = {
+    'table1': ("What the tract types in the table are, in everyday words (a low- or moderate-income tract, a "
+               "majority-minority tract), and why it matters to a neighborhood whether it has a bank branch "
+               "nearby."),
+    'table2': ("Why it matters which banks keep branches in a community, and how to read a bank's row: its "
+               "branches now and how many it added or closed over the period."),
+    'hhi_trends_discussion': ("What concentration of deposits means in plain words: whether a community's "
+                              "deposits sit with many banks or a few."),
+}
+
+
+def explain_items(fs: FactSet, sections: List[ClaimSection], texts: Dict[str, Composed]) -> List[ExplainItem]:
+    by_key = {s.key: s for s in sections}
+    items = []
+    for key in ('table1', 'table2', 'hhi_trends_discussion'):
+        sec, text = by_key.get(key), texts.get(key)
+        if sec is None or text is None or not text.text.strip():
+            continue
+        dirs = []
+        if key == 'table1':
+            for c in sec.claims:
+                k = c.id.split('.', 1)[1]
+                if k not in TRACT_WORDS:
+                    continue
+                trend = 'up' if ' rose from ' in c.variants[0] else 'down' if ' fell from ' in c.variants[0] else ''
+                if trend:
+                    dirs.append(Direction(TRACT_WORDS[k], '', trend, token=k.replace('_only', ''), trend_text={
+                        'up': "had more branches at the end of the period than at the start",
+                        'down': "had fewer branches at the end of the period than at the start"}))
+        items.append(ExplainItem(key, sec.heading, text.text, dirs, focus=FOCUS[key],
+                                 concentration=key == 'hhi_trends_discussion'))
+    return items
 
 
 def build_narratives(report_data: Dict[str, Any], counties: List[str], years: List[int],
@@ -311,11 +512,22 @@ def build_narratives(report_data: Dict[str, Any], counties: List[str], years: Li
             texts = None
     if texts is None:
         texts = compose(sections, None, REPORT, fs.place, app='branchsight')
+    explanations: Dict[str, str] = {}
+    if analyzer is not None:
+        names = [str(b.get('Bank Name')) for b in _rows(report_data.get('by_bank')) if b.get('Bank Name')]
+        try:
+            explanations = analyzer.explain(explain_items(fs, sections, texts), fs.place, names)
+        except Exception as exc:
+            # Code's sentences stand alone; say why, so a broken step is seen.
+            print(f"[narrative-explain] branchsight failed: {exc!r}", flush=True)
+            explanations = {}
     overview = texts.pop('overview')
     out = {
-        'overview': overview.text,
+        'overview': T.paragraphs([overview_intro(fs), overview.text]),
         'overview_source': overview.source,
         'section_sources': sources(texts),
+        # Plain-words paragraphs the model wrote and code checked (2026-12-07).
+        'section_explanations': explanations,
         'key_findings': key_findings_text(fs),
         'table_narratives': {k: texts[k].text for k in ('table1', 'table2') if k in texts},
     }

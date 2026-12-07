@@ -54,20 +54,30 @@ class Direction:
     token: str = ""                # placeholder name: {token}, {token.level}, {token.trend}
     tract: bool = False            # a neighborhood group, set against where people live
     span: str = ""                 # the trend's years as code's sentence states them ("2021 and 2025")
+    # An app's own words for the level and the trend (BizSight sets a county
+    # share against the state's; BranchSight counts branches), 2026-12-07.
+    # level may be "" when the app has no benchmark: then no level is stated.
+    level_text: Optional[Dict[str, str]] = None
+    trend_text: Optional[Dict[str, str]] = None
 
     def fills(self) -> Dict[str, str]:
         """What each placeholder becomes. Every word that says which way the
         data point is comes from here, not from the model (2026-12-06)."""
         if not self.token:
             return {}
-        than = "the number of people living there would bring" if self.tract else "their numbers would bring"
-        verb = "got"
-        out = {self.token: self.words[0],
-               f"{self.token}.level": {
-                   "below": f"{verb} fewer home loans than {than}",
-                   "above": f"{verb} more home loans than {than}",
-                   "same": f"{verb} about as many home loans as {than}"}[self.level]}
-        if self.trend and self.span:
+        out = {self.token: self.words[0]}
+        if self.level:
+            if self.level_text:
+                out[f"{self.token}.level"] = self.level_text[self.level]
+            else:
+                than = "the number of people living there would bring" if self.tract else "their numbers would bring"
+                out[f"{self.token}.level"] = {
+                    "below": f"got fewer home loans than {than}",
+                    "above": f"got more home loans than {than}",
+                    "same": f"got about as many home loans as {than}"}[self.level]
+        if self.trend and self.trend_text:
+            out[f"{self.token}.trend"] = self.trend_text[self.trend]
+        elif self.trend and self.span:
             out[f"{self.token}.trend"] = (f"saw its share of loans {'rise' if self.trend == 'up' else 'fall'} "
                                           f"between {self.span}")
         return out
@@ -147,7 +157,7 @@ _ONE = re.compile(r"\b(?:one|single|sole|lone)\s+(?:\w+\s+)?(?:lenders?|banks?|c
 _CONSEQUENCE = re.compile(r"\b(?:so|therefore|thus|hence|as a result|which means|meaning|leaving|resulting in|"
                           r"leads? to|led to)\b", re.I)
 _PEOPLE_COUNT = re.compile(r"\b(?:fewer|more|less)\s+(?:\w+\s+){0,2}?(?:families|people|households|residents|"
-                           r"homeowners|buyers|owners|renters)\b", re.I)
+                           r"homeowners|buyers|owners|renters|businesses|firms|companies|customers)\b", re.I)
 # Words in lender names too common to point at one lender.
 _NAME_GENERIC = {
     "first", "bank", "the", "home", "homes", "united", "american", "america", "national", "federal", "community",
@@ -170,10 +180,10 @@ def name_words(name: str):
 # Words that name a group of people or places; with a direction word and no
 # group code knows, the sentence is refused: code cannot tell who it is about.
 _GROUPISH = re.compile(r"\b(?:income|Black|White|Hispanic|Latino|Asian|minority|borrowers|tracts|neighborhoods|"
-                       r"residents|people of color|homebuyers|households|communities)\b", re.I)
+                       r"residents|people of color|homebuyers|households|communities|businesses|firms)\b", re.I)
 # A direction word counts only in a sentence about loans: "earning less than
 # the area's median income" defines a group, it does not rank its lending.
-_LOANISH = re.compile(r"\b(?:loans?|lending|lent|mortgages?)\b", re.I)
+_LOANISH = re.compile(r"\b(?:loans?|lending|lent|mortgages?|branch(?:es)?|deposits?|credit)\b", re.I)
 _TREND_WORD = re.compile(r"\b(?:lower|higher|rose|risen|fell|fallen|grew|increas\w*|decreas\w*|declin\w*|"
                          r"climb\w*|dropp\w*)\b", re.I)
 # A sentence about groups in general ("when a neighborhood gets fewer loans")
@@ -251,6 +261,12 @@ def check_explanation(raw: str, item: ExplainItem, names: Sequence[str] = (),
             problems.append(f"unknown placeholder {{{m.group(1)}}}")
     if re.search(r"\{[^}]*\}", _TOKEN.sub("", raw)):
         problems.append("a placeholder is misspelled")
+    # A direction placeholder follows its group's name directly ("{lmi}
+    # {lmi.level}"); anything between breaks the sentence (live run,
+    # 2026-12-07: "loans under $100,000 and made up a larger share").
+    for m in re.finditer(r"\{([a-z0-9_]+)\.(?:level|trend)\}", raw):
+        if not re.search(r"\{" + m.group(1) + r"\}\s*$", raw[:m.start()]):
+            problems.append(f"write {{{m.group(1)}}} right before {m.group(0)}")
     text = render_explanation(raw, item)
     if "\n" in text:
         problems.append("one paragraph only")
@@ -259,18 +275,22 @@ def check_explanation(raw: str, item: ExplainItem, names: Sequence[str] = (),
         problems.append(f"{len(ss)} sentences; write 3 to {MAX_SENTENCES}")
     if not sentence_only and len(text.split()) > MAX_WORDS:
         problems.append(f"{len(text.split())} words; at most {MAX_WORDS}")
-    for m in _YEAR.finditer(text):
+    # Figures, years, counts and ranking words are checked in the model's own
+    # words: code's placeholder text may hold them ("rise between 2021 and
+    # 2025", "loans under $100,000", "the third minority-share quartile").
+    own = _TOKEN.sub(" ", raw)
+    for m in _YEAR.finditer(own):
         problems.append(f"no years (the sentences above give them): {m.group(0)!r}")
-    for m in _HOLDING.finditer(text):
+    for m in _HOLDING.finditer(own):
         problems.append(f"the report counts loans made, not who holds a loan or who is left out: {m.group(0)!r}")
-    for m in _ONE.finditer(text):
+    for m in _ONE.finditer(own):
         if not item.concentration:
             problems.append(f"no counts: {m.group(0)!r}")
-    for m in _PEOPLE_COUNT.finditer(_TOKEN.sub(" ", raw)):
+    for m in _PEOPLE_COUNT.finditer(own):
         problems.append(f"code counts loans, not people: {m.group(0)!r}")
-    if _TOKEN.search(raw) and _CONSEQUENCE.search(_TOKEN.sub(" ", raw)):
+    if _TOKEN.search(raw) and _CONSEQUENCE.search(own):
         problems.append("do not draw a consequence from a group's direction; say what it means in general")
-    plain = _FIXED.sub(" ", _YEAR.sub("", text))
+    plain = _FIXED.sub(" ", _YEAR.sub("", own))
     if "for every 10" in item.code_text:
         plain = re.sub(r"\bten\b", " ", plain, flags=re.I)     # the "for every 10" framing above
     for m in _NUMBER.finditer(plain):
@@ -397,20 +417,29 @@ def check_explanation(raw: str, item: ExplainItem, names: Sequence[str] = (),
     return problems
 
 
-def _direction_lines(item: ExplainItem) -> str:
-    out = []
-    for d in item.directions:
-        level = {"below": "received fewer loans than its share of the population (or of where people live)",
-                 "above": "received more loans than its share of the population (or of where people live)",
-                 "same": "received about its share"}.get(d.level, "")
-        trend = {"up": "; its share rose over the period", "down": "; its share fell over the period"}.get(d.trend,
-                                                                                                       "; say nothing about a change over time")
-        if level:
-            out.append(f"  - {d.words[0]}: {level}{trend}")
-    return "\n".join(out)
+@dataclass
+class Domain:
+    """The words an app's prompt uses (2026-12-07). The mortgage report's are
+    the defaults, so LendSight's prompt is unchanged."""
+    reader: str = "mortgages or lending"
+    pattern: str = ("who is getting home loans\n  here and who is not, and why a reader would care that home "
+                    "lending reaches some neighborhoods or groups\n  more than others")
+    exceptions: str = ('"more than half" (defining a majority-minority tract),\n  "for every ten" (the '
+                       'comparison above) and "the lenders that made the most loans" (the table\'s title)')
+    state_rule: str = "- Do not compare the county with the state; the sentences above do.\n"
+    no_people: str = ("the report counts loans,\n  not people, and a share below the population is not fewer "
+                      "buyers")
+    whole: str = "lending as a whole"
+    example_level: str = "got fewer home loans than their numbers would\n  bring"
+    example_extra: str = "compared with their share of the population"
+    terms_example: str = "who counts as a low-income borrower, what a\n  majority-minority tract is"
+    lenders: str = "- for lenders, why it matters which lenders a community depends on."
 
 
-def build_prompt(items: Sequence[ExplainItem], report: str, place: str) -> str:
+MORTGAGE = Domain()
+
+
+def build_prompt(items: Sequence[ExplainItem], report: str, place: str, domain: Domain = MORTGAGE) -> str:
     blocks = []
     for it in items:
         blocks.append(f"### {it.key}\nSection: {it.heading}\nWhat this paragraph should help the reader see: "
@@ -420,19 +449,16 @@ def build_prompt(items: Sequence[ExplainItem], report: str, place: str) -> str:
                           f"  {{{k}}} -> {v}" for k, v in _fills(it).items()) + "\n" if _fills(it) else ""))
     keys = ", ".join(f'"{it.key}"' for it in items)
     return f"""You write for a {report} about {place}. The reader is a community member, journalist or local
-leader who does not know much about mortgages or lending. Under each section's figures, write one short
+leader who does not know much about {domain.reader}. Under each section's figures, write one short
 paragraph that tells that reader, in plain words, what the figures mean. Explain; do not restate.
 
 A good paragraph does some of these:
-- says in everyday words what the table's terms mean (who counts as a low-income borrower, what a
-  majority-minority tract is);
+- says in everyday words what the table's terms mean ({domain.terms_example});
 - tells the reader how to read the table: which two columns or rows to set side by side, and what it means
   when one is above or below the other;
-- says what the pattern above means for the people and neighborhoods in the area: who is getting home loans
-  here and who is not, and why a reader would care that home lending reaches some neighborhoods or groups
-  more than others. Say something different in each section: do not repeat the same reason from one
-  section to the next;
-- for lenders, why it matters which lenders a community depends on.
+- says what the pattern above means for the people and neighborhoods in the area: {domain.pattern}. Say
+  something different in each section: do not repeat the same reason from one section to the next;
+{domain.lenders}
 Pick at most two groups, the ones that matter for a reader, and say what they mean for the people and
 neighborhoods here. To say which way the data point for a group, use that group's placeholders, written
 exactly as listed; code fills them in. Never write "more", "fewer", "rose" or "fell" about a group yourself.
@@ -441,13 +467,11 @@ Do not repeat the notes about census tract boundaries or quartiles.
 Rules (code checks every one; a paragraph that breaks one is not shown):
 - Four to six sentences, at most {MAX_WORDS} words once filled in, one paragraph. Plain words; short sentences.
 - No figures at all: no digits and no number words ("twenty", "two", "twice", "percent"). The numbers
-  are already above the paragraph. Exceptions: "more than half" (defining a majority-minority tract),
-  "for every ten" (the comparison above) and "the lenders that made the most loans" (the table's title).
-- Do not compare the county with the state; the sentences above do.
-- No years and no counts ("one lender", "a single bank"); the sentences above give them.
-- Never draw a consequence from a group's placeholder ("so fewer families buy homes"): the report counts loans,
-  not people, and a share below the population is not fewer buyers. Say what such a gap means in general.
-- Never say that lending as a whole rose, fell, grew or contracted; the sentences above say it.
+  are already above the paragraph. Exceptions: {domain.exceptions}.
+{domain.state_rule}- No years and no counts ("one lender", "a single bank"); the sentences above give them.
+- Never draw a consequence from a group's placeholder ("so fewer families buy homes"): {domain.no_people}.
+  Say what such a gap means in general.
+- Never say that {domain.whole} rose, fell, grew or contracted; the sentences above say it.
 - Do not name any lender, bank or credit union. Say "some lenders" or "the lenders in the table".
 - No ranking words: largest, smallest, most, least, highest, lowest, top, leading.
 - Never say in your own words that a group or kind of neighborhood got more or fewer loans, or gained or
@@ -461,8 +485,10 @@ Rules (code checks every one; a paragraph that breaks one is not shown):
   paragraph has no figures, so how big a gap is must be left to the sentences above.
 - Every sentence a full sentence with its own verb; never end a sentence on a placeholder.
 - The table and the sentences are above this paragraph: say "the table" or "the table above", never "below".
-- A {{group.level}} placeholder is already a full comparison ("got fewer home loans than their numbers would
-  bring"): do not add another comparison after it ("compared with their share of the population").
+- Write a group's name placeholder right before its direction placeholder, with nothing between:
+  "{{group}} {{group.level}}", never "{{group}} and {{group.level}}" or the group's name in your own words.
+- A {{group.level}} placeholder is already a full comparison ("{domain.example_level}"): do not add
+  another comparison after it ("{domain.example_extra}").
 - The group names the placeholders fill in are plural ("tracts in the second minority-share quartile"): use a
   plural verb with them.
 - No first person. No dashes. AP style.
@@ -531,7 +557,7 @@ def keep_passing(raw: str, item: ExplainItem, names: Sequence[str] = ()):
 
 
 def explain(items: Sequence[ExplainItem], ask: Optional[Callable[[str], str]], report: str, place: str,
-            names: Sequence[str] = (), retries: int = 3) -> Dict[str, str]:
+            names: Sequence[str] = (), retries: int = 3, domain: Domain = MORTGAGE) -> Dict[str, str]:
     """{section key: paragraph} for the sections whose paragraph passed every
     check. Sections that fail after the retries are left out."""
     if ask is None or not items:
@@ -540,7 +566,7 @@ def explain(items: Sequence[ExplainItem], ask: Optional[Callable[[str], str]], r
     todo = list(items)
     notes: Dict[str, List[str]] = {}
     for _ in range(retries + 1):
-        prompt = build_prompt(todo, report, place)
+        prompt = build_prompt(todo, report, place, domain)
         if notes:
             prompt += "\n\nYour last paragraphs for these sections were refused:\n" + "\n".join(
                 f"- {k}: " + "; ".join(v[:6]) for k, v in notes.items())
