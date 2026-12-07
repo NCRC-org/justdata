@@ -216,7 +216,7 @@
     tables(data, metadata, span);
     // Section text and Key Findings are written by code (analysis.py); the
     // overview is the one AI slot, captioned only when the model wrote it.
-    narrative('lsAiOverview', ai.overview, false, ai.overview_source === 'ai');
+    R.overview($('lsAiOverview'), ai);
     narrative('lsKeyFindings', ai.key_findings, true);
     narrative('lsDemographicNarrative', ai.demographic_overview_discussion, true, R.isAi(ai, 'demographic_overview_discussion'),
       R.explanation(ai, 'demographic_overview_discussion'));

@@ -29,6 +29,10 @@ from justdata.shared.analysis.narrative.claims import (
     CLAIMS_MAX_TOKENS, Claim, ClaimSection, Composed, compose, hhi_claims, plural, rank_claims,
     share_claims, sources, total_claim)
 from justdata.shared.analysis.narrative.glossary import hhi_band
+from justdata.shared.analysis.narrative.claims import TRACT_BOUNDARY_YEAR, crosses_tract_boundary
+from justdata.shared.analysis.narrative.weave import (
+    OVERVIEW_ANGLE, WEAVE_EFFORT, WEAVE_LAST_EFFORT, WEAVE_MAX_TOKENS, WEAVE_MODEL, Group, WeaveSection,
+    hhi_definitions, overview_fields, statements_section, weave, weave_into)
 from justdata.shared.analysis.narrative.explain import (
     EXPLAIN_MAX_TOKENS, ExplainItem, directions_from, explain)
 from justdata.shared.analysis.narrative.compare import (
@@ -76,6 +80,14 @@ class LendSightAnalyzer(AIAnalyzer):
         """The one model call: choose and order code-written claims."""
         return compose(sections, lambda prompt: self._call_ai(prompt, max_tokens=CLAIMS_MAX_TOKENS),
                        REPORT, place, app='lendsight')
+
+    def weave(self, sections: List[WeaveSection]) -> Dict[str, str]:
+        """The woven narratives: Claude Opus 5.5 at low effort writes each
+        section's prose with slots; code fills and checks them (2026-12-07)."""
+        def at(effort):
+            return lambda prompt: self._call_ai(prompt, max_tokens=WEAVE_MAX_TOKENS, model=WEAVE_MODEL,
+                                                effort=effort)
+        return weave(sections, at(WEAVE_EFFORT), app='lendsight', ask_last=at(WEAVE_LAST_EFFORT))
 
     def explain(self, items: List[ExplainItem], place: str, names: List[str]) -> Dict[str, str]:
         """The second model call: a plain-words paragraph per section, checked."""
@@ -697,6 +709,14 @@ FOCUS = {
 }
 
 
+def _band(fs: FactSet) -> str:
+    """The DOJ/FTC band in the last year with an HHI, for the concentration
+    paragraph's check (2026-12-07)."""
+    years = [y for y in fs.years if fs.get(f'hhi.{y}') is not None]
+    v = fs.get(f'hhi.{years[-1]}').value if years else None
+    return hhi_band(v) if isinstance(v, (int, float)) and 0 < float(v) <= 10000 else ''
+
+
 def explain_items(fs: FactSet, sections: List[ClaimSection], texts: Dict[str, Composed]) -> List[ExplainItem]:
     """One plain-words paragraph request per table section, with the
     directions code allows it to state."""
@@ -728,8 +748,110 @@ def explain_items(fs: FactSet, sections: List[ClaimSection], texts: Dict[str, Co
             below = [c for c in sec.claims if c.id.endswith('.below')]
             mixed = bool(below) and all('Every one of' not in c.variants[0] for c in below)
         items.append(ExplainItem(key, sec.heading, text.text, [], focus=FOCUS[key], lenders_mixed=mixed,
-                                 concentration=key == 'market_concentration_discussion'))
+                                 concentration=key == 'market_concentration_discussion', band=_band(fs)))
     return items
+
+
+# ---- the woven narrative (Jay, 2026-12-07) -----------------------------------
+# The four share tables: the model writes each section's prose with slots, and
+# code fills in and checks every figure, year, name and definition.
+
+WEAVE_DEFINITIONS = {
+    "def_tract": "a census tract is a neighborhood-sized area drawn by the Census Bureau",
+    "def_lmi_borrower": ("a low- or moderate-income borrower has an income below 80% of the area's median "
+                         "family income"),
+    "def_lmi_tract": ("a low- or moderate-income census tract is one where the median family income is below "
+                      "80% of the area's"),
+    "def_mmct": "a majority-minority census tract is one where people of color are more than half of residents",
+    "def_quartile": ("the minority-share quartiles sort every census tract in the metro area into four groups by "
+                     "the share of residents who are people of color"),
+}
+# (section key, title, what the table sets side by side, fact prefix, nouns, tract table, definition slots)
+WEAVE_TABLES = (
+    ('demographic_overview_discussion', 'Table 1: loans by race and ethnicity',
+     "The table sets each group's share of home loans (among loans with race or ethnicity data) beside its "
+     "share of the population.", 'race', RACE_NOUNS, False, ()),
+    ('income_borrowers_discussion', 'Table: loans by borrower income',
+     "The table sets each income group's share of home loans beside its share of the population.",
+     'borrower_income', INCOME_NOUNS, False, ('def_lmi_borrower',)),
+    ('income_tracts_discussion', 'Table: loans by census tract income',
+     "The table sets the share of home loans made in each kind of census tract beside the share of the "
+     "population living there.", 'tract_income', TRACT_NOUNS, True, ('def_tract', 'def_lmi_tract')),
+    ('minority_tracts_discussion', 'Table: loans by census tract minority share',
+     "The table sets the share of home loans made in each kind of census tract beside the share of the "
+     "population living there.", 'minority_tracts', MINORITY_NOUNS, True,
+     ('def_tract', 'def_mmct', 'def_quartile')),
+)
+
+
+# What each section's "why it matters" is about, so the sections do not all
+# make the same point.
+WEAVE_ANGLES = {
+    'race': ("what it means for a community when a group's share of home loans does not match its share of residents, given that owning a home is how many families build savings."),
+    'borrower_income': ('a mortgage is how a household without much wealth comes to own a home, so the income groups that get loans are the ones becoming owners.'),
+    'tract_income': ('home loans bring buyers, repairs and new owners into a neighborhood, so where loans are made shapes which neighborhoods see that activity.'),
+    'minority_tracts': ('lending follows neighborhoods as well as borrowers, so the share of loans made in a kind of neighborhood shows whether home buying there keeps pace with the people who live there.'),
+}
+
+
+def weave_sections(fs: FactSet, notes: Dict[str, str], names: List[str]) -> List[WeaveSection]:
+    """One woven-narrative request per share table that has rows to write about."""
+    last = fs.last_year
+    out = []
+    for key, title, about, prefix, nouns, tract, defs in WEAVE_TABLES:
+        first = TRACT_BOUNDARY_YEAR if tract and crosses_tract_boundary(fs.first_year, last) else fs.first_year
+        groups = []
+        for slug_, name in _groups(fs, prefix, nouns).items():
+            share, pop, start = (fs.get(f'{prefix}.{slug_}.{k}') for k in (last, 'population', first))
+            if share is None or pop is None or share.small:
+                continue
+            s, p = parse_number(share.value), parse_number(pop.value)
+            if s is None or p is None:
+                continue
+            slots = {'share': (share.display, float(s)), 'pop': (pop.display, float(p))}
+            # The same floors as code's own ratio and change sentences.
+            n = share.n or 0
+            if p >= 2 and round(s / p * 10) != 10 and min(s, p) * n / 100 >= 5:
+                verb = 'held' if tract else 'received'
+                slots['per10'] = (f"about {round(s / p * 10)} loans for every 10 they would have {verb} if lending "
+                                  + ("matched where people live" if tract else "matched the population"),
+                                  float(round(s / p * 10)))
+            a = parse_number(start.value) if start is not None and not start.small and first != last else None
+            if a is not None and abs(s - a) >= 2 and min(a * (start.n or 0), s * n) / 100 >= 30:
+                slots['first'] = (start.display, float(a))
+            token = GROUP_TOKENS.get(re.sub(r"\s*\(.*", "", name), slug_[:16])
+            groups.append(Group(token, nouns[name], slots))
+        if len(groups) < 2:
+            continue
+        out.append(WeaveSection(key, title, about + " The report counts loans made, not applications.", groups,
+                                {'year': str(last), 'first_year': str(first), 'place': fs.place},
+                                {k: WEAVE_DEFINITIONS[k] for k in defs}, note=notes.get(key, ''), names=names,
+                                angle=WEAVE_ANGLES[prefix], no_applications=True))
+    return out
+
+
+def all_weave_sections(fs: FactSet, sections: List[ClaimSection], names: List[str]) -> List[WeaveSection]:
+    """A woven-narrative request for every section of the report: the four
+    share tables by figure slots, the lenders, market concentration and the
+    overview by statement slots."""
+    by_key = {s.key: s for s in sections}
+    common = {'year': str(fs.last_year), 'first_year': str(fs.first_year), 'place': fs.place}
+    out = weave_sections(fs, {s.key: s.note for s in sections}, names)
+    counted = "The report counts loans made, not applications."
+    plan = (('top_lenders_detailed_discussion', f"The table lists the lenders that made the most home loans and "
+             f"what share of each lender's loans went to each group and kind of neighborhood. {counted}", {},
+             FOCUS['top_lenders_detailed_discussion'], '', 10),
+            ('market_concentration_discussion', "The section measures how concentrated mortgage lending is among "
+             "lenders, with the HHI.", hhi_definitions('lender', 'lending'),
+             FOCUS['market_concentration_discussion'], '', 8),
+            ('overview', f"This is the report's overview, read first: what the whole report found. {counted}", {},
+             OVERVIEW_ANGLE, 'overview.total', 12))
+    for key, about, defs, angle, must, most in plan:
+        sec = by_key.get(key)
+        made = statements_section(sec, common, about, angle, defs, names, must, most, True) if sec else None
+        if made is not None:
+            out.append(made)
+    return out
 
 
 def build_narratives(report_data: Dict[str, Any], counties: List[str], years: List[int],
@@ -740,31 +862,22 @@ def build_narratives(report_data: Dict[str, Any], counties: List[str], years: Li
     ("template"). Key Findings and the neighborhood summary are code only."""
     fs = build_facts(report_data, counties, years)
     sections = report_claims(fs, report_data)
-    texts = None
+    # Code's own selection of its sentences: what a section shows when the
+    # model is unavailable or its narrative fails a check.
+    texts = compose(sections, None, REPORT, fs.place, app='lendsight')
     if analyzer is not None:
+        names = [str(r.get('Lender Name')) for r in _rows(report_data.get('top_lenders_detailed'))
+                 if r.get('Lender Name')]
         try:
-            texts = analyzer.compose(sections, fs.place)
-        except Exception:
-            texts = None
-    if texts is None:
-        texts = compose(sections, None, REPORT, fs.place, app='lendsight')
-    explanations: Dict[str, str] = {}
-    if analyzer is not None:
-        names = [r.get('Lender Name') for r in _rows(report_data.get('top_lenders_detailed'))]
-        try:
-            explanations = analyzer.explain(explain_items(fs, sections, texts), fs.place,
-                                            [str(n) for n in names if n])
+            weave_into(texts, analyzer.weave(all_weave_sections(fs, sections, names)), Composed)
         except Exception as exc:
-            # Code's sentences stand alone; say why, so a broken step is seen.
-            print(f"[narrative-explain] lendsight failed: {exc!r}", flush=True)
-            explanations = {}
+            # Code's sentences stand; say why, so a broken step is seen.
+            print(f"[narrative-weave] lendsight failed: {exc!r}", flush=True)
     overview = texts.pop('overview')
     return {
-        'overview': T.paragraph([overview_intro(fs)]) + '\n\n' + overview.text,
-        'overview_source': overview.source,
+        **overview_fields(T.paragraph([overview_intro(fs)]), overview),
         'section_sources': sources(texts),
-        # Plain-words paragraphs the model wrote and code checked (2026-12-06).
-        'section_explanations': explanations,
+        'section_explanations': {},              # the two-block layout is gone; kept for stored results
         'key_findings': key_findings_text(fs),
         'demographic_overview_discussion': texts['demographic_overview_discussion'].text,
         'income_borrowers_discussion': texts['income_borrowers_discussion'].text,

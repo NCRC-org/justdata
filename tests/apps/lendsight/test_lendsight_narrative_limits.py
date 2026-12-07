@@ -19,5 +19,9 @@ def test_no_other_model_calls():
     tree = ast.parse(inspect.getsource(LendSightAnalyzer))
     methods = {n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
     # compose chooses code's sentences; explain writes the checked "What this
-    # means" paragraphs (2026-12-06). Nothing else calls the model.
-    assert methods == {"__init__", "compose", "explain"}
+    # means" paragraphs (2026-12-06); weave writes the share tables' woven
+    # narratives on Claude Opus 5.5 at low effort (2026-12-07). Nothing else
+    # calls the model.
+    assert methods == {"__init__", "compose", "explain", "weave", "at"}   # at: weave's per-effort caller
+    src = inspect.getsource(LendSightAnalyzer.weave)
+    assert "model=WEAVE_MODEL" in src and "at(WEAVE_EFFORT)" in src

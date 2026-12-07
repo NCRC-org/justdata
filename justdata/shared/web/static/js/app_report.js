@@ -59,33 +59,29 @@
     }).join('');
   }
 
-  var EXPLAIN_CAPTION = 'The sentences above “What this means” are written by NCRC’s code from its data, ' +
-    'and AI selected and arranged them. AI wrote “What this means” from those sentences, and NCRC’s ' +
-    'code checked it: it holds no figures of its own, and every statement about which way the data point was ' +
-    'filled in by code.';
-
+  // AI-written text carries one small mark, "AI-generated text" (Jay, 2026-12-07);
+  // the method and the model are described in the methodology. A woven
+  // narrative is AI-written throughout, so it shows under the mark; elsewhere
+  // code's sentences show plain and the AI's paragraph under the mark.
   function narrative(block, text, expected, isAi, explanation) {
     if (!block) return;
     var target = block.querySelector('[data-narrative-text]');
-    var caption = block.querySelector('.app-ai-caption');
     var explain = block.querySelector('[data-narrative-explain]');
-    if (caption && !caption.getAttribute('data-default')) caption.setAttribute('data-default', caption.textContent);
+    var marked = explain ? explain.querySelector('[data-explain-text]') : null;
     if (text && String(text).trim()) {
-      target.innerHTML = formatNarrative(text);
-      var hasExplain = !!(explain && explanation && String(explanation).trim());
+      var woven = isAi === 'woven' && marked;
+      var under = woven ? text : explanation;
+      var has = !!(marked && under && String(under).trim());
+      target.innerHTML = woven ? '' : formatNarrative(text);
+      target.hidden = !!woven;
       if (explain) {
-        explain.hidden = !hasExplain;
-        explain.querySelector('[data-explain-text]').innerHTML = hasExplain ? formatNarrative(explanation) : '';
-      }
-      // The caption is only in the AI slot; it hides when that slot holds the template
-      // text and no AI paragraph, and names the AI paragraph when there is one.
-      if (caption) {
-        caption.hidden = isAi === false && !hasExplain;
-        caption.textContent = hasExplain ? EXPLAIN_CAPTION : caption.getAttribute('data-default');
+        explain.hidden = !has;
+        marked.innerHTML = has ? formatNarrative(under) : '';
       }
     } else if (expected) {
+      target.hidden = false;
       target.innerHTML = '<p class="app-narrative-missing">' + esc(root.AppStates.NARRATIVE_MISSING) + '</p>';
-      if (caption) caption.hidden = true;
+      if (explain) explain.hidden = true;
     } else {
       block.hidden = true;
       return;
@@ -93,11 +89,19 @@
     block.hidden = false;
   }
 
+  // The overview: the fixed intro (code) plain, then the findings under the mark
+  // when the model wove them.
+  function overview(block, ai) {
+    ai = ai || {};
+    if (ai.overview_woven && String(ai.overview_woven).trim()) narrative(block, ai.overview_intro, false, false, ai.overview_woven);
+    else narrative(block, ai.overview, false, false);
+  }
+
   // True when the model wrote this section's text (section_sources, 2026-12-06);
   // false for template text, so its AI caption hides.
   function isAi(ai, key) {
     var sources = (ai || {}).section_sources || {};
-    return sources[key] === 'ai';
+    return sources[key] === 'woven' ? 'woven' : sources[key] === 'ai';
   }
 
   // The model's checked "What this means" paragraph for a section, or ''.
@@ -230,6 +234,7 @@
     narrative: narrative,
     isAi: isAi,
     explanation: explanation,
+    overview: overview,
     // First year on 2020 census tracts; tract shares are not compared across it.
     TRACT_BOUNDARY_YEAR: 2022,
     charts: { ready: ready, token: token, thresholds: thresholds, draw: draw },

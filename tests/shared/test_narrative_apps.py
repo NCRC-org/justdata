@@ -73,6 +73,9 @@ def bizsight_analyzer(stub):
     class FakeAI:
         def generate_text(self, prompt, **kwargs):
             return stub(prompt, **kwargs)
+
+        def _call_ai(self, prompt, **kwargs):          # the woven narrative's call
+            return stub(prompt, **kwargs)
     analyzer = object.__new__(BizSightAnalyzer)
     analyzer.ai = FakeAI()
     return analyzer
@@ -172,15 +175,34 @@ def texts(out):
 APPS = ("lendsight", "bizsight", "branchsight")
 
 
+def woven_model(extra=""):
+    """A stub model for the woven narrative (2026-12-07): it writes the
+    prompt's statement slots as sentences and adds general ones. A section
+    with no statement slots (LendSight's share tables use figure slots) gets a
+    draft with none, which fails, so that section keeps code's sentences."""
+    calls = []
+
+    def ask(prompt, **kwargs):
+        calls.append((prompt, kwargs))
+        slots = re.findall(r"^  \{(f\d+)\} -> ", prompt, flags=re.M)
+        must = re.search(r"must use \{(f\d+)\}", prompt)
+        chosen = ([must.group(1)] if must else []) + [k for k in slots if not must or k != must.group(1)]
+        body = " ".join("{%s}." % k for k in chosen[:3])
+        return (body + extra + " Reading the section this way shows what it holds. A reader can check each "
+                "statement against the table. The table has the rest. It is worth a look.")
+    ask.calls = calls
+    return ask
+
+
 @pytest.mark.parametrize("app", APPS)
-def test_a_well_formed_selection_is_used_in_one_call(app):
-    ask = first_claims_model()
+def test_a_woven_narrative_that_passes_is_shown(app):
+    ask = woven_model()
     out = run(app, ask)
-    assert len(claim_calls(ask)) == 1
-    assert out["overview_source"] == "ai"
-    # A section with no claims (the BizSight sample has no dollar comparison rows) has no text to choose.
-    chosen = {k: v for k, v in out["section_sources"].items() if k != "comparison_amount_discussion"}
-    assert chosen and set(chosen.values()) == {"ai"}
+    assert out["overview_source"] == "woven" and out["overview_woven"].strip()
+    assert out["overview"].startswith(out["overview_intro"]) and out["overview"].endswith(out["overview_woven"])
+    assert "woven" in out["section_sources"].values() and "ai" not in out["section_sources"].values()
+    # Every call is the woven narrative's: Claude Opus 5.5, by effort.
+    assert all(k.get("model") == "claude-opus-5-5" and k.get("effort") in ("low", "medium") for _, k in ask.calls)
 
 
 @pytest.mark.parametrize("app", APPS)
@@ -196,9 +218,8 @@ def test_model_down_means_code_selection_everywhere(app):
 
 @pytest.mark.parametrize("app", APPS)
 def test_words_the_model_adds_never_reach_the_page(app):
-    ask = first_claims_model(join="Because of redlining,")
-    out = run(app, ask)
-    assert len(claim_calls(ask)) == 3               # two retries, then code's selection
+    out = run(app, woven_model(extra=" This happened because of redlining."))
+    assert out["overview_source"] == "template" and not out["overview_woven"]
     assert set(out["section_sources"].values()) == {"template"}
     assert all("redlining" not in t for t in texts(out).values())
 

@@ -137,3 +137,19 @@ def test_a_direction_placeholder_follows_its_name():
     assert sentence("{black} and {black.level} when lending is set beside who lives in the county.")
     assert sentence("Black borrowers {black.level} when lending is set beside who lives in the county.")
     assert sentence("{black} {black.level} when lending is set beside who lives in the county.") == []
+
+
+def test_only_the_concentration_section_says_lending_is_concentrated():
+    """Live run, 2026-12-07 (Wayne County): "Because lending is concentrated
+    among a set of lenders" under the lender table of an unconcentrated market."""
+    lenders = ExplainItem("top_lenders_detailed_discussion", "Table", "x", [])
+    assert sentence("Because lending is concentrated among a set of lenders, their choices carry weight here.", lenders)
+    assert sentence("Where mortgage lending concentrates shapes which neighborhoods see new homeowners.", lenders) == []
+
+
+def test_the_concentration_section_names_the_areas_own_band():
+    hhi = ExplainItem("market_concentration_discussion", "HHI", "x", [], concentration=True, band="unconcentrated")
+    assert sentence("The market for home loans in the county is highly concentrated by this measure.", hhi)
+    assert sentence("The market for home loans in the county is unconcentrated by this measure.", hhi) == []
+    assert sentence("Regulators call a market unconcentrated, moderately concentrated or highly concentrated.",
+                    hhi) == []

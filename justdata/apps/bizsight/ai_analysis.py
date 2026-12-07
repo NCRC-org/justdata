@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 
 from justdata.apps.bizsight.money import format_money
+from justdata.shared.utils.lender_names import proper_case
 from justdata.shared.analysis.ai_provider import AIAnalyzer, NCRC_STYLE_GUIDE
 from justdata.shared.analysis.narrative import templates as T
 from justdata.shared.analysis.narrative.facts import (
@@ -36,6 +37,9 @@ from justdata.shared.analysis.narrative.compare import Measure, lender_market_cl
 from justdata.shared.analysis.narrative.explain import (
     EXPLAIN_MAX_TOKENS, Direction, Domain, ExplainItem, explain)
 from justdata.shared.analysis.narrative.glossary import hhi_band
+from justdata.shared.analysis.narrative.weave import (
+    OVERVIEW_ANGLE, WEAVE_EFFORT, WEAVE_LAST_EFFORT, WEAVE_MAX_TOKENS, WEAVE_MODEL, WeaveSection,
+    hhi_definitions, overview_fields, statements_section, weave, weave_into)
 
 REPORT = "small business lending report (CRA small business loans)"
 TERMS = ("CRA", "LMI", "LMI tract", "HHI", "DOJ", "FTC", "PPP", "FFIEC")
@@ -84,6 +88,14 @@ class BizSightAnalyzer:
     def compose(self, sections: List[ClaimSection], place: str) -> Dict[str, Composed]:
         return compose(sections, lambda prompt: self.ai.generate_text(prompt, max_tokens=CLAIMS_MAX_TOKENS),
                        REPORT, place, app='bizsight')
+
+    def weave(self, sections: List[WeaveSection]) -> Dict[str, str]:
+        """The woven narratives: Claude Opus 5.5 at low effort writes each
+        section's prose around code's statements; code checks it (2026-12-07)."""
+        def at(effort):
+            return lambda prompt: self.ai._call_ai(prompt, max_tokens=WEAVE_MAX_TOKENS, model=WEAVE_MODEL,
+                                                   effort=effort)
+        return weave(sections, at(WEAVE_EFFORT), app='bizsight', ask_last=at(WEAVE_LAST_EFFORT))
 
     def explain(self, items: List[ExplainItem], place: str, names: List[str]) -> Dict[str, str]:
         """The second model call: a plain-words paragraph per section, checked."""
@@ -715,6 +727,14 @@ FOCUS = {
 }
 
 
+def _band(fs: FactSet) -> str:
+    """The DOJ/FTC band in the last year with an HHI, for the concentration
+    paragraph's check (2026-12-07)."""
+    years = [y for y in fs.years if fs.get(f'hhi.{y}') is not None]
+    v = fs.get(f'hhi.{years[-1]}').value if years else None
+    return hhi_band(v) if isinstance(v, (int, float)) and 0 < float(v) <= 10000 else ''
+
+
 def explain_items(fs: FactSet, sections: List[ClaimSection], texts: Dict[str, Composed],
                   state_name: str) -> List[ExplainItem]:
     """One plain-words paragraph request per section, with the directions code
@@ -778,8 +798,50 @@ def explain_items(fs: FactSet, sections: List[ClaimSection], texts: Dict[str, Co
             below = [c for c in sec.claims if c.id.endswith('.below')]
             mixed = bool(below) and all('Every one of' not in c.variants[0] for c in below)
         items.append(ExplainItem(key, sec.heading, text.text, dirs(sec), focus=FOCUS[key], lenders_mixed=mixed,
-                                 concentration=key == 'hhi_trends_discussion'))
+                                 concentration=key == 'hhi_trends_discussion', band=_band(fs)))
     return items
+
+
+WEAVE_DEFINITIONS = {
+    "def_loan": ("a small business loan here is a business loan of $1 million or less reported under the "
+                 "Community Reinvestment Act"),
+    "def_revenue": "a business with revenue under $1 million is the smaller kind of firm the data singles out",
+    "def_lmi_tract": ("a low- or moderate-income census tract is a neighborhood-sized area where the median "
+                      "family income is below 80% of the area's"),
+}
+WEAVE_ABOUT = {
+    'county_summary_number_discussion': "The table counts small business loans in the county by year, by loan "
+                                        "size, by business revenue and by neighborhood income.",
+    'county_summary_amount_discussion': "The table gives the dollars lent in small business loans by year, by "
+                                        "loan size, by business revenue and by neighborhood income.",
+    'comparison_number_discussion': "The table sets the county's loans beside the state's and the nation's for "
+                                    "the latest year.",
+    'comparison_amount_discussion': "The table sets the county's loan dollars beside the state's and the "
+                                    "nation's for the latest year.",
+    'top_lenders_number_discussion': "The table ranks lenders by the number of small business loans they made.",
+    'top_lenders_amount_discussion': "The table ranks lenders by the dollars they lent in small business loans.",
+    'hhi_trends_discussion': "The section measures how concentrated small business lending is among lenders, "
+                             "with the HHI.",
+}
+
+
+def all_weave_sections(fs: FactSet, sections: List[ClaimSection], names: List[str],
+                       state_name: str) -> List[WeaveSection]:
+    """A woven-narrative request for every section of the report, each built
+    from that section's code-written statements."""
+    common = {'year': str(fs.last_year), 'first_year': str(fs.first_year), 'place': _place(fs, state_name)}
+    out = []
+    for sec in sections:
+        if sec.key == 'overview':
+            made = statements_section(sec, common, "This is the report's overview, read first: what the whole "
+                                      "report found.", OVERVIEW_ANGLE, {}, names, 'overview.total', 12)
+        else:
+            defs = hhi_definitions('lender', 'lending') if sec.key == 'hhi_trends_discussion' else WEAVE_DEFINITIONS
+            made = statements_section(sec, common, WEAVE_ABOUT.get(sec.key, ''), FOCUS.get(sec.key, ''), defs,
+                                      names, '', 10)
+        if made is not None:
+            out.append(made)
+    return out
 
 
 def build_narratives(result: Dict[str, Any], county_name: str, state_name: str, years: List[int],
@@ -787,29 +849,26 @@ def build_narratives(result: Dict[str, Any], county_name: str, state_name: str, 
     """Every narrative key the page and PDF read. Code writes every factual
     sentence; the model, when available, chooses and orders them
     (section_sources "ai"), otherwise code's own selection is used ("template")."""
+    # Lender names in proper case, as the tables show them (Jay, 2026-12-07:
+    # the narrative printed "AMERICAN EXPRESS" where a stored result held the
+    # filed name). proper_case leaves a name that is already mixed case alone.
+    lenders = [dict(r, **{'Lender Name': proper_case(r.get('Lender Name'))}) if r.get('Lender Name') else r
+               for r in _rows(result.get('top_lenders_table'))]
+    result = dict(result, top_lenders_table=lenders)
     fs = build_facts(result, county_name, state_name, years)
     sections = report_claims(fs, state_name, result)
-    texts = None
-    if analyzer is not None:
-        try:
-            texts = analyzer.compose(sections, fs.place)
-        except Exception:
-            texts = None
-    if texts is None:
-        texts = compose(sections, None, REPORT, fs.place, app='bizsight')
-    explanations: Dict[str, str] = {}
+    # Code's own selection of its sentences: what a section shows when the
+    # model is unavailable or its narrative fails a check.
+    texts = compose(sections, None, REPORT, fs.place, app='bizsight')
     if analyzer is not None:
         names = [str(r.get('Lender Name')) for r in _rows(result.get('top_lenders_table')) if r.get('Lender Name')]
         try:
-            explanations = analyzer.explain(explain_items(fs, sections, texts, state_name), fs.place, names)
+            weave_into(texts, analyzer.weave(all_weave_sections(fs, sections, names, state_name)), Composed)
         except Exception as exc:
-            # Code's sentences stand alone; say why, so a broken step is seen.
-            print(f"[narrative-explain] bizsight failed: {exc!r}", flush=True)
-            explanations = {}
+            # Code's sentences stand; say why, so a broken step is seen.
+            print(f"[narrative-weave] bizsight failed: {exc!r}", flush=True)
     overview = texts.pop('overview')
-    out = {'overview': T.paragraphs([overview_intro(fs, state_name), overview.text]),
-           'overview_source': overview.source, 'section_sources': sources(texts),
-           # Plain-words paragraphs the model wrote and code checked (2026-12-07).
-           'section_explanations': explanations}
+    out = dict(overview_fields(overview_intro(fs, state_name), overview), section_sources=sources(texts),
+               section_explanations={})
     out.update({key: r.text for key, r in texts.items()})
     return out

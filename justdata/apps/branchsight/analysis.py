@@ -31,6 +31,9 @@ from justdata.shared.analysis.narrative.claims import (
 from justdata.shared.analysis.narrative.explain import (
     EXPLAIN_MAX_TOKENS, Direction, Domain, ExplainItem, explain)
 from justdata.shared.analysis.narrative.glossary import hhi_band
+from justdata.shared.analysis.narrative.weave import (
+    OVERVIEW_ANGLE, WEAVE_EFFORT, WEAVE_LAST_EFFORT, WEAVE_MAX_TOKENS, WEAVE_MODEL, WeaveSection,
+    hhi_definitions, overview_fields, statements_section, weave, weave_into)
 
 REPORT = "bank branch report (FDIC Summary of Deposits)"
 TERMS = ("SOD", "FDIC", "LMI", "LMI tract", "MMCT", "HHI", "DOJ", "FTC")
@@ -52,6 +55,14 @@ class BranchSightAnalyzer(AIAnalyzer):
     def compose(self, sections: List[ClaimSection], place: str) -> Dict[str, Composed]:
         return compose(sections, lambda prompt: self._call_ai(prompt, max_tokens=CLAIMS_MAX_TOKENS),
                        REPORT, place, app='branchsight')
+
+    def weave(self, sections: List[WeaveSection]) -> Dict[str, str]:
+        """The woven narratives: Claude Opus 5.5 at low effort writes each
+        section's prose around code's statements; code checks it (2026-12-07)."""
+        def at(effort):
+            return lambda prompt: self._call_ai(prompt, max_tokens=WEAVE_MAX_TOKENS, model=WEAVE_MODEL,
+                                                effort=effort)
+        return weave(sections, at(WEAVE_EFFORT), app='branchsight', ask_last=at(WEAVE_LAST_EFFORT))
 
     def explain(self, items: List[ExplainItem], place: str, names: List[str]) -> Dict[str, str]:
         """The second model call: a plain-words paragraph per section, checked."""
@@ -473,6 +484,14 @@ FOCUS = {
 }
 
 
+def _band(fs: FactSet) -> str:
+    """The DOJ/FTC band in the last year with an HHI, for the concentration
+    paragraph's check (2026-12-07)."""
+    years = [y for y in fs.years if fs.get(f'hhi.{y}') is not None]
+    v = fs.get(f'hhi.{years[-1]}').value if years else None
+    return hhi_band(v) if isinstance(v, (int, float)) and 0 < float(v) <= 10000 else ''
+
+
 def explain_items(fs: FactSet, sections: List[ClaimSection], texts: Dict[str, Composed]) -> List[ExplainItem]:
     by_key = {s.key: s for s in sections}
     items = []
@@ -492,8 +511,39 @@ def explain_items(fs: FactSet, sections: List[ClaimSection], texts: Dict[str, Co
                         'up': "had more branches at the end of the period than at the start",
                         'down': "had fewer branches at the end of the period than at the start"}))
         items.append(ExplainItem(key, sec.heading, text.text, dirs, focus=FOCUS[key],
-                                 concentration=key == 'hhi_trends_discussion'))
+                                 concentration=key == 'hhi_trends_discussion', band=_band(fs)))
     return items
+
+
+WEAVE_DEFINITIONS = {
+    "def_tract": "a census tract is a neighborhood-sized area drawn by the Census Bureau",
+    "def_lmi_tract": ("a low- or moderate-income census tract is one where the median family income is below "
+                      "80% of the area's"),
+    "def_mmct": "a majority-minority census tract is one where people of color are more than half of residents",
+}
+WEAVE_ABOUT = {
+    'table1': "The table counts bank branches by year and by the kind of census tract they are in.",
+    'table2': "The table lists the banks with the most branches and how each bank's count changed.",
+    'hhi_trends_discussion': "The section measures how concentrated bank deposits are among banks, with the HHI.",
+}
+
+
+def all_weave_sections(fs: FactSet, sections: List[ClaimSection], names: List[str]) -> List[WeaveSection]:
+    """A woven-narrative request for every section of the report, each built
+    from that section's code-written statements."""
+    common = {'year': str(fs.last_year), 'first_year': str(fs.first_year), 'place': fs.place}
+    out = []
+    for sec in sections:
+        if sec.key == 'overview':
+            made = statements_section(sec, common, "This is the report's overview, read first: what the whole "
+                                      "report found.", OVERVIEW_ANGLE, {}, names, 'branches.total', 12)
+        else:
+            defs = hhi_definitions('bank', 'deposits', 'are') if sec.key == 'hhi_trends_discussion' else WEAVE_DEFINITIONS
+            made = statements_section(sec, common, WEAVE_ABOUT.get(sec.key, ''), FOCUS.get(sec.key, ''), defs,
+                                      names, '', 10)
+        if made is not None:
+            out.append(made)
+    return out
 
 
 def build_narratives(report_data: Dict[str, Any], counties: List[str], years: List[int],
@@ -504,30 +554,21 @@ def build_narratives(report_data: Dict[str, Any], counties: List[str], years: Li
     ("template"). Key Findings are code only."""
     fs = build_facts(report_data, counties, years)
     sections = report_claims(fs, report_data)
-    texts = None
-    if analyzer is not None:
-        try:
-            texts = analyzer.compose(sections, fs.place)
-        except Exception:
-            texts = None
-    if texts is None:
-        texts = compose(sections, None, REPORT, fs.place, app='branchsight')
-    explanations: Dict[str, str] = {}
+    # Code's own selection of its sentences: what a section shows when the
+    # model is unavailable or its narrative fails a check.
+    texts = compose(sections, None, REPORT, fs.place, app='branchsight')
     if analyzer is not None:
         names = [str(b.get('Bank Name')) for b in _rows(report_data.get('by_bank')) if b.get('Bank Name')]
         try:
-            explanations = analyzer.explain(explain_items(fs, sections, texts), fs.place, names)
+            weave_into(texts, analyzer.weave(all_weave_sections(fs, sections, names)), Composed)
         except Exception as exc:
-            # Code's sentences stand alone; say why, so a broken step is seen.
-            print(f"[narrative-explain] branchsight failed: {exc!r}", flush=True)
-            explanations = {}
+            # Code's sentences stand; say why, so a broken step is seen.
+            print(f"[narrative-weave] branchsight failed: {exc!r}", flush=True)
     overview = texts.pop('overview')
     out = {
-        'overview': T.paragraphs([overview_intro(fs), overview.text]),
-        'overview_source': overview.source,
+        **overview_fields(overview_intro(fs), overview),
         'section_sources': sources(texts),
-        # Plain-words paragraphs the model wrote and code checked (2026-12-07).
-        'section_explanations': explanations,
+        'section_explanations': {},
         'key_findings': key_findings_text(fs),
         'table_narratives': {k: texts[k].text for k in ('table1', 'table2') if k in texts},
     }

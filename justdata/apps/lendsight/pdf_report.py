@@ -373,13 +373,12 @@ def _spans_2022(years):
 
 # The narrative box, its "What this means" paragraph and the table grouping are
 # shared with BizSight and BranchSight (justdata.shared.pdf.narrative_block).
-EXPLAIN_CAPTION = _nb.EXPLAIN_CAPTION
 _explanation = _nb.explanation
 
 
-def _ai_narrative_block(narrative_text, ai=False, explanation=''):
+def _ai_narrative_block(narrative_text, ai=False, explanation='', woven=False):
     """The gray narrative box, one piece per paragraph (see narrative_block)."""
-    return _nb.narrative_block(narrative_text, ai=ai, explanation=explanation)
+    return _nb.narrative_block(narrative_text, ai=ai, explanation=explanation, woven=woven)
 
 
 # ---------------------------------------------------------------------------
@@ -1198,7 +1197,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     overview = ai.get('overview', '')
     if overview and isinstance(overview, str) and overview.strip():
         story.append(_h1('Overview'))
-        story.extend(_ai_narrative_block(overview, ai=ai.get('overview_source') == 'ai'))
+        story.extend(_nb.overview_block(ai))
         story.append(Spacer(1, 14))
 
     # The population chart under the overview, drawn short enough to fit there
@@ -1245,8 +1244,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
         text = ai.get(key, '')
         if not (text and isinstance(text, str) and text.strip()):
             return []
-        return [Spacer(1, 8)] + _ai_narrative_block(text, ai=(ai.get('section_sources') or {}).get(key) == 'ai',
-                                                    explanation=_explanation(ai, key))
+        return [Spacer(1, 8)] + _nb.section_block(ai, key, text)
 
     # Section 1: Race & Ethnicity
     s1_table, s1_has_data = _build_section1_table(demo_df)
@@ -1378,8 +1376,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     lender_narrative = ai.get('top_lenders_detailed_discussion', '')
     if lender_narrative and isinstance(lender_narrative, str) and lender_narrative.strip():
         story.append(_h2('Lender Analysis'))
-        story.extend(_ai_narrative_block(lender_narrative, ai=(ai.get('section_sources') or {}).get('top_lenders_detailed_discussion') == 'ai',
-                                         explanation=_explanation(ai, 'top_lenders_detailed_discussion')))
+        story.extend(_nb.section_block(ai, 'top_lenders_detailed_discussion', lender_narrative))
 
     # ==================================================================
     # SECTION 4: MARKET CONCENTRATION (flows naturally)
@@ -1457,8 +1454,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     hhi_narrative = ai.get('market_concentration_discussion', '')
     if hhi_narrative and isinstance(hhi_narrative, str) and hhi_narrative.strip():
         story.append(Spacer(1, 4))
-        story.extend(_ai_narrative_block(hhi_narrative, ai=(ai.get('section_sources') or {}).get('market_concentration_discussion') == 'ai',
-                                         explanation=_explanation(ai, 'market_concentration_discussion')))
+        story.extend(_nb.section_block(ai, 'market_concentration_discussion', hhi_narrative))
 
     # ==================================================================
     # TRENDS ANALYSIS (flows naturally after Section 4)
@@ -1610,20 +1606,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     # page never holds a split-off tail of this paragraph (Jay, 2026-12-06).
     closing = [Paragraph('How the report text is written', _meth_h3)]
     closing.append(Paragraph(
-        'The figures, tables and charts in this report come from public data and NCRC\u2019s own code. The '
-        'text is not written by AI alone. NCRC\u2019s code writes every sentence that states a number, a '
-        'change or a comparison, using the figures in the tables. Where text is labeled AI selected, an AI '
-        'model (Claude, developed by Anthropic) chose which of those sentences to show, their order and the '
-        'paragraph breaks, and may add a few joining words from a fixed list, such as \u201cAlso.\u201d It '
-        'cannot change a figure in those sentences. Under some tables, a paragraph headed \u201cWhat this '
-        'means\u201d is written by the AI in plain words, to explain what the figures mean. NCRC\u2019s code '
-        'checks every sentence of it before it is shown. It may not hold any figure, name a lender or say why '
-        'a pattern exists, and wherever it says a group got more or fewer loans, those words are filled in by '
-        'code from the data. A sentence that fails a check is left out, and if too few pass, the section '
-        'shows the code\u2019s sentences alone. Because the AI chooses what to show, the tables may hold '
-        'findings the text does not mention. Key findings are chosen and written by code alone. If the AI is '
-        'not available, the code makes these choices and the text carries no AI label. All figures come from '
-        'HMDA and Census data.',
+        'The figures, tables and charts in this report come from public data and NCRC\u2019s own code. The narrative text marked \u201cAI-generated text\u201d is written with a woven method. An AI model (Claude Opus 5.5, developed by Anthropic) writes the prose, and every figure, year, group or lender name, definition and statement of fact in it is filled in by NCRC\u2019s code from the tables. Code then checks each sentence: a figure must sit with the group it belongs to, a word such as \u201cabove\u201d or \u201crose\u201d must match the figures beside it, and the AI\u2019s own words may not add a figure, a cause or a judgment. A narrative that fails a check is written again, and if it still fails, the section shows sentences written by code alone, with no mark. The AI never calculates a figure. Because the AI chooses what to write about, the tables may hold findings the text does not mention. Key Findings are written by code alone. The opening paragraph of the overview is written by code. If the AI is not available, all text is written by code. All figures come from HMDA and Census data.',
         _METHODS_COMPACT))
 
     # KeepTogether ONLY on heading + first subsection header

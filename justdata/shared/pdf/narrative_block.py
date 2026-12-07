@@ -6,9 +6,8 @@ check, a "What this means" paragraph under them. It is a stack of pieces,
 one per paragraph, so a long box carries on to the next page between
 paragraphs at full size instead of jumping whole or shrinking (Jay,
 2026-12-07: never scale text or tables to fit a page; keep white space low).
-The AI tag rides with the first paragraph, the "What this means" label with
-the paragraph it heads and the closing note with the last paragraph, so
-none is ever left alone on a page.
+The "AI-generated text" mark rides with the paragraph it heads, so it is
+never left alone on a page.
 
 on_one_page() keeps a table with its heading, intro, source line and the
 first piece of its narrative; the rest follows on.
@@ -32,13 +31,9 @@ AI_DISCLAIMER = ParagraphStyle('NarrativeAIDisclaimer', fontName='Georgia-Italic
 EXPLAIN_LABEL = ParagraphStyle('NarrativeExplainLabel', fontName='Helvetica-Bold', fontSize=8.5, leading=11,
                                textColor=HexColor('#555555'), spaceBefore=8, spaceAfter=2)
 
-AI_TAG_TEXT = 'AI-selected narrative — Anthropic Claude'
-SELECTED_CAPTION = 'Sentences above are written by NCRC’s code from its data. AI selected and arranged them.'
-# The caption when a section carries the model's "What this means" paragraph.
-EXPLAIN_CAPTION = ('The sentences above “What this means” are written by NCRC’s code from its data, '
-                   'and AI selected and arranged them. AI wrote “What this means” from those sentences, and '
-                   'NCRC’s code checked it: it holds no figures of its own, and every statement about which '
-                   'way the data point was filled in by code.')
+# AI-written text carries one small mark and nothing more (Jay, 2026-12-07): the
+# method and the model are described once, in the methodology.
+AI_MARK = 'AI-generated text'
 
 
 def explanation(ai, key):
@@ -46,32 +41,30 @@ def explanation(ai, key):
     return ((ai or {}).get('section_explanations') or {}).get(key) or ''
 
 
-def narrative_block(narrative_text, ai=False, explanation='', width=None):
+def narrative_block(narrative_text, ai=False, explanation='', width=None, woven=False):
     """The gray narrative box as a list of pieces (Tables), one per paragraph.
-    ai=True labels code's sentences as selected by AI; explanation adds the
-    "What this means" paragraph."""
+    woven: the model wrote the narrative (code filled its figures), so the
+    whole box is marked. explanation: the model's checked paragraph, marked,
+    under code's sentences. ai (the model chose code's sentences) adds no
+    mark: no text there is AI-written."""
     if not narrative_text or not isinstance(narrative_text, str) or not narrative_text.strip():
         return []
-    explained = bool(explanation and isinstance(explanation, str) and explanation.strip())
     pieces = [[p] for p in ai_narrative_to_flowables(narrative_text, style=INLINE_NARRATIVE)]
     if not pieces:
         return []
-    more = []
-    if ai or explained:
-        pieces[0].insert(0, Paragraph(AI_TAG_TEXT, AI_TAG))
-    if explained:
-        # The model's plain-words paragraph, which code checked (2026-12-06).
+    mark_at = -1
+    if woven:
+        pieces[0].insert(0, Paragraph(AI_MARK, AI_TAG))
+    elif explanation and isinstance(explanation, str) and explanation.strip():
         more = [[p] for p in ai_narrative_to_flowables(explanation, style=INLINE_NARRATIVE)]
         if more:
-            more[0].insert(0, Paragraph('WHAT THIS MEANS', EXPLAIN_LABEL))
+            more[0].insert(0, Paragraph(AI_MARK, AI_TAG))
+            mark_at = len(pieces)
             pieces.extend(more)
-    if ai or explained:
-        pieces[-1].append(Paragraph(EXPLAIN_CAPTION if explained and more else SELECTED_CAPTION, AI_DISCLAIMER))
 
-    label_at = len(pieces) - len(more) if more else -1
     out = []
     for i, cell in enumerate(pieces):
-        top = 10 if i == 0 else 8 if i == label_at else 0   # the label's space above it
+        top = 10 if i == 0 else 8 if i == mark_at else 0     # space above the mark
         out.append(Table([[cell]], colWidths=[(width or USABLE_WIDTH) - 8], style=TableStyle([
             ('BACKGROUND', (0, 0), (-1, -1), HexColor('#F0F0F0')),
             ('LEFTPADDING', (0, 0), (-1, -1), 12),
@@ -80,6 +73,23 @@ def narrative_block(narrative_text, ai=False, explanation='', width=None):
             ('BOTTOMPADDING', (0, 0), (-1, -1), 10 if i == len(pieces) - 1 else 4),
         ])))
     return out
+
+
+def section_block(ai, key, text):
+    """A section's narrative box: marked as AI-generated when the model wove
+    it, plain when it is code's own sentences."""
+    woven = ((ai or {}).get('section_sources') or {}).get(key) == 'woven'
+    return narrative_block(text, woven=woven, explanation=explanation(ai, key))
+
+
+def overview_block(ai):
+    """The overview: the fixed intro (code) unmarked, then the findings,
+    marked when the model wove them."""
+    ai = ai or {}
+    woven = ai.get('overview_woven')
+    if woven and isinstance(woven, str) and woven.strip():
+        return narrative_block(ai.get('overview_intro') or '', explanation=woven)
+    return narrative_block(ai.get('overview') or '')
 
 
 def on_one_page(flowables, table=None):
