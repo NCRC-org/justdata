@@ -166,6 +166,14 @@ def _create_notes_sheet(
     ws.cell(row, 1, "All percentage calculations performed in BigQuery before export to Excel.")
     row += 1
 
+    ws.cell(row, 1, "Borrower Income (LMIB):")
+    ws.cell(row, 2, "~LMIB, LMIB% and LMIB$ count only loans that reported an income above zero and fall in an "
+                    "income group. Loans that did not report an income, with the income left blank or reported "
+                    "as zero or less, are left out of them; a lender does not report income it did not use to "
+                    "approve the loan. LMIB% is LMIB loans over loans with a reported income. These loans remain "
+                    "in Loans and in every other figure.")
+    row += 1
+
     ws.cell(row, 1, "Mortgage Goals Sheet:")
     if single_bank_mode:
         ws.cell(row, 2, "Grand Total rows include data from all states where the bank has assessment areas.")
