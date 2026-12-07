@@ -136,7 +136,12 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
             return {'success': False, 'error': GENERIC_ERROR, 'exception': e}
 
         if not all_results:
-            return {'success': False, 'error': 'No data found for the specified parameters'}
+            # No branch in any year: the only county BranchSight does not run
+            # for (Jay, 2026-12-07).
+            from justdata.shared.core.minimum_data import no_branches
+            place = clarified_counties[0] if len(clarified_counties) == 1 else 'the selected counties'
+            return {'success': False, 'error': no_branches(place, min(years), max(years)),
+                    'too_little_data': True}
 
         # Build report
         if progress_tracker:

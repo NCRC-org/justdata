@@ -96,7 +96,8 @@ def test_one_query_covers_all_years(monkeypatch):
     monkeypatch.setattr(core, "execute_branch_query", lambda sql, county, years: calls.append((county, years)) or [])
     out = core.run_analysis("Lowndes County, Alabama", "all", "j", Tracker())
     assert calls == [("Lowndes County, Alabama", core.SOD_YEARS)]
-    assert out == {"success": False, "error": "No data found for the specified parameters"}
+    assert out["success"] is False and out["too_little_data"] is True
+    assert "no bank branches in Lowndes County, Alabama" in out["error"]
 
 
 def test_sql_uses_query_parameters():

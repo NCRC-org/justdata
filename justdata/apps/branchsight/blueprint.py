@@ -227,7 +227,11 @@ def analyze():
                     # result['error'] is written by core (safe to show); an
                     # unexpected exception is logged under the same reference.
                     exc = result.get('exception')
-                    progress_tracker.fail(result.get('error') or GENERIC_ERROR, exc=exc)
+                    if result.get('too_little_data'):
+                        # Too little data is not an error: no reference id on the message.
+                        progress_tracker.complete(success=False, error=result['error'])
+                    else:
+                        progress_tracker.fail(result.get('error') or GENERIC_ERROR, exc=exc)
                     record_completion('branchsight', cache_params, caller, job_id,
                                       start_time, request_id,
                                       error_message=str(exc) if exc else result.get('error'))

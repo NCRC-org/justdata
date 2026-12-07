@@ -224,7 +224,7 @@ def analyze():
                 
                 if not result.get('success'):
                     error_msg = result.get('error') or GENERIC_ERROR
-                    if 'Reference:' in error_msg:
+                    if 'Reference:' in error_msg or result.get('too_little_data'):
                         progress_tracker.complete(success=False, error=error_msg)
                     else:
                         progress_tracker.fail(error_msg)
