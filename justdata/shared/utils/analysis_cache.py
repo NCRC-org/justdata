@@ -92,7 +92,9 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # stays in CRA names and every charter suffix (N.A., N A, CO.NA) is dropped (2026-12-06).
 # LendSight 13: comparison sentences (lenders against the market, loans for every 10)
 # and the checked "What this means" paragraphs (2026-12-06).
-REPORT_REVISIONS = {'bizsight': 18, 'lendsight': 18, 'branchsight': 12, 'mergermeter': 3}
+# LendSight 19, MergerMeter 4: two lenders' monthly 2025 incomes made annual; MergerMeter
+# borrower income over loans that reported an income above zero (2026-12-07).
+REPORT_REVISIONS = {'bizsight': 18, 'lendsight': 19, 'branchsight': 12, 'mergermeter': 4}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 
