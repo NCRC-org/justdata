@@ -293,3 +293,17 @@ def test_a_large_county_without_comparisons_is_never_called_too_few():
     fs = build_facts(report, ["Bexar County, Texas"], LS_YEARS)
     assert not any(c.id.endswith(".too_few") for s in report_claims(fs) for c in s.claims)
 
+
+def test_a_county_with_no_loans_in_the_last_year_says_so():
+    # Oglala Lakota County, SD, 2025: no purchase loans at all (2026-12-07).
+    from justdata.apps.lendsight.analysis import build_facts, report_claims
+    report = small_county_report()
+    for key in ("demographic_overview", "income_borrowers", "income_tracts", "minority_tracts"):
+        report[key].loc[report[key]["Metric"] == "Total Loans", "2024"] = "—"
+        for col in ("2024",):
+            report[key].loc[report[key]["Metric"] != "Total Loans", col] = "—"
+    fs = build_facts(report, ["Oglala Lakota County, South Dakota"], LS_YEARS)
+    by_key = {s.key: s for s in report_claims(fs)}
+    text = by_key["demographic_overview_discussion"].claims[0].variants[0]
+    assert text.startswith("Lenders reported no home loans in Oglala Lakota County, South Dakota in 2024")
+

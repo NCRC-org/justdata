@@ -96,7 +96,8 @@ def test_lendsight_key_carries_its_report_revision():
     # 15: woven narratives rerun, not dropped, and checked by a second model; too-few statements (2026-12-07)
     # 16: borrower income shares over loans with income above zero (2026-12-07)
     # 17: woven reruns remember every refusal (2026-12-07)
-    assert normalize_parameters('lendsight', params)['revision'] == 17
+    # 18: no-loan statement for a last year with no loans (2026-12-07)
+    assert normalize_parameters('lendsight', params)['revision'] == 18
 
 
 MERGERMETER_FORM = {
