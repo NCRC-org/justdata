@@ -139,6 +139,17 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
                 'success': False,
                 'error': f'No small business lending data found for {county_name}'
             }
+
+        # Too few loans in the latest year to compare anything (Jay, 2026-12-07).
+        from justdata.shared.core.minimum_data import too_few_loans
+        last_loans = 0
+        if 'loan_count' in aggregate_df.columns:
+            last_rows = aggregate_df[aggregate_df['year'].astype(int) == int(latest_year)]
+            last_loans = int(pd.to_numeric(last_rows['loan_count'], errors='coerce').fillna(0).sum())
+        too_few = too_few_loans(county_name, latest_year, last_loans,
+                                ('small business loan', 'small business loans'), 'BizSight report')
+        if too_few:
+            return {'success': False, 'error': too_few, 'too_little_data': True}
         
         # Fetch disclosure data for top lenders table (latest year) and HHI by year (all years)
         if progress_tracker:

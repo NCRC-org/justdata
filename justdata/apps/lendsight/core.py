@@ -263,6 +263,18 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
         if not all_results:
             print("[ERROR] No data found for the specified parameters", flush=True)
             return {'success': False, 'error': 'No data found for the specified parameters'}
+
+        # Too few loans in the latest year to compare anything: say so instead
+        # of building a report of empty tables (Jay, 2026-12-07).
+        from justdata.shared.core.minimum_data import too_few_loans
+        last_year = max(int(y) for y in years)
+        last_loans = sum(int(r.get('total_originations') or 0) for r in all_results
+                         if str(r.get('year')) == str(last_year))
+        place = clarified_counties[0] if len(clarified_counties) == 1 else 'the selected counties'
+        too_few = too_few_loans(place, last_year, last_loans, ('home loan', 'home loans'), 'LendSight report')
+        if too_few:
+            print(f"[INFO] {too_few}", flush=True)
+            return {'success': False, 'error': too_few, 'too_little_data': True}
         
         print("[DEBUG] Moving to Census data fetch...", flush=True)
         print(f"[DEBUG] counties_with_fips provided: {counties_with_fips is not None}, length: {len(counties_with_fips) if counties_with_fips else 0}", flush=True)
