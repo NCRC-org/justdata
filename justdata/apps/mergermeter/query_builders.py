@@ -8,6 +8,7 @@ When USE_SUMMARY_TABLES is enabled:
 - Default filters (originations, owner-occupied, site-built, no reverse) → Use summary tables
 - Non-default filters (applications, manufactured, etc.) → Use raw tables
 """
+from justdata.shared.core.hmda_income_fix import use_corrected_hmda
 
 import os
 from justdata.shared.core.sod_years import SOD_LATEST_YEAR
@@ -99,6 +100,7 @@ SELECT
     CAST(NULL AS INT64) as lmib_loans,
     CAST(NULL AS FLOAT64) as lmib_percentage,
     CAST(NULL AS FLOAT64) as lmib_amount,
+    CAST(NULL AS INT64) as income_loans,
     CAST(NULL AS INT64) as mmct_loans,
     CAST(NULL AS FLOAT64) as mmct_percentage,
     CAST(NULL AS INT64) as minb_loans,
@@ -228,7 +230,10 @@ filtered_hmda AS (
         h.loan_amount,
         -- Use pre-computed flags from de_hmda table (convert BOOL to INT for aggregation)
         CASE WHEN h.is_lmict THEN 1 ELSE 0 END as is_lmict,
-        CASE WHEN h.is_lmib THEN 1 ELSE 0 END as is_lmib,
+        -- Borrower income counts only loans that reported an income above zero and
+        -- fall in an income group; de_hmda flags zero-or-less incomes low income.
+        CASE WHEN h.is_lmib AND h.income > 0 THEN 1 ELSE 0 END as is_lmib,
+        CASE WHEN h.income > 0 AND (h.is_low_income_borrower OR h.is_moderate_income_borrower OR h.is_middle_income_borrower OR h.is_upper_income_borrower) THEN 1 ELSE 0 END as has_income,
         CASE WHEN h.is_mmct THEN 1 ELSE 0 END as is_mmct,
         CASE WHEN h.is_hispanic THEN 1 ELSE 0 END as is_hispanic,
         CASE WHEN h.is_black THEN 1 ELSE 0 END as is_black,
@@ -260,7 +265,8 @@ aggregated_metrics AS (
         COUNTIF(is_lmict = 1) as lmict_loans,
         SAFE_DIVIDE(COUNTIF(is_lmict = 1), COUNT(*)) * 100 as lmict_percentage,
         COUNTIF(is_lmib = 1) as lmib_loans,
-        SAFE_DIVIDE(COUNTIF(is_lmib = 1), COUNT(*)) * 100 as lmib_percentage,
+        COUNTIF(has_income = 1) as income_loans,
+        SAFE_DIVIDE(COUNTIF(is_lmib = 1), COUNTIF(has_income = 1)) * 100 as lmib_percentage,
         SUM(CASE WHEN is_lmib = 1 THEN loan_amount END) as lmib_amount,
         COUNTIF(is_mmct = 1) as mmct_loans,
         SAFE_DIVIDE(COUNTIF(is_mmct = 1), COUNT(*)) * 100 as mmct_percentage,
@@ -285,7 +291,7 @@ aggregated_metrics AS (
 SELECT * FROM aggregated_metrics
 ORDER BY activity_year, state_code, cbsa_code, loan_purpose_cat
 """
-    return query
+    return use_corrected_hmda(query, 'justdata-ncrc.shared.de_hmda')
 
 
 def build_hmda_peer_query(
@@ -329,6 +335,7 @@ SELECT
     CAST(NULL AS INT64) as lmib_loans,
     CAST(NULL AS FLOAT64) as lmib_percentage,
     CAST(NULL AS FLOAT64) as lmib_amount,
+    CAST(NULL AS INT64) as income_loans,
     CAST(NULL AS INT64) as mmct_loans,
     CAST(NULL AS FLOAT64) as mmct_percentage,
     CAST(NULL AS INT64) as minb_loans,
@@ -481,7 +488,10 @@ filtered_hmda AS (
         h.loan_amount,
         -- Use pre-computed flags from de_hmda table (convert BOOL to INT for aggregation)
         CASE WHEN h.is_lmict THEN 1 ELSE 0 END as is_lmict,
-        CASE WHEN h.is_lmib THEN 1 ELSE 0 END as is_lmib,
+        -- Borrower income counts only loans that reported an income above zero and
+        -- fall in an income group; de_hmda flags zero-or-less incomes low income.
+        CASE WHEN h.is_lmib AND h.income > 0 THEN 1 ELSE 0 END as is_lmib,
+        CASE WHEN h.income > 0 AND (h.is_low_income_borrower OR h.is_moderate_income_borrower OR h.is_middle_income_borrower OR h.is_upper_income_borrower) THEN 1 ELSE 0 END as has_income,
         CASE WHEN h.is_mmct THEN 1 ELSE 0 END as is_mmct,
         CASE WHEN h.is_hispanic THEN 1 ELSE 0 END as is_hispanic,
         CASE WHEN h.is_black THEN 1 ELSE 0 END as is_black,
@@ -569,7 +579,8 @@ aggregated_peer_metrics AS (
         COUNTIF(is_lmict = 1) as lmict_loans,
         SAFE_DIVIDE(COUNTIF(is_lmict = 1), COUNT(*)) * 100 as lmict_percentage,
         COUNTIF(is_lmib = 1) as lmib_loans,
-        SAFE_DIVIDE(COUNTIF(is_lmib = 1), COUNT(*)) * 100 as lmib_percentage,
+        COUNTIF(has_income = 1) as income_loans,
+        SAFE_DIVIDE(COUNTIF(is_lmib = 1), COUNTIF(has_income = 1)) * 100 as lmib_percentage,
         SUM(CASE WHEN is_lmib = 1 THEN loan_amount END) as lmib_amount,
         COUNTIF(is_mmct = 1) as mmct_loans,
         SAFE_DIVIDE(COUNTIF(is_mmct = 1), COUNT(*)) * 100 as mmct_percentage,
@@ -594,7 +605,7 @@ aggregated_peer_metrics AS (
 SELECT * FROM aggregated_peer_metrics
 ORDER BY activity_year, state_code, cbsa_code, loan_purpose_cat
 """
-    return query
+    return use_corrected_hmda(query, 'justdata-ncrc.shared.de_hmda')
 
 
 def build_sb_subject_query(

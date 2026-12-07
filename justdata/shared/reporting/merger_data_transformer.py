@@ -135,6 +135,11 @@ def transform_mortgage_data(
     # Convert numeric columns to proper types
     for col in required_columns:
         result_df[col] = pd.to_numeric(result_df[col], errors='coerce').fillna(0)
+    # LMIB% base: loans that reported an income above zero. Data without the
+    # column (an older cached run) falls back to all loans.
+    if 'income_loans' not in result_df.columns:
+        result_df['income_loans'] = result_df['total_loans']
+    result_df['income_loans'] = pd.to_numeric(result_df['income_loans'], errors='coerce').fillna(0)
 
     logger.info(f"transform_mortgage_data: Transformed {len(result_df)} rows")
     return result_df

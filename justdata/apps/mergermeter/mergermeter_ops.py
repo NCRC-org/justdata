@@ -1082,7 +1082,8 @@ def _perform_analysis(job_id, form_data):
                             h.loan_amount,
                             -- Use pre-computed boolean flags from de_hmda (convert BOOL to INT)
                             CASE WHEN h.is_lmict THEN 1 ELSE 0 END as is_lmict,
-                            CASE WHEN h.is_lmib THEN 1 ELSE 0 END as is_lmib,
+                            -- Loans with no reported income (zero or less) are not LMI borrowers.
+                            CASE WHEN h.is_lmib AND h.income > 0 THEN 1 ELSE 0 END as is_lmib,
                             CASE WHEN h.is_mmct THEN 1 ELSE 0 END as is_mmct,
                             CASE WHEN h.is_hispanic THEN 1 ELSE 0 END as is_hispanic,
                             CASE WHEN h.is_black THEN 1 ELSE 0 END as is_black,
@@ -1119,7 +1120,8 @@ def _perform_analysis(job_id, form_data):
                     GROUP BY csm.state_name
                     ORDER BY csm.state_name
                     """
-                    return query
+                    from justdata.shared.core.hmda_income_fix import use_corrected_hmda
+                    return use_corrected_hmda(query, 'justdata-ncrc.shared.de_hmda')
                 
                 # Query Bank A - using baseline years for goals
                 if acquirer_lei and acquirer_geoids:
