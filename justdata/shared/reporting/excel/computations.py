@@ -18,6 +18,10 @@ def _compute_mortgage_pct_diff(metric: str, bank_totals: Dict, peer_totals: Dict
 
     total_bank = bank_totals.get('total_loans', 0)
     total_peer = peer_totals.get('total_loans', 0)
+    if metric == 'LMIB%':
+        # Borrower income is over loans that reported an income above zero.
+        total_bank = bank_totals.get('income_loans', total_bank)
+        total_peer = peer_totals.get('income_loans', total_peer)
 
     metric_key_map = {
         'LMICT%': 'lmict_loans', 'LMIB%': 'lmib_loans', 'MMCT%': 'mmct_loans',
@@ -110,6 +114,9 @@ def _calculate_mortgage_grand_total(df: pd.DataFrame) -> Dict:
         'lmict_loans': df['lmict_loans'].sum() if 'lmict_loans' in df.columns else 0,
         'lmib_loans': df['lmib_loans'].sum() if 'lmib_loans' in df.columns else 0,
         'lmib_amount': df['lmib_amount'].sum() if 'lmib_amount' in df.columns else 0,
+        # Loans that reported an income above zero: the LMIB% base.
+        'income_loans': (df['income_loans'].sum() if 'income_loans' in df.columns
+                         else df['total_loans'].sum() if 'total_loans' in df.columns else 0),
         'mmct_loans': df['mmct_loans'].sum() if 'mmct_loans' in df.columns else 0,
         'minb_loans': df['minb_loans'].sum() if 'minb_loans' in df.columns else 0,
         'asian_loans': df['asian_loans'].sum() if 'asian_loans' in df.columns else 0,
@@ -141,7 +148,8 @@ def _write_mortgage_metric_new_format(ws, row: int, col: int, metric: str, total
         cell.value = pct
         cell.number_format = '0.00%'  # Percentage with 2 decimals
     elif metric == 'LMIB%':
-        pct = (totals.get('lmib_loans', 0) / total_loans) if total_loans > 0 else 0
+        income_loans = totals.get('income_loans', total_loans)
+        pct = (totals.get('lmib_loans', 0) / income_loans) if income_loans > 0 else 0
         cell.value = pct
         cell.number_format = '0.00%'
     elif metric == 'LMIB$':

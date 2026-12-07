@@ -87,9 +87,13 @@ def load_sql_template() -> str:
     )
     try:
         with open(sql_template_path, 'r') as f:
-            return f.read().strip()
+            sql = f.read().strip()
     except FileNotFoundError:
         raise Exception(f"SQL template not found at {sql_template_path}")
+    # Two lenders reported 2025 income as monthly income; their incomes and
+    # borrower income groups are made annual here (Jay, 2026-12-07).
+    from justdata.shared.core.hmda_income_fix import use_corrected_hmda
+    return use_corrected_hmda(sql, 'justdata-ncrc.dataexplorer.de_hmda')
 
 
 def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress_tracker=None, 
