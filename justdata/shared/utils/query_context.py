@@ -148,7 +148,8 @@ class RunCostMeter:
         bq = billed / _BYTES_PER_TIB * BQ_USD_PER_TIB
         ai = entry["ai_usd"]
         return {"bigquery": round(bq, 6), "ai": round(ai, 6),
-                "total": round(bq + ai, 6), "bytes_billed": billed}
+                "total": round(bq + ai, 6), "bytes_billed": billed,
+                "queries": len(entry["jobs"])}
 
 
 run_costs = RunCostMeter()

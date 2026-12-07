@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 from justdata.main.auth import require_access, get_user_permissions, get_user_type, login_required
+from justdata.shared.utils.query_context import set_query_context
 from justdata.shared.utils.unified_env import ensure_unified_env_loaded, get_unified_config
 from .config import TEMPLATES_DIR, STATIC_DIR
 from .version import __version__
@@ -501,6 +502,9 @@ def api_generate_area_report():
             }), 500
 
         def run_job():
+            # Label this run's BigQuery jobs with the app and job id so the run's cost is
+            # metered and logged with its usage row (Analytics > DataExplorer).
+            set_query_context(app='dataexplorer', job_id=job_id)
             try:
                 result = run_area_analysis(
                     wizard_data=data,
@@ -598,6 +602,9 @@ def api_generate_lender_report():
             }), 500
 
         def run_job():
+            # Label this run's BigQuery jobs with the app and job id so the run's cost is
+            # metered and logged with its usage row (Analytics > DataExplorer).
+            set_query_context(app='dataexplorer', job_id=job_id)
             try:
                 result = run_lender_analysis(
                     wizard_data=data,

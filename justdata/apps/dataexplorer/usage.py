@@ -65,9 +65,19 @@ def report_params(kind: str, payload: Dict[str, Any], organization: Optional[str
 def _write(kind, payload, caller, job_id, started_at, error) -> None:
     try:
         from justdata.shared.utils.analysis_cache import log_usage
+        from justdata.shared.utils.query_context import take_run_cost
+        params = report_params(kind, payload, _organization(caller.user_id))
+        # What the run cost: BigQuery bytes billed at the on-demand price, from every
+        # query the run's thread labelled with this job id. A failed run still spent
+        # money, so it is read for both. None means nothing was metered; the row then
+        # has no "measured" entry and Analytics shows the cost as not measured.
+        costs = take_run_cost(job_id)
+        if costs:
+            params["measured"] = {"bytes_billed": costs.get("bytes_billed", 0),
+                                  "queries": costs.get("queries", 0)}
         log_usage(
             user_type=caller.user_type, app_name=APP,
-            params=report_params(kind, payload, _organization(caller.user_id)),
+            params=params, costs=costs,
             cache_key="", cache_hit=False, job_id=job_id,
             response_time_ms=int((time.time() - started_at) * 1000),
             error_message=error, user_id=caller.user_id, user_email=caller.user_email,

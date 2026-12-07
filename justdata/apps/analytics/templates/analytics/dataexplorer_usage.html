@@ -95,6 +95,38 @@
     </div>
   </section>
 
+  <section aria-labelledby="h-cost" class="tm-section">
+    <div class="tm-head"><h2 id="h-cost" class="tm-h2">What reports cost</h2>
+      <span class="tm-note">BigQuery cost per report, measured from the data each report scanned at the on-demand price. Server time is not included; the run time is shown so it can be priced separately. Reports logged before 2026-12-07 were not measured.</span></div>
+    <div class="tm-cards">
+      <div class="tm-card"><div class="tm-card-label">Measured cost</div>
+        <div class="tm-card-value">{{ data.costs.total }}</div>
+        <div class="tm-card-detail">{{ data.costs.measured }} report{{ '' if data.costs.measured == 1 else 's' }} measured</div></div>
+      <div class="tm-card"><div class="tm-card-label">Average per report</div>
+        <div class="tm-card-value">{{ data.costs.average }}</div>
+        <div class="tm-card-detail">Across measured reports</div></div>
+      <div class="tm-card"><div class="tm-card-label">Not measured</div>
+        <div class="tm-card-value">{{ data.costs.not_measured }}</div>
+        <div class="tm-card-detail">Logged before cost was recorded</div></div>
+    </div>
+    <div class="tm-table-wrap">
+      <table class="tm-table">
+        <thead><tr><th>Report size</th><th class="num">Reports</th><th class="num">Average cost</th><th class="num">Highest</th><th class="num">Total</th><th class="num">Average run time</th><th class="num">Average data scanned</th><th class="num">Average queries</th></tr></thead>
+        <tbody>
+          {% for s in data.costs.by_size %}
+          <tr>
+            <td><strong>{{ s.label }}</strong></td><td class="num">{{ s.reports }}</td>
+            <td class="num"><strong>{{ s.average }}</strong></td><td class="num">{{ s.highest }}</td><td class="num">{{ s.total }}</td>
+            <td class="num">{{ s.average_time }}</td><td class="num">{{ s.average_scanned }}</td><td class="num">{{ s.average_queries }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="8" class="tm-empty">No measured reports yet. New reports are measured as they run.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
   {% if not org %}
   <section aria-labelledby="h-shared" class="tm-section">
     <div class="tm-head"><h2 id="h-shared" class="tm-h2">Shared interest</h2>
@@ -111,7 +143,7 @@
       <span class="tm-note">Filters show only where they differ from the panel's defaults.</span></div>
     <div class="tm-table-wrap">
       <table class="tm-table">
-        <thead><tr><th>Time (ET)</th><th>Who</th><th>Report</th><th>Lender or place</th><th>Filters</th><th>Result</th></tr></thead>
+        <thead><tr><th>Time (ET)</th><th>Who</th><th>Report</th><th>Lender or place</th><th>Filters</th><th>Result</th><th class="num">Cost</th><th class="num">Run time</th></tr></thead>
         <tbody>
           {% for r in data.feed %}
           <tr>
@@ -121,9 +153,11 @@
             <td><strong>{{ r.subject }}</strong>{% if r.sub %}<div class="tm-sub">{{ r.sub }}</div>{% endif %}</td>
             <td><div class="tm-tags">{% for t in r.tags %}<span class="tm-tag{% if t == 'Default filters' %} is-default{% endif %}">{{ t }}</span>{% endfor %}</div></td>
             <td><span class="tm-badge {{ r.result_class }}">{{ r.result }}</span></td>
+            <td class="num tm-nowrap"><strong>{{ r.cost }}</strong>{% if r.queries is not none %}<div class="tm-sub">{{ r.scanned }} · {{ r.queries }} queries</div>{% endif %}<div class="tm-sub">{{ r.size }}</div></td>
+            <td class="num tm-nowrap">{{ r.run_time }}</td>
           </tr>
           {% else %}
-          <tr><td colspan="6" class="tm-empty">No DataExplorer reports for these filters yet.</td></tr>
+          <tr><td colspan="8" class="tm-empty">No DataExplorer reports for these filters yet.</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -147,17 +181,18 @@
       <span class="tm-note">Pick a name for that organization's own view.</span></div>
     <div class="tm-table-wrap">
       <table class="tm-table">
-        <thead><tr><th>Organization</th><th class="num">People</th><th class="num">Reports</th><th>Lenders</th><th>Places</th><th>Last active</th></tr></thead>
+        <thead><tr><th>Organization</th><th class="num">People</th><th class="num">Reports</th><th>Lenders</th><th>Places</th><th class="num">Measured cost</th><th>Last active</th></tr></thead>
         <tbody>
           {% for o in data.orgs %}
           <tr>
             <td><strong>{{ org_link(o.org) }}</strong></td>
             <td class="num">{{ o.people }}</td><td class="num">{{ o.reports }}</td>
             <td>{{ o.lenders }}</td><td>{{ o.places }}</td>
+            <td class="num tm-nowrap">{{ o.cost }}{% if o.cost_reports and o.cost_reports != o.reports %}<div class="tm-sub">{{ o.cost_reports }} of {{ o.reports }} measured</div>{% endif %}</td>
             <td class="tm-muted tm-nowrap">{{ o.last }}</td>
           </tr>
           {% else %}
-          <tr><td colspan="6" class="tm-empty">Nobody yet.</td></tr>
+          <tr><td colspan="7" class="tm-empty">Nobody yet.</td></tr>
           {% endfor %}
         </tbody>
       </table>
