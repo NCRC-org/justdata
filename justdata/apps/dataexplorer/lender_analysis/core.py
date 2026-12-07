@@ -14,6 +14,7 @@ import pandas as pd
 from justdata.apps.dataexplorer.config import PROJECT_ID
 from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 from justdata.apps.dataexplorer.data_utils import get_peer_lenders, validate_years
+from justdata.apps.dataexplorer.lender_analysis.peer_rows import PeerRowFolder
 from justdata.apps.dataexplorer.lender_report_builder import build_lender_report
 from justdata.apps.lendsight.core import load_sql_template
 # The wizard's loan purposes reach the subject-lender queries (QA follow-up F4,
@@ -1321,6 +1322,10 @@ def run_lender_analysis(
         
         # Query peer lenders data - OPTIMIZED: Query all years at once, combine all peers in single query
         peer_results = []
+        # The peer query returns one row per lender, tract, year and purpose, millions of
+        # rows for a nationwide lender. Each batch is folded into year, purpose and tract
+        # minority band groups as it arrives (see peer_rows.py) so memory stays small.
+        peer_folder = PeerRowFolder()
         if peer_leis:
             logger.info(f"Querying data for {len(peer_leis)} peer lenders")
             peer_leis_str = "', '".join([escape_sql_string(lei) for lei in peer_leis])
@@ -1390,11 +1395,13 @@ def run_lender_analysis(
                     
                     batch_results = execute_query(client, sql)
                     if batch_results:
-                        peer_results.extend(batch_results)
+                        peer_folder.add(batch_results)
+                    batch_results = None
             except Exception as e:
                 logger.warning(f"Error querying peers: {e}")
-            
-            logger.info(f"Found {len(peer_results)} aggregated rows for {len(peer_leis)} peer lenders")
+
+            peer_results = peer_folder.rows()
+            logger.info(f"Found {peer_folder.rows_in} aggregated rows for {len(peer_leis)} peer lenders, folded into {len(peer_results)} groups")
         else:
             logger.warning(f"No peer lenders found for comparison. Analysis will proceed with subject lender data only.")
             if progress_tracker:
