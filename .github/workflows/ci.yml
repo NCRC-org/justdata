@@ -54,7 +54,6 @@ jobs:
             "justdata/apps/lendsight/pdf_report.py"
             "justdata/apps/dataexplorer/lender_analysis/core.py"
             "justdata/apps/memberview/utils/website_enricher.py"
-            "justdata/apps/mergermeter/template_populator.py"
             "justdata/apps/dataexplorer/data_utils.py"
             "justdata/apps/dataexplorer/lender_report_builder.py"
             "justdata/apps/bizsight/core.py"

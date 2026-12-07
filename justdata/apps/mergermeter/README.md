@@ -39,7 +39,7 @@ derives assessment areas from a bank's branch footprint.
 ## Reports
 
 No `report_builder/` package — the report is an Excel workbook built by
-the `excel/` package and post-processed by `excel_postprocessor.py`.
+the `excel/` package and the shared `justdata/shared/reporting/excel` worksheets.
 `hhi_calculator.py` and `statistical_analysis.py` provide market-
 concentration math.
 
@@ -63,7 +63,5 @@ served anywhere.
 
 ## Notes
 
-- `parse_pnc_pdf.py`/`debug_pnc_pdf.py` are utilities for ingesting
-  paper-style filings.
 - `output_validator.py` runs sanity checks on the generated workbook
   before returning it to the user.
