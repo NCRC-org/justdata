@@ -60,6 +60,7 @@ from justdata.apps.lendsight.pdf_charts import (
     render_sparkline, chart_to_image,
 )
 from justdata.apps.lendsight.version import __version__
+from justdata.apps.lendsight.report_builder.income_base import INCOME_METHOD_SENTENCE
 from justdata.apps.lendsight.report_builder.sections.concentration import HHI_METHOD_SENTENCE, hhi_comparison_rows
 from justdata.shared.utils.no_data import NO_DATA, is_missing
 from justdata.shared.utils.report_time import analysis_date, analysis_stamp
@@ -204,6 +205,12 @@ def _h1(text):
 def _h2(text):
     """Compact sub-heading (11pt)."""
     return Paragraph(text, _COMPACT_H2)
+
+
+def _income_note(report_data):
+    """The loans left out of the borrower income shares, latest year (2026-12-07)."""
+    rows = [r for r in (report_data.get('income_exclusions') or []) if isinstance(r, dict) and r.get('note')]
+    return ('Note: ' + rows[-1]['note']) if rows else ''
 
 
 def _caption(text):
@@ -1285,7 +1292,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
                 'of the county residents that are in each income bracket as of 2020.',
                 _TABLE_INTRO,
             ),
-            s2t1, _caption('Source: HMDA data'),
+            s2t1, _caption(' '.join(x for x in ('Source: HMDA data.', _income_note(report_data)) if x)),
         ] + _narrative_for('income_borrowers_discussion'), s2t1))
     else:
         story.extend(_narrative_for('income_borrowers_discussion'))
@@ -1365,8 +1372,10 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
             _COMPACT_CAPTION,
         ))
         story.append(Spacer(1, 4))
-        story.append(KeepTogether([s3_table, _caption('Source: HMDA data. Complete lender list available in '
-                                                      'Excel export.')]))
+        story.append(KeepTogether([s3_table, _caption('Source: HMDA data. LMIB is the share of the lender’s '
+                                                      'loans with reported income above zero, and shows a dash '
+                                                      'for a lender with fewer than 30 such loans. Complete '
+                                                      'lender list available in Excel export.')]))
 
     # Return to portrait — PageBreak #4
     story.append(NextPageTemplate('full_width'))
@@ -1569,9 +1578,10 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>Percentages:</b> Race/ethnicity = group loans / loans with demographic data '
-        '\u00d7 100. Income and neighborhood indicators use total loans as the denominator. '
+        '\u00d7 100. Neighborhood indicators use total loans as the denominator. '
         'Only groups representing \u22651% of loans are displayed.',
         _METHODS_COMPACT))
+    meth_elements.append(Paragraph('<b>Borrower income:</b> ' + INCOME_METHOD_SENTENCE, _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>Change Over Time:</b> For shares: Last Year \u2212 First Year, expressed in '
         'percentage points (pp). For counts: ((Last \u2212 First) / First) \u00d7 100. '

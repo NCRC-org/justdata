@@ -6,6 +6,7 @@ import pandas as pd
 import numpy as np
 
 from justdata.apps.lendsight.report_builder.formatting import map_lender_type
+from justdata.apps.lendsight.report_builder.income_base import income_base
 from justdata.shared.utils.no_data import NO_DATA, fmt_pp_change, fmt_share
 
 def create_income_borrowers_table(df: pd.DataFrame, years: List[int], hud_data: Dict[str, Dict[str, float]] = None) -> pd.DataFrame:
@@ -51,6 +52,8 @@ def create_income_borrowers_table(df: pd.DataFrame, years: List[int], hud_data: 
             county_df = year_df[year_df['geoid5'] == geoid5]
             county_totals[geoid5] = {
                 'total': int(county_df['total_originations'].sum()),
+                # Shares divide by loans with reported income (2026-12-07).
+                'base': income_base(county_df),
                 'lmib': int(county_df['lmib_originations'].sum()),
                 'low': int(county_df['low_income_borrower_originations'].sum()),
                 'moderate': int(county_df['moderate_income_borrower_originations'].sum()),
@@ -60,6 +63,7 @@ def create_income_borrowers_table(df: pd.DataFrame, years: List[int], hud_data: 
         
         # Sum across all counties
         total = sum(ct['total'] for ct in county_totals.values())
+        base = sum(ct['base'] for ct in county_totals.values())
         lmib = sum(ct['lmib'] for ct in county_totals.values())
         low = sum(ct['low'] for ct in county_totals.values())
         moderate = sum(ct['moderate'] for ct in county_totals.values())
@@ -69,6 +73,7 @@ def create_income_borrowers_table(df: pd.DataFrame, years: List[int], hud_data: 
         yearly_data.append({
             'year': year,
             'total': total,
+            'base': base,
             'lmib': lmib,
             'low': low,
             'moderate': moderate,
@@ -157,8 +162,8 @@ def create_income_borrowers_table(df: pd.DataFrame, years: List[int], hud_data: 
                     count = year_data['low'] + year_data['moderate']
                 else:
                     count = year_data[metric_key]
-                total = year_data['total']
-                # Show percentage of loans
+                total = year_data['base']
+                # Share of loans with reported income (2026-12-07)
                 pct = (count / total * 100) if total > 0 else None
                 result_data[str(year)].append(fmt_share(pct))
                 metric_changes.append((count, pct))

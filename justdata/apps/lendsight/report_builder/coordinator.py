@@ -4,6 +4,7 @@ from typing import Any, Dict, List
 import pandas as pd
 
 from justdata.apps.lendsight.report_builder.formatting import apply_lender_names, clean_mortgage_data
+from justdata.apps.lendsight.report_builder.income_base import use_reported_income
 from justdata.apps.lendsight.report_builder.sections.concentration import (
     calculate_mortgage_hhi,
     create_market_concentration_table,
@@ -69,6 +70,9 @@ def build_mortgage_report(
     df = clean_mortgage_data(df)
     # Lenders are keyed by LEI; same-named LEIs get a distinguishing suffix.
     df = apply_lender_names(df)
+    # Borrower income shares count only loans that reported income above zero
+    # (Jay, 2026-12-07); the loans left out are reported per year.
+    df, income_exclusions = use_reported_income(df)
 
     # Calculate HHI for loan amounts in latest year (similar to deposits for branches)
     hhi_data = calculate_mortgage_hhi(df)
@@ -100,5 +104,6 @@ def build_mortgage_report(
     # Add non-section data
     report_data['raw_data'] = df
     report_data['hhi'] = hhi_data
+    report_data['income_exclusions'] = income_exclusions
 
     return report_data

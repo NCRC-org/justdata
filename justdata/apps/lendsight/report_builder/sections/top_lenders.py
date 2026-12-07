@@ -6,6 +6,8 @@ import pandas as pd
 import numpy as np
 
 from justdata.apps.lendsight.report_builder.formatting import lender_key, lender_type_label
+from justdata.apps.lendsight.report_builder.income_base import MIN_INCOME_BASE, income_base
+from justdata.shared.utils.no_data import NO_DATA
 
 def create_top_lenders_detailed_table(df: pd.DataFrame, years: List[int]) -> pd.DataFrame:
     """
@@ -132,6 +134,7 @@ def create_top_lenders_detailed_table(df: pd.DataFrame, years: List[int]) -> pd.
         
         # Income and neighborhood indicators
         lmib = int(lender_df['lmib_originations'].sum())
+        lmib_base = income_base(lender_df)
         lmict = int(lender_df['lmict_originations'].sum())
         mmct = int(lender_df['mmct_originations'].sum())
         
@@ -148,6 +151,7 @@ def create_top_lenders_detailed_table(df: pd.DataFrame, years: List[int]) -> pd.
             'hopi': hopi,
             'multi_racial': multi_racial,
             'lmib': lmib,
+            'lmib_base': lmib_base,
             'lmict': lmict,
             'mmct': mmct
         })
@@ -212,11 +216,16 @@ def create_top_lenders_detailed_table(df: pd.DataFrame, years: List[int]) -> pd.
             row_data['Multi-Racial (%)'] = f"{multi_racial_pct:.1f}"
         
         # Income and neighborhood indicator percentages (denominator = total loans)
-        lmib_pct = (lender['lmib'] / total * 100) if total > 0 else 0.0
+        # Over the lender's loans with reported income (2026-12-07).
+        lmib_pct = (lender['lmib'] / lender['lmib_base'] * 100) if lender['lmib_base'] > 0 else 0.0
         lmict_pct = (lender['lmict'] / total * 100) if total > 0 else 0.0
         mmct_pct = (lender['mmct'] / total * 100) if total > 0 else 0.0
         
-        row_data['LMIB (%)'] = f"{lmib_pct:.1f}"
+        # No LMIB share on fewer than 30 loans with reported income: a lender
+        # whose loans nearly all have no reported income would otherwise
+        # show a share of a handful of loans (Gardner Financial, Bexar County,
+        # 2025: 6 of 528) (2026-12-07).
+        row_data['LMIB (%)'] = f"{lmib_pct:.1f}" if lender['lmib_base'] >= MIN_INCOME_BASE else NO_DATA
         row_data['LMICT (%)'] = f"{lmict_pct:.1f}"
         row_data['MMCT (%)'] = f"{mmct_pct:.1f}"
         

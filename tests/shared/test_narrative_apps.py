@@ -281,3 +281,15 @@ def test_a_too_few_section_is_woven_from_its_one_statement():
     for key in ("demographic_overview_discussion", "income_borrowers_discussion"):
         assert out["section_sources"][key] == "woven", out["section_sources"]
         assert "too few to compare" in texts(out)[key]
+
+
+def test_a_large_county_without_comparisons_is_never_called_too_few():
+    # Bexar County, TX, built without population shares (2026-12-07): its
+    # 32,088 loans must not be called too few to compare.
+    from justdata.apps.lendsight.analysis import build_facts, report_claims
+    report = lendsight_report()
+    for key in ("demographic_overview", "income_borrowers", "income_tracts", "minority_tracts"):
+        report[key] = report[key].drop(columns=["Population Share (%)"])
+    fs = build_facts(report, ["Bexar County, Texas"], LS_YEARS)
+    assert not any(c.id.endswith(".too_few") for s in report_claims(fs) for c in s.claims)
+

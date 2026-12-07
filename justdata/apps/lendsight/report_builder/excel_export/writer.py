@@ -12,6 +12,7 @@ from openpyxl.utils import get_column_letter
 
 from justdata.shared.core.hmda_years import is_valid_hmda_year
 from justdata.apps.lendsight.report_builder.formatting import sanitize_sheet_name
+from justdata.apps.lendsight.report_builder.income_base import INCOME_METHOD_SENTENCE
 from justdata.apps.lendsight.report_builder.sections.concentration import HHI_METHOD_SENTENCE, hhi_comparison_rows
 from justdata.shared.utils.no_data import dash_missing
 from justdata.shared.utils.report_time import analysis_date, analysis_stamp
@@ -113,7 +114,12 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
         methods_content.append(('LMIB', 'Low to Moderate Income Borrower: Borrowers with income below 80% of the area median family income'))
         methods_content.append(('LMICT', 'Low to Moderate Income Census Tract: Census tracts where median family income is below 80% of the area median family income'))
         methods_content.append(('MMCT', 'Majority Minority Census Tract: Census tracts where minority populations represent more than 50% of total population'))
-        methods_content.append(('', 'Percentages are calculated as: (category loans / total loans) × 100'))
+        methods_content.append(('', 'Neighborhood percentages are calculated as: (category loans / total loans) × 100'))
+        methods_content.append(('', 'Borrower income percentages are calculated as: (category loans / loans with reported income above zero) × 100'))
+        methods_content.append(('', INCOME_METHOD_SENTENCE))
+        for _row in (report_data.get('income_exclusions') or []):
+            if isinstance(_row, dict) and _row.get('note'):
+                methods_content.append(('', _row['note']))
         methods_content.append(('', ''))
         
         methods_content.append(('Market Concentration (HHI)', ''))

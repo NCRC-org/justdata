@@ -121,12 +121,27 @@ def _label(row) -> str:
     return str(row.get('Metric', '')).rstrip('*').strip()
 
 
+def _income_rows(report_data: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The borrower income table's rows, with its total row's counts set to
+    the loans with reported income, the base of its shares (2026-12-07), so
+    each share's loan count and the small-sample rule use the right base."""
+    rows = [dict(r) for r in _rows(report_data.get('income_borrowers'))]
+    base = {str(r.get('year')): r.get('base') for r in (report_data.get('income_exclusions') or [])
+            if isinstance(r, dict)}
+    for r in rows:
+        if _label(r) == 'Total Loans':
+            for y, n in base.items():
+                if y in r and n is not None:
+                    r[y] = f"{int(n):,}"
+    return rows
+
+
 def build_facts(report_data: Dict[str, Any], counties: List[str], years: List[int]) -> FactSet:
     """Facts from the tables the page shows, with their display strings."""
     years = sorted(int(y) for y in years)
     fs = FactSet('lendsight', _place(counties), years)
     share_table_facts(fs, 'race', _rows(report_data.get('demographic_overview')), years)
-    share_table_facts(fs, 'borrower_income', _rows(report_data.get('income_borrowers')), years)
+    share_table_facts(fs, 'borrower_income', _income_rows(report_data), years)
     share_table_facts(fs, 'tract_income', _rows(report_data.get('income_tracts')), years)
     share_table_facts(fs, 'minority_tracts', _rows(report_data.get('minority_tracts')), years)
 
@@ -526,6 +541,11 @@ def too_few_claims(fs: FactSet, prefix: str, whose: str, against: str, tract: bo
     if total is None or total.value is None:
         return []
     n = int(total.value)
+    # Only a table with fewer loans than the floor says so. A table left
+    # without comparisons for another reason (no population shares) gets no
+    # statement: "32,088 loans, too few" would be false (2026-12-07).
+    if n >= SMALL_SAMPLE:
+        return []
     what = 'home loan' if n == 1 else 'home loans'
     return [Claim(f'{prefix}.too_few', (
         f"In {last}, lenders made {ap(n) if n < 10 else f'{n:,}'} {what} in {fs.place}, too few to compare "

@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 import numpy as np
 from justdata.shared.utils.no_data import NO_DATA, fmt_pct_change, fmt_pp_change, fmt_share
+from justdata.apps.lendsight.report_builder.income_base import income_base
 
 def create_income_neighborhood_indicators_table(df: pd.DataFrame, years: List[int]) -> pd.DataFrame:
     """
@@ -39,6 +40,8 @@ def create_income_neighborhood_indicators_table(df: pd.DataFrame, years: List[in
         total = int(year_df['total_originations'].sum())
         lmict = int(year_df['lmict_originations'].sum())
         lmib = int(year_df['lmib_originations'].sum())
+        # LMI borrower share over loans with reported income (2026-12-07).
+        base = income_base(year_df)
         mmct = int(year_df['mmct_originations'].sum())
         
         yearly_data.append({
@@ -46,6 +49,7 @@ def create_income_neighborhood_indicators_table(df: pd.DataFrame, years: List[in
             'total': total,
             'lmict': lmict,
             'lmib': lmib,
+            'base': base,
             'mmct': mmct
         })
     
@@ -88,6 +92,8 @@ def create_income_neighborhood_indicators_table(df: pd.DataFrame, years: List[in
                     metric_changes.append((count, 100.0))
                 else:
                     # For other rows, show only percentage
+                    if metric_key == 'lmib':
+                        total = year_data['base']
                     pct = (count / total * 100) if total > 0 else None
                     result_data[str(year)].append(fmt_share(pct))
                     metric_changes.append((count, pct))
