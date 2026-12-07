@@ -139,3 +139,11 @@ def test_record_completion_logs_the_measured_cost(monkeypatch):
     qc.add_ai_cost(0.05)
     reports.record_completion("lendsight", {"a": 1}, caller, "job-7", 0.0, costs={"bigquery": 9.0})
     assert logged["costs"] == {"bigquery": 9.0}
+
+
+def test_run_cost_counts_the_queries_it_sent():
+    qc.set_query_context(app="dataexplorer", job_id="job-q")
+    client = qc.instrument_client(FakeClient(billed=1))
+    for sql in ("select 1", "select 2", "select 3"):
+        client.query(sql)
+    assert qc.take_run_cost("job-q")["queries"] == 3

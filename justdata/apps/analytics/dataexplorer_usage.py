@@ -100,6 +100,92 @@ def _result(row: dict):
     return "Failed", "is-failed"
 
 
+# --- Cost of each report (Jay, 2026-12-07) -------------------------------------------
+# Each report's measured BigQuery cost is logged with its usage row by
+# apps/dataexplorer/usage.py: bytes billed at the on-demand price, summed over every
+# query the run sent. A row from before this logging, or a run with no metered
+# queries, has no "measured" entry and shows as not measured, never as $0.
+# Cloud Run compute is not metered per report. The run time is shown so it can be
+# priced separately.
+
+_LENDER_SIZES = {"loan_cbsas": "Lender, metros with 1% of loans", "branch_cbsas": "Lender, branch metros",
+                 "custom": "Lender, one metro", "all_cbsas": "Lender, nationwide"}
+SIZE_ORDER = ["Lender, one metro", "Lender, metros with 1% of loans", "Lender, branch metros",
+              "Lender, nationwide", "Lender, other", "Area, 1 county", "Area, 2 to 5 counties",
+              "Area, 6 to 10 counties", "Area, 11 or more counties"]
+
+
+def size_of(kind: str, params: dict, county_count: int = 0) -> str:
+    """The size class a report is costed under: the lender's geography, or the number of counties."""
+    if kind == "lender":
+        return _LENDER_SIZES.get(params.get("geography_scope") or "loan_cbsas", "Lender, other")
+    if county_count <= 1:
+        return "Area, 1 county"
+    if county_count <= 5:
+        return "Area, 2 to 5 counties"
+    if county_count <= 10:
+        return "Area, 6 to 10 counties"
+    return "Area, 11 or more counties"
+
+
+def money(value: Optional[float]) -> str:
+    if value is None:
+        return "—"
+    return f"${value:,.2f}" if value >= 0.01 or value == 0 else f"${value:,.4f}"
+
+
+def run_time(seconds: Optional[float]) -> str:
+    if seconds is None:
+        return "—"
+    seconds = int(round(seconds))
+    return f"{seconds // 60} min {seconds % 60:02d} s" if seconds >= 60 else f"{seconds} s"
+
+
+def scanned(num_bytes: Optional[float]) -> str:
+    if num_bytes is None:
+        return "—"
+    return f"{num_bytes / 1e9:,.1f} GB" if num_bytes >= 1e8 else f"{num_bytes / 1e6:,.0f} MB"
+
+
+def measure(row: dict, params: dict) -> Optional[dict]:
+    """{'cost', 'bytes', 'queries', 'seconds'} for a report with a measured cost, else None."""
+    m = params.get("measured")
+    if not isinstance(m, dict):
+        return None
+    ms = row.get("response_time_ms")
+    return {"cost": float(row.get("total_cost_usd") or 0.0), "bytes": float(m.get("bytes_billed") or 0),
+            "queries": int(m.get("queries") or 0), "seconds": (ms / 1000.0) if ms is not None else None}
+
+
+def _average(values: List[float]) -> Optional[float]:
+    values = [v for v in values if v is not None]
+    return sum(values) / len(values) if values else None
+
+
+def cost_summary(runs: List[dict], total_reports: int) -> dict:
+    """What reports cost: the total, the average, and the average by report size.
+    runs: one {'size', 'm'} per report, m from measure() (None when not measured)."""
+    measured = [r for r in runs if r["m"]]
+
+    def line(label: str, group: List[dict]) -> dict:
+        costs = [r["m"]["cost"] for r in group]
+        return {"label": label, "reports": len(group), "average": money(_average(costs)),
+                "highest": money(max(costs)), "total": money(sum(costs)),
+                "average_time": run_time(_average([r["m"]["seconds"] for r in group])),
+                "average_scanned": scanned(_average([r["m"]["bytes"] for r in group])),
+                "average_queries": f"{_average([r['m']['queries'] for r in group]):,.0f}"}
+
+    sizes = sorted({r["size"] for r in measured},
+                   key=lambda s: SIZE_ORDER.index(s) if s in SIZE_ORDER else len(SIZE_ORDER))
+    total = sum(r["m"]["cost"] for r in measured)
+    return {
+        "measured": len(measured), "not_measured": total_reports - len(measured),
+        "total": money(total) if measured else "—",
+        "average": money(_average([r["m"]["cost"] for r in measured])),
+        "by_size": [line(s, [r for r in measured if r["size"] == s]) for s in sizes],
+    }
+
+
 def summarize(rows: List[dict], org: str = "") -> dict:
     """Everything the page shows. rows: timestamp, user_email, user_type, parameters.
     org: when set, only that organization's rows (its own view)."""
@@ -118,12 +204,15 @@ def summarize(rows: List[dict], org: str = "") -> dict:
     if org:
         items = [i for i in items if i["org"].lower() == org.lower()]
 
-    feed, lenders, places, orgs = [], {}, {}, {}
+    feed, lenders, places, orgs, runs = [], {}, {}, {}, []
     for i in items:
         row, p = i["row"], i["p"]
         result, result_class = _result(row)
         ts = row.get("timestamp")
         place = place_of(p)
+        m = measure(row, p)
+        size = size_of(i["kind"], p, len(place["counties"]) if place else 0)
+        runs.append({"size": size, "m": m})
         if i["kind"] == "lender":
             lender = p.get("lender") or {}
             name = lender.get("name") or lender.get("lei") or "Unknown lender"
@@ -143,8 +232,12 @@ def summarize(rows: List[dict], org: str = "") -> dict:
             entry["last"] = ts
 
         o = orgs.setdefault(i["org_key"], {"org": i["org"], "people": set(), "reports": 0,
-                                           "lenders": [], "places": [], "last": ts})
+                                           "lenders": [], "places": [], "last": ts,
+                                           "cost": 0.0, "measured": 0})
         o["reports"] += 1
+        if m:
+            o["cost"] += m["cost"]
+            o["measured"] += 1
         o["people"].add(i["email"])
         target = o["lenders"] if i["kind"] == "lender" else o["places"]
         if subject not in target:
@@ -158,6 +251,10 @@ def summarize(rows: List[dict], org: str = "") -> dict:
             "type": "Lender" if i["kind"] == "lender" else "Area",
             "subject": subject, "sub": sub, "tags": filter_tags(p) or ["Default filters"],
             "result": result, "result_class": result_class,
+            "size": size, "cost": money(m["cost"]) if m else "Not measured",
+            "run_time": run_time(m["seconds"]) if m else "—",
+            "scanned": scanned(m["bytes"]) if m else "—",
+            "queries": m["queries"] if m else None,
         })
 
     def ranked(table: Dict[str, dict]) -> List[dict]:
@@ -172,6 +269,8 @@ def summarize(rows: List[dict], org: str = "") -> dict:
     org_rows = sorted(({"org": o["org"], "people": len(o["people"]), "reports": o["reports"],
                         "lenders": ", ".join(o["lenders"]) or "—", "places": ", ".join(o["places"]) or "—",
                         "last": _when(o["last"]), "linkable": o["org"] != NO_ORG,
+                        "cost": money(o["cost"]) if o["measured"] else "—",
+                        "cost_reports": o["measured"],
                         "_last": o["last"] or datetime.min.replace(tzinfo=timezone.utc)}
                        for o in orgs.values()), key=lambda o: o["_last"], reverse=True)
     summary = [
@@ -183,7 +282,8 @@ def summarize(rows: List[dict], org: str = "") -> dict:
         {"label": "Lenders", "value": len(lender_rows), "detail": "Pulled at least once"},
         {"label": "Places", "value": len(place_rows), "detail": "Metros or county sets in Area Reports"},
     ]
-    return {"summary": summary, "feed": feed, "lenders": lender_rows, "places": place_rows,
+    return {"summary": summary, "costs": cost_summary(runs, len(feed)),
+            "feed": feed, "lenders": lender_rows, "places": place_rows,
             "shared_lenders": [r for r in lender_rows if r["orgs"] >= 2],
             "shared_places": [r for r in place_rows if r["orgs"] >= 2],
             "orgs": org_rows, "org_names": [n for n in org_names if n != NO_ORG], "org": org}
@@ -193,7 +293,8 @@ def load(since: date, groups: Iterable[str], org: str = "") -> dict:
     """Query this deploy's usage log and summarize. Every value is a query parameter."""
     from .bq.client import get_bigquery_client, run_query
     sql = f"""
-        SELECT timestamp, user_email, user_type, TO_JSON_STRING(parameters_json) AS parameters, error_message
+        SELECT timestamp, user_email, user_type, TO_JSON_STRING(parameters_json) AS parameters, error_message,
+               response_time_ms, total_cost_usd, job_id
         FROM `justdata-ncrc.{dataset()}.usage_log`
         WHERE timestamp >= TIMESTAMP(@since, 'America/New_York')
           AND app_name = 'dataexplorer' AND user_type IN UNNEST(@types)
