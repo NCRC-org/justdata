@@ -32,6 +32,10 @@ from justdata.shared.analysis.narrative.claims import (
     CLAIMS_MAX_TOKENS, TRACT_BOUNDARY_YEAR, Claim, ClaimSection, Composed, compare_word, compose,
     crosses_tract_boundary,
     hhi_claims, rank_claims, sources, total_claim)
+from justdata.shared.analysis.narrative.compare import Measure, lender_market_claims, lender_rows
+from justdata.shared.analysis.narrative.explain import (
+    EXPLAIN_MAX_TOKENS, Direction, Domain, ExplainItem, explain)
+from justdata.shared.analysis.narrative.glossary import hhi_band
 
 REPORT = "small business lending report (CRA small business loans)"
 TERMS = ("CRA", "LMI", "LMI tract", "HHI", "DOJ", "FTC", "PPP", "FFIEC")
@@ -80,6 +84,11 @@ class BizSightAnalyzer:
     def compose(self, sections: List[ClaimSection], place: str) -> Dict[str, Composed]:
         return compose(sections, lambda prompt: self.ai.generate_text(prompt, max_tokens=CLAIMS_MAX_TOKENS),
                        REPORT, place, app='bizsight')
+
+    def explain(self, items: List[ExplainItem], place: str, names: List[str]) -> Dict[str, str]:
+        """The second model call: a plain-words paragraph per section, checked."""
+        return explain(items, lambda prompt: self.ai.generate_text(prompt, max_tokens=EXPLAIN_MAX_TOKENS),
+                       REPORT, place, names, domain=DOMAIN)
 
 
 # ---- facts -------------------------------------------------------------------
@@ -393,7 +402,7 @@ def _compare_claims(fs: FactSet, state_name: str, amount: bool) -> List[Claim]:
     return out
 
 
-def report_claims(fs: FactSet, state_name: str) -> List[ClaimSection]:
+def report_claims(fs: FactSet, state_name: str, result: Optional[Dict[str, Any]] = None) -> List[ClaimSection]:
     first, last = fs.first_year, fs.last_year
     note = T.census_note(fs.years)
     tot_n = [total_claim('loans.total', 'small business loans', fs.place, fs.get(f'loans.{first}'),
@@ -402,11 +411,13 @@ def report_claims(fs: FactSet, state_name: str) -> List[ClaimSection]:
     tot_a = [total_claim('amount.total', 'the dollar amount of small business loans', fs.place,
                          fs.get(f'amount.{first}'), fs.get(f'amount.{last}'), fs.get('amount.change'))] \
         if fs.get(f'amount.{first}') and fs.get(f'amount.{last}') and first != last else []
-    number, amount = tot_n + _share_claims(fs, False), tot_a + _share_claims(fs, True)
+    number, amount = tot_n + _share_claims(fs, False), tot_a + _share_claims(fs, True) + average_claims(fs, state_name)
     by_count = rank_claims('lender_count', [fs.get(f'lender.count.{i}') for i in range(1, 6)], last,
-                           'loan', 'loans', 'reported', 'reported the most small business loans')
+                           'loan', 'loans', 'reported', 'reported the most small business loans') \
+        + lender_comparison_claims(fs, result)
     by_amount = rank_claims('lender_amount', [fs.get(f'lender.amount.{i}') for i in range(1, 6)], last,
-                            '', '', 'reported', 'reported the largest dollar amount', amount=True)
+                            '', '', 'reported', 'reported the largest dollar amount', amount=True) \
+        + lender_size_claims(result, last)
     sections = [
         ClaimSection('county_summary_number_discussion', 'Table 1: number of small business loans by year',
                      number, note=note),
@@ -417,21 +428,358 @@ def report_claims(fs: FactSet, state_name: str) -> List[ClaimSection]:
         ClaimSection('comparison_amount_discussion', f'Table: loan dollars, county beside {state_name} and the '
                      'nation', _compare_claims(fs, state_name, True), max_claims=3),
         ClaimSection('top_lenders_number_discussion', f'Table: lenders with the most loans in {last}', by_count,
-                     default=2),
+                     default=4, max_claims=6, paragraphs=3),
         ClaimSection('top_lenders_amount_discussion', f'Table: lenders with the largest dollar amounts in {last}',
-                     by_amount, default=2),
+                     by_amount, default=3, max_claims=5),
         ClaimSection('hhi_trends_discussion', 'Chart: market concentration (HHI), county and statewide',
                      hhi_claims(fs, 'small business lending')),
     ]
+    head = overview_claims(fs, sections, state_name)
+    return [ClaimSection('overview', 'the report overview, read first', head, paragraphs=3, default=8, max_claims=8,
+                         min_claims=6, must='overview.total')] + sections
+
+
+# ---- deeper narratives (Jay, 2026-12-07) ----------------------------------------
+# The same two layers as LendSight: code writes comparison sentences the
+# tables do not spell out (average loan size, lenders against the county), and
+# the model writes a checked "What this means" paragraph under each section.
+
+DOMAIN = Domain(
+    reader="small business lending",
+    pattern=("which businesses and neighborhoods are getting loans here and which are\n  not, and why a reader "
+             "would care that small business lending reaches some businesses or neighborhoods\n  more than others"),
+    exceptions='"the lenders that made the most loans" (the table\'s title)',
+    state_rule=("- Say how the county compares with the state only through the placeholders; never in your own "
+                "words.\n"),
+    no_people=("the report counts loans,\n  not businesses, and a smaller share of loans is not fewer "
+               "businesses"),
+    whole="small business lending as a whole",
+    example_level="held a smaller share of loans in the county than across the state",
+    example_extra="compared with the statewide share",
+    terms_example=("what a low- or moderate-income census tract is, what a business\n  with revenue under "
+                   "$1 million is, why loan size matters to a small business"),
+    lenders=("- for lenders, why it matters which lenders a community's businesses depend on, and what it\n  "
+             "means that some lenders make many small loans while others make fewer, larger ones."),
+)
+
+# Lenders the comparisons cover: the ten with the most loans, the page's own
+# default table (the PDF shows twenty, which includes them).
+LENDER_SET = 10
+
+
+def _about(dollars: float) -> str:
+    """A dollar average in round words: about $24,000; about $1.2M."""
+    if dollars >= 1_000_000:
+        return f"about {format_money(dollars)}"
+    if dollars >= 10_000:
+        return f"about ${round_half_up(dollars / 1000) * 1000:,}"
+    return f"about ${round_half_up(dollars / 100) * 100:,}"
+
+
+def _place(fs: FactSet, state_name: str) -> str:
+    return f"{fs.place}, {state_name}" if state_name and state_name not in fs.place else fs.place
+
+
+def average_claims(fs: FactSet, state_name: str) -> List[Claim]:
+    """The average loan, dollars over loans: the county beside the state and
+    the nation in the last year, and the county's own change. Each average
+    rests on 30 or more loans."""
+    first, last = fs.first_year, fs.last_year
+    out = []
+
+    def avg(place):
+        n = fs.get(f'compare.{place}.{slug(TOTAL_LOANS)}')
+        d = fs.get(f'compare.{place}.{slug(TOTAL_AMOUNT)}')
+        if n is None or d is None or not n.value or n.value < SMALL_SAMPLE:
+            return None
+        return float(d.value) / float(n.value)
+
+    c, s, n = avg('county'), avg('state'), avg('national')
+    if c is not None and s is not None and n is not None:
+        out.append(Claim('average.compare', (
+            f"In {last}, the average small business loan in {fs.place} was {_about(c)}, against {_about(s)} in "
+            f"{state_name} and {_about(n)} nationally.",
+            f"The average small business loan in {fs.place} in {last}, {_about(c)}, compares with {_about(s)} in "
+            f"{state_name} and {_about(n)} nationally.",
+        ), priority=9, lead=True))
+    la, lb = fs.get(f'loans.{first}'), fs.get(f'loans.{last}')
+    da, db = fs.get(f'amount.{first}'), fs.get(f'amount.{last}')
+    if first != last and all(f is not None and f.value for f in (la, lb, da, db)) \
+            and min(la.value, lb.value) >= SMALL_SAMPLE:
+        a, b = float(da.value) / float(la.value), float(db.value) / float(lb.value)
+        if _about(a) != _about(b):
+            word = 'rose' if b > a else 'fell'
+            out.append(Claim('average.change', (
+                f"The average loan in {fs.place} {word} from {_about(a)} in {first} to {_about(b)} in {last}.",
+                f"Between {first} and {last}, the average small business loan {word} from {_about(a)} to {_about(b)}.",
+            ), priority=8))
+    return out
+
+
+def _top_rows(result: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    rows = [r for r in _rows((result or {}).get('top_lenders_table')) if parse_number(r.get('Num Total')) is not None]
+    return sorted(rows, key=lambda r: -parse_number(r.get('Num Total')))[:LENDER_SET]
+
+
+LMI_LOANS = 'Loans to LMI Tracts (% of Classified Loans)'
+REVENUE_LOANS = 'Loans to Businesses Under $1M Revenue (% of Total)'
+
+
+def lender_measures(fs: FactSet) -> List[Measure]:
+    """The lender table's columns with a county figure on the same base: LMI
+    tract share of loans with a tract income level, and the share of all
+    loans to businesses with revenue under $1 million."""
+    last = fs.last_year
+    out = []
+    lmi = fs.get(f'share.{slug(LMI_LOANS)}.{last}')
+    if lmi is not None and not lmi.small:
+        out.append(Measure('lmi', 'Lmi Tract', float(lmi.value), lmi.display,
+                           'loans with a tract income level that were in low- and moderate-income census tracts',
+                           'loans in low- and moderate-income census tracts', exact=False))
+    rev = fs.get(f'share.{slug(REVENUE_LOANS)}.{last}')
+    if rev is not None and not rev.small:
+        out.append(Measure('rev', 'Numsb Under 1M %', float(rev.value), rev.display,
+                           'loans that went to businesses with revenue under $1 million',
+                           'loans to businesses with revenue under $1 million', exact=False))
+    return out
+
+
+def lender_comparison_claims(fs: FactSet, result: Optional[Dict[str, Any]]) -> List[Claim]:
+    """How the ten lenders with the most loans compare with all lenders in the
+    county, from the table's own columns."""
+    rows = _top_rows(result)
+    if not rows:
+        return []
+    measures = lender_measures(fs)
+    lenders = lender_rows(rows, measures, total_col='Num Total')
+    return lender_market_claims(lenders, measures, f"the {T.ap(len(lenders))} lenders with the most loans",
+                                fs.last_year)
+
+
+def lender_size_claims(result: Optional[Dict[str, Any]], year: int) -> List[Claim]:
+    """The spread of average loan size among the lenders with the most loans:
+    some make many small loans, others fewer, larger ones."""
+    rows = _top_rows(result)
+    avgs = []
+    for r in rows:
+        n, d = parse_number(r.get('Num Total')), parse_number(r.get('Amt Total'))
+        name = str(r.get('Lender Name') or '').strip()
+        if n and n >= SMALL_SAMPLE and d is not None and name:
+            avgs.append((float(d) / float(n), name))
+    if len(avgs) < 3:
+        return []
+    avgs.sort()
+    (lo, lo_name), (hi, hi_name) = avgs[0], avgs[-1]
+    if _about(lo) == _about(hi) or _about(avgs[1][0]) == _about(lo) or _about(avgs[-2][0]) == _about(hi):
+        return []                      # a tie at either end, as the reader sees it
+    among = (f"the {T.ap(len(rows))} lenders with the most loans" if len(avgs) == len(rows) else
+             f"the {T.ap(len(avgs))} of the {T.ap(len(rows))} lenders with the most loans that made "
+             f"{SMALL_SAMPLE} or more")
+    return [Claim('lender_amount.average_range', (
+        f"Among {among}, the average loan in {year} ran from {_about(lo)} at {lo_name} to {_about(hi)} at "
+        f"{hi_name}.",
+        f"In {year}, {lo_name} made the smallest loans on average among {among}, {_about(lo)}, and {hi_name} "
+        f"the largest, {_about(hi)}.",
+    ), priority=9, lead=True, kind='lender')]
+
+
+def overview_intro(fs: FactSet, state_name: str) -> str:
+    """What the report covers and its sources. Fixed text, so always true."""
+    first, last = fs.first_year, fs.last_year
+    span = f"from {first} through {last}" if first != last else f"in {last}"
+    place = _place(fs, state_name)
+    return (f"This report describes small business lending in {place}, {span}. It counts business loans of "
+            "$1 million or less that banks reported under the Community Reinvestment Act (CRA), data the "
+            "Federal Financial Institutions Examination Council (FFIEC) publishes each year. Only banks above a "
+            "size set by regulators must report, so the data leave out loans from smaller banks, credit unions "
+            "and lenders that are not banks. The report shows how many loans were made and for how much, how "
+            "much went to businesses with revenue under $1 million and to low- and moderate-income "
+            "neighborhoods, how the county compares with the state and the nation, and which lenders made the "
+            "most loans.")
+
+
+def overview_total_claim(fs: FactSet, state_name: str) -> Optional[Claim]:
+    """The change in the number of loans and in dollars, as whole percentages
+    computed from the endpoints."""
+    first, last = fs.first_year, fs.last_year
+    la, lb = fs.get(f'loans.{first}'), fs.get(f'loans.{last}')
+    if not (la and lb) or first == last or not la.value:
+        return None
+
+    def change(a, b):
+        if a.value == b.value:
+            return "stayed the same"
+        pct = round_half_up(abs(float(b.value) - float(a.value)) / float(a.value) * 100)
+        word = 'rose' if b.value > a.value else 'fell'
+        return f"{word} {pct}%" if pct >= 1 else f"{word} less than 1%"
+
+    place = _place(fs, state_name)
+    place = place + ("," if "," in place else "")
+    da, db = fs.get(f'amount.{first}'), fs.get(f'amount.{last}')
+    dollars = f", and the dollars lent {change(da, db)}" if da and db and da.value else ""
+    return Claim('overview.total', (
+        f"Between {first} and {last}, the number of small business loans in {place} {change(la, lb)}{dollars}. "
+        f"The rest of this report looks at which businesses and neighborhoods received those loans and which "
+        f"lenders made them.",
+    ), priority=20, lead=True)
+
+
+HHI_PLAIN = {
+    "unconcentrated": "Small business lending here was spread across many lenders rather than held by a few.",
+    "moderately concentrated": "Small business lending here was moderately concentrated: a few large lenders held "
+                               "a sizable part of the market.",
+    "highly concentrated": "Small business lending here was highly concentrated: a few lenders held most of the "
+                           "market.",
+}
+
+
+def overview_claims(fs: FactSet, sections: List[ClaimSection], state_name: str) -> List[Claim]:
+    """The overview's pool: the headline change, the average loan beside the
+    state, the shares to smaller businesses and to low- and moderate-income
+    tracts, the leading lenders and the market's concentration in plain words."""
     by_id = {c.id: c for sec in sections for c in sec.claims}
-    head = tot_n + tot_a + [c for c in (
-        by_id.get(f"share.{slug('Loans to Businesses Under $1M Revenue (% of Total)')}.share"),
-        by_id.get(f"share.{slug('Loans to LMI Tracts (% of Classified Loans)')}.share"),
-        by_id.get('lender_count.leader'), by_id.get('lender_amount.leader'), by_id.get('hhi.level')) if c]
-    for c in head:
-        c.lead = True
-    return [ClaimSection('overview', 'the report overview, read first', head, paragraphs=3, default=7, max_claims=7,
-                         must='loans.total')] + sections
+    out = []
+    total = overview_total_claim(fs, state_name)
+    if total:
+        out.append(total)
+    for cid in ('average.compare', 'average.change', f'compare.{slug(REVENUE_LOANS)}',
+                f'share.{slug(LMI_LOANS)}.share', f'share.{slug(LMI_LOANS)}.change',
+                'lender_count.leader', 'lender_amount.leader', 'lender_amount.average_range'):
+        if by_id.get(cid) is not None:
+            out.append(by_id[cid])
+    hhi = fs.get(f'hhi.{fs.last_year}')
+    if hhi is not None and isinstance(hhi.value, (int, float)) and 0 < float(hhi.value) <= 10000:
+        out.append(Claim('overview.hhi', (
+            # Its year, so it may stand anywhere in a paragraph (2026-12-07).
+            f"In {fs.last_year}, " + HHI_PLAIN[hhi_band(hhi.value)][0].lower() + HHI_PLAIN[hhi_band(hhi.value)][1:],),
+            priority=8))
+    return out
+
+
+# The groups a "What this means" paragraph may point at, by placeholder:
+# (row label, placeholder, the words for the group, its verb). Each group is a
+# subject that reads on its own ("low-income census tracts held a smaller
+# share of loans in the county than across Arizona"), 2026-12-07.
+SUMMARY_GROUPS = (
+    ('Loans Under $100K (% of Total)', 'small', ('loans under $100,000', 'small loans'), 'made up'),
+    (REVENUE_LOANS, 'rev', ('businesses with revenue under $1 million', 'smaller businesses'), 'received'),
+    (LMI_LOANS, 'lmi', ('low- and moderate-income census tracts', 'low- and moderate-income neighborhoods'),
+     'held'),
+    ('Amount Under $100K (% of Total)', 'small', ('loans under $100,000', 'small loans'), 'made up'),
+    ('Amount to Businesses Under $1M Revenue (% of Total)', 'rev',
+     ('businesses with revenue under $1 million', 'smaller businesses'), 'received'),
+    ('Amount to LMI Tracts (% of Classified Amount)', 'lmi',
+     ('low- and moderate-income census tracts', 'low- and moderate-income neighborhoods'), 'held'),
+)
+COMPARE_GROUPS = (
+    ('Loans Under $100K (% of Total)', 'small', ('loans under $100,000', 'small loans'), 'made up'),
+    (REVENUE_LOANS, 'rev', ('businesses with revenue under $1 million', 'smaller businesses'), 'received'),
+    ('Loans to Low Income Tracts (% of Classified Loans)', 'low',
+     ('low-income census tracts', 'low-income neighborhoods'), 'held'),
+    ('Loans to Moderate Income Tracts (% of Classified Loans)', 'moderate',
+     ('moderate-income census tracts', 'moderate-income neighborhoods'), 'held'),
+    ('Amount Under $100K (% of Total)', 'small', ('loans under $100,000', 'small loans'), 'made up'),
+    ('Amount to Businesses Under $1M Revenue (% of Total)', 'rev',
+     ('businesses with revenue under $1 million', 'smaller businesses'), 'received'),
+    ('Amount to Low Income Tracts (% of Classified Amount)', 'low',
+     ('low-income census tracts', 'low-income neighborhoods'), 'held'),
+    ('Amount to Moderate Income Tracts (% of Classified Amount)', 'moderate',
+     ('moderate-income census tracts', 'moderate-income neighborhoods'), 'held'),
+)
+
+FOCUS = {
+    'county_summary_number_discussion': (
+        "What the kinds of loans in the table are, in everyday words (a loan under $100,000, a business with "
+        "revenue under $1 million, a low- or moderate-income neighborhood), and how to read the share rows "
+        "from one year to the next."),
+    'county_summary_amount_discussion': (
+        "Why the dollars can tell a different story from the number of loans: a few large loans can carry much "
+        "of the money while most loans are small, so the two tables are read side by side."),
+    'comparison_number_discussion': (
+        "How to read the county beside the state and the nation, and that a county's own mix of businesses and "
+        "neighborhoods shapes its shares, so a share above or below the state's describes the county; it "
+        "does not grade it."),
+    'comparison_amount_discussion': (
+        "What it means for local businesses when the county's lending dollars lean toward small or large "
+        "loans compared with the state."),
+    'top_lenders_number_discussion': (
+        "Why it matters which lenders make a county's small business loans: lenders differ in loan size and "
+        "in which businesses and neighborhoods they reach, and a reader can set each lender's row beside the "
+        "county as a whole."),
+    'top_lenders_amount_discussion': (
+        "Why the lenders that make the most loans are not always the ones that lend the most dollars: some "
+        "make many small loans, such as business credit cards, and others make fewer, larger loans."),
+    'hhi_trends_discussion': (
+        "What market concentration means in plain words: whether small business lending is spread across many "
+        "lenders or held by a few, and what that means for a business shopping for a loan."),
+}
+
+
+def explain_items(fs: FactSet, sections: List[ClaimSection], texts: Dict[str, Composed],
+                  state_name: str) -> List[ExplainItem]:
+    """One plain-words paragraph request per section, with the directions code
+    allows it to state: in the summary tables, which shares rose or fell; in
+    the comparison tables, which county shares were above or below the
+    state's."""
+    by_key = {s.key: s for s in sections}
+    last = fs.last_year
+    state = state_name or 'the state'
+    items = []
+
+    def trend_dirs(sec, amount):
+        changes = {c.id: c for c in sec.claims}
+        out = []
+        for label, token, words, verb in SUMMARY_GROUPS:
+            if label.startswith('Amount') != amount:
+                continue
+            claim = changes.get(f'share.{slug(label)}.change')
+            if claim is None:
+                continue
+            trend = 'up' if ' rose from ' in claim.variants[0] else 'down' if ' fell from ' in claim.variants[0] else ''
+            if not trend:
+                continue
+            what = 'loan dollars' if amount else 'loans'
+            out.append(Direction(words, '', trend, token=token, trend_text={
+                'up': f"{verb} a larger share of {what} at the end of the period than at the start",
+                'down': f"{verb} a smaller share of {what} at the end of the period than at the start"}))
+        return out
+
+    def level_dirs(amount):
+        what = 'loan dollars' if amount else 'loans'
+        out = []
+        for label, token, words, verb in COMPARE_GROUPS:
+            if label.startswith('Amount') != amount:
+                continue
+            c, s = fs.get(f'compare.county.{slug(label)}'), fs.get(f'compare.state.{slug(label)}')
+            if c is None or s is None or c.small:
+                continue
+            level = {'above': 'above', 'below': 'below', 'about the same as': 'same'}.get(
+                compare_word(c.value, s.value), '')
+            if level:
+                out.append(Direction(words, level, token=token, level_text={
+                    'below': f"{verb} a smaller share of {what} in the county than across {state}",
+                    'above': f"{verb} a larger share of {what} in the county than across {state}",
+                    'same': f"{verb} about the same share of {what} in the county as across {state}"}))
+        return out
+
+    plan = (('county_summary_number_discussion', lambda sec: trend_dirs(sec, False)),
+            ('county_summary_amount_discussion', lambda sec: trend_dirs(sec, True)),
+            ('comparison_number_discussion', lambda sec: level_dirs(False)),
+            ('comparison_amount_discussion', lambda sec: level_dirs(True)),
+            ('top_lenders_number_discussion', lambda sec: []),
+            ('top_lenders_amount_discussion', lambda sec: []),
+            ('hhi_trends_discussion', lambda sec: []))
+    for key, dirs in plan:
+        sec, text = by_key.get(key), texts.get(key)
+        if sec is None or text is None or not text.text.strip():
+            continue
+        mixed = False
+        if key == 'top_lenders_number_discussion':
+            below = [c for c in sec.claims if c.id.endswith('.below')]
+            mixed = bool(below) and all('Every one of' not in c.variants[0] for c in below)
+        items.append(ExplainItem(key, sec.heading, text.text, dirs(sec), focus=FOCUS[key], lenders_mixed=mixed,
+                                 concentration=key == 'hhi_trends_discussion'))
+    return items
 
 
 def build_narratives(result: Dict[str, Any], county_name: str, state_name: str, years: List[int],
@@ -440,7 +788,7 @@ def build_narratives(result: Dict[str, Any], county_name: str, state_name: str, 
     sentence; the model, when available, chooses and orders them
     (section_sources "ai"), otherwise code's own selection is used ("template")."""
     fs = build_facts(result, county_name, state_name, years)
-    sections = report_claims(fs, state_name)
+    sections = report_claims(fs, state_name, result)
     texts = None
     if analyzer is not None:
         try:
@@ -449,7 +797,19 @@ def build_narratives(result: Dict[str, Any], county_name: str, state_name: str, 
             texts = None
     if texts is None:
         texts = compose(sections, None, REPORT, fs.place, app='bizsight')
+    explanations: Dict[str, str] = {}
+    if analyzer is not None:
+        names = [str(r.get('Lender Name')) for r in _rows(result.get('top_lenders_table')) if r.get('Lender Name')]
+        try:
+            explanations = analyzer.explain(explain_items(fs, sections, texts, state_name), fs.place, names)
+        except Exception as exc:
+            # Code's sentences stand alone; say why, so a broken step is seen.
+            print(f"[narrative-explain] bizsight failed: {exc!r}", flush=True)
+            explanations = {}
     overview = texts.pop('overview')
-    out = {'overview': overview.text, 'overview_source': overview.source, 'section_sources': sources(texts)}
+    out = {'overview': T.paragraphs([overview_intro(fs, state_name), overview.text]),
+           'overview_source': overview.source, 'section_sources': sources(texts),
+           # Plain-words paragraphs the model wrote and code checked (2026-12-07).
+           'section_explanations': explanations}
     out.update({key: r.text for key, r in texts.items()})
     return out

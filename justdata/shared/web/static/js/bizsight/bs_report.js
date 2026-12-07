@@ -275,13 +275,13 @@
     var ai = res.ai_insights || {};
     // Sections are written by code; the overview is the one AI slot, captioned only when the model wrote it.
     R.narrative($('bsOverviewNarrative'), ai.overview, false, ai.overview_source === 'ai');
-    R.narrative($('bsCountyNumberNarrative'), ai.county_summary_number_discussion, true, R.isAi(ai, 'county_summary_number_discussion'));
-    R.narrative($('bsCountyAmountNarrative'), ai.county_summary_amount_discussion, true, R.isAi(ai, 'county_summary_amount_discussion'));
-    R.narrative($('bsComparisonNumberNarrative'), ai.comparison_number_discussion, true, R.isAi(ai, 'comparison_number_discussion'));
-    R.narrative($('bsComparisonAmountNarrative'), ai.comparison_amount_discussion, true, R.isAi(ai, 'comparison_amount_discussion'));
-    R.narrative($('bsLendersNumberNarrative'), ai.top_lenders_number_discussion, true, R.isAi(ai, 'top_lenders_number_discussion'));
-    R.narrative($('bsLendersAmountNarrative'), ai.top_lenders_amount_discussion, true, R.isAi(ai, 'top_lenders_amount_discussion'));
-    R.narrative($('bsHhiNarrative'), ai.hhi_trends_discussion, true, R.isAi(ai, 'hhi_trends_discussion'));
+    R.narrative($('bsCountyNumberNarrative'), ai.county_summary_number_discussion, true, R.isAi(ai, 'county_summary_number_discussion'), R.explanation(ai, 'county_summary_number_discussion'));
+    R.narrative($('bsCountyAmountNarrative'), ai.county_summary_amount_discussion, true, R.isAi(ai, 'county_summary_amount_discussion'), R.explanation(ai, 'county_summary_amount_discussion'));
+    R.narrative($('bsComparisonNumberNarrative'), ai.comparison_number_discussion, true, R.isAi(ai, 'comparison_number_discussion'), R.explanation(ai, 'comparison_number_discussion'));
+    R.narrative($('bsComparisonAmountNarrative'), ai.comparison_amount_discussion, true, R.isAi(ai, 'comparison_amount_discussion'), R.explanation(ai, 'comparison_amount_discussion'));
+    R.narrative($('bsLendersNumberNarrative'), ai.top_lenders_number_discussion, true, R.isAi(ai, 'top_lenders_number_discussion'), R.explanation(ai, 'top_lenders_number_discussion'));
+    R.narrative($('bsLendersAmountNarrative'), ai.top_lenders_amount_discussion, true, R.isAi(ai, 'top_lenders_amount_discussion'), R.explanation(ai, 'top_lenders_amount_discussion'));
+    R.narrative($('bsHhiNarrative'), ai.hhi_trends_discussion, true, R.isAi(ai, 'hhi_trends_discussion'), R.explanation(ai, 'hhi_trends_discussion'));
 
     $('bsCitation').textContent = root.AppStates.formatCitation('BizSight', citation);
     return hhi(res.hhi_by_year, md.county_name);

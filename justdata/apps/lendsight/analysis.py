@@ -625,7 +625,10 @@ def overview_claims(fs: FactSet, sections: List[ClaimSection]) -> List[Claim]:
             out.append(by_id[cid])
     hhi = fs.get(f'hhi.{last}')
     if hhi is not None and isinstance(hhi.value, (int, float)) and 0 < float(hhi.value) <= 10000:
-        out.append(Claim('overview.hhi', (HHI_PLAIN[hhi_band(hhi.value)],), priority=8))
+        out.append(Claim('overview.hhi', (
+            # Its year, so it may stand anywhere in a paragraph (2026-12-07).
+            f"In {last}, " + HHI_PLAIN[hhi_band(hhi.value)][0].lower() + HHI_PLAIN[hhi_band(hhi.value)][1:],),
+            priority=8))
     return out
 
 

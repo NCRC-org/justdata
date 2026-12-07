@@ -120,3 +120,20 @@ def test_part_of_a_lender_name_is_still_a_name():
                     names=["ROCKET MORTGAGE, LLC"])
     assert sentence("Reading each row against the population column shows whether lending matches who lives here.",
                     names=["ROCKET MORTGAGE, LLC", "FIRST HOME MORTGAGE"]) == []
+
+
+def test_code_filled_words_are_not_the_models_figures():
+    """A trend placeholder carries code's years, and a group name may carry a
+    figure or an ordinal; neither is the model's (2026-12-07)."""
+    assert sentence("{black} {black.trend}, which a reader can follow across the table.") == []
+    item = ExplainItem("bz", "Table", "x", [Direction(("loans under $100,000", "small loans"), "", "up",
+                       token="small", trend_text={"up": "made up a larger share of loans at the end of the period"})])
+    assert sentence("{small} {small.trend}, and the table shows how loan sizes shifted here.", item) == []
+    assert sentence("Loans under $100,000 are the kind most local shops take out for equipment.", item)
+
+
+def test_a_direction_placeholder_follows_its_name():
+    """Live run, 2026-12-07: "loans under $100,000 and made up a larger share"."""
+    assert sentence("{black} and {black.level} when lending is set beside who lives in the county.")
+    assert sentence("Black borrowers {black.level} when lending is set beside who lives in the county.")
+    assert sentence("{black} {black.level} when lending is set beside who lives in the county.") == []

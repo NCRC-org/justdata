@@ -45,6 +45,7 @@ from justdata.shared.pdf.styles import (
     HEADLINE_FONT_BOLD, HEADER_BG, ALT_ROW_BG, MEDIUM_GRAY,
     build_table_style, markdown_to_reportlab, pdf_text,
 )
+from justdata.shared.pdf import narrative_block as _nb
 from justdata.shared.pdf.components import (
     latest_year,
     build_data_table, build_key_findings,
@@ -319,19 +320,8 @@ def _mini_img(buf):
 
 
 def _on_one_page(flowables, table=None):
-    """A table and the narrative that reads it (Jay, 2026-12-07). Nothing is
-    ever scaled down, and as little page is left blank as can be: the
-    heading, intro, table and the narrative's first paragraph always share a
-    page; the rest of the narrative follows on, onto the next page at full
-    size when it must (the box breaks between paragraphs)."""
-    if table is None or table not in flowables:
-        return [KeepTogether(flowables)]
-    cut = flowables.index(table) + 2                     # the table and its source line
-    rest = flowables[cut:]
-    first = next((i for i, f in enumerate(rest) if isinstance(f, Table)), None)
-    if first is None:
-        return [KeepTogether(flowables)]
-    return [KeepTogether(flowables[:cut] + rest[:first + 1])] + rest[first + 1:]
+    """A table kept with the start of its narrative (see narrative_block)."""
+    return _nb.on_one_page(flowables, table)
 
 
 def _compact_key_findings(findings_text):
@@ -381,67 +371,15 @@ def _spans_2022(years):
     return bool(ys) and ys[0] <= 2021 and ys[-1] >= 2022
 
 
-# The caption when a section carries the model's "What this means" paragraph.
-EXPLAIN_CAPTION = ('The sentences above \u201cWhat this means\u201d are written by NCRC\u2019s code from its data, '
-                   'and AI selected and arranged them. AI wrote \u201cWhat this means\u201d from those sentences, and '
-                   'NCRC\u2019s code checked it: it holds no figures of its own, and every statement about which '
-                   'way the data point was filled in by code.')
-_EXPLAIN_LABEL = ParagraphStyle('ExplainLabel', fontName='Helvetica-Bold', fontSize=8.5, leading=11,
-                                textColor=HexColor('#555555'), spaceBefore=8, spaceAfter=2)
-
-
-def _explanation(ai, key):
-    """The model's checked "What this means" paragraph for a section, or ''."""
-    return ((ai or {}).get('section_explanations') or {}).get(key) or ''
+# The narrative box, its "What this means" paragraph and the table grouping are
+# shared with BizSight and BranchSight (justdata.shared.pdf.narrative_block).
+EXPLAIN_CAPTION = _nb.EXPLAIN_CAPTION
+_explanation = _nb.explanation
 
 
 def _ai_narrative_block(narrative_text, ai=False, explanation=''):
-    # Section text is written by code from templates and prints without the
-    # AI label; ai=True only for an overview the model wrote.
-    """Wrap AI narrative in a light gray background box.
-
-    Returns a list of flowables: [gray_box_table] that contains
-    the AI tag, narrative paragraphs, and disclaimer.
-    """
-    if not narrative_text or not isinstance(narrative_text, str) or not narrative_text.strip():
-        return []
-
-    explained = bool(explanation and isinstance(explanation, str) and explanation.strip())
-    # The box is a stack of pieces, one per paragraph, so a long one carries
-    # on to the next page between paragraphs at full size instead of jumping
-    # whole or shrinking (Jay, 2026-12-07). The AI tag rides with the first
-    # paragraph, the "What this means" label with the paragraph it heads, and
-    # the closing note with the last paragraph, so none is left alone.
-    pieces = [[p] for p in ai_narrative_to_flowables(narrative_text, style=_INLINE_NARRATIVE)]
-    if not pieces:
-        return []
-    if ai or explained:
-        pieces[0].insert(0, _ai_tag())
-    if explained:
-        # The model's plain-words paragraph, which code checked (2026-12-06).
-        more = [[p] for p in ai_narrative_to_flowables(explanation, style=_INLINE_NARRATIVE)]
-        if more:
-            more[0].insert(0, Paragraph('WHAT THIS MEANS', _EXPLAIN_LABEL))
-            pieces.extend(more)
-    if ai or explained:
-        pieces[-1].append(Paragraph(
-            EXPLAIN_CAPTION if explained else
-            'Sentences above are written by NCRC\u2019s code from its data. AI selected and arranged them.',
-            _AI_DISCLAIMER,
-        ))
-
-    out = []
-    label_at = len(pieces) - len(more) if explained and more else -1
-    for i, cell in enumerate(pieces):
-        top = 10 if i == 0 else 8 if i == label_at else 0   # the label's space above it
-        out.append(Table([[cell]], colWidths=[USABLE_WIDTH - 8], style=TS([
-            ('BACKGROUND', (0, 0), (-1, -1), HexColor('#F0F0F0')),
-            ('LEFTPADDING', (0, 0), (-1, -1), 12),
-            ('RIGHTPADDING', (0, 0), (-1, -1), 12),
-            ('TOPPADDING', (0, 0), (-1, -1), top),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 10 if i == len(pieces) - 1 else 4),
-        ])))
-    return out
+    """The gray narrative box, one piece per paragraph (see narrative_block)."""
+    return _nb.narrative_block(narrative_text, ai=ai, explanation=explanation)
 
 
 # ---------------------------------------------------------------------------
