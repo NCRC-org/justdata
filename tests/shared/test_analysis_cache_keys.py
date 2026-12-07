@@ -95,7 +95,8 @@ def test_lendsight_key_carries_its_report_revision():
     # 14: "What this means" may not call lending concentrated against the HHI band (2026-12-07)
     # 15: woven narratives rerun, not dropped, and checked by a second model; too-few statements (2026-12-07)
     # 16: borrower income shares over loans with income above zero (2026-12-07)
-    assert normalize_parameters('lendsight', params)['revision'] == 16
+    # 17: woven reruns remember every refusal (2026-12-07)
+    assert normalize_parameters('lendsight', params)['revision'] == 17
 
 
 MERGERMETER_FORM = {

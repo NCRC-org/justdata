@@ -129,6 +129,24 @@ def test_the_checker_sees_every_figure_and_definition():
     assert "JSON" in verify_prompt("text", SECTION)
 
 
+def test_a_rerun_is_told_every_earlier_refusal():
+    prompts = []
+
+    def ask(prompt, effort):
+        prompts.append(prompt)
+        return ["{black} received 41.4% of loans.", "{black} received {black.share} of loans here.", GOOD][len(prompts) - 1]
+    text, _, attempts = weave_one(SECTION, ask)
+    assert text and attempts == 3
+    assert "41.4%" in prompts[2] and "here" in prompts[2]     # both earlier refusals, not only the last
+
+
+def test_saying_what_the_report_counts_is_not_about_applications():
+    import dataclasses
+    loans = dataclasses.replace(SECTION, no_applications=True)
+    assert not [p for p in check("The table counts loans made, not applications.", loans) if "applications" in p]
+    assert [p for p in check("Fewer people applied for loans.", loans) if "applications" in p]
+
+
 def test_no_source_file_holds_a_stray_control_character():
     """A lost backslash turns a regex word boundary into a backspace, and the
     pattern then matches nothing (it happened four times on 2026-12-07)."""
