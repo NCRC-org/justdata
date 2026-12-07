@@ -44,8 +44,8 @@
     return { first: ys[0], last: ys[ys.length - 1], text: ys.length > 1 ? ys[0] + ' to ' + ys[ys.length - 1] : String(ys[0] || '') };
   }
 
-  function narrative(id, text, expected, isAi) {
-    root.AppReport.narrative($(id), text, expected, isAi);
+  function narrative(id, text, expected, isAi, explanation) {
+    root.AppReport.narrative($(id), text, expected, isAi, explanation);
   }
 
   /** The 2022 tract boundary notes, shown only when the years include 2021 and 2022. */
@@ -177,7 +177,8 @@
     var counties = metadata.counties || [];
     hhiCompare(shown, data.market_concentration_state || [], years, counties.length === 1 ? counties[0] : 'selected counties');
     narrative('lsConcentrationNarrative', (metadata.ai_insights || {}).market_concentration_discussion, true,
-      R.isAi(metadata.ai_insights, 'market_concentration_discussion'));
+      R.isAi(metadata.ai_insights, 'market_concentration_discussion'),
+      R.explanation(metadata.ai_insights, 'market_concentration_discussion'));
     return root.LendSight.charts.hhi($('lsHhiChart'), shown, years);
   }
 
@@ -217,12 +218,17 @@
     // overview is the one AI slot, captioned only when the model wrote it.
     narrative('lsAiOverview', ai.overview, false, ai.overview_source === 'ai');
     narrative('lsKeyFindings', ai.key_findings, true);
-    narrative('lsDemographicNarrative', ai.demographic_overview_discussion, true, R.isAi(ai, 'demographic_overview_discussion'));
-    narrative('lsIncomeBorrowersNarrative', ai.income_borrowers_discussion, false, R.isAi(ai, 'income_borrowers_discussion'));
-    narrative('lsIncomeTractsNarrative', ai.income_tracts_discussion, false, R.isAi(ai, 'income_tracts_discussion'));
-    narrative('lsMinorityTractsNarrative', ai.minority_tracts_discussion, false, R.isAi(ai, 'minority_tracts_discussion'));
+    narrative('lsDemographicNarrative', ai.demographic_overview_discussion, true, R.isAi(ai, 'demographic_overview_discussion'),
+      R.explanation(ai, 'demographic_overview_discussion'));
+    narrative('lsIncomeBorrowersNarrative', ai.income_borrowers_discussion, false, R.isAi(ai, 'income_borrowers_discussion'),
+      R.explanation(ai, 'income_borrowers_discussion'));
+    narrative('lsIncomeTractsNarrative', ai.income_tracts_discussion, false, R.isAi(ai, 'income_tracts_discussion'),
+      R.explanation(ai, 'income_tracts_discussion'));
+    narrative('lsMinorityTractsNarrative', ai.minority_tracts_discussion, false, R.isAi(ai, 'minority_tracts_discussion'),
+      R.explanation(ai, 'minority_tracts_discussion'));
     narrative('lsNeighborhoodOverview', ai.income_neighborhood_discussion, true);
-    narrative('lsLendersNarrative', ai.top_lenders_detailed_discussion, true, R.isAi(ai, 'top_lenders_detailed_discussion'));
+    narrative('lsLendersNarrative', ai.top_lenders_detailed_discussion, true, R.isAi(ai, 'top_lenders_detailed_discussion'),
+      R.explanation(ai, 'top_lenders_detailed_discussion'));
     methods(metadata, p);
     var charts = [
       root.LendSight.charts.census($('lsCensusChart'), metadata.census_data).then(function (drawn) {

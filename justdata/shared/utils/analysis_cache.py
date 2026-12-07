@@ -90,7 +90,9 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # BizSight 13, LendSight 12: lender names in proper case, not capitals. All three: no
 # connector twice in a row in the narratives (2026-12-06). BizSight 14: "National Bank"
 # stays in CRA names and every charter suffix (N.A., N A, CO.NA) is dropped (2026-12-06).
-REPORT_REVISIONS = {'bizsight': 14, 'lendsight': 12, 'branchsight': 8, 'mergermeter': 3}
+# LendSight 13: comparison sentences (lenders against the market, loans for every 10)
+# and the checked "What this means" paragraphs (2026-12-06).
+REPORT_REVISIONS = {'bizsight': 14, 'lendsight': 13, 'branchsight': 8, 'mergermeter': 3}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 

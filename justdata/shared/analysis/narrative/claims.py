@@ -73,6 +73,7 @@ class ClaimSection:
     note: str = ""                 # fixed text always shown after the claims (census boundary note)
     paragraphs: int = 2
     must: str = ""                 # id of the claim a selection must include; default: top lead
+    min_claims: int = 1            # the overview must cover the broad findings (Jay, 2026-12-07)
 
     def get(self, cid: str) -> Optional[Claim]:
         return next((c for c in self.claims if c.id == cid), None)
@@ -207,9 +208,13 @@ def share_claims(fs: FactSet, prefix: str, groups: Dict[str, str], noun_of: Call
             continue
         word = "rose" if bv > av else "fell"
         what = f"The share of {base} in {noun}" if tract else f"The share of {base} to {noun}"
+        # No "narrowing the gap": the table has one population share, the
+        # latest, so it cannot say what the gap was in the first year
+        # (Codex, 2026-12-07).
         out.append(Claim(f"{key}.change", (
             f"{what} {word} from {a.display} in {start} to {share.display} in {last}.",
-            f"Between {start} and {last}, {what[0].lower() + what[1:]} {word} from {a.display} to {share.display}.",
+            f"Between {start} and {last}, {what[0].lower() + what[1:]} {word} from {a.display} to "
+            f"{share.display}.",
         ), priority=abs(bv - av) / 2))
     return out
 
@@ -338,7 +343,7 @@ def required(section: ClaimSection) -> Optional[Claim]:
 
 
 def _claim_block(section: ClaimSection) -> str:
-    lines = [f"### {section.key}  (sits under: {section.heading}; choose 1 to {section.max_claims} claims, "
+    lines = [f"### {section.key}  (sits under: {section.heading}; choose {lowest(section)} to {section.max_claims} claims, "
              f"at most {section.paragraphs} paragraphs)"]
     must = required(section)
     for c in section.claims:
@@ -405,7 +410,13 @@ def _has_opener(sentence: str) -> bool:
     """The sentence already opens with an introductory phrase: a connector
     before it reads "In the same year, in 2025, ..." (live run, 2026-12-06)."""
     first = sentence.split(" ", 1)[0]
-    return first.endswith(",") or first in ("In", "Between", "Of", "Among", "Next", "Statewide")
+    return first.endswith(",") or first in ("In", "Between", "Of", "Among", "Next", "Statewide", "For")
+
+
+def lowest(section: ClaimSection) -> int:
+    """The fewest claims a selection may hold: min_claims, or every claim
+    when the pool is smaller."""
+    return max(1, min(section.min_claims, len(section.claims)))
 
 
 def _years(text: str) -> Tuple[str, ...]:
@@ -421,6 +432,8 @@ def check(section: ClaimSection, picks: list) -> List[str]:
         return ["no claims chosen"]
     if len(picks) > section.max_claims:
         problems.append(f"{len(picks)} claims, limit {section.max_claims}")
+    if len(picks) < lowest(section):
+        problems.append(f"{len(picks)} claims; choose at least {lowest(section)}")
     seen = set()
     prev_join = ""                 # connector on the sentence before
     prev_years: Tuple[str, ...] = ()
@@ -558,7 +571,10 @@ def default_picks(section: ClaimSection) -> list:
                 if new_para and not picks:
                     continue
                 trial = vary_openings(section, picks + [{"id": c.id, "v": v, "join": "", "new_paragraph": new_para}])
-                problems = [p for p in check(section, trial) if "required claim" not in p]
+                # The minimum is checked on the whole selection, not while it grows
+                # (Codex, 2026-12-07: it blocked every first claim).
+                problems = [p for p in check(section, trial)
+                            if "required claim" not in p and "choose at least" not in p]
                 if not problems:
                     picks, added = trial, True
                     break

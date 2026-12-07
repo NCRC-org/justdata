@@ -26,15 +26,16 @@ from datetime import datetime
 import pandas as pd
 from reportlab.platypus import (
     Spacer, NextPageTemplate, PageBreak, Paragraph,
-    KeepTogether, Table, TableStyle as TS, Image, HRFlowable,
+    KeepTogether, KeepInFrame, Table, TableStyle as TS, Image, HRFlowable,
 )
+from reportlab.platypus.flowables import _listWrapOn
 from reportlab.lib.units import inch
 from reportlab.lib.colors import HexColor, white
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.enums import TA_LEFT, TA_JUSTIFY, TA_CENTER
 
 from justdata.shared.pdf.base_report import (
-    MagazineDocTemplate, USABLE_WIDTH, L_USABLE_WIDTH, build_team_page,
+    MagazineDocTemplate, USABLE_WIDTH, L_USABLE_WIDTH, CONTENT_HEIGHT, build_team_page,
 )
 from justdata.shared.pdf.styles import (
     HEADING_2, HEADING_3, BODY_TEXT, BODY_TEXT_SMALL,
@@ -302,14 +303,35 @@ def _side_by_side_uneven(left_flowables, right_flowables, left_pct=0.55, gap=14)
     return t
 
 
-def _mini_img(buf, aspect_w=3.3, aspect_h=1.8):
-    """Create an Image flowable sized for half-width (side-by-side) layout."""
+def _mini_img(buf):
+    """Create an Image flowable sized for half-width (side-by-side) layout,
+    at the chart's own shape: a fixed shape squeezed the charts flat (Jay,
+    2026-12-07)."""
     if buf is None:
         return None
+    from PIL import Image as PILImage
     gap = 14
     col_w = (USABLE_WIDTH - gap) / 2
-    h = col_w * (aspect_h / aspect_w)
-    return chart_to_image(buf, width=col_w, height=h)
+    buf.seek(0)
+    w, h = PILImage.open(buf).size
+    buf.seek(0)
+    return chart_to_image(buf, width=col_w, height=col_w * h / w)
+
+
+def _on_one_page(flowables, table=None):
+    """A table and the narrative that reads it (Jay, 2026-12-07). Nothing is
+    ever scaled down, and as little page is left blank as can be: the
+    heading, intro, table and the narrative's first paragraph always share a
+    page; the rest of the narrative follows on, onto the next page at full
+    size when it must (the box breaks between paragraphs)."""
+    if table is None or table not in flowables:
+        return [KeepTogether(flowables)]
+    cut = flowables.index(table) + 2                     # the table and its source line
+    rest = flowables[cut:]
+    first = next((i for i, f in enumerate(rest) if isinstance(f, Table)), None)
+    if first is None:
+        return [KeepTogether(flowables)]
+    return [KeepTogether(flowables[:cut] + rest[:first + 1])] + rest[first + 1:]
 
 
 def _compact_key_findings(findings_text):
@@ -359,7 +381,21 @@ def _spans_2022(years):
     return bool(ys) and ys[0] <= 2021 and ys[-1] >= 2022
 
 
-def _ai_narrative_block(narrative_text, ai=False):
+# The caption when a section carries the model's "What this means" paragraph.
+EXPLAIN_CAPTION = ('The sentences above \u201cWhat this means\u201d are written by NCRC\u2019s code from its data, '
+                   'and AI selected and arranged them. AI wrote \u201cWhat this means\u201d from those sentences, and '
+                   'NCRC\u2019s code checked it: it holds no figures of its own, and every statement about which '
+                   'way the data point was filled in by code.')
+_EXPLAIN_LABEL = ParagraphStyle('ExplainLabel', fontName='Helvetica-Bold', fontSize=8.5, leading=11,
+                                textColor=HexColor('#555555'), spaceBefore=8, spaceAfter=2)
+
+
+def _explanation(ai, key):
+    """The model's checked "What this means" paragraph for a section, or ''."""
+    return ((ai or {}).get('section_explanations') or {}).get(key) or ''
+
+
+def _ai_narrative_block(narrative_text, ai=False, explanation=''):
     # Section text is written by code from templates and prints without the
     # AI label; ai=True only for an overview the model wrote.
     """Wrap AI narrative in a light gray background box.
@@ -370,26 +406,42 @@ def _ai_narrative_block(narrative_text, ai=False):
     if not narrative_text or not isinstance(narrative_text, str) or not narrative_text.strip():
         return []
 
-    inner = [_ai_tag()] if ai else []
-    inner.extend(ai_narrative_to_flowables(narrative_text, style=_INLINE_NARRATIVE))
-    if ai:
-        inner.append(Paragraph(
+    explained = bool(explanation and isinstance(explanation, str) and explanation.strip())
+    # The box is a stack of pieces, one per paragraph, so a long one carries
+    # on to the next page between paragraphs at full size instead of jumping
+    # whole or shrinking (Jay, 2026-12-07). The AI tag rides with the first
+    # paragraph, the "What this means" label with the paragraph it heads, and
+    # the closing note with the last paragraph, so none is left alone.
+    pieces = [[p] for p in ai_narrative_to_flowables(narrative_text, style=_INLINE_NARRATIVE)]
+    if not pieces:
+        return []
+    if ai or explained:
+        pieces[0].insert(0, _ai_tag())
+    if explained:
+        # The model's plain-words paragraph, which code checked (2026-12-06).
+        more = [[p] for p in ai_narrative_to_flowables(explanation, style=_INLINE_NARRATIVE)]
+        if more:
+            more[0].insert(0, Paragraph('WHAT THIS MEANS', _EXPLAIN_LABEL))
+            pieces.extend(more)
+    if ai or explained:
+        pieces[-1].append(Paragraph(
+            EXPLAIN_CAPTION if explained else
             'Sentences above are written by NCRC\u2019s code from its data. AI selected and arranged them.',
             _AI_DISCLAIMER,
         ))
 
-    box = Table(
-        [[inner]],
-        colWidths=[USABLE_WIDTH - 8],
-        style=TS([
+    out = []
+    label_at = len(pieces) - len(more) if explained and more else -1
+    for i, cell in enumerate(pieces):
+        top = 10 if i == 0 else 8 if i == label_at else 0   # the label's space above it
+        out.append(Table([[cell]], colWidths=[USABLE_WIDTH - 8], style=TS([
             ('BACKGROUND', (0, 0), (-1, -1), HexColor('#F0F0F0')),
             ('LEFTPADDING', (0, 0), (-1, -1), 12),
             ('RIGHTPADDING', (0, 0), (-1, -1), 12),
-            ('TOPPADDING', (0, 0), (-1, -1), 10),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 10),
-        ]),
-    )
-    return [box]
+            ('TOPPADDING', (0, 0), (-1, -1), top),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 10 if i == len(pieces) - 1 else 4),
+        ])))
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -1194,29 +1246,37 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     census_data = metadata.get('census_data', {}) or report_data.get('census_data', {})
 
     census_chart_buf = render_census_demographics_chart(census_data, counties)
-    census_img = chart_to_image(census_chart_buf, width=USABLE_WIDTH, height_inches=2.8)
+    census_img = None
+    if census_chart_buf is not None:
+        # At the chart's own shape, so nothing is stretched (2026-12-07).
+        from PIL import Image as PILImage
+        census_chart_buf.seek(0)
+        cw, ch = PILImage.open(census_chart_buf).size
+        census_chart_buf.seek(0)
+        census_img = chart_to_image(census_chart_buf, width=USABLE_WIDTH, height=USABLE_WIDTH * ch / cw)
 
-    if census_img:
-        story.append(_h1('Population Demographics'))
-        story.append(census_img)
-        story.append(_caption(
-            'Source: U.S. Census Bureau \u2014 2010 &amp; 2020 Decennial Census, American Community Survey'
-        ))
-
-    # Overview: the one paragraph the model may write (validated against the
-    # report's figures); labeled AI-generated only when it did.
+    # The overview opens the report (Jay,
+    # 2026-12-07: it is read first and says what the report is about).
     overview = ai.get('overview', '')
     if overview and isinstance(overview, str) and overview.strip():
         story.append(_h1('Overview'))
         story.extend(_ai_narrative_block(overview, ai=ai.get('overview_source') == 'ai'))
-        story.append(Spacer(1, 6))
+        story.append(Spacer(1, 14))
+
+    # The population chart under the overview, drawn short enough to fit there
+    # at the size it prints: nothing is scaled down (Jay and Codex, 2026-12-07).
+    if census_img:
+        story.append(KeepTogether([
+            _h1('Population Demographics'),
+            census_img,
+            _caption('Source: U.S. Census Bureau \u2014 2010 &amp; 2020 Decennial Census, American Community Survey'),
+        ]))
 
     # Key findings
     key_findings = ai.get('key_findings', '')
+    findings_block = []
     if key_findings and isinstance(key_findings, str) and key_findings.strip():
-        story.append(Spacer(1, 4))
-        story.append(_h1('Key Findings'))
-        story.append(_compact_key_findings(key_findings))
+        findings_block = [Spacer(1, 4), _h1('Key Findings'), _compact_key_findings(key_findings)]
 
     # Mini charts: Trend line and Gap chart side-by-side
     demo_df = report_data.get('demographic_overview')
@@ -1229,21 +1289,32 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     gap_img = _mini_img(gap_buf)
 
     if trend_img or gap_img:
-        story.append(Spacer(1, 6))
         left = [trend_img] if trend_img else [Spacer(1, 1)]
         right = [gap_img] if gap_img else [Spacer(1, 1)]
-        story.append(_side_by_side(left, right))
+        findings_block += [Spacer(1, 14), _side_by_side(left, right)]
+    if findings_block:
+        story.append(KeepTogether(findings_block))
+
 
     # ==================================================================
     # SECTION 1: RACE & ETHNICITY (flows naturally)
     # ==================================================================
     story.append(Spacer(1, 24))
 
+    def _narrative_for(key):
+        # Each table's own narrative follows it (Jay, 2026-12-06), on the
+        # same page as its table (2026-12-07).
+        text = ai.get(key, '')
+        if not (text and isinstance(text, str) and text.strip()):
+            return []
+        return [Spacer(1, 8)] + _ai_narrative_block(text, ai=(ai.get('section_sources') or {}).get(key) == 'ai',
+                                                    explanation=_explanation(ai, key))
+
     # Section 1: Race & Ethnicity
     s1_table, s1_has_data = _build_section1_table(demo_df)
     if s1_has_data:
-        # Title, intro, table and source move together: a table is never split across pages
-        story.append(KeepTogether([
+        # Title, intro, table, source and narrative move together.
+        s1_block = [
             _h1('Section 1: Race &amp; Ethnicity in Mortgage Lending'),
             Paragraph(
                 'This table shows the racial and ethnic composition of mortgage borrowers, '
@@ -1255,13 +1326,10 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
                 _TABLE_INTRO,
             ),
             s1_table, _caption('Source: Home Mortgage Disclosure Act (HMDA) data'),
-        ]))
-
-    # Section 1 AI narrative
-    s1_narrative = ai.get('demographic_overview_discussion', '')
-    if s1_narrative and isinstance(s1_narrative, str) and s1_narrative.strip():
-        story.append(Spacer(1, 6))
-        story.extend(_ai_narrative_block(s1_narrative, ai=(ai.get('section_sources') or {}).get('demographic_overview_discussion') == 'ai'))
+        ]
+        story.extend(_on_one_page(s1_block + _narrative_for('demographic_overview_discussion'), s1_table))
+    else:
+        story.extend(_narrative_for('demographic_overview_discussion'))
 
     # Section 2 header + first sub-table (Borrower Income)
     income_borrowers = report_data.get('income_borrowers')
@@ -1269,7 +1337,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
 
     if s2t1_has:
         story.append(Spacer(1, 24))
-        story.append(KeepTogether([
+        story.extend(_on_one_page([
             _h2('Section 2: Income &amp; Neighborhood Analysis'),
             _h2('Table 1: Lending to Income Borrowers'),
             Paragraph(
@@ -1282,17 +1350,9 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
                 _TABLE_INTRO,
             ),
             s2t1, _caption('Source: HMDA data'),
-        ]))
-
-    # ==================================================================
-    # SECTION 2 AI + TABLES 2 & 3 (flows naturally)
-    # ==================================================================
-    story.append(Spacer(1, 24))
-
-    # Income borrowers AI narrative
-    ib_narrative = ai.get('income_borrowers_discussion', '')
-    if ib_narrative and isinstance(ib_narrative, str) and ib_narrative.strip():
-        story.extend(_ai_narrative_block(ib_narrative, ai=(ai.get('section_sources') or {}).get('income_borrowers_discussion') == 'ai'))
+        ] + _narrative_for('income_borrowers_discussion'), s2t1))
+    else:
+        story.extend(_narrative_for('income_borrowers_discussion'))
 
     market_conc = report_data.get('market_concentration', [])
     if isinstance(market_conc, pd.DataFrame):
@@ -1303,7 +1363,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     s2t2, s2t2_has = _build_section2_income_tracts_table(income_tracts)
     if s2t2_has:
         story.append(Spacer(1, 24))
-        story.append(KeepTogether([
+        story.extend(_on_one_page([
             _h2('Table 2: Lending to Census Tracts by Income'),
             Paragraph(
                 'This table shows lending activity by census tract income level over the '
@@ -1316,26 +1376,15 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
                 _TABLE_INTRO,
             ),
             s2t2, _caption('Source: HMDA data'),
-        ]))
-
-    def _section_narrative(key):
-        # Each table's own narrative follows it (Jay, 2026-12-06): before this,
-        # one narrative stood for all of Section 2, so Table 2 had none.
-        text = ai.get(key, '')
-        if text and isinstance(text, str) and text.strip():
-            story.append(Spacer(1, 4))
-            story.extend(_ai_narrative_block(text, ai=(ai.get('section_sources') or {}).get(key) == 'ai'))
-            return True
-        return False
-
-    tracts_said = s2t2_has and _section_narrative('income_tracts_discussion')
+        ] + _narrative_for('income_tracts_discussion'), s2t2))
+    tracts_said = s2t2_has and bool(_narrative_for('income_tracts_discussion'))
 
     # Section 2c: Minority Tracts
     minority_tracts = report_data.get('minority_tracts')
     s2t3, s2t3_has = _build_section2_minority_tracts_table(minority_tracts)
     if s2t3_has:
         story.append(Spacer(1, 24))
-        story.append(KeepTogether([
+        story.extend(_on_one_page([
             _h2('Table 3: Lending to Census Tracts by Minority Population'),
             Paragraph(
                 'This table shows lending activity by census tract minority population. '
@@ -1352,12 +1401,11 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
                 _TABLE_INTRO,
             ),
             s2t3, _caption('Source: HMDA data'),
-        ]))
-
-    minority_said = s2t3_has and _section_narrative('minority_tracts_discussion')
+        ] + _narrative_for('minority_tracts_discussion'), s2t3))
+    minority_said = s2t3_has and bool(_narrative_for('minority_tracts_discussion'))
     # Older reports carry one combined Section 2 narrative instead.
     if not (tracts_said or minority_said):
-        _section_narrative('income_neighborhood_discussion')
+        story.extend(_narrative_for('income_neighborhood_discussion'))
 
     # ==================================================================
     # SECTION 3: TOP LENDERS (LANDSCAPE) — PageBreak #3 and #4
@@ -1392,7 +1440,8 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     lender_narrative = ai.get('top_lenders_detailed_discussion', '')
     if lender_narrative and isinstance(lender_narrative, str) and lender_narrative.strip():
         story.append(_h2('Lender Analysis'))
-        story.extend(_ai_narrative_block(lender_narrative, ai=(ai.get('section_sources') or {}).get('top_lenders_detailed_discussion') == 'ai'))
+        story.extend(_ai_narrative_block(lender_narrative, ai=(ai.get('section_sources') or {}).get('top_lenders_detailed_discussion') == 'ai',
+                                         explanation=_explanation(ai, 'top_lenders_detailed_discussion')))
 
     # ==================================================================
     # SECTION 4: MARKET CONCENTRATION (flows naturally)
@@ -1470,7 +1519,8 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     hhi_narrative = ai.get('market_concentration_discussion', '')
     if hhi_narrative and isinstance(hhi_narrative, str) and hhi_narrative.strip():
         story.append(Spacer(1, 4))
-        story.extend(_ai_narrative_block(hhi_narrative, ai=(ai.get('section_sources') or {}).get('market_concentration_discussion') == 'ai'))
+        story.extend(_ai_narrative_block(hhi_narrative, ai=(ai.get('section_sources') or {}).get('market_concentration_discussion') == 'ai',
+                                         explanation=_explanation(ai, 'market_concentration_discussion')))
 
     # ==================================================================
     # TRENDS ANALYSIS (flows naturally after Section 4)
@@ -1622,10 +1672,20 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     # page never holds a split-off tail of this paragraph (Jay, 2026-12-06).
     closing = [Paragraph('How the report text is written', _meth_h3)]
     closing.append(Paragraph(
-        'The figures, tables and charts in this report come from public data and NCRC\u2019s own code. The text is not written by AI alone. NCRC\u2019s code writes every sentence that states a number, a change or a comparison, using '
-        'the figures in the tables. Where text is labeled AI selected, an AI model (Claude, developed by Anthropic) chose which of those sentences to show, their order and the paragraph breaks, and may add a few joining words from a '
-        'fixed list, such as \u201cAlso.\u201d It cannot change a figure or write a sentence of its own. Code checks these choices against fixed rules and may use another wording of the same sentence to avoid repetition. Because the '
-        'AI chooses what to show, the tables may hold findings the text does not mention. Key findings are chosen and written by code alone. If the AI is not available, the code makes these choices and the text carries no AI label. All figures come from HMDA and Census data.',
+        'The figures, tables and charts in this report come from public data and NCRC\u2019s own code. The '
+        'text is not written by AI alone. NCRC\u2019s code writes every sentence that states a number, a '
+        'change or a comparison, using the figures in the tables. Where text is labeled AI selected, an AI '
+        'model (Claude, developed by Anthropic) chose which of those sentences to show, their order and the '
+        'paragraph breaks, and may add a few joining words from a fixed list, such as \u201cAlso.\u201d It '
+        'cannot change a figure in those sentences. Under some tables, a paragraph headed \u201cWhat this '
+        'means\u201d is written by the AI in plain words, to explain what the figures mean. NCRC\u2019s code '
+        'checks every sentence of it before it is shown. It may not hold any figure, name a lender or say why '
+        'a pattern exists, and wherever it says a group got more or fewer loans, those words are filled in by '
+        'code from the data. A sentence that fails a check is left out, and if too few pass, the section '
+        'shows the code\u2019s sentences alone. Because the AI chooses what to show, the tables may hold '
+        'findings the text does not mention. Key findings are chosen and written by code alone. If the AI is '
+        'not available, the code makes these choices and the text carries no AI label. All figures come from '
+        'HMDA and Census data.',
         _METHODS_COMPACT))
 
     # KeepTogether ONLY on heading + first subsection header

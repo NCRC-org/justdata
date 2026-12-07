@@ -18,4 +18,6 @@ def test_claims_ceiling():
 def test_no_other_model_calls():
     tree = ast.parse(inspect.getsource(LendSightAnalyzer))
     methods = {n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
-    assert methods == {"__init__", "compose"}
+    # compose chooses code's sentences; explain writes the checked "What this
+    # means" paragraphs (2026-12-06). Nothing else calls the model.
+    assert methods == {"__init__", "compose", "explain"}

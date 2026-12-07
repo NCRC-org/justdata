@@ -6,13 +6,15 @@
  *   AppReport.formatNarrative(text)           AI narrative -> HTML (escaped
  *                                             first; **bold**, [text](https://...)
  *                                             links and "•" bullets)
- *   AppReport.narrative(block, text, expected, isAi)
+ *   AppReport.narrative(block, text, expected, isAi, explanation)
  *       Fill a narrative slot: <div class="app-narrative" hidden>
  *         <div class="report-prose" data-narrative-text></div>
  *         <p class="app-ai-caption">Sentences above are written by NCRC's code ... AI selected and arranged them.</p></div>
  *       Slots the model can arrange carry the caption; isAi false (template
  *       fallback text) hides it. With text: narrative plus caption. Without: an expected slot shows
  *       AppStates.NARRATIVE_MISSING and no caption; an optional one stays hidden.
+ *       explanation: the model's "What this means" paragraph, shown under the
+ *       sentences when present; the caption then says AI wrote it.
  *   AppReport.charts.ready()                  lazy-loads Chart.js and the
  *                                             annotation plugin once
  *   AppReport.charts.token(name)              a tokens.css value
@@ -57,14 +59,30 @@
     }).join('');
   }
 
-  function narrative(block, text, expected, isAi) {
+  var EXPLAIN_CAPTION = 'The sentences above “What this means” are written by NCRC’s code from its data, ' +
+    'and AI selected and arranged them. AI wrote “What this means” from those sentences, and NCRC’s ' +
+    'code checked it: it holds no figures of its own, and every statement about which way the data point was ' +
+    'filled in by code.';
+
+  function narrative(block, text, expected, isAi, explanation) {
     if (!block) return;
     var target = block.querySelector('[data-narrative-text]');
     var caption = block.querySelector('.app-ai-caption');
+    var explain = block.querySelector('[data-narrative-explain]');
+    if (caption && !caption.getAttribute('data-default')) caption.setAttribute('data-default', caption.textContent);
     if (text && String(text).trim()) {
       target.innerHTML = formatNarrative(text);
-      // The caption is only in the AI slot; it hides when that slot holds the template text.
-      if (caption) caption.hidden = isAi === false;
+      var hasExplain = !!(explain && explanation && String(explanation).trim());
+      if (explain) {
+        explain.hidden = !hasExplain;
+        explain.querySelector('[data-explain-text]').innerHTML = hasExplain ? formatNarrative(explanation) : '';
+      }
+      // The caption is only in the AI slot; it hides when that slot holds the template
+      // text and no AI paragraph, and names the AI paragraph when there is one.
+      if (caption) {
+        caption.hidden = isAi === false && !hasExplain;
+        caption.textContent = hasExplain ? EXPLAIN_CAPTION : caption.getAttribute('data-default');
+      }
     } else if (expected) {
       target.innerHTML = '<p class="app-narrative-missing">' + esc(root.AppStates.NARRATIVE_MISSING) + '</p>';
       if (caption) caption.hidden = true;
@@ -80,6 +98,11 @@
   function isAi(ai, key) {
     var sources = (ai || {}).section_sources || {};
     return sources[key] === 'ai';
+  }
+
+  // The model's checked "What this means" paragraph for a section, or ''.
+  function explanation(ai, key) {
+    return ((ai || {}).section_explanations || {})[key] || '';
   }
 
   // ---- Charts -------------------------------------------------------------
@@ -206,6 +229,7 @@
     formatNarrative: formatNarrative,
     narrative: narrative,
     isAi: isAi,
+    explanation: explanation,
     // First year on 2020 census tracts; tract shares are not compared across it.
     TRACT_BOUNDARY_YEAR: 2022,
     charts: { ready: ready, token: token, thresholds: thresholds, draw: draw },

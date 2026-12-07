@@ -100,29 +100,52 @@ def branchsight_analyzer(stub):
 
 
 
+# LendSight's second call writes "What this means" paragraphs (2026-12-06);
+# the claim-selection tests count only the selection calls.
+EXPLAIN_MARKER = "What this paragraph should help the reader see"
+
+
+def claim_calls(ask):
+    return [c for c in ask.calls if EXPLAIN_MARKER not in c]
+
+
 def first_claims_model(join=""):
     """A stub model that picks one claim per section: the required one, else
-    the first whose first wording names a year."""
+    the first whose first wording names a year. A section that asks for at
+    least N claims (the overview, 2026-12-07) gets N: the required one, then
+    the next ones that name a year, each opening a paragraph up to three."""
     calls = []
 
     def ask(prompt, **kwargs):
         calls.append(prompt)
-        out, key, required = {}, None, set()
+        out, key, least, spare = {}, None, {}, {}
         for line in prompt.splitlines():
-            m = re.match(r"### (\S+)", line)
+            m = re.match(r"### (\S+)(?:.*choose (\d+) to)?", line)
             if m:
                 key = m.group(1)
+                least[key] = int(m.group(2) or 1)
                 continue
             m = re.match(r"- (\S+?)(?: \*(?: \(required\))?)? \| v0: (.*)$", line)
             if not (m and key):
                 continue
-            entry = [{"id": m.group(1), "v": 0, "join": join, "new_paragraph": False}]
+            entry = {"id": m.group(1), "v": 0, "join": join, "new_paragraph": False}
+            picked = out.setdefault(key, [])
             if "(required)" in line:
-                out[key] = entry
-                required.add(key)
-            elif key not in out and re.search(r"\b20\d\d\b", m.group(2)):
-                out[key] = entry
-        return json.dumps(out)
+                picked.insert(0, entry)
+                if len(picked) > least[key]:
+                    picked.pop()
+            elif re.search(r"\b20\d\d\b", m.group(2)) and len(picked) < least[key]:
+                picked.append(entry)
+            elif picked and least[key] > 1:
+                spare.setdefault(key, []).append(entry)
+        for k, picked in out.items():
+            # Short of the minimum: wordings without a year go last, after a
+            # sentence about one year.
+            picked.extend(spare.get(k, [])[:max(0, least[k] - len(picked))])
+        for picked in out.values():
+            for i, entry in enumerate(picked):
+                entry["new_paragraph"] = 0 < i < 3
+        return json.dumps({k: v for k, v in out.items() if v})
     ask.calls = calls
     return ask
 
@@ -153,7 +176,7 @@ APPS = ("lendsight", "bizsight", "branchsight")
 def test_a_well_formed_selection_is_used_in_one_call(app):
     ask = first_claims_model()
     out = run(app, ask)
-    assert len(ask.calls) == 1
+    assert len(claim_calls(ask)) == 1
     assert out["overview_source"] == "ai"
     # A section with no claims (the BizSight sample has no dollar comparison rows) has no text to choose.
     chosen = {k: v for k, v in out["section_sources"].items() if k != "comparison_amount_discussion"}
@@ -175,7 +198,7 @@ def test_model_down_means_code_selection_everywhere(app):
 def test_words_the_model_adds_never_reach_the_page(app):
     ask = first_claims_model(join="Because of redlining,")
     out = run(app, ask)
-    assert len(ask.calls) == 3                      # two retries, then code's selection
+    assert len(claim_calls(ask)) == 3               # two retries, then code's selection
     assert set(out["section_sources"].values()) == {"template"}
     assert all("redlining" not in t for t in texts(out).values())
 
