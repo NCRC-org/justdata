@@ -63,7 +63,5 @@ served anywhere.
 
 ## Notes
 
-- `parse_pnc_pdf.py`/`debug_pnc_pdf.py` are utilities for ingesting
-  paper-style filings.
 - `output_validator.py` runs sanity checks on the generated workbook
   before returning it to the user.
