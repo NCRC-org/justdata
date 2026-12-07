@@ -147,8 +147,7 @@ def _narrative(ai, key, text):
     """One section's narrative box after a small gap, or nothing."""
     if not (text and isinstance(text, str) and text.strip()):
         return []
-    return [Spacer(1, 6)] + _ai_narrative_block(text, ai=(ai.get('section_sources') or {}).get(key) == 'ai',
-                                                explanation=_nb.explanation(ai, key))
+    return [Spacer(1, 6)] + _nb.section_block(ai, key, text)
 
 
 def _compact_key_findings(findings_text):
@@ -629,7 +628,7 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
     overview = ai.get('overview', '')
     if overview and isinstance(overview, str) and overview.strip():
         story.append(_h1('Overview'))
-        story.extend(_ai_narrative_block(overview, ai=ai.get('overview_source') == 'ai'))
+        story.extend(_nb.overview_block(ai))
         story.append(Spacer(1, 6))
 
     # ==================================================================
@@ -921,10 +920,7 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
     # AI Disclosure
     meth_elements.append(Paragraph('How the report text is written', _meth_h3))
     meth_elements.append(Paragraph(
-        'The figures, tables and charts in this report come from public data and NCRC\u2019s own code. The text is not written by AI alone. NCRC\u2019s code writes every sentence that states a number, a change or a comparison, using '
-        'the figures in the tables. Where text is labeled AI selected, an AI model (Claude, developed by Anthropic) chose which of those sentences to show, their order and the paragraph breaks, and may add a few joining words from a '
-        'fixed list, such as \u201cAlso.\u201d It cannot change a figure or write a sentence of its own. Code checks these choices against fixed rules and may use another wording of the same sentence to avoid repetition. Because the '
-        'AI chooses what to show, the tables may hold findings the text does not mention. Key findings are chosen and written by code alone. If the AI is not available, the code makes these choices and the text carries no AI label. All figures come from FDIC and Census data.',
+        'The figures, tables and charts in this report come from public data and NCRC\u2019s own code. The narrative text marked \u201cAI-generated text\u201d is written with a woven method. An AI model (Claude Opus 5.5, developed by Anthropic) writes the prose, and every figure, year, bank name, definition and statement of fact in it is filled in by NCRC\u2019s code from the tables. Code then checks each sentence: a figure must sit with the group it belongs to, a word such as \u201cabove\u201d or \u201crose\u201d must match the figures beside it, and the AI\u2019s own words may not add a figure, a cause or a judgment. A narrative that fails a check is written again, and if it still fails, the section shows sentences written by code alone, with no mark. The AI never calculates a figure. Because the AI chooses what to write about, the tables may hold findings the text does not mention. Key Findings are written by code alone. The opening paragraph of the overview is written by code. If the AI is not available, all text is written by code. All figures come from FDIC and Census data.',
         _METHODS_COMPACT))
 
     # KeepTogether on heading + first subsection

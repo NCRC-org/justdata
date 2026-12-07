@@ -93,3 +93,12 @@ def test_every_branch_report_says_how_booked_deposits_can_throw_off_the_hhi():
     fs.add(Fact("hhi.2026", "HHI", 4455, "4,455", "hhi", (2026,)))
     assert "throw off the HHI" in br.booked_note(fs, {})
     assert br.booked_note(branch_facts(), {}) == ""
+
+
+def test_bizsight_narrative_names_lenders_in_proper_case():
+    result = {"county_summary_table": [], "comparison_table": [], "hhi_by_year": [],
+              "top_lenders_table": [{"Lender Name": "AMERICAN EXPRESS NATIONAL BANK", "Num Total": 1200, "Amt Total": 3e7},
+                                    {"Lender Name": "JPMORGAN CHASE BANK", "Num Total": 900, "Amt Total": 8e7}]}
+    out = biz.build_narratives(result, "Cook County", "Illinois", [2021, 2025], None)
+    text = out["top_lenders_number_discussion"]
+    assert "American Express National Bank" in text and "AMERICAN EXPRESS" not in text

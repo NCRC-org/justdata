@@ -97,6 +97,9 @@ class ExplainItem:
     # Market concentration: the HHI's change is code's; the paragraph may not
     # say it rose or fell, but may speak of more or fewer lenders.
     concentration: bool = False
+    # The area's DOJ/FTC band in the last year ("unconcentrated", "moderately
+    # concentrated", "highly concentrated"), when code knows it (2026-12-07).
+    band: str = ""
 
 
 _YEAR = re.compile(r"\b(?:19|20)\d\d\b")
@@ -142,6 +145,16 @@ _DOWN = re.compile(r"\b(?:fell|fallen|falling|declin\w*|decreas\w*|dropp\w*|shra
 # is; code's sentences say it, the paragraph may not.
 _GAP_TREND = re.compile(r"\b(?:narrow\w*|widen\w*|improv\w*|worsen\w*|clos(?:e|ed|ing) the gap|catch\w* up)\b",
                         re.I)
+# A claim that lending or deposits are concentrated ("lending is concentrated
+# among a set of lenders"), as against the verb ("where lending concentrates").
+_CONCENTRATED = re.compile(r"\b(?:is|are|was|were|remains?|stays?|becomes?|grew|being)\s+(?:\w+\s+)?concentrated\b"
+                           r"|\bconcentrated\s+(?:among|in the hands of|with|in a few|in few)\b", re.I)
+# The DOJ/FTC bands as the paragraph might name them.
+_BANDS = {
+    "unconcentrated": re.compile(r"\bunconcentrated\b", re.I),
+    "moderately concentrated": re.compile(r"\bmoderately concentrated\b", re.I),
+    "highly concentrated": re.compile(r"\bhighly concentrated\b", re.I),
+}
 _FIRST_PERSON = re.compile(r"\b(?:I|we|our|us)\b")
 # Loans made in a year are not loans people hold, and the report cannot say
 # who is left out (live run, 2026-12-07: "who holds a home loan here", "who is
@@ -364,6 +377,17 @@ def check_explanation(raw: str, item: ExplainItem, names: Sequence[str] = (),
         tokened = [by_token[m.group(1).split(".")[0]] for m in _TOKEN.finditer(s_raw)
                    if m.group(1).split(".")[0] in by_token]
         s = _TOKEN.sub(lambda m: fills.get(m.group(1), "") if "." not in m.group(1) else " ", s_raw)
+        # How concentrated lending is belongs to the HHI and its band (live
+        # run, 2026-12-07, Wayne County: "Because lending is concentrated among
+        # a set of lenders" under the lender table of an unconcentrated market).
+        own_s = _TOKEN.sub(" ", s_raw)
+        if not item.concentration and _CONCENTRATED.search(own_s):
+            problems.append(f"say how concentrated lending is only in the concentration section: {s_raw[:60]!r}")
+            continue
+        named_bands = {b for b, rx in _BANDS.items() if rx.search(own_s)}
+        if item.concentration and item.band and len(named_bands) == 1 and item.band not in named_bands:
+            problems.append(f"the market here is {item.band}, not {next(iter(named_bands))}: {s_raw[:60]!r}")
+            continue
         if item.concentration and _TREND_WORD.search(s) and re.search(r"\b(?:HHI|score|index)\b", s, re.I):
             problems.append(f"do not say the HHI rose or fell (the sentences above say it): {s[:60]!r}")
         if len(render_explanation(s_raw, item).split()) > MAX_SENTENCE_WORDS:
@@ -472,6 +496,8 @@ Rules (code checks every one; a paragraph that breaks one is not shown):
 - Never draw a consequence from a group's placeholder ("so fewer families buy homes"): {domain.no_people}.
   Say what such a gap means in general.
 - Never say that {domain.whole} rose, fell, grew or contracted; the sentences above say it.
+- Say whether lending is concentrated only in the market concentration section, and only with the band the
+  sentences above give; never in another section.
 - Do not name any lender, bank or credit union. Say "some lenders" or "the lenders in the table".
 - No ranking words: largest, smallest, most, least, highest, lowest, top, leading.
 - Never say in your own words that a group or kind of neighborhood got more or fewer loans, or gained or

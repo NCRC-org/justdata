@@ -88,6 +88,8 @@ def _record_narrative_call(section, model, max_tokens, started, response, exc):
 # Pricing per 1M tokens (as of Jan 2026)
 AI_PRICING = {
     'claude-sonnet-5': {'input': 3.00, 'output': 15.00},
+    # List price, early November 2026 (verify against the bill).
+    'claude-opus-5-5': {'input': 4.00, 'output': 20.00},
     'claude-3-5-sonnet-20241022': {'input': 3.00, 'output': 15.00},
     'claude-3-opus-20240229': {'input': 15.00, 'output': 75.00},
     'claude-3-haiku-20240307': {'input': 0.25, 'output': 1.25},
@@ -547,7 +549,8 @@ class AIAnalyzer:
             self.model = "claude-sonnet-5"
 
     def _call_ai(self, prompt: str, max_tokens: int = 1000, temperature: float = 0.3,
-                  app_name: str = None, report_type: str = None, model: str = None) -> str:
+                  app_name: str = None, report_type: str = None, model: str = None,
+                  effort: str = None) -> str:
         """Make a call to Claude with usage tracking.
 
         Prepends this analyzer's style guide when it has one, so every narrative
@@ -570,11 +573,15 @@ class AIAnalyzer:
             except ImportError:
                 raise Exception("anthropic module not installed. Install it with: pip install anthropic")
             client = anthropic.Anthropic(api_key=self.api_key)
+            # effort: for models whose thinking cannot be turned off (Claude
+            # Opus 5.5, the woven narrative, 2026-12-07); effort sets its depth
+            # and the thinking parameter is left out.
+            depth = {"output_config": {"effort": effort}} if effort else {"thinking": NO_THINKING}
             response = client.messages.create(
                 model=call_model,
                 max_tokens=max_tokens,
                 messages=[{"role": "user", "content": prompt}],
-                thinking=NO_THINKING,
+                **depth,
             )
 
             # Log usage

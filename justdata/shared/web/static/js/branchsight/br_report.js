@@ -208,7 +208,7 @@
     var tn = ai.table_narratives || {};
     // Key Findings and sections are written by code; the overview is the one AI slot,
     // captioned only when the model wrote it.
-    R.narrative($('brAiOverview'), ai.overview, false, ai.overview_source === 'ai');
+    R.overview($('brAiOverview'), ai);
     R.narrative($('brKeyFindings'), ai.key_findings, true);
     R.narrative($('brSummaryNarrative'), tn.table1, rows.length > 0, R.isAi(ai, 'table1'), R.explanation(ai, 'table1'));
     R.narrative($('brBankNarrative'), tn.table2, (data.by_bank || []).length > 0, R.isAi(ai, 'table2'), R.explanation(ai, 'table2'));

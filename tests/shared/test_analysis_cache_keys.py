@@ -92,7 +92,8 @@ def test_lendsight_key_carries_its_report_revision():
     # 11: section text by the model from code-chosen facts; tract populations found (2026-12-06)
     # 12: lender names in proper case (2026-12-06)
     # 13: comparison sentences and "What this means" paragraphs (2026-12-06)
-    assert normalize_parameters('lendsight', params)['revision'] == 13
+    # 14: "What this means" may not call lending concentrated against the HHI band (2026-12-07)
+    assert normalize_parameters('lendsight', params)['revision'] == 14
 
 
 MERGERMETER_FORM = {
@@ -143,3 +144,13 @@ def test_lendsight_key_includes_loan_purpose():
     assert both == generate_cache_key('lendsight', {**base, 'loan_purpose': ['Refinance', 'purchase']})
     assert purchase == generate_cache_key('lendsight', base)
     assert purchase == generate_cache_key('lendsight', {**base, 'loan_purpose': []})
+
+
+def test_bizsight_and_branchsight_store_their_what_this_means_paragraphs():
+    """2026-12-07: the two apps stored a fixed list of keys, so their
+    paragraphs never reached the page or the PDF."""
+    from justdata.shared.utils.analysis_cache import extract_sections
+    ai = {'overview': 'x', 'section_sources': {'table1': 'ai'}, 'section_explanations': {'table1': 'Plain words.'}}
+    for app, data in (('bizsight', {'ai_insights': ai}), ('branchsight', {'ai_insights': ai, 'report_data': {}})):
+        names = {s['section_name']: s['section_data'] for s in extract_sections(app, data)}
+        assert names.get('section_explanations') == {'table1': 'Plain words.'}, app

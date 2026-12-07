@@ -30,4 +30,8 @@ def test_calls_disable_thinking():
     import inspect
     import justdata.shared.analysis.ai_provider as ap
     src = inspect.getsource(ap)
-    assert src.count("thinking=NO_THINKING") == 2 and ap.NO_THINKING == {"type": "disabled"}
+    # One call sends it directly; _call_ai sends it unless the caller names an
+    # effort, for a model whose thinking cannot be turned off (Claude Opus 5.5,
+    # the woven narrative, 2026-12-07).
+    assert src.count("thinking=NO_THINKING") == 1 and ap.NO_THINKING == {"type": "disabled"}
+    assert 'if effort else {"thinking": NO_THINKING}' in src
