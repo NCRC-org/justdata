@@ -21,7 +21,8 @@ def test_no_other_model_calls():
     # compose chooses code's sentences; explain writes the checked "What this
     # means" paragraphs (2026-12-06); weave writes the share tables' woven
     # narratives on Claude Opus 5.5 at low effort (2026-12-07). Nothing else
-    # calls the model.
-    assert methods == {"__init__", "compose", "explain", "weave", "at"}   # at: weave's per-effort caller
+    # calls the model. write and verify are weave's writer and its second-model
+    # check (2026-12-07).
+    assert methods == {"__init__", "compose", "explain", "weave", "write", "verify"}
     src = inspect.getsource(LendSightAnalyzer.weave)
-    assert "model=WEAVE_MODEL" in src and "at(WEAVE_EFFORT)" in src
+    assert "model=WEAVE_MODEL" in src and "model=VERIFY_MODEL" in src and "verify=verify" in src

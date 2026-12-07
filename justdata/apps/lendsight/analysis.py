@@ -24,14 +24,15 @@ import pandas as pd
 from justdata.shared.analysis.ai_provider import AIAnalyzer, NCRC_STYLE_GUIDE
 from justdata.shared.analysis.narrative import templates as T
 from justdata.shared.analysis.narrative.facts import (
-    Fact, FactSet, hhi_facts, keywords, parse_number, rank_facts, round_half_up, share_table_facts, slug)
+    SMALL_SAMPLE, Fact, FactSet, hhi_facts, keywords, parse_number, rank_facts, round_half_up, share_table_facts,
+    slug)
 from justdata.shared.analysis.narrative.claims import (
-    CLAIMS_MAX_TOKENS, Claim, ClaimSection, Composed, compose, hhi_claims, plural, rank_claims,
+    CLAIMS_MAX_TOKENS, Claim, ClaimSection, Composed, ap, compose, hhi_claims, plural, rank_claims,
     share_claims, sources, total_claim)
 from justdata.shared.analysis.narrative.glossary import hhi_band
 from justdata.shared.analysis.narrative.claims import TRACT_BOUNDARY_YEAR, crosses_tract_boundary
 from justdata.shared.analysis.narrative.weave import (
-    OVERVIEW_ANGLE, WEAVE_EFFORT, WEAVE_LAST_EFFORT, WEAVE_MAX_TOKENS, WEAVE_MODEL, Group, WeaveSection,
+    OVERVIEW_ANGLE, VERIFY_EFFORT, VERIFY_MAX_TOKENS, VERIFY_MODEL, WEAVE_EFFORT, WEAVE_LAST_EFFORT, WEAVE_MAX_TOKENS, WEAVE_MODEL, Group, WeaveSection,
     hhi_definitions, overview_fields, statements_section, weave, weave_into)
 from justdata.shared.analysis.narrative.explain import (
     EXPLAIN_MAX_TOKENS, ExplainItem, directions_from, explain)
@@ -84,10 +85,12 @@ class LendSightAnalyzer(AIAnalyzer):
     def weave(self, sections: List[WeaveSection]) -> Dict[str, str]:
         """The woven narratives: Claude Opus 5.5 at low effort writes each
         section's prose with slots; code fills and checks them (2026-12-07)."""
-        def at(effort):
-            return lambda prompt: self._call_ai(prompt, max_tokens=WEAVE_MAX_TOKENS, model=WEAVE_MODEL,
-                                                effort=effort)
-        return weave(sections, at(WEAVE_EFFORT), app='lendsight', ask_last=at(WEAVE_LAST_EFFORT))
+        def write(prompt, effort):
+            return self._call_ai(prompt, max_tokens=WEAVE_MAX_TOKENS, model=WEAVE_MODEL, effort=effort)
+
+        def verify(prompt):
+            return self._call_ai(prompt, max_tokens=VERIFY_MAX_TOKENS, model=VERIFY_MODEL, effort=VERIFY_EFFORT)
+        return weave(sections, write, app='lendsight', verify=verify)
 
     def explain(self, items: List[ExplainItem], place: str, names: List[str]) -> Dict[str, str]:
         """The second model call: a plain-words paragraph per section, checked."""
@@ -515,6 +518,22 @@ def lender_comparison_claims(fs: FactSet, report_data: Optional[Dict[str, Any]])
             + lender_type_share_claims(rows, measures, among, last))
 
 
+def too_few_claims(fs: FactSet, prefix: str, whose: str, against: str, tract: bool = False) -> List[Claim]:
+    """The statement for a table whose groups all fall under the report's
+    30-loan floor: how many loans there were and that no comparison is made."""
+    last = fs.last_year
+    total = fs.get(f'race.total.{last}')
+    if total is None or total.value is None:
+        return []
+    n = int(total.value)
+    what = 'home loan' if n == 1 else 'home loans'
+    return [Claim(f'{prefix}.too_few', (
+        f"In {last}, lenders made {ap(n) if n < 10 else f'{n:,}'} {what} in {fs.place}, too few to compare "
+        f"{whose}'s share of loans with {against}. The report makes no comparison on fewer than {SMALL_SAMPLE} "
+        f"loans, because a share of so few loans can change sharply with a handful of loans.",
+    ), priority=20, lead=True)]
+
+
 def report_claims(fs: FactSet, report_data: Optional[Dict[str, Any]] = None) -> List[ClaimSection]:
     """Every section's claim pool. Code writes each sentence; the model picks."""
     last = fs.last_year
@@ -533,6 +552,14 @@ def report_claims(fs: FactSet, report_data: Optional[Dict[str, Any]] = None) -> 
     minority = (share_claims(fs, 'minority_tracts', minority_groups, MINORITY_NOUNS.get, tract=True,
                              headline=[slug(MMCT)])
                 + ratio_claims(fs, 'minority_tracts', minority_groups, MINORITY_NOUNS.get, tract=True))
+    # A table with nothing that clears the 30-loan floor gets one statement
+    # saying so, so its narrative explains the gap instead of leaving it blank.
+    race = race or too_few_claims(fs, 'race', 'each racial and ethnic group', 'its share of the population')
+    income = income or too_few_claims(fs, 'borrower_income', 'each income group', 'its share of the population')
+    tracts = tracts or too_few_claims(fs, 'tract_income', 'each kind of neighborhood',
+                                      'the share of people who live there', tract=True)
+    minority = minority or too_few_claims(fs, 'minority_tracts', 'each kind of neighborhood',
+                                          'the share of people who live there', tract=True)
     lenders = (rank_claims('lender', [fs.get(f'lender.count.{i}') for i in range(1, 6)], last,
                            'loan', 'loans', 'made', 'made the most loans') + _lender_type_claim(fs)
                + lender_comparison_claims(fs, report_data))
@@ -784,6 +811,10 @@ WEAVE_TABLES = (
 )
 
 
+TOO_FEW_ANGLE = ("there were too few loans here for a meaningful comparison, so say that plainly, explain in "
+                 "general terms why a share of a handful of loans can mislead, and tell the reader what the table "
+                 "can still show them. Do not suggest any pattern in the figures.")
+
 # What each section's "why it matters" is about, so the sections do not all
 # make the same point.
 WEAVE_ANGLES = {
@@ -838,6 +869,17 @@ def all_weave_sections(fs: FactSet, sections: List[ClaimSection], names: List[st
     common = {'year': str(fs.last_year), 'first_year': str(fs.first_year), 'place': fs.place}
     out = weave_sections(fs, {s.key: s.note for s in sections}, names)
     counted = "The report counts loans made, not applications."
+    # A share table with too few loans to compare is woven from its one
+    # statement (too_few_claims), like the other statement sections.
+    figured = {w.key for w in out}
+    for key, title, about, prefix, nouns, tract, defs in WEAVE_TABLES:
+        sec = by_key.get(key)
+        if key in figured or sec is None or not any(c.id.endswith('.too_few') for c in sec.claims):
+            continue
+        made = statements_section(sec, common, about + " " + counted, TOO_FEW_ANGLE,
+                                  {k: WEAVE_DEFINITIONS[k] for k in defs}, names, sec.claims[0].id, 6, True)
+        if made is not None:
+            out.append(made)
     plan = (('top_lenders_detailed_discussion', f"The table lists the lenders that made the most home loans and "
              f"what share of each lender's loans went to each group and kind of neighborhood. {counted}", {},
              FOCUS['top_lenders_detailed_discussion'], '', 10),

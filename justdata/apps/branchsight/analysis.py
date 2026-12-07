@@ -32,7 +32,7 @@ from justdata.shared.analysis.narrative.explain import (
     EXPLAIN_MAX_TOKENS, Direction, Domain, ExplainItem, explain)
 from justdata.shared.analysis.narrative.glossary import hhi_band
 from justdata.shared.analysis.narrative.weave import (
-    OVERVIEW_ANGLE, WEAVE_EFFORT, WEAVE_LAST_EFFORT, WEAVE_MAX_TOKENS, WEAVE_MODEL, WeaveSection,
+    OVERVIEW_ANGLE, VERIFY_EFFORT, VERIFY_MAX_TOKENS, VERIFY_MODEL, WEAVE_EFFORT, WEAVE_LAST_EFFORT, WEAVE_MAX_TOKENS, WEAVE_MODEL, WeaveSection,
     hhi_definitions, overview_fields, statements_section, weave, weave_into)
 
 REPORT = "bank branch report (FDIC Summary of Deposits)"
@@ -59,10 +59,12 @@ class BranchSightAnalyzer(AIAnalyzer):
     def weave(self, sections: List[WeaveSection]) -> Dict[str, str]:
         """The woven narratives: Claude Opus 5.5 at low effort writes each
         section's prose around code's statements; code checks it (2026-12-07)."""
-        def at(effort):
-            return lambda prompt: self._call_ai(prompt, max_tokens=WEAVE_MAX_TOKENS, model=WEAVE_MODEL,
-                                                effort=effort)
-        return weave(sections, at(WEAVE_EFFORT), app='branchsight', ask_last=at(WEAVE_LAST_EFFORT))
+        def write(prompt, effort):
+            return self._call_ai(prompt, max_tokens=WEAVE_MAX_TOKENS, model=WEAVE_MODEL, effort=effort)
+
+        def verify(prompt):
+            return self._call_ai(prompt, max_tokens=VERIFY_MAX_TOKENS, model=VERIFY_MODEL, effort=VERIFY_EFFORT)
+        return weave(sections, write, app='branchsight', verify=verify)
 
     def explain(self, items: List[ExplainItem], place: str, names: List[str]) -> Dict[str, str]:
         """The second model call: a plain-words paragraph per section, checked."""
