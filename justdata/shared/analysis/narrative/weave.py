@@ -48,6 +48,8 @@ WEAVE_EFFORTS = ("low", "low", "medium", "medium", "high", "high")
 VERIFY_MODEL = "claude-haiku-5-5"
 VERIFY_EFFORT = "low"
 VERIFY_MAX_TOKENS = 3000
+# How many earlier refusals a rerun is shown, newest kept.
+REMEMBERED = 15
 # The prompt asks for max_sentences; a draft this many over still stands.
 SENTENCE_SLACK = 3
 
@@ -60,6 +62,9 @@ _OWN_DEFINITION = re.compile(
     r"\b(?:tracts?|borrowers?|quartiles?|neighborhoods?)\s+(?:is|are|means?|refers?|earns?|describes?)\b"
     r"|\bmedian\b|\bpeople of color\b|\bwhite residents\b", re.I)
 _APPLICATION = re.compile(r"\b(?:appl(?:y|ies|ied|ying|ications?|icants?)|denied|denials?|approv\w*)\b", re.I)
+# "loans made, not applications" says what the report counts; it is not a
+# claim about applications.
+_NOT_APPLICATIONS = re.compile(r"\bnot\s+(?:loan\s+)?applications\b", re.I)
 _LOANS = re.compile(r"\b(?:loans?|lending|mortgages?)\b", re.I)
 _PEOPLE = re.compile(r"\b(?:population|residents|people|households|live|lives|home to)\b", re.I)
 _PAGE_COUNT = re.compile(r"\b(?:the|these|those|both)\s+two\b|\btwo\s+(?:figures|shares|numbers|columns|"
@@ -197,7 +202,7 @@ def check(raw: str, section: WeaveSection) -> List[str]:
         for rx, why in always + (about_data_only if stated else ()):
             for m in rx.finditer(own):
                 problems.append(f"{why} ({m.group(0)!r}): {tag!r}")
-        if section.no_applications and _APPLICATION.search(own):
+        if section.no_applications and _APPLICATION.search(_NOT_APPLICATIONS.sub("", own)):
             problems.append(f"the report counts loans made, not applications: {tag!r}")
         if _OWN_DEFINITION.search(own):
             problems.append(f"define terms only with the {{def_...}} slots: {tag!r}")
@@ -309,8 +314,9 @@ def build_prompt(section: WeaveSection, problems: Sequence[str] = ()) -> str:
     if section.definitions:
         slots.append("Definitions (use one as it stands, as its own sentence: \"{def_x}.\"):\n" + "\n".join(
             f"  {{{k}}} -> {v}" for k, v in section.definitions.items()))
-    retry = ("\nYour last draft was refused for these reasons. Fix every one:\n"
-             + "\n".join(f"- {p}" for p in list(problems)[:10]) + "\n") if problems else ""
+    retry = ("\nEarlier drafts were refused for these reasons. Fix every one, and do not bring back any "
+             "sentence refused here:\n" + "\n".join(f"- {p}" for p in list(problems)[-REMEMBERED:]) + "\n"
+             ) if problems else ""
     lo, hi = MIN_SENTENCES, section.max_sentences
     return f"""You are writing one section of a report about {place} for a community member, journalist or local
 leader who does not work with this kind of data. Write the section's narrative the way a good magazine
@@ -336,6 +342,11 @@ Rules (code checks each one; a draft that breaks one is not shown):
 {(chr(10)).join(rules)}
 - A sentence with no slots is general: it may explain how to read the section or why it matters, but it
   may say nothing about {place}'s own figures ("lending here has moved toward ...").
+- A general sentence must be true anywhere. It may say what a measure means or why such lending matters
+  ("a home loan is how many families come to own a home"). It may not say what follows for people or
+  neighborhoods from a gap or a change: no savings, wealth, equity or money gained or lost, no one "keeping
+  pace" or "getting less", no lenders "shaping" who receives credit, and nothing about home buying or
+  homeownership going up or down. A second reader refuses any such sentence.
 - Never define a term in your own words; never write "median" or "people of color" yourself.
 - Never say why the figures are what they are: no causes, no guesses ("suggests", "likely", "may"), no
   verdicts ("discrimination", "barriers", "underserved", "less access", "left out"), no size words ("wide",
@@ -424,14 +435,18 @@ def weave_one(section: WeaveSection, ask: Callable[..., str], retries: int = len
     second model's check of a narrative that passed code's checks. ask_last
     is kept for callers that pass a one-argument ask."""
     problems: List[str] = []
+    # Every refusal so far, oldest first: a rerun told only the last one
+    # brings back sentences refused before (Cook County, 2026-12-07).
+    history: List[str] = []
     for attempt in range(1, retries + 2):
         effort = WEAVE_EFFORTS[min(attempt - 1, len(WEAVE_EFFORTS) - 1)]
+        history.extend(p for p in problems if p not in history)
         try:
             try:
-                raw = ask(build_prompt(section, problems), effort)
+                raw = ask(build_prompt(section, history), effort)
             except TypeError:
                 last = attempt == retries + 1 and attempt > 1
-                raw = (ask_last if last and ask_last else ask)(build_prompt(section, problems))
+                raw = (ask_last if last and ask_last else ask)(build_prompt(section, history))
         except Exception as exc:
             problems = [f"model call failed: {exc!r}"]
             continue
