@@ -60,13 +60,19 @@ def _apply_base_style(ax, fig):
     ax.set_facecolor('white')
 
 
+# The two mini charts beside each other under Key Findings: each drawn at the
+# width it prints (half the page) and as tall, so nothing is squeezed.
+MINI_FIGSIZE = (3.5, 3.4)
+MINI_DPI = 300
+
+
 def _apply_mini_style(ax, fig):
     """Apply compact styling for mini charts."""
     ax.spines['top'].set_visible(False)
     ax.spines['right'].set_visible(False)
     ax.spines['left'].set_linewidth(0.4)
     ax.spines['bottom'].set_linewidth(0.4)
-    ax.tick_params(axis='both', labelsize=6, length=2, width=0.4)
+    ax.tick_params(axis='both', labelsize=7.5, length=2, width=0.4)
     fig.patch.set_facecolor('white')
     ax.set_facecolor('white')
 
@@ -131,7 +137,9 @@ def render_census_demographics_chart(census_data, counties=None):
     if not race_labels:
         return None
 
-    fig, ax = plt.subplots(figsize=(7.2, 2.8), dpi=150)
+    # Drawn at the size it prints, never scaled (Codex, 2026-12-07); short
+    # enough to sit under the overview.
+    fig, ax = plt.subplots(figsize=(7.2, 1.9), dpi=MINI_DPI)
     _apply_base_style(ax, fig)
 
     x = np.arange(len(race_labels))
@@ -167,7 +175,7 @@ def render_census_demographics_chart(census_data, counties=None):
 
     plt.tight_layout()
     buf = BytesIO()
-    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight', facecolor='white', edgecolor='none')
+    fig.savefig(buf, format='png', dpi=MINI_DPI, bbox_inches='tight', facecolor='white', edgecolor='none')
     plt.close(fig)
     buf.seek(0)
     return buf
@@ -220,24 +228,25 @@ def render_trend_line_chart(data):
     paired = sorted(zip(years, values))
     years, values = zip(*paired)
 
-    fig, ax = plt.subplots(figsize=(3.3, 1.8), dpi=150)
+    # Drawn at the size the page prints it, at 300 dpi (Jay, 2026-12-07).
+    fig, ax = plt.subplots(figsize=MINI_FIGSIZE, dpi=MINI_DPI)
     _apply_mini_style(ax, fig)
 
-    ax.plot(years, values, color=BAR_COLOR, linewidth=2, marker='o', markersize=4, zorder=3)
+    ax.plot(years, values, color=BAR_COLOR, linewidth=2, marker='o', markersize=5, zorder=3)
     for yr, val in zip(years, values):
         label = f'{val / 1000:.1f}K' if val >= 1000 else str(int(val))
-        ax.text(yr, val + max(values) * 0.04, label, ha='center', fontsize=5.5, color='#333')
+        ax.text(yr, val + max(values) * 0.04, label, ha='center', fontsize=7.5, color='#333')
 
-    ax.set_title('Total Originations', fontsize=7, fontweight='bold', color=NAVY, pad=4)
+    ax.set_title('Total Originations', fontsize=9.5, fontweight='bold', color=NAVY, pad=6)
     ax.set_xticks(years)
-    ax.set_xticklabels([str(y) for y in years], fontsize=5.5)
+    ax.set_xticklabels([str(y) for y in years], fontsize=7.5)
     ax.set_ylim(0, max(values) * 1.2)
     ax.yaxis.set_visible(False)
     ax.grid(axis='y', alpha=0.2)
 
     plt.tight_layout()
     buf = BytesIO()
-    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight', facecolor='white', edgecolor='none')
+    fig.savefig(buf, format='png', dpi=MINI_DPI, bbox_inches='tight', facecolor='white', edgecolor='none')
     plt.close(fig)
     buf.seek(0)
     return buf
@@ -294,7 +303,7 @@ def render_gap_chart(data):
     if not plot_data:
         return None
 
-    fig, ax = plt.subplots(figsize=(3.3, 2.2), dpi=150)  # 20% taller
+    fig, ax = plt.subplots(figsize=MINI_FIGSIZE, dpi=MINI_DPI)
     _apply_mini_style(ax, fig)
 
     labels = [d[0] for d in plot_data]
@@ -306,26 +315,26 @@ def render_gap_chart(data):
         gap = lend - pop
         color = GREEN if gap >= 0 else RED
         ax.barh(i, lend, height=0.5, color=color, alpha=0.3, zorder=1)
-        ax.plot(pop, i, 'D', color=ORANGE, markersize=5, zorder=3,
+        ax.plot(pop, i, 'D', color=ORANGE, markersize=6, zorder=3,
                 label='Population Share' if i == 0 else '')
-        ax.plot(lend, i, 'o', color=color, markersize=5, zorder=3,
+        ax.plot(lend, i, 'o', color=color, markersize=6, zorder=3,
                 label='Lending Share' if i == 0 else '')
-        ax.text(max(lend, pop) + 1, i, f'{gap:+.1f}pp', fontsize=5,
+        ax.text(max(lend, pop) + 1, i, f'{gap:+.1f}pp', fontsize=7,
                 color=color, fontweight='bold', va='center')
 
     ax.set_yticks(y_pos)
-    ax.set_yticklabels(labels, fontsize=5.5)
-    ax.set_title(f'Lending vs. Population Share ({latest_year})', fontsize=7,
-                 fontweight='bold', color=NAVY, pad=4)
+    ax.set_yticklabels(labels, fontsize=7.5)
+    ax.set_title(f'Lending vs. Population Share ({latest_year})', fontsize=9.5,
+                 fontweight='bold', color=NAVY, pad=6)
     ax.xaxis.set_major_formatter(ticker.FormatStrFormatter('%.0f%%'))
-    ax.tick_params(axis='x', labelsize=5.5)
-    ax.legend(fontsize=5, loc='lower right', framealpha=0.9)
+    ax.tick_params(axis='x', labelsize=7)
+    ax.legend(fontsize=7, loc='upper center', bbox_to_anchor=(0.5, -0.1), ncol=2, frameon=False)
     ax.invert_yaxis()
     ax.grid(axis='x', alpha=0.2)
 
     plt.tight_layout()
     buf = BytesIO()
-    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight', facecolor='white', edgecolor='none')
+    fig.savefig(buf, format='png', dpi=MINI_DPI, bbox_inches='tight', facecolor='white', edgecolor='none')
     plt.close(fig)
     buf.seek(0)
     return buf

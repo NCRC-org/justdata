@@ -135,6 +135,9 @@
 .app-narrative-missing { font-size: var(--fs-body-sm); font-style: italic; color: var(--color-fg-muted); margin: 0; }
 .app-narrative { margin-top: var(--s-4); }
 .app-ai-caption { font-size: var(--fs-caption); font-style: italic; color: var(--color-fg-muted); margin: var(--s-2) 0 0; }
+/* "What this means": the model's plain-words paragraph under code's sentences */
+.app-explain { margin-top: var(--s-3); padding: var(--s-3) var(--s-4); background: var(--color-bg-muted); border-left: 3px solid var(--color-divider); }
+.app-explain-label { font-size: var(--fs-caption); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: var(--ls-wide); color: var(--color-fg-muted); margin: 0 0 var(--s-1); }
 /* Row headers and sortable column headers in result tables (AppReport.sortableTable) */
 .app-table th[scope="row"] { text-align: left; font-family: var(--font-body); font-size: inherit; letter-spacing: 0; text-transform: none; font-weight: var(--fw-semibold); background: transparent; border-bottom: 1px solid var(--color-divider); white-space: nowrap; }
 .app-sort { all: unset; cursor: pointer; display: inline-flex; gap: var(--s-1); align-items: center; }

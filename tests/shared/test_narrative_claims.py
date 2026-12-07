@@ -253,3 +253,12 @@ def test_invalid_statewide_hhi_gets_no_comparison():
     fs.add(Fact("hhi.2025", "HHI, 2025", 100, "100", "hhi", (2025,)))
     fs.add(Fact("hhi.state.2025", "Statewide HHI for Y, 2025", -1, "-1", "hhi", (2025,)))
     assert not [c for c in hhi_claims(fs, "lending") if c.id == "hhi.state"]
+
+
+def test_the_fallback_meets_the_minimum():
+    """Code's own selection reaches min_claims (Codex, 2026-12-07: the minimum
+    blocked every first claim, so a model outage left one sentence)."""
+    from justdata.shared.analysis.narrative.claims import Claim, ClaimSection, default_picks, lowest
+    claims = [Claim(f"c{i}", (f"In 2025, fact number {i} held.",), priority=10 - i, lead=i == 0) for i in range(8)]
+    section = ClaimSection("overview", "overview", claims, default=8, max_claims=8, min_claims=7, paragraphs=3)
+    assert len(default_picks(section)) >= lowest(section)

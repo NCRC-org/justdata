@@ -11,6 +11,7 @@ Provides MagazineDocTemplate with four page templates:
 from justdata.shared.utils.report_time import analysis_date, et_date
 from justdata.shared.contact import NCRC_CONTACT
 import os
+import re
 from io import BytesIO
 from datetime import datetime, timezone
 
@@ -117,102 +118,97 @@ def cover_label(doc) -> str:
     return f"{app_name.split(chr(0x2014))[0].strip()} Report"
 
 
+# NCRC brand (Brand Guidelines V19b): black type, white page, cyan the one accent.
+BRAND_CYAN = HexColor('#2FADE3')
+BRAND_BLACK = HexColor('#000000')
+BRAND_GRAY = HexColor('#5F6069')
+NCRC_LOGO_COLOR_PATH = os.path.join(ASSETS_DIR, 'ncrc_logo_color.png')
+JUSTDATA_LOGO_BLACK_PATH = os.path.join(ASSETS_DIR, 'justdata_logo_black.png')
+
+
+def cover_years(value) -> str:
+    """"2021 through 2025" from a list, a range string or "2021,2022,...". """
+    years = sorted(set(re.findall(r"(?:19|20)\d{2}", str(value or ''))))
+    if not years:
+        return ''
+    return years[0] if len(years) == 1 else f"{years[0]} through {years[-1]}"
+
+
+def cover_place(value: str) -> str:
+    """The Census Bureau's "Baltimore city" reads as "Baltimore City"."""
+    return re.sub(r"\b city(?=,|$)", " City", str(value or ''))
+
+
 def _draw_cover(canvas, doc):
-    """Draw ink-friendly cover: dark blue header band + white page."""
+    """The cover as a magazine cover (Jay, 2026-12-07): a white page with
+    room to breathe, black type, cyan as the one accent, NCRC's own colors.
+    The title sits in the upper third, left-aligned; nothing else competes."""
+    from reportlab.lib.utils import simpleSplit
     canvas.saveState()
+    left = MARGIN_LEFT + 0.15 * inch
+    right = PAGE_W - MARGIN_RIGHT - 0.15 * inch
+    width = right - left
 
-    navy_rgb = (30 / 255, 58 / 255, 95 / 255)
-    teal = (0 / 255, 164 / 255, 214 / 255)
-    band_height = 1.5 * inch
-    band_top = PAGE_H
-    band_bottom = PAGE_H - band_height
-
-    # --- Dark blue header band (for white logos) ---
-    canvas.setFillColor(Color(*navy_rgb))
-    canvas.rect(0, band_bottom, PAGE_W, band_height, fill=1, stroke=0)
-
-    # --- Logo (left — JustData) in the band ---
-    def _draw_logo(path, x, target_w):
+    def logo(path, x, y, w, anchor_right=False):
         try:
-            if os.path.exists(path):
-                try:
-                    from PIL import Image as PILImage
-                    pil_img = PILImage.open(path)
-                    ow, oh = pil_img.size
-                    pil_img.close()
-                    h = target_w * (oh / ow)
-                except Exception:
-                    h = target_w / 4.5
-                logo_y = band_bottom + (band_height - h) / 2
-                canvas.drawImage(path, x, logo_y, width=target_w, height=h,
-                                 mask='auto')
+            from PIL import Image as PILImage
+            with PILImage.open(path) as im:
+                ow, oh = im.size
+            h = w * oh / ow
+            canvas.drawImage(path, x - w if anchor_right else x, y, width=w, height=h, mask='auto')
         except Exception:
             pass
 
-    _draw_logo(LOGO_WHITE_PATH, MARGIN_LEFT, 1.4 * inch)
-    _draw_logo(NCRC_LOGO_WHITE_PATH, PAGE_W - MARGIN_RIGHT - 1.3 * inch, 1.3 * inch)
+    # Masthead: a cyan bar the width of the text, the app's name above it.
+    top = PAGE_H - 0.95 * inch
+    canvas.setFillColor(BRAND_CYAN)
+    canvas.rect(left, top, width, 6, fill=1, stroke=0)
+    canvas.setFont('Helvetica-Bold', 10)
+    canvas.setFillColor(BRAND_BLACK)
+    label = cover_label(doc).upper()
+    canvas.drawString(left, top + 14, ' '.join(label))           # tracked caps
+    logo(NCRC_LOGO_COLOR_PATH, right, top + 12, 0.95 * inch, anchor_right=True)
 
-    # --- White background below band (implicit — page is already white) ---
+    # Title: large, black, left-aligned.
+    y = PAGE_H - 2.55 * inch
+    title = ' '.join(getattr(doc, 'cover_title', 'Mortgage Lending Analysis').split())
+    canvas.setFont(HEADLINE_FONT_BOLD, 40)
+    for line in simpleSplit(title, HEADLINE_FONT_BOLD, 40, width):
+        canvas.drawString(left, y, line)
+        y -= 46
 
-    # --- Centered cover text (black on white) ---
-    cx = PAGE_W / 2
-    text_color = Color(*navy_rgb)
-
-    # "<App> Report" label, from the app that built the PDF
-    y = band_bottom - 50
-    canvas.setFont(BODY_FONT, 11)
-    canvas.setFillColor(HexColor('#666666'))
-    canvas.drawCentredString(cx, y, cover_label(doc))
-
-    # Main title
-    title = getattr(doc, 'cover_title', 'Mortgage Lending Analysis')
-    y -= 30
-    canvas.setFont(HEADLINE_FONT_BOLD, 28)
-    canvas.setFillColor(text_color)
-    for line in title.split('\n'):
-        canvas.drawCentredString(cx, y, line)
-        y -= 34
-
-    # Subtitle (county/location)
-    subtitle = getattr(doc, 'cover_subtitle', '')
+    # The place, a cyan rule, then the years and loan purpose in italic.
+    subtitle = cover_place(getattr(doc, 'cover_subtitle', ''))
     if subtitle:
-        y -= 2
-        canvas.setFont(HEADLINE_FONT_BOLD, 17)
-        canvas.setFillColor(text_color)
-        canvas.drawCentredString(cx, y, subtitle)
-        y -= 24
+        y -= 8
+        canvas.setFont(BODY_FONT, 24)
+        canvas.setFillColor(BRAND_BLACK)
+        for line in simpleSplit(subtitle, BODY_FONT, 24, width):
+            canvas.drawString(left, y, line)
+            y -= 30
+    y -= 10
+    canvas.setFillColor(BRAND_CYAN)
+    canvas.rect(left, y, 54, 4, fill=1, stroke=0)
+    y -= 26
+    deck = [d for d in (cover_years(getattr(doc, 'cover_date_range', '')),
+                        getattr(doc, 'cover_loan_purpose', '') and
+                        f"{getattr(doc, 'cover_loan_purpose')} loans") if d]
+    if deck:
+        canvas.setFont('Georgia-Italic', 13)
+        canvas.setFillColor(BRAND_GRAY)
+        canvas.drawString(left, y, '  \u00b7  '.join(deck))
 
-    # Teal accent line
-    canvas.setStrokeColor(Color(*teal))
-    canvas.setLineWidth(2)
-    canvas.line(cx - 25, y, cx + 25, y)
-    y -= 18
-
-    # Date range
-    date_range = getattr(doc, 'cover_date_range', '')
-    if date_range:
-        canvas.setFont(BODY_FONT, 12)
-        canvas.setFillColor(HexColor('#333333'))
-        canvas.drawCentredString(cx, y, date_range)
-        y -= 18
-
-    # Loan purpose
-    loan_purpose = getattr(doc, 'cover_loan_purpose', '')
-    if loan_purpose:
-        canvas.setFont(BODY_FONT, 10)
-        canvas.setFillColor(HexColor('#666666'))
-        canvas.drawCentredString(cx, y, f'Loan Purpose: {loan_purpose}')
-
-    # --- Bottom metadata (black on white) ---
-    # The analysis date in ET (T3), set by each app; today only as a fallback.
+    # Foot: a hairline, JustData on the left, the date and site on the right.
+    foot = 0.95 * inch
+    canvas.setStrokeColor(BRAND_BLACK)
+    canvas.setLineWidth(0.5)
+    canvas.line(left, foot, right, foot)
+    logo(JUSTDATA_LOGO_BLACK_PATH, left, foot - 30, 1.05 * inch)
     gen_date = getattr(doc, 'cover_generated', None) or et_date(datetime.now(timezone.utc))
     canvas.setFont(BODY_FONT, 8)
-    canvas.setFillColor(HexColor('#999999'))
-    canvas.drawCentredString(cx, 50, f'Generated {gen_date}')
-    canvas.setFont(BODY_FONT, 7)
-    canvas.setFillColor(HexColor('#aaaaaa'))
-    canvas.drawCentredString(cx, 36, 'NCRC JustData Platform \u2014 justdata.org')
-
+    canvas.setFillColor(BRAND_GRAY)
+    canvas.drawRightString(right, foot - 16, f'Generated {gen_date}')
+    canvas.drawRightString(right, foot - 28, 'justdata.org')
     canvas.restoreState()
 
 
