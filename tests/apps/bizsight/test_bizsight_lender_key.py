@@ -76,11 +76,12 @@ def test_all_sixteen_lenders_are_separate_in_top_lenders():
 
 def test_each_shared_id_shows_both_lenders_by_name():
     # Names are shown in proper case (2026-12-06), so compare without case.
+    # "National Bank" stays in the name: Hilltop National Bank, not Hilltop.
     names = {n.casefold() for n in create_top_lenders_table(_named(_rows()), year=2024)['Lender Name']}
     for pair in (('NATIONAL EXCHANGE BANK & TRUST', 'PEOPLESBANK, A CODORUS VALLEY'),
-                 ('HILLTOP', 'SOUTHERN BANK AND TRUST CO'),
+                 ('HILLTOP NATIONAL BANK', 'SOUTHERN BANK AND TRUST CO'),
                  ('CITY NATIONAL BANK OF FLORIDA', 'PATHFINDER BANK'),
-                 ('NATIONAL COOPERATIVE BANK, N.A', 'HABIB AMERICAN BANK'),
+                 ('NATIONAL COOPERATIVE BANK', 'HABIB AMERICAN BANK'),
                  ('PEOPLES UNITED BANK', 'CITY BANK')):
         for name in pair:
             assert proper_case(name).casefold() in names, name

@@ -70,6 +70,7 @@ NAME_OVERRIDES = {
     "ARK-LA-TEX FINANCIAL SERVICES": "Ark-La-Tex Financial Services",
     "JET HOMELOANS": "Jet HomeLoans",
     "TOWNE BANK": "TowneBank",
+    "US BANK": "U.S. Bank",
     # Remaining 2025 HMDA and CRA lenders (2026-12-06): words that are common
     # elsewhere ("Case", "Main", "My"), so they are fixed for this name only.
     "CASE CREDIT UNION": "CASE Credit Union",
