@@ -295,14 +295,10 @@ def run_area_analysis(
                     logger.info(f"[DEBUG] CENSUS_API_KEY is set (preview: {api_key_preview}), length: {len(api_key)}")
                     logger.info(f"[DEBUG] About to fetch historical census data for {len(validated_geoids)} geoids: {validated_geoids}")
                     
-                    # Normalize Connecticut planning regions to counties for census API
-                    from justdata.apps.dataexplorer.connecticut_census_normalizer import normalize_connecticut_census_data
-                    logger.info(f"[DEBUG] Calling normalize_connecticut_census_data with geoids: {validated_geoids}")
-                    historical_census_data = normalize_connecticut_census_data(
-                        validated_geoids,
-                        get_census_data_for_geoids
-                    )
-                    logger.info(f"[DEBUG] normalize_connecticut_census_data returned: type={type(historical_census_data)}, empty={not historical_census_data}, keys={list(historical_census_data.keys()) if historical_census_data else []}")
+                    # Connecticut planning regions go to the Census helpers as they are. The helpers
+                    # call ct_census.census_get, which adds up census tracts when the Census API has
+                    # no figures for a Connecticut geography in a vintage.
+                    historical_census_data = get_census_data_for_geoids(validated_geoids)
                 
                 # Debug: Log structure of historical_census_data after fetching
                 if historical_census_data:

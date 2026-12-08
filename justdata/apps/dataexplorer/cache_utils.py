@@ -57,6 +57,11 @@ except Exception as e:
         logger.error(f"[CRITICAL] Cannot create fallback cache directory {CACHE_DIR}: {e2}")
         raise
 
+# Cache file type for historical census figures. 'historical_census' files written before
+# 2026-12-08 hold Connecticut planning region figures built from whole old counties (wrong);
+# a new type name leaves them unread.
+HISTORICAL_CENSUS_CACHE_TYPE = 'historical_census_v2'
+
 # Cache TTL (time to live) in days
 CACHE_TTL_DAYS = 7
 
@@ -253,7 +258,7 @@ def save_historical_census_data(geoids: List[str], historical_data: Dict[str, An
     """
     try:
         cache_key = _get_cache_key(geoids, [], None)
-        cache_file = _get_cache_file_path(cache_key, 'historical_census')
+        cache_file = _get_cache_file_path(cache_key, HISTORICAL_CENSUS_CACHE_TYPE)
         
         with open(cache_file, 'wb') as f:
             pickle.dump(historical_data, f)
@@ -277,7 +282,7 @@ def load_historical_census_data(geoids: List[str]) -> Optional[Dict[str, Any]]:
     """
     try:
         cache_key = _get_cache_key(geoids, [], None)
-        cache_file = _get_cache_file_path(cache_key, 'historical_census')
+        cache_file = _get_cache_file_path(cache_key, HISTORICAL_CENSUS_CACHE_TYPE)
         
         if not _is_cache_valid(cache_file):
             return None
@@ -344,6 +349,8 @@ def clear_cache(data_type: Optional[str] = None) -> int:
         Number of files deleted
     """
     deleted_count = 0
+    if data_type == 'historical_census':
+        data_type = HISTORICAL_CENSUS_CACHE_TYPE
     
     if data_type:
         # Clear specific data type
