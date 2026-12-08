@@ -75,7 +75,7 @@ def test_launcher_matches_drawer_and_landing_roster(platform_app, user_type):
 
 def test_public_registered_sees_four_locked_tools_and_the_request_panel(platform_app):
     html = _get(platform_app, "/apps", "public_registered")
-    assert _launcher(html) == [("lendsight", True), ("bizsight", True), ("branchsight", True)]
+    assert _launcher(html) == [("lendsight", True), ("bizsight", True), ("branchsight", True), ("dataexplorer", True)]
     assert 'id="request-access"' in html
     assert "Request member access" in html
     assert str(escape(HEADER_LINES["free"])) in html
@@ -84,19 +84,20 @@ def test_public_registered_sees_four_locked_tools_and_the_request_panel(platform
 @pytest.mark.parametrize("user_type", ("member", "member_premium", "non_member_org"))
 def test_testers_see_four_open_tools_and_no_panel(platform_app, user_type):
     html = _get(platform_app, "/apps", user_type)
-    assert _launcher(html) == [("lendsight", False), ("bizsight", False), ("branchsight", False)]
+    assert _launcher(html) == [("lendsight", False), ("bizsight", False), ("branchsight", False), ("dataexplorer", False)]
     assert 'id="request-access"' not in html
     assert str(escape(HEADER_LINES["tester"])) in html
 
 
 @pytest.mark.parametrize("user_type", ("staff", "senior_executive"))
 def test_plain_staff_get_staff_tool_rows_and_no_panel(platform_app, user_type):
-    """Staff see MergerMeter, BranchMapper and DataExplorer as rows; Admin tools stay hidden
-    (Jay, 2026-12-01; DataExplorer 2026-12-03)."""
+    """Staff see MergerMeter and BranchMapper as rows; Admin tools stay hidden (Jay, 2026-12-01).
+    DataExplorer is a premium card under Reports since 2026-12-08, not a staff row."""
     html = _get(platform_app, "/apps", user_type)
     main = html[html.index('id="appsLauncher"'):]
-    expected = ["mergermeter", "branchmapper", "dataexplorer"] + (["analytics"] if user_type == "senior_executive" else [])
+    expected = ["mergermeter", "branchmapper"] + (["analytics"] if user_type == "senior_executive" else [])
     assert re.findall(r'class="apps-row" data-card="(\w+)"', main) == expected
+    assert re.findall(r'<article class="[^"]*" data-card="(\w+)"', main)[-1] == "dataexplorer"
     assert 'id="request-access"' not in html
     assert str(escape(HEADER_LINES["staff"])) in html
 
@@ -107,14 +108,15 @@ def test_admin_gets_rows_and_no_panel(platform_app):
     assert 'id="request-access"' not in html
 
 
-def test_staff_only_groups_are_rows_and_only_sight_apps_are_cards(platform_app):
+def test_staff_only_groups_are_rows_and_the_report_apps_are_cards(platform_app):
     html = _get(platform_app, "/apps", "admin")
     main = html[html.index('id="appsLauncher"'):]
     cards = re.findall(r'<article class="([^"]*)" data-card="(\w+)"', main)
-    assert [k for _, k in cards] == ["lendsight", "bizsight", "branchsight"]
+    assert [k for _, k in cards] == ["lendsight", "bizsight", "branchsight", "dataexplorer"]
+    assert 'home-chip--premium">Premium<' in main
     assert [k for cls, k in cards if "is-featured" in cls] == []
     rows = re.findall(r'class="apps-row" data-card="(\w+)"', main)
-    assert rows == ["mergermeter", "branchmapper", "dataexplorer", "analytics", "admin", "dotlender"]
+    assert rows == ["mergermeter", "branchmapper", "analytics", "admin", "dotlender"]
     assert "Administrators only." in main
 
 

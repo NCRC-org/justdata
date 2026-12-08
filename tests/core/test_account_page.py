@@ -18,10 +18,10 @@ from justdata.main.auth import session_revocation
 
 MARKER = b'id="account-h"'
 PKG = __import__("pathlib").Path(__file__).resolve().parents[2] / "justdata"
-SIGHT = "LendSight, BizSight and BranchSight"
+SIGHT = "LendSight, BizSight, BranchSight and DataExplorer"   # testing deploy: DataExplorer opens for testers too
 # Staff and senior executives also open MergerMeter and BranchMapper (Jay, 2026-12-01)
 # and DataExplorer (2026-12-03).
-STAFF_APPS = "LendSight, BizSight, BranchSight, MergerMeter, BranchMapper and DataExplorer"
+STAFF_APPS = "LendSight, BizSight, BranchSight, DataExplorer, MergerMeter and BranchMapper"
 
 
 @pytest.fixture(autouse=True)
@@ -69,7 +69,7 @@ def _page(client, user_type, env="testing", monkeypatch=None):
     ("staff", f"You have an NCRC staff account. It opens {STAFF_APPS}."),
     # Senior executives also open Analytics (Jay, 2026-12-03).
     ("senior_executive", "You have an NCRC senior executive account. It opens LendSight, BizSight, BranchSight, "
-                         "MergerMeter, BranchMapper, DataExplorer and Analytics."),
+                         "DataExplorer, MergerMeter, BranchMapper and Analytics."),
 ])
 def test_each_role_sees_its_access_in_plain_words(unified_client, monkeypatch, user_type, sentence):
     resp = _page(unified_client, user_type, monkeypatch=monkeypatch)
@@ -84,7 +84,7 @@ def test_each_role_sees_its_access_in_plain_words(unified_client, monkeypatch, u
 def test_admin_sees_every_app_and_the_admin_tools_link(unified_client, monkeypatch):
     body = _page(unified_client, "admin", monkeypatch=monkeypatch).get_data(as_text=True)
     assert "You have a JustData administrator account. It opens LendSight, BizSight, BranchSight, " \
-           "MergerMeter, BranchMapper, DataExplorer, Analytics, Administration and DotLender." in body
+           "DataExplorer, MergerMeter, BranchMapper, Analytics, Administration and DotLender." in body
     assert 'href="/admin/users">Admin tools' in body
 
 

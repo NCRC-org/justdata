@@ -39,8 +39,8 @@ APP_DESCRIPTIONS = {
         "Excel workbook for setting community benefit goals."
     ),
     "dataexplorer": (
-        "Query the platform's datasets directly. Pick a dataset, filter by "
-        "geography, lender and year, and export the result."
+        "Reports on mortgage lending in a metro area, or by one lender across every "
+        "market it serves, drawn from HMDA with FDIC and Census background."
     ),
     "dotlender": "HMDA dot-density lending map with PDF canvas export.",
     "analytics": "Usage, performance and query volume across the platform.",

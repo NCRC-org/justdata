@@ -1,8 +1,8 @@
 """Testing-site access overlay (JUSTDATA_ENV=testing only).
 
 The external-tester deploy (`justdata-testing`) shows non-staff users exactly
-three apps, the Sight apps. Rather than edit ACCESS_MATRIX, which staging and production share,
-this overlay rewrites a matrix row at read time, and only when
+four apps: the three Sight apps and DataExplorer (added 2026-12-08, Jay).
+Rather than edit ACCESS_MATRIX, which staging and production share, this overlay rewrites a matrix row at read time, and only when
 JUSTDATA_ENV == "testing". Every access check goes through
 get_access_row() in main/auth/__init__.py, which calls overlay_row(), so the
 route gate, the nav drawer and the /apps launcher cannot disagree.
@@ -17,9 +17,10 @@ and anyone on the exact TESTING_PUBLIC_PATHS.
 
 On the testing deploy, for every non-staff role:
   - apps outside TESTER_APPS resolve to "hidden" (not shown, not even locked)
-  - tester gets the three TESTER_APPS as "full" (its matrix row elsewhere is
+  - tester gets the four TESTER_APPS as "full", and every other tester role
+    gets TESTING_ONLY_APPS (DataExplorer) as "full" (its matrix row elsewhere is
     public_registered's, so production opens nothing for it)
-  - for the public roles (not TESTER_ROLES), all three TESTER_APPS resolve to
+  - for the public roles (not TESTER_ROLES), all four TESTER_APPS resolve to
     "locked": the global gate never lets them open an app, so the drawer,
     launcher and landing roster must not show one as open (LendSight is
     'limited' for public_registered in the matrix)
@@ -31,9 +32,16 @@ deploy (TESTING_REGISTERED_PATHS), to see the locked tools and request access.
 
 import os
 
-# The three Sight apps. MergerMeter is admin-only (D2, then spec 05 line 2) and
-# is not a tester app.
-TESTER_APPS = ("lendsight", "bizsight", "branchsight")
+# The three Sight apps plus DataExplorer, the premium card (Jay, 2026-12-08).
+# ACCESS_MATRIX keeps DataExplorer hidden from every non-staff role, so it is
+# open to testers on the testing deploy only. MergerMeter is admin-only (D2,
+# then spec 05 line 2) and is not a tester app.
+TESTER_APPS = ("lendsight", "bizsight", "branchsight", "dataexplorer")
+
+# Apps whose ACCESS_MATRIX row hides them from members too: on the testing deploy
+# every tester role gets them as "full", not only the `tester` role. The Sight
+# apps keep whatever the matrix gives member, member_premium and non_member_org.
+TESTING_ONLY_APPS = ("dataexplorer",)
 
 # Non-staff roles admitted as external testers. non_member_org is included
 # because not every tester org (fair-lending orgs, researchers) is an NCRC member.
@@ -79,7 +87,7 @@ def overlay_row(app_name: str, row: dict, staff_roles) -> dict:
             continue
         if app_name not in TESTER_APPS:
             out[role] = "hidden"
-        elif role == "tester":
+        elif role == "tester" or (app_name in TESTING_ONLY_APPS and role in TESTER_ROLES):
             out[role] = "full"
         elif role not in TESTER_ROLES:
             out[role] = "locked"
@@ -102,7 +110,7 @@ def testing_gate_admits(path: str, user_type: str, signed_in: bool = False) -> b
 
 
 def is_tester(user_type: str) -> bool:
-    """A tester role on the testing deploy (can open the three tester apps)."""
+    """A tester role on the testing deploy (can open the four tester apps)."""
     return is_testing_env() and user_type in TESTER_ROLES
 
 

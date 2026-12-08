@@ -1,29 +1,33 @@
 {# One card per report app the viewer can see (the registry groups that are not
-   staff-only, items with a landing question), so a tester gets LendSight,
-   BizSight and BranchSight. The card's button is the way in. #}
+   staff-only, items with a landing question). A tester on the testing deploy
+   gets LendSight, BizSight, BranchSight and DataExplorer. The card's button is
+   the way in. Items marked premium (DataExplorer) are drawn apart, to the
+   right, in a gold-framed box with a Premium tab; the rest sit under the
+   "County reports" label. #}
+{% set ns = namespace(cards=[], premium=[]) %}
+{% for group in nav_groups if group.label and not group.staff_only %}{% for item in group['items'] if item.question %}
+{% if item.premium %}{% set ns.premium = ns.premium + [item] %}{% else %}{% set ns.cards = ns.cards + [item] %}{% endif %}
+{% endfor %}{% endfor %}
 <section id="apps" class="home-apps" aria-label="Reports">
     <div class="home-container">
-        <div class="home-app-grid">
-            {% for group in nav_groups if group.label and not group.staff_only %}{% for item in group['items'] if item.question %}
-            <article class="home-app" data-card="{{ item.key }}">
-                <div class="home-app-head">
-                    <h2 class="home-app-name">{{ item.name }}</h2>
-                    <p class="home-app-purpose">{{ item.purpose }}</p>
+        <div class="home-app-row">
+            <div class="home-app-group home-app-group--reports">
+                <p class="home-app-label">County reports</p>
+                <div class="home-app-grid">
+                    {% for item in ns.cards %}
+                    {% include "partials/home_app_card.html" %}
+                    {% endfor %}
                 </div>
-                <p class="home-app-q">{{ item.question }}</p>
-                <p class="home-app-meta">{% for s in item.sources %}<span class="home-chip">{{ s }}</span>{% endfor %}</p>
-                {% if hero_cta == 'apps' and item.state != 'locked' %}
-                <a href="{{ item.url }}" class="btn btn-primary btn-lg home-app-go">Start a {{ item.name }} report →</a>
-                {% elif hero_cta == 'request' %}
-                <button type="button" class="btn btn-primary btn-lg home-app-go" onclick="openMemberRequestModal()">Request access to run reports</button>
-                {% else %}
-                <button type="button" class="btn btn-primary btn-lg home-app-go" onclick="openLoginModal()">Sign in to start a report</button>
-                {% endif %}
-            </article>
-            {% endfor %}{% endfor %}
+            </div>
+            {% for item in ns.premium %}
+            <div class="home-app-group home-app-group--premium">
+                <p class="home-app-tab"><svg class="home-app-tab-icon" aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>Premium</p>
+                {% include "partials/home_app_card.html" %}
+            </div>
+            {% endfor %}
         </div>
         {% if hero_cta == 'apps' %}
-        <p class="home-apps-note">Each report covers one county. Download any report as Excel or PDF.</p>
+        <p class="home-apps-note">LendSight, BizSight and BranchSight each cover one county. DataExplorer covers a metro area or a lender across every market it serves.</p>
         {% endif %}
     </div>
 </section>

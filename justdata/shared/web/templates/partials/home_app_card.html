@@ -1,0 +1,16 @@
+{# One landing page app card; expects item (registry entry) and hero_cta. #}
+<article class="home-app{% if item.premium %} home-app--premium{% endif %}" data-card="{{ item.key }}">
+    <div class="home-app-head">
+        <h2 class="home-app-name">{{ item.name }}</h2>
+        <p class="home-app-purpose">{{ item.purpose }}</p>
+    </div>
+    <p class="home-app-q">{{ item.question }}</p>
+    <p class="home-app-meta">{% for s in item.sources %}<span class="home-chip">{{ s }}</span>{% endfor %}</p>
+    {% if hero_cta == 'apps' and item.state != 'locked' %}
+    <a href="{{ item.url }}" class="btn btn-primary btn-lg home-app-go">{% if item.premium %}Open {{ item.name }} →{% else %}Start a {{ item.name }} report →{% endif %}</a>
+    {% elif hero_cta == 'request' %}
+    <button type="button" class="btn btn-primary btn-lg home-app-go" onclick="openMemberRequestModal()">Request access to run reports</button>
+    {% else %}
+    <button type="button" class="btn btn-primary btn-lg home-app-go" onclick="openLoginModal()">Sign in to start a report</button>
+    {% endif %}
+</article>

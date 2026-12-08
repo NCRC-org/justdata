@@ -40,27 +40,58 @@
 .btn-ghost-light:hover { background: var(--color-overlay-hover); color: var(--color-fg-on-dark); }
 
 /* A: hero, kept short so the app cards sit on the first screen */
-.home-hero { padding: var(--s-9) 0 calc(var(--s-11) + var(--s-6)); }
+.home-hero { padding: var(--s-6) 0 calc(var(--s-11) + var(--s-6)); }
+/* One line at 54px so four cards fit a 1366 by 768 screen on first load. */
 .home-hero-h {
-    font-family: var(--font-display); font-size: var(--fs-display-2); font-weight: var(--fw-black);
-    line-height: var(--lh-tight); letter-spacing: var(--ls-tight); text-transform: uppercase; margin: 0 0 var(--s-4); max-width: 20ch;
+    font-family: var(--font-display); font-size: clamp(36px, 4vw, 54px); font-weight: var(--fw-black);
+    line-height: var(--lh-tight); letter-spacing: var(--ls-tight); text-transform: uppercase; margin: 0 0 var(--s-4);
 }
 .home-hero .home-lead { margin-bottom: 0; }
 .home-hero .home-ctas { margin-top: var(--s-5); }
 
-/* B: app cards, pulled up over the hero */
+/* B: app cards, pulled up over the hero. Left group: the three county
+   reports (about three quarters of the row). Right group: the premium card,
+   a gold tab on a gold-bordered box. Sizes are one step smaller than the
+   section headings so four cards fit a laptop screen. */
 .home-apps { margin-top: calc(-1 * (var(--s-11) + var(--s-4))); position: relative; }
-.home-app-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--gutter); }
+.home-app-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: calc(var(--s-6) + var(--s-1)); }
+.home-app-group { min-width: 0; display: flex; flex-direction: column; }
+.home-app-group--reports { flex: 3 1 620px; }
+.home-app-group--premium { flex: 1 1 250px; }
+/* The label and the tab share one row height so the cards line up. */
+.home-app-label, .home-app-tab { height: 26px; margin: 0; }
+.home-app-label {
+    font-family: var(--font-display); font-size: var(--fs-caption); font-weight: var(--fw-bold);
+    letter-spacing: var(--ls-wider); text-transform: uppercase; color: var(--ncrc-cyan-100);
+}
+.home-app-tab {
+    align-self: flex-start; display: inline-flex; align-items: center; gap: 5px;
+    padding: 0 var(--s-3); background: var(--ncrc-gold); color: var(--ncrc-black);
+    font-family: var(--font-display); font-size: var(--fs-caption); font-weight: var(--fw-bold);
+    letter-spacing: var(--ls-wider); text-transform: uppercase; border-radius: var(--r-md) var(--r-md) 0 0;
+}
+.home-app-tab-icon { flex: none; }
+.home-app-grid { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); }
 .home-app {
     background: var(--color-bg); border: 1px solid var(--color-border); border-top: 4px solid var(--color-bg-dark);
-    border-radius: var(--r-md); padding: var(--s-6); display: flex; flex-direction: column; gap: var(--s-4);
+    border-radius: var(--r-md); padding: var(--s-5); display: flex; flex-direction: column; gap: var(--s-3);
+}
+/* Premium: the gold border is the frame (decoration only; text on gold is black). */
+.home-app--premium {
+    flex: 1; border: 3px solid var(--ncrc-gold); border-radius: 0 var(--r-md) var(--r-md) var(--r-md);
 }
 .home-app-head { display: flex; flex-direction: column; gap: var(--s-1); }
-.home-app-name { font-family: var(--font-display); font-size: var(--fs-h2); font-weight: var(--fw-black); line-height: 1; text-transform: uppercase; letter-spacing: var(--ls-tight); margin: 0; color: var(--color-bg-dark); }
-.home-app-purpose { margin: 0; font-size: var(--fs-body-sm); color: var(--color-fg-muted); }
-.home-app-q { font-family: var(--font-display); font-size: var(--fs-h3); font-weight: var(--fw-semibold); line-height: var(--lh-snug); margin: 0; flex: 1; }
+.home-app-name { font-family: var(--font-display); font-size: 34px; font-weight: var(--fw-black); line-height: 1; text-transform: uppercase; letter-spacing: var(--ls-tight); margin: 0; color: var(--color-bg-dark); }
+.home-app--premium .home-app-name { color: var(--ncrc-blue-800); }
+.home-app-purpose { margin: 0; font-size: 13px; line-height: var(--lh-normal); color: var(--color-fg-muted); }
+.home-app-q { font-family: var(--font-display); font-size: 22px; font-weight: var(--fw-semibold); line-height: var(--lh-snug); margin: 0; flex: 1; }
 .home-app-meta { display: flex; flex-wrap: wrap; gap: var(--s-1); margin: 0; }
 .home-app-go { width: 100%; justify-content: center; text-align: center; }
+.home-app .home-app-go { padding: 13px var(--s-2); font-size: 15px; white-space: nowrap; }
+.home-app--premium .home-app-go { background: var(--ncrc-blue-800); color: var(--color-fg-on-dark); }
+.home-app--premium .home-app-go:hover { background: var(--ncrc-blue-700); }
+.home-app--premium .home-app-go:active { background: var(--ncrc-blue-600); }
+.home-chip--premium { background: var(--ncrc-gold); border-color: var(--ncrc-gold); color: var(--ncrc-black); }
 .home-apps-note { margin: var(--s-4) 0 0; font-size: var(--fs-body); color: var(--color-fg-muted); }
 
 /* C: staff and admin tools (staff roles only) */
@@ -107,6 +138,8 @@
     .home-grid { grid-template-columns: repeat(6, 1fr); }
     .home-inside-copy, .home-inventory-list, .home-cited-copy, .home-principles { grid-column: 1 / -1; }
     .home-app-grid, .home-roster-grid { grid-template-columns: 1fr; }
+    /* One column: each group takes the full row; the tab stays on its box. */
+    .home-app-group--reports, .home-app-group--premium { flex: 1 1 100%; }
     .home-roster-row { grid-template-columns: 1fr; gap: var(--s-1); }
 }
 @media (max-width: 800px) {

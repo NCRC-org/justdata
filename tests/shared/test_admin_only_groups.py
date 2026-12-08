@@ -8,9 +8,12 @@ landing roster for anyone else, and their routes refuse every other role.
 Checked on every deploy the matrix serves, with and without the testing overlay.
 """
 
+import os
+
 import pytest
 
-from justdata.main.auth import get_access_row, get_app_access
+from justdata.main.auth import ACCESS_MATRIX, get_access_row, get_app_access
+from justdata.main.auth.access_overlay import TESTER_ROLES
 from justdata.shared.web.registry import resolve_registry
 
 STAFF_TOOLS = ("mergermeter", "branchmapper", "dataexplorer")
@@ -123,6 +126,13 @@ def test_dataexplorer_refuses_every_non_staff_role(platform_app, user_type):
     for member_premium and non_member_org, behind the global staff gate and the
     testing overlay; pin the matrix and the outcome for every other role."""
     # The matrix itself says hidden, not only the gates in front of it.
+    assert ACCESS_MATRIX["dataexplorer"].get(user_type, "hidden") == "hidden"
+    if os.getenv("JUSTDATA_ENV") == "testing":
+        # Testing deploy only (Jay, 2026-12-08): tester roles open DataExplorer through
+        # the overlay, and the public roles see it locked. See test_dataexplorer_premium_card.py.
+        assert get_app_access("dataexplorer", user_type) == (
+            "full" if user_type in TESTER_ROLES else "locked")
+        return
     assert get_app_access("dataexplorer", user_type) == "hidden"
     client = _client(platform_app, user_type)
     for path in ("/dataexplorer/", "/dataexplorer/api/states"):
