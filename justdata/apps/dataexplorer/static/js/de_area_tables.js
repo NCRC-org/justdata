@@ -13,6 +13,7 @@
   'use strict';
 
   var R = root.AppReport, esc = R.esc;
+  var U = root.DEUnits || (typeof require === 'function' ? require('./de_units.js') : null);
   var DASH = '—';
   var MIN_BASE = 30;
 
@@ -86,9 +87,10 @@
       note: 'Averages weighted by loans, counting only loans that report each value. Partially exempt lenders do not report some of these fields.' }
   ];
 
-  function s2Table(def, rows, years, bases, unit, n) {
+  function s2Table(def, rows, years, bases, apps, n) {
+    var title = U.t(apps, def.title);
     if (!rows || !rows.length) {
-      return '<h4 class="app-table-title">Table ' + n + ': ' + esc(def.title) + '</h4><p class="app-empty">No data for this loan purpose.</p>';
+      return '<h4 class="app-table-title">Table ' + n + ': ' + esc(title) + '</h4><p class="app-empty">No data for this loan purpose.</p>';
     }
     var latest = years[years.length - 1];
     var ck = changeKey(rows[0]);
@@ -109,13 +111,13 @@
       var pop = def.pop ? '<td class="num">' + esc(isTotal || !r['Population Share (%)'] ? '' : r['Population Share (%)']) + '</td>' : '';
       var chSmall = !isTotal && [years[0], latest].some(function (y) { return bases[y] !== null && bases[y] !== undefined && bases[y] < MIN_BASE; });
       var ch = ck ? '<td class="num de-y-old">' + esc(chSmall ? DASH : (r[ck] && r[ck] !== 'N/A' ? r[ck] : DASH)) + '</td>' : '';
-      var name = isTotal ? (unit === 'Applications' ? 'Total applications' : 'Total loans') : label(r.Metric);
+      var name = isTotal ? U.t(apps, 'Total loans') : label(r.Metric);
       return '<tr' + (isTotal ? ' class="de-total"' : '') + '><th scope="row">' + esc(name) + '</th>' + cells + pop + ch + '</tr>';
     }).join('');
-    var smallNote = hidden ? ' A dash marks a year with fewer than ' + MIN_BASE + ' ' + (unit === 'Applications' ? 'applications' : 'loans') + ' for this loan purpose, too few to report shares.' : '';
-    return '<h4 class="app-table-title">Table ' + n + ': ' + esc(def.title) + '</h4>' +
+    var smallNote = hidden ? U.t(apps, ' A dash marks a year with fewer than ' + MIN_BASE + ' loans for this loan purpose, too few to report shares.') : '';
+    return '<h4 class="app-table-title">Table ' + n + ': ' + esc(title) + '</h4>' +
       '<div class="app-table-wrap"><table class="app-table de-area-table"><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>' +
-      '<p class="app-caption"><strong>Source:</strong> HMDA, ' + esc(yearsLabel(years)) + '. ' + esc(def.note) + esc(smallNote) + '</p>';
+      '<p class="app-caption"><strong>Source:</strong> HMDA, ' + esc(yearsLabel(years)) + '. ' + esc(U.t(apps, def.note)) + esc(smallNote) + '</p>';
   }
 
   // ---- Section 3 ------------------------------------------------------------
@@ -137,21 +139,21 @@
       .concat(keys.filter(function (k) { return FIRST_COLS.indexOf(k) === -1; }).sort(function (a, b) { return orderRank(a) - orderRank(b); }));
   }
 
-  function sortableBlock(id, n, title, rows, cols, fmt, caption) {
+  function sortableBlock(apps, id, n, title, rows, cols, fmt, caption) {
     var wrap = document.createElement('div');
     wrap.className = 'de-s3-block';
-    wrap.innerHTML = '<h4 class="app-table-title">Table ' + n + ': ' + esc(title) + '</h4>' +
+    wrap.innerHTML = '<h4 class="app-table-title">Table ' + n + ': ' + esc(U.t(apps, title)) + '</h4>' +
       '<div class="app-table-wrap"><table class="app-table de-area-table de-s3" id="' + id + '"><thead></thead><tbody></tbody></table></div>' +
       '<p class="app-caption">' + caption + '</p>';
     return { el: wrap, draw: function () {
       R.sortableTable(wrap.querySelector('table'), rows, cols.map(function (k, i) {
-        return { key: k, label: k === 'Total Loans' ? 'Loans' : k === 'Lender Type' ? 'Type' : label(k), numeric: i >= 2 || k === 'Total Loans',
+        return { key: k, label: k === 'Total Loans' ? U.t(apps, 'Loans') : k === 'Lender Type' ? 'Type' : label(k), numeric: i >= 2 || k === 'Total Loans',
           format: function (v, row) { return fmt(k, v, row); } };
       }));
     } };
   }
 
-  function s3Tables(container, purposeData, years, unit, purposeLabel) {
+  function s3Tables(container, purposeData, years, apps, purposeLabel) {
     container.innerHTML = '';
     var latest = years[years.length - 1];
     var n = 0;
@@ -161,7 +163,7 @@
       n++;
       if (!rows.length) {
         var empty = document.createElement('div');
-        empty.innerHTML = '<h4 class="app-table-title">Table ' + n + ': ' + esc(def.title) + '</h4><p class="app-empty">No lender data for this loan purpose.</p>';
+        empty.innerHTML = '<h4 class="app-table-title">Table ' + n + ': ' + esc(U.t(apps, def.title)) + '</h4><p class="app-empty">No lender data for this loan purpose.</p>';
         container.appendChild(empty);
         return;
       }
@@ -174,13 +176,12 @@
         var x = num(v);
         return x === null ? DASH : x.toFixed(1) + '%';
       };
-      var caption = '<strong>Source:</strong> HMDA, ' + esc(yearsLabel(years)) + '. The 10 lenders with the most ' + (unit === 'Applications' ? 'applications' : 'loans') +
-        ' in ' + latest + ' for ' + esc(purposeLabel) + '. Loans and shares add up ' + esc(yearsLabel(years)) + '. ' + esc(def.note);
-      var b = sortableBlock('deS3_' + def.key, n, def.title, rows, columnsFor(rows), fmt, caption);
+      var caption = '<strong>Source:</strong> HMDA, ' + esc(yearsLabel(years)) + '. ' + esc(U.t(apps, 'The 10 lenders with the most loans in ' + latest + ' for ' + purposeLabel + '. Loans and shares add up ' + yearsLabel(years) + '. ' + def.note));
+      var b = sortableBlock(apps, 'deS3_' + def.key, n, def.title, rows, columnsFor(rows), fmt, caption);
       container.appendChild(b.el);
       b.draw();
       if (hidden) {
-        b.el.querySelector('.app-caption').insertAdjacentHTML('beforeend', esc(' A dash marks a lender with fewer than ' + MIN_BASE + ' loans here, too few to report shares.'));
+        b.el.querySelector('.app-caption').insertAdjacentHTML('beforeend', esc(U.t(apps, ' A dash marks a lender with fewer than ' + MIN_BASE + ' loans here, too few to report shares.')));
       }
       blocks.push(b);
     });
@@ -213,43 +214,61 @@
         return v && v !== 'N/A' ? v : DASH;
       };
       body.innerHTML = '';
-      var b = sortableBlock('deS3_costs', '', '', rows, columnsFor(rows), fmt,
-        '<strong>Source:</strong> HMDA, ' + latest + '. The 10 ' + esc(captionNames[type] || names[type].toLowerCase()) + ' with the most ' + (unit === 'Applications' ? 'applications' : 'loans') +
-        ' in ' + latest + ' for ' + esc(purposeLabel) + '. Averages weighted by loans, counting only loans that report each value.');
+      var b = sortableBlock(apps, 'deS3_costs', '', '', rows, columnsFor(rows), fmt,
+        '<strong>Source:</strong> HMDA, ' + latest + '. ' + esc(U.t(apps, 'The 10 ' + (captionNames[type] || names[type].toLowerCase()) + ' with the most loans in ' + latest + ' for ' + purposeLabel + '. Averages weighted by loans, counting only loans that report each value.')));
       b.el.querySelector('.app-table-title').remove();
       body.appendChild(b.el);
       b.draw();
-      if (hidden) b.el.querySelector('.app-caption').insertAdjacentHTML('beforeend', esc(' A dash marks a lender with fewer than ' + MIN_BASE + ' loans in ' + latest + ', too few to report averages.'));
+      if (hidden) b.el.querySelector('.app-caption').insertAdjacentHTML('beforeend', esc(U.t(apps, ' A dash marks a lender with fewer than ' + MIN_BASE + ' loans in ' + latest + ', too few to report averages.')));
     }
     holder.querySelector('select').addEventListener('change', function (e) { drawCosts(e.target.value); });
     drawCosts(types[0]);
   }
 
-  var PURPOSE_LABELS = { all: 'all loan purposes', purchase: 'home purchase', refinance: 'refinance', equity: 'home equity' };
+  var PURPOSE_LABELS = { purchase: 'home purchase', refinance: 'refinance', equity: 'home equity' };
 
-  function init(rd, md, unit) {
+  /** Words for a view in captions: "all loan purposes", "purchase and refinance" or one purpose. */
+  function purposeText(key, pv) {
+    if (key !== 'all') return PURPOSE_LABELS[key];
+    if (pv.chosen.length === 3) return 'all loan purposes';
+    return pv.chosen.map(function (k) { return PURPOSE_LABELS[k]; }).join(' and ');
+  }
+
+  function init(rd, md, apps) {
     var s2 = rd.section2 || {}, s3 = rd.section3 || {};
     var y2 = (s2.years || md.years || []).map(Number).sort();
     var y3 = (s3.years || md.years || []).map(Number).sort();
+    // Tabs follow the purposes chosen (see DEUnits.purposeViews). One purpose: no tab bar.
+    var pv = U.purposeViews(apps, (md.filters || {}).loanPurpose, Object.keys(s2.by_purpose || s3.by_purpose || { all: 1 }));
 
     function drawS2(purpose) {
       var p = (s2.by_purpose || {})[purpose] || {};
       var bases = basesFrom(p.loans_by_race_ethnicity, y2);
       document.getElementById('deSection2Tables').innerHTML = S2_TABLES.map(function (def, i) {
-        return s2Table(def, p[def.key], y2, bases, unit, i + 1);
+        return s2Table(def, p[def.key], y2, bases, apps, i + 1);
       }).join('');
     }
     function drawS3(purpose) {
-      s3Tables(document.getElementById('deSection3Tables'), (s3.by_purpose || {})[purpose], y3, unit, PURPOSE_LABELS[purpose]);
+      s3Tables(document.getElementById('deSection3Tables'), (s3.by_purpose || {})[purpose], y3, apps, purposeText(purpose, pv));
     }
-    document.getElementById('deSection2Intro').textContent =
-      'The area’s lending for each year, compared with its population. Choose a loan purpose to see each table for that purpose.';
-    document.getElementById('deSection3Intro').textContent =
-      'The lenders with the most ' + (unit === 'Applications' ? 'applications' : 'loans') + ' in the area in ' + (y3[y3.length - 1] || DASH) +
-      ', chosen separately for each loan purpose. Select a column heading to sort.';
+    document.getElementById('deSection2Intro').textContent = pv.single
+      ? 'The area’s lending for each year, compared with its population, for ' + pv.single + '.'
+      : 'The area’s lending for each year, compared with its population. Choose a loan purpose to see each table for that purpose.';
+    document.getElementById('deSection3Intro').textContent = U.t(apps,
+      'The lenders with the most loans in the area in ' + (y3[y3.length - 1] || DASH) + ', chosen separately for each loan purpose. Select a column heading to sort.');
+    if (pv.single) {
+      // One purpose: the section headings name it instead of a tab bar.
+      ['deSection2', 'deSection3'].forEach(function (id) {
+        var h = document.querySelector('#' + id + ' h3');
+        if (h) h.textContent += ', ' + pv.single;
+      });
+      document.getElementById('deSection3Intro').textContent = U.t(apps,
+        'The lenders with the most loans in the area in ' + (y3[y3.length - 1] || DASH) + ' for ' + pv.single + '. Select a column heading to sort.');
+    }
 
     document.querySelectorAll('.de-tabs').forEach(function (list) {
       var target = list.getAttribute('data-target');
+      U.drawTabs(list, pv);
       list.addEventListener('click', function (e) {
         var tab = e.target.closest('.de-tab');
         if (!tab) return;
@@ -262,5 +281,5 @@
     drawS3('all');
   }
 
-  root.DEAreaTables = { init: init, num: num, label: label, orderRank: orderRank, basesFrom: basesFrom, MIN_BASE: MIN_BASE, yearsLabel: yearsLabel };
+  root.DEAreaTables = { init: init, s2Table: s2Table, purposeText: purposeText, num: num, label: label, orderRank: orderRank, basesFrom: basesFrom, MIN_BASE: MIN_BASE, yearsLabel: yearsLabel };
 })(window);

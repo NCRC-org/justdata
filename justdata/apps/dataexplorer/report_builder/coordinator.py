@@ -41,7 +41,7 @@ from justdata.apps.dataexplorer.report_builder.sections.loan_costs import (
 from justdata.apps.dataexplorer.report_builder.sections.owner_occupancy import (
     create_owner_occupancy_table,
 )
-from justdata.apps.dataexplorer.shared.filters import filter_df_by_loan_purpose
+from justdata.apps.dataexplorer.shared.filters import filter_df_by_loan_purpose, purpose_views
 
 # Import LendSight's proven table building functions
 from justdata.apps.lendsight.report_builder import (
@@ -89,7 +89,8 @@ def build_area_report(
     census_data: Dict = None,
     historical_census_data: Dict = None,
     progress_tracker=None,
-    action_taken: List[str] = None  # Track whether this is originations or applications
+    action_taken: List[str] = None,  # Track whether this is originations or applications
+    loan_purposes: List[str] = None  # Chosen purposes ('purchase', 'refinance', 'equity'); None means all three
 ) -> Dict[str, Any]:
     """
     Build area analysis report data structure.
@@ -126,6 +127,7 @@ def build_area_report(
         historical_census_data: Optional historical census data for chart
         progress_tracker: Optional progress tracker
         action_taken: Optional list of action_taken codes to track data type
+        loan_purposes: Optional chosen loan purposes; limits the purpose views that are built
         
     Returns:
         Dictionary with report data organized by sections
@@ -468,7 +470,8 @@ def build_area_report(
         logger.info(f"[DEBUG] Population shares by tract income band: {fixed_tract_income_shares}")
 
     # Generate tables for each loan purpose: all, purchase, refinance, equity
-    loan_purposes = ['all', 'purchase', 'refinance', 'equity']
+    # Only the views the page will show (see purpose_views), so page, Excel and stored report agree
+    loan_purposes = purpose_views(loan_purposes)
     section2_tables = {}
     
     for purpose in loan_purposes:

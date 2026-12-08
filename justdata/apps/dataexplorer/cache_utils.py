@@ -62,6 +62,14 @@ except Exception as e:
 # a new type name leaves them unread.
 HISTORICAL_CENSUS_CACHE_TYPE = 'historical_census_v2'
 
+# Cache file type for the Area Report's HMDA query rows (core.py) and for save_hmda_data.
+# Files named 'hmda_raw' or 'hmda' were written before 2026-12-08, when the Area Report
+# ignored the loan type filter (the key held the loan type but the rows were all loan
+# types) and counted loan purpose 5. A new type name leaves them unread. Change this
+# name again whenever the rows a key stands for change.
+HMDA_RAW_CACHE_TYPE = 'hmda_raw_v2'
+HMDA_CACHE_TYPE = 'hmda_v2'
+
 # Cache TTL (time to live) in days
 CACHE_TTL_DAYS = 7
 
@@ -139,7 +147,7 @@ def save_hmda_data(geoids: List[str], years: List[int], filters: Dict[str, Any],
     """
     try:
         cache_key = _get_cache_key(geoids, years, filters)
-        cache_file = _get_cache_file_path(cache_key, 'hmda')
+        cache_file = _get_cache_file_path(cache_key, HMDA_CACHE_TYPE)
         
         # Save DataFrame as pickle
         data.to_pickle(cache_file)
@@ -178,7 +186,7 @@ def load_hmda_data(geoids: List[str], years: List[int], filters: Dict[str, Any] 
     """
     try:
         cache_key = _get_cache_key(geoids, years, filters)
-        cache_file = _get_cache_file_path(cache_key, 'hmda')
+        cache_file = _get_cache_file_path(cache_key, HMDA_CACHE_TYPE)
         
         if not _is_cache_valid(cache_file):
             logger.debug(f"Cache expired or not found for key: {cache_key[:8]}...")

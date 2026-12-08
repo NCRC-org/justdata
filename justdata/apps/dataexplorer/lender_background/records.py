@@ -124,6 +124,7 @@ def deposits_vs_lending(client, rssd: str, lei: str, sod_year: int, hmda_year: i
              COUNT(*) AS originations
       FROM `{DE_HMDA}` h LEFT JOIN xw ON xw.geoid5 = h.geoid5
       WHERE h.lei = @lei AND h.activity_year = @hmda_year AND h.action_taken = '1'
+        AND h.loan_purpose IN ('1', '31', '32', '2', '4')  -- loan purpose 5 is never counted
       GROUP BY 1
     ),
     tot AS (
@@ -228,6 +229,7 @@ def loan_features(client, lei: str, year: int) -> Dict[str, Any]:
              {sum_cols}
       FROM `{LOAN_FEATURES}`
       WHERE activity_year = @year
+        AND loan_purpose IN ('1', '31', '32', '2', '4')  -- loan purpose 5 is never counted
       GROUP BY lei
     ),
     types AS (
@@ -351,6 +353,7 @@ def purpose_mix(client, lei: str, year: int) -> List[Dict[str, Any]]:
     SELECT loan_purpose, SUM(originations) AS originations, SUM(orig_open_end) AS open_end
     FROM `{LOAN_FEATURES}`
     WHERE lei = @lei AND activity_year = @year
+      AND loan_purpose IN ('1', '31', '32', '2', '4')  -- loan purpose 5 is never counted
     GROUP BY loan_purpose
     ORDER BY originations DESC
     """

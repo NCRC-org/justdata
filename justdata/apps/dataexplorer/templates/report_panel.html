@@ -112,12 +112,14 @@
           <label class="app-check"><input type="checkbox" name="purp" value="home-purchase" checked><span>Home purchase</span></label>
           <label class="app-check"><input type="checkbox" name="purp" value="refinance" checked><span>Refinance</span></label>
           <label class="app-check"><input type="checkbox" name="purp" value="home-equity" checked><span>Home equity<span class="app-check-hint">HMDA purposes 2 and 4</span></span></label>
+          <p class="app-field-error" data-empty-for="purp" role="alert" hidden>Tick at least one loan purpose.</p>
         </fieldset>
         <fieldset class="de-p-group">
           <legend class="app-field-label">Occupancy</legend>
           <label class="app-check"><input type="checkbox" name="occ" value="owner-occupied" checked><span>Owner occupied</span></label>
           <label class="app-check"><input type="checkbox" name="occ" value="second-home"><span>Second home</span></label>
           <label class="app-check"><input type="checkbox" name="occ" value="investor"><span>Investment property</span></label>
+          <p class="app-field-error" data-empty-for="occ" role="alert" hidden>Tick at least one occupancy.</p>
         </fieldset>
         <fieldset class="de-p-group">
           <legend class="app-field-label">Units</legend>
@@ -128,6 +130,7 @@
           <legend class="app-field-label">Construction</legend>
           <label class="app-check"><input type="checkbox" name="cons" value="site-built" checked><span>Site built</span></label>
           <label class="app-check"><input type="checkbox" name="cons" value="manufactured" checked><span>Manufactured</span></label>
+          <p class="app-field-error" data-empty-for="cons" role="alert" hidden>Tick at least one construction type.</p>
         </fieldset>
         <fieldset class="de-p-group">
           <legend class="app-field-label">Loan type</legend>
@@ -135,6 +138,7 @@
           <label class="app-check"><input type="checkbox" name="ltype" value="fha" checked><span>FHA</span></label>
           <label class="app-check"><input type="checkbox" name="ltype" value="va" checked><span>VA</span></label>
           <label class="app-check"><input type="checkbox" name="ltype" value="rhs" checked><span>USDA</span></label>
+          <p class="app-field-error" data-empty-for="ltype" role="alert" hidden>Tick at least one loan type.</p>
         </fieldset>
         <label class="app-check"><input type="checkbox" name="rev" value="1" checked><span>Leave out reverse mortgages</span></label>
       </div>

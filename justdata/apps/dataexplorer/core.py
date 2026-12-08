@@ -449,24 +449,13 @@ def run_area_analysis(
         # Try to load from cache (raw list of dicts, not DataFrame)
         import pickle
         from pathlib import Path
-        from justdata.apps.dataexplorer.cache_utils import _get_cache_key, CACHE_DIR
-        
-        # Import the cache key function
-        def _get_cache_key(geoids, years, filters):
-            import json
-            import hashlib
-            params_str = json.dumps({
-                'geoids': sorted(geoids),
-                'years': sorted(years),
-                'filters': filters or {}
-            }, sort_keys=True)
-            return hashlib.md5(params_str.encode()).hexdigest()
+        from justdata.apps.dataexplorer.cache_utils import _get_cache_key, CACHE_DIR, HMDA_RAW_CACHE_TYPE
         
         # Check if cache should be bypassed (from wizard_data)
         bypass_cache = wizard_data.get('bypass_cache', False) or wizard_data.get('filters', {}).get('bypass_cache', False)
         
         cache_key = _get_cache_key(validated_geoids, validated_years, filters)
-        cache_file = CACHE_DIR / f"{cache_key}_hmda_raw.pkl"
+        cache_file = CACHE_DIR / f"{cache_key}_{HMDA_RAW_CACHE_TYPE}.pkl"
         
         all_results = None
         if not bypass_cache and cache_file.exists():
@@ -541,6 +530,7 @@ def run_area_analysis(
                     occupancy=filters.get('occupancy'),
                     total_units=filters.get('total_units'),
                     construction=filters.get('construction'),
+                    loan_type=filters.get('loan_type'),
                     exclude_reverse_mortgages=filters.get('exclude_reverse_mortgages', True)
                 )
                 logger.info(f"[DEBUG] Query returned {len(all_results)} rows")
@@ -618,20 +608,10 @@ def run_area_analysis(
             # We'll convert to DataFrame in the report builder, just like LendSight does
             import pickle
             from pathlib import Path
-            from justdata.apps.dataexplorer.cache_utils import CACHE_DIR
-            
-            def _get_cache_key(geoids, years, filters):
-                import json
-                import hashlib
-                params_str = json.dumps({
-                    'geoids': sorted(geoids),
-                    'years': sorted(years),
-                    'filters': filters or {}
-                }, sort_keys=True)
-                return hashlib.md5(params_str.encode()).hexdigest()
+            from justdata.apps.dataexplorer.cache_utils import CACHE_DIR, HMDA_RAW_CACHE_TYPE
             
             cache_key = _get_cache_key(validated_geoids, validated_years, filters)
-            cache_file = CACHE_DIR / f"{cache_key}_hmda_raw.pkl"
+            cache_file = CACHE_DIR / f"{cache_key}_{HMDA_RAW_CACHE_TYPE}.pkl"
             with open(cache_file, 'wb') as f:
                 pickle.dump(all_results, f)
             logger.info(f"Cached HMDA raw data: {len(all_results)} rows")
@@ -661,7 +641,8 @@ def run_area_analysis(
             census_data=census_data,
             historical_census_data=historical_census_data,
             progress_tracker=progress_tracker,
-            action_taken=action_taken_filter  # Pass action_taken to track data type
+            action_taken=action_taken_filter,  # Pass action_taken to track data type
+            loan_purposes=filters.get('loan_purpose')  # Build only the purpose views that will be shown
         )
         
         # Convert all DataFrames to JSON-serializable format for template rendering

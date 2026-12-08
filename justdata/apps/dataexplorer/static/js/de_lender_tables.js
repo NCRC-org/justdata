@@ -10,6 +10,7 @@
   'use strict';
 
   var esc = root.AppReport.esc;
+  var U = root.DEUnits || (typeof require === 'function' ? require('./de_units.js') : null);
   var DASH = '—';
 
   var TABLES = [
@@ -60,7 +61,7 @@
     // Too few loans to test: show the gap, make no claim about it.
     var untested = row[year + '_Diff_Tested'] === false;
     return '<td class="num de-diff"><span class="de-change ' + cls + '">' + (up ? '&#9650; ' : '&#9660; ') + esc(s) +
-      (untested ? '<span class="de-nt" title="Too few loans to test">&dagger;</span>' : '') + '</span></td>';
+      (untested ? '<span class="de-nt" title="' + U.t(APPS, 'Too few loans to test') + '">&dagger;</span>' : '') + '</span></td>';
   }
 
   function value(v, isTotal) {
@@ -69,7 +70,8 @@
     return esc(isTotal ? s : s.replace('%', ''));
   }
 
-  var UNIT_LOWER = 'originations';
+  // True when the report counts applications. Every label goes through U.t (de_units.js).
+  var APPS = false;
 
   function tableHtml(spec, rows, idx, yearsAll) {
     if (!rows || !rows.length) return '';
@@ -94,7 +96,7 @@
       // Share rows say "(%)" in the measure name, so their figures are not read as
       // loan counts; Total Loans is a count and keeps its plain name (Jay, 2026-12-03).
       // The loan costs table (neutral) holds dollars and rates, not shares.
-      var shown = isTotal || spec.neutral ? sm.label : sm.label + ' (%)';
+      var shown = U.t(APPS, isTotal || spec.neutral ? sm.label : sm.label + ' (%)');
       return '<tr class="' + rowClass(spec.key, sm.label) + '"><th scope="row">' + esc(shown) + '</th>' + cells + '</tr>';
     }).join('');
     var noPeers = years.filter(function (y) { return rows.some(function (r) { return r.Metric !== 'Total Loans' && r[y + '_Peer'] === 'N/A'; }); });
@@ -103,16 +105,16 @@
     var defs = Object.keys(notes);
     var defText = defs.length ? (defs.join('; ').indexOf('two or more races') !== -1 ? ' <strong>Multi-racial definition:</strong> ' : ' <strong>Definitions:</strong> ') + esc(defs.join('; ')) + '.' : '';
     var yr = yearsAll.length ? ' <strong>Years:</strong> ' + esc(yearsAll[0]) + (yearsAll.length > 1 ? ' to ' + esc(yearsAll[yearsAll.length - 1]) : '') + '.' : '';
-    return '<h4 class="app-table-title">Table ' + (idx + 1) + ': ' + esc(spec.title) + '</h4>' +
+    return '<h4 class="app-table-title">Table ' + (idx + 1) + ': ' + esc(U.t(APPS, spec.title)) + '</h4>' +
       '<div class="app-table-wrap"><table class="app-table de-compare">' + head + '<tbody>' + body + '</tbody></table></div>' +
-      '<p class="app-caption"><strong>Source:</strong> HMDA, compiled and maintained in NCRC\'s curated databases. ' +
+      '<p class="app-caption">' + U.t(APPS, '<strong>Source:</strong> HMDA, compiled and maintained in NCRC\'s curated databases. ' +
       (spec.neutral ? 'Averages per loan, weighted by the number of loans. Interest rate differences are in percentage points; dollar differences are lender minus peers.'
                     : (spec.key === 'loans_by_race_ethnicity'
                         ? 'Shares are of loans with race and ethnicity data (loans without it are left out of the base). '
-                        : 'Shares are of all ' + UNIT_LOWER + '. ') + 'Differences are lender minus peers, in percentage points.') + defText + yr +
+                        : 'Shares are of all loans. ') + 'Differences are lender minus peers, in percentage points.') + defText + yr +
       (hasTotal ? ' The peer Total Loans figure is the combined count for all peer lenders.' : '') +
       (noPeers.length ? ' The peer group had no loans in ' + esc(noPeers.join(', ')) + ', so no comparison is shown for ' + (noPeers.length > 1 ? 'those years.' : 'that year.') : '') +
-      (anyUntested ? ' <strong>&dagger;</strong> Too few loans to test whether the gap is statistically significant (fewer than 30 lender loans that year, or fewer than 5 expected loans in the group), so no claim is made.' : '') + '</p>';
+      (anyUntested ? ' <strong>&dagger;</strong> Too few loans to test whether the gap is statistically significant (fewer than 30 lender loans that year, or fewer than 5 expected loans in the group), so no claim is made.' : '')) + '</p>';
   }
 
   function renderPurpose(section2, purpose, years) {
@@ -122,18 +124,25 @@
   }
 
   function init(reportData, metadata) {
-    UNIT_LOWER = reportData.data_type === 'applications' ? 'applications' : 'originations';
+    APPS = U.isApplications(reportData, metadata);
     var s2 = reportData.section2, years = (s2 && s2.years) || reportData.years || [];
     var peers = metadata.peer_count;
     document.getElementById('deSection2Intro').textContent =
       'Each table compares the lender with its peer group, year by year. Peers: ' + (metadata.peer_selection_method || 'see Methods') +
       (peers !== undefined ? ' (' + Number(peers).toLocaleString('en-US') + ' lenders)' : '') + ', in the same geography and with the same filters.';
-    var tabs = document.querySelectorAll('.de-tab');
-    tabs.forEach(function (t) {
-      t.addEventListener('click', function () {
-        tabs.forEach(function (o) { o.setAttribute('aria-selected', o === t ? 'true' : 'false'); });
-        renderPurpose(s2, t.dataset.purpose, years);
-      });
+    // Tabs follow the purposes chosen (see DEUnits.purposeViews). One purpose: no tab bar.
+    var pv = U.purposeViews(APPS, (metadata.hmda_filters || {}).loan_purpose, Object.keys((s2 && s2.by_purpose) || { all: 1 }));
+    var list = document.querySelector('.de-tabs');
+    U.drawTabs(list, pv);
+    if (pv.single) {
+      var h = document.querySelector('#deSection2 h3');
+      if (h) h.textContent += ', ' + pv.single;
+    }
+    list.addEventListener('click', function (e) {
+      var t = e.target.closest('.de-tab');
+      if (!t) return;
+      list.querySelectorAll('.de-tab').forEach(function (o) { o.setAttribute('aria-selected', o === t ? 'true' : 'false'); });
+      renderPurpose(s2, t.getAttribute('data-purpose'), years);
     });
     renderPurpose(s2, 'all', years);
   }

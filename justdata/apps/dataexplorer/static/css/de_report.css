@@ -47,6 +47,7 @@
 
 /* Section 2 purpose tabs */
 .de-tabs { display: flex; gap: var(--s-1); flex-wrap: wrap; border-bottom: 2px solid var(--color-border-strong); margin: var(--s-4) 0 0; }
+.de-tabs[hidden] { display: none; }
 .de-tab { font-family: var(--font-display); font-size: var(--fs-eyebrow); letter-spacing: var(--ls-wide); text-transform: uppercase; background: transparent; border: 0; border-bottom: 3px solid transparent; padding: var(--s-2) var(--s-3); margin-bottom: -2px; cursor: pointer; color: var(--color-fg-muted); }
 .de-tab[aria-selected="true"] { color: var(--ncrc-blue-500); border-bottom-color: var(--ncrc-blue-500); }
 .de-tab:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }

@@ -12,20 +12,23 @@
 
   var R = root.AppReport, esc = R.esc, C = R.charts;
   var T = root.DEAreaTables;
+  var U = root.DEUnits;
   var DASH = '—';
   var cfg = root.DE_AREA || {};
   var rd = cfg.reportData || {}, md = cfg.metadata || {}, census = cfg.census || {};
-  var APPS = rd.data_type === 'applications' || md.data_type === 'applications' ||
-    ((md.filters || {}).actionTaken === 'application');
+  var APPS = U.isApplications(rd, md);
   var UNIT = APPS ? 'Applications' : 'Originations';
   var LOANS = APPS ? 'applications' : 'loans';
+  // Purposes the report was run for: charts and the HHI table show only these.
+  var CHOSEN = U.chosenPurposes((md.filters || {}).loanPurpose);
+  var KEY_OF = { purchase: 'Home Purchase', refinance: 'Refinance', equity: 'Home Equity' };
   var MIN = T.MIN_BASE;
 
   var PURPOSES = [
     { key: 'Home Purchase', color: '--ncrc-blue-500' },
     { key: 'Refinance', color: '--ncrc-cyan-500' },
     { key: 'Home Equity', color: '--ncrc-gold' }
-  ];
+  ].filter(function (p) { return CHOSEN.some(function (c) { return KEY_OF[c] === p.key; }); });
 
   function $(id) { return document.getElementById(id); }
   function years() { return ((rd.section2 || {}).years || md.years || []).map(Number).sort(); }
@@ -76,7 +79,7 @@
     var rows = [
       ['Geography', geoLine()],
       ['Years', T.yearsLabel(ys)],
-      ['Loans counted', APPS ? 'Applications (action taken 1 to 5)' : 'Originations (action taken 1)'],
+      [U.t(APPS, 'Loans counted'), APPS ? 'Applications (action taken 1 to 5)' : 'Originations (action taken 1)'],
       ['HMDA filters', filtersText(md.filters)],
       ['Area median family income', md.amfi ? fmtUsd(md.amfi) : null],
       ['People of color', md.minority_population_pct !== null && md.minority_population_pct !== undefined ? fmtPct(md.minority_population_pct) + ' of the population' : null]
@@ -377,13 +380,15 @@
     facts();
     summary();
     var pop = population();
-    $('deCountChartTitle').textContent = 'Table 2: ' + UNIT + ' by loan purpose';
+    $('deCountChartTitle').textContent = 'Table 2: ' + UNIT + (CHOSEN.length === 1 ? ' for ' + { purchase: 'home purchase', refinance: 'refinance', equity: 'home equity' }[CHOSEN[0]] : ' by loan purpose');
     $('dePurposeChart').setAttribute('aria-label', UNIT + ' by loan purpose and year');
     $('deLendingCaption').innerHTML = '<strong>Source:</strong> HMDA, ' + esc(T.yearsLabel(years())) + ', every lender in the selected counties with the filters listed above. ' +
       'Home equity is HMDA loan purposes 2 and 4.';
     housing();
     var hhiTable = hhi();
-    T.init(rd, md, UNIT);
+    T.init(rd, md, APPS);
+    // Fixed text of the page (headings, captions, Methods) follows the unit chosen.
+    if (APPS) ['deSection1', 'deSection4', 'deMethods', 'deSection2Intro', 'deSection3Intro'].forEach(function (id) { U.relabelDom(APPS, $(id)); });
     C.ready().then(function () {
       popChart(pop);
       barChart($('dePurposeChart'), rd.loan_purpose_over_time, false);

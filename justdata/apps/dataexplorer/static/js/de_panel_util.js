@@ -47,6 +47,10 @@
         Array.prototype.forEach.call(form.querySelectorAll('input[name="' + name + '"]'), function (b) { b.checked = values.indexOf(b.value) !== -1; });
       }
     };
+    /** Names of the filter groups with no box ticked: purpose, occupancy, construction, loan type. */
+    h.emptyGroups = function () {
+      return ['purp', 'occ', 'cons', 'ltype'].filter(function (n) { return !h.checks(n).length; });
+    };
     /** The wizard's filter choices, in the shape DEPanelPayload expects. */
     h.filters = function () {
       return {
@@ -75,7 +79,7 @@
   function countiesHtml(counties, withLoans, excluded) {
     return counties.map(function (c) {
       var off = excluded.indexOf(c.geoid) !== -1;
-      return '<label class="app-check"><input type="checkbox" value="' + esc(c.geoid) + '"' + (off ? '' : ' checked') + '>' +
+      return '<label class="app-check"><input type="checkbox" name="county" value="' + esc(c.geoid) + '"' + (off ? '' : ' checked') + '>' +
         '<span>' + esc(c.name) + (withLoans ? '<span class="app-check-hint">' + num(c.loans) + ' loans</span>' : '') + '</span></label>';
     }).join('');
   }

@@ -7,6 +7,9 @@
 (function (root) {
   'use strict';
 
+  var U = root.DEUnits || (typeof require === 'function' ? require('./de_units.js') : null);
+  var APPS = false;   // set per workbook; every label goes through unitText
+  function unitText(s) { return U.t(APPS, s); }
   var PURPOSE_NAMES = { purchase: 'Home purchase', refinance: 'Refinance', equity: 'Home equity' };
 
   function status(text, isError) {
@@ -46,14 +49,17 @@
   function sheet(data) {
     if (!data || !data.length) return XLSX.utils.aoa_to_sheet([['No data available']]);
     var headers = Object.keys(data[0]);
-    var rows = [headers].concat(data.map(function (r) { return headers.map(function (h) { return cell(h, r[h]); }); }));
+    // Headers and the Metric column's total row say applications when applications were chosen.
+    var rows = [headers.map(unitText)].concat(data.map(function (r) {
+      return headers.map(function (h) { var v = cell(h, r[h]); return h === 'Metric' && v === 'Total Loans' ? unitText(v) : v; });
+    }));
     return XLSX.utils.aoa_to_sheet(rows);
   }
 
   // The workbook is collected first so the Contents sheet can list every sheet.
   // A sheet with its own layout passes aoa (rows of cell values and cell objects) and cols (widths).
   function add(wb, data, name, desc, aoa, cols) {
-    if (data && data.length) wb.sheets.push({ name: name.substring(0, 30), data: data, desc: desc || '', aoa: aoa || null, cols: cols || null });
+    if (data && data.length) wb.sheets.push({ name: name.substring(0, 30), data: data, desc: unitText(desc || ''), aoa: aoa || null, cols: cols || null });
   }
 
   // Only https links are opened, the same rule as the report page.
@@ -96,7 +102,8 @@
   // report page (partials/_lender_report_methodology.html). Change both together.
   function notesRows(metadata, reportData, now) {
     var l = metadata.lender || {}, f = metadata.hmda_filters || {}, years = (reportData.years || []).slice().sort();
-    var units = reportData.data_type === 'applications' ? 'applications' : 'originations';
+    APPS = U.isApplications(reportData, metadata);
+    var units = APPS ? 'applications' : 'originations';
     var rows = [
       ['LENDER ANALYSIS REPORT: NOTES AND METHODOLOGY'], [],
       ['LENDER INFORMATION'],
@@ -128,7 +135,7 @@
       ['Geographic Scope:', 'Peer volume is calculated using the same geographic area selected for the subject lender analysis.'],
       [], ['GEOGRAPHIC SELECTION METHODS'],
       ['One metro:', 'The counties of one metro area (CBSA). All of its counties are included unless some were unchecked. The report lists each selected county.'],
-      ['Nationwide:', 'Every county where the lender made loans in the selected years.'],
+      ['Nationwide:', 'Every county where the lender had loans in the selected years.'],
       ['Metros with more than 1% of the lender\u2019s branches:', 'Includes counties within metros where the lender has more than 1% of its total branches (based on FDIC Summary of Deposits data). All counties within those CBSAs are included.'],
       ['Metros with at least 1% of the lender\u2019s loans:', 'Includes every county in each metro area (CBSA) that holds at least 1% of the lender\u2019s loans nationwide, counting the selected years and filters. In applications mode the count is applications. Non-metro counties are grouped by state and treated the same way.'],
       [], ['DEFINITIONS'],
@@ -156,13 +163,18 @@
       ['Data Aggregation:', 'Source data is aggregated at the census tract and loan purpose level (lender, year, county, tract and loan purpose).'],
       ['Connecticut:', 'This report uses Connecticut’s nine planning regions in place of its eight former counties. The Census Bureau has treated planning regions as the state’s county equivalents since 2022, and mortgage and branch data have reported them since 2024. Records from earlier years are placed in a planning region by census tract. About 0.1% of Connecticut loans from 2018 to 2023 have a census tract that cannot be placed in a planning region. Those loans are counted in nationwide totals only.'],
       ['Years:', 'Section 1 tables show all selected years. Section 2 tables show the most recent 3 years of data.'],
-      ['Loan Purpose Sheets:', 'Section 2 sheets are provided for All Loans, Home Purchase, Refinance and Home Equity separately.'],
+      ['Loan Purpose Sheets:', 'Section 2 sheets follow the loan purposes chosen. With all three chosen there is a sheet set for all purposes and one for each purpose. With two chosen there is a combined set and one for each. With one chosen there is a single set.'],
       ['Rounding:', 'Dollar amounts are rounded to the nearest dollar. Percentages are rounded to one decimal place, except interest rates, which are shown to two decimal places.'],
       ['Suppressed Data:', 'Data may be suppressed or shown as N/A when there are insufficient loans for reliable calculation or when data is not available.'],
       ['All Metros Sheet:', 'Every metro (CBSA) and each state\u2019s non-metro area where the subject lender made loans, not limited to the selected geography'],
       ['Peer Sheet:', 'All peer lenders with loan counts by CBSA and year. LEIs are written as text.'],
       ['BG sheets:', 'Lender Background tables. Small-number rules: shares hidden under 30 loans, no peer comparison under 100, no percentile under 10 loans with the feature'],
       [], ['CONTACT'], ['Questions:', 'NCRC Research, ' + CONTACT_EMAIL]);
+    // Every label and note says applications when applications were chosen.
+    rows = rows.map(function (r) { return r.map(function (c) { return typeof c === 'string' ? unitText(c) : c; }); });
+    // Written after the unit wording is applied: the code 5 figure counts originations.
+    var at = rows.map(function (r) { return r[0]; }).indexOf('Home Equity:') + 1;
+    rows.splice(at, 0, ['Loan Purpose 5:', 'Loans with no applicable loan purpose (HMDA code 5) are not included. There were about 1,100 such originations nationwide in 2025, under 0.02% of the total.']);
     return rows;
   }
 
@@ -217,18 +229,28 @@
       });
     }).then(function (d) {
       var full = d.report_data || reportData, wb = { sheets: [] };
-      add(wb, full.loan_purpose_over_time, 'S1-Loan Purpose', 'Section 1. Loans by loan purpose and year.');
-      add(wb, full.loan_amount_purpose_over_time, 'S1-Loan Amounts', 'Section 1. Loan dollars by loan purpose and year.');
-      add(wb, d.all_metros_data, 'S1-All Metros', 'Every metro and each state\u2019s non-metro area where the lender made loans.');
-      var labels = { all: 'All Loans', purchase: 'Purchase', refinance: 'Refinance', equity: 'Equity' };
-      var words = { all: 'all loans', purchase: 'home purchase', refinance: 'refinance', equity: 'home equity' };
+      APPS = U.isApplications(full, metadata);
+      var bp = (full.section2 && full.section2.by_purpose) || {};
+      // Sheets follow the loan purposes chosen (DEUnits.purposeViews): no empty or repeated purpose sheets.
+      var pv = U.purposeViews(APPS, (metadata.hmda_filters || {}).loan_purpose, Object.keys(bp));
+      var short = { purchase: 'Purchase', refinance: 'Refinance', equity: 'Equity' };
+      var words = { purchase: 'home purchase', refinance: 'refinance', equity: 'home equity' };
+      var viewLabel = function (k) { return k !== 'all' ? short[k] : pv.chosen.length === 3 ? (APPS ? 'All Applications' : 'All Loans') : pv.chosen.map(function (c) { return short[c]; }).join('+'); };
+      var viewWords = function (k) { return k !== 'all' ? words[k] : pv.chosen.length === 3 ? 'all loan purposes' : pv.chosen.map(function (c) { return words[c]; }).join(' and '); };
+      var keys = { purchase: 'Home Purchase', refinance: 'Refinance', equity: 'Home Equity' };
+      var keep = function (rows) {
+        return (rows || []).map(function (r) { var o = { year: r.year }; pv.chosen.forEach(function (c) { o[keys[c]] = r[keys[c]]; }); return o; });
+      };
+      add(wb, keep(full.loan_purpose_over_time), 'S1-Loan Purpose', 'Section 1. Loans by loan purpose and year.');
+      add(wb, keep(full.loan_amount_purpose_over_time), 'S1-Loan Amounts', 'Section 1. Loan dollars by loan purpose and year.');
+      add(wb, d.all_metros_data, 'S1-All Metros', 'Every metro and each state’s non-metro area where the lender had loans.');
       var tables = [['loans_by_race_ethnicity', 'Race', 'by borrower race and ethnicity'], ['loans_by_borrower_income', 'Borrower', 'by borrower income'],
         ['loans_by_neighborhood_income', 'Tract Inc', 'by neighborhood (tract) income'], ['loans_by_neighborhood_demographics', 'Tract Demo', 'by neighborhood demographics'],
         ['loans_by_loan_costs', 'Loan Costs', 'average loan costs']];
-      var bp = (full.section2 && full.section2.by_purpose) || {};
-      Object.keys(labels).forEach(function (p) {
+      pv.views.forEach(function (v) {
+        var p = v.key;
         if (!bp[p]) return;
-        tables.forEach(function (t) { add(wb, bp[p][t[0]], 'S2-' + labels[p] + '-' + t[1], 'Section 2, ' + words[p] + ': lender compared with peers, ' + t[2] + ', by year.'); });
+        tables.forEach(function (t) { add(wb, bp[p][t[0]], 'S2-' + viewLabel(p) + '-' + t[1], 'Section 2, ' + viewWords(p) + ': lender compared with peers, ' + t[2] + ', by year.'); });
       });
       add(wb, d.peer_data, 'Peers by CBSA & Year', 'Every peer lender with loan counts by metro and year. LEIs are text.');
       backgroundSheets(wb, full.lender_background || reportData.lender_background);

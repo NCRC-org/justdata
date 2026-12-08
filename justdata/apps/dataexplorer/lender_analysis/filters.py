@@ -2,6 +2,7 @@
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
+from justdata.apps.dataexplorer.shared.filters import loan_type_clause, purpose_codes_sql
 from justdata.shared.utils.bigquery_client import escape_sql_string
 
 logger = logging.getLogger(__name__)
@@ -78,12 +79,12 @@ def validate_query_filters(query_filters: Dict[str, Any]) -> None:
 
 
 def loan_purpose_clause(purposes: Optional[List[str]]) -> str:
-    """SQL for the wizard's loan purposes ('purchase', 'refinance', 'equity');
-    1=1 for none or all three. Same codes as mortgage_report.sql."""
-    picked = [_PURPOSE_CODES[p] for p in (purposes or []) if p in _PURPOSE_CODES]
-    if not picked or len(picked) == len(_PURPOSE_CODES):
-        return "1=1"
-    return "(" + " OR ".join(picked) + ")"
+    """SQL for the wizard's loan purposes ('purchase', 'refinance', 'equity').
+
+    Always a code list: none or all three give codes 1, 31, 32, 2 and 4, so HMDA
+    loan purpose 5 (not applicable) is never counted.
+    """
+    return purpose_codes_sql('h', purposes)
 
 
 _WIZARD_PURPOSES = {'home-purchase': 'purchase', 'refinance': 'refinance', 'home-equity': 'equity'}
@@ -161,23 +162,16 @@ def apply_filters_to_sql_template(sql_template: str, query_filters: Dict[str, An
     # Apply loan_type filter (if specified)
     loan_type = query_filters.get('loan_type')
     if loan_type:
-        if len(loan_type) == 1:
-            loan_type_clause = f"h.loan_type = '{loan_type[0]}'"
-        else:
-            loan_type_values = "', '".join(loan_type)
-            loan_type_clause = f"h.loan_type IN ('{loan_type_values}')"
+        loan_type_sql = loan_type_clause(loan_type)
         # Add loan_type filter after construction_method filter
-        # Find the line after construction_method and add loan_type filter
-        # For now, we'll add it as a new condition
         if "h.loan_type IN ('1','2','3','4')" not in sql:
-            # Insert loan_type filter after construction_method line
             sql = sql.replace(
                 f"{construction_clause}  -- Construction filter",
-                f"{construction_clause}  -- Construction filter\n    AND {loan_type_clause}  -- Loan type filter"
+                f"{construction_clause}  -- Construction filter\n    AND {loan_type_sql}  -- Loan type filter"
             )
         else:
-            sql = sql.replace("h.loan_type IN ('1','2','3','4')", loan_type_clause)
-    
+            sql = sql.replace("h.loan_type IN ('1','2','3','4')", loan_type_sql)
+
     # Apply reverse mortgage filter (exclude by default unless explicitly included)
     exclude_reverse = query_filters.get('exclude_reverse_mortgages', True)
     if exclude_reverse:
