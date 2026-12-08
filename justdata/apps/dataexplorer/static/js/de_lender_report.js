@@ -17,6 +17,7 @@
   // Applications mode (action taken 1 to 5) counts applications, not originations.
   var APPS = rd.data_type === 'applications';
   var UNIT = APPS ? 'Applications' : 'Originations';
+  var UNIT_LOWER = APPS ? 'applications' : 'originations';
   var ALL_UNIT = APPS ? 'All applications' : 'All loans';
 
   var PURPOSES = [
@@ -108,11 +109,26 @@
     var tiles = [];
     var total = find('loans_by_race_ethnicity', 'Total Loans');
     if (total) tiles.push({ fig: total[y + '_Subject'], label: UNIT + ', ' + y, note: geo().tile });
+    // No share rests on fewer than MIN_BASE loans (shared with the Area Report tables).
+    // The base is the Total Loans row: the lender's count for its figure, the combined
+    // peer count for the peer figure.
+    var MIN = root.DEAreaTables.MIN_BASE;
+    var count = function (v) { var n = parseFloat(String(v === undefined || v === null ? '' : v).replace(/,/g, '')); return isNaN(n) ? null : n; };
+    var lenderBase = total ? count(total[y + '_Subject']) : null;
+    var peerBase = total ? count(total[y + '_Peer']) : null;
+    var lenderSmall = lenderBase !== null && lenderBase < MIN;
+    var peerSmall = peerBase !== null && peerBase < MIN;
     [['loans_by_borrower_income', 'Low to Moderate Income Borrowers', 'To LMI borrowers'],
      ['loans_by_neighborhood_income', 'Low to Moderate Income Census Tracts', 'In LMI census tracts'],
      ['loans_by_neighborhood_demographics', 'Majority Minority', 'In majority-minority tracts']].forEach(function (t) {
       var r = find(t[0], t[1]);
-      if (r) tiles.push({ fig: r[y + '_Subject'], label: t[2] + ', ' + y, note: 'Peers: ' + (r[y + '_Peer'] || DASH) });
+      if (!r) return;
+      var peerText = peerSmall ? DASH + ' (the peer group had fewer than ' + MIN + ' ' + UNIT_LOWER + ')' : (r[y + '_Peer'] || DASH);
+      tiles.push({
+        fig: lenderSmall ? DASH : r[y + '_Subject'],
+        label: t[2] + ', ' + y,
+        note: (lenderSmall ? 'Fewer than ' + MIN + ' ' + UNIT_LOWER + ', so no share is shown. ' : '') + 'Peers: ' + peerText
+      });
     });
     $('deSummary').innerHTML = tiles.map(function (t) {
       return '<div><p class="app-summary-figure">' + esc(t.fig || DASH) + '</p><p class="app-summary-label">' + esc(t.label) + '</p><p class="app-summary-note">' + esc(t.note) + '</p></div>';
@@ -203,6 +219,9 @@
     var msgs = [];
     if (md.national_data_unavailable) {
       msgs.push('The lender\u2019s national lending could not be loaded. The lending over time chart and the metros table cover only the selected geography.');
+    }
+    if (md.peer_count === 0) {
+      msgs.push('No peer lending was found for the group chosen (' + (md.peer_selection_method || 'peers') + ') in this geography with these filters, so the tables show the lender without a peer comparison.');
     }
     if (md.peer_selection_strategy && md.peer_selection_strategy !== 'standard') {
       msgs.push('No lenders fell in the requested peer range, so the peer group was widened. Peers are ' + (md.peer_selection_method || DASH) + '.');
