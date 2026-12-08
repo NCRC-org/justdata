@@ -103,9 +103,6 @@
     if (ly && b[ly] !== null && b[ly] !== undefined && b[ly] < MIN) {
       msgs.push('The selected area had ' + fmtInt(b[ly]) + ' ' + LOANS + ' in ' + ly + '. Shares and market measures that rest on fewer than ' + MIN + ' ' + LOANS + ' are not shown, so much of this report shows dashes.');
     }
-    if (ys.length && ys[0] <= 2023) {
-      msgs.push('Counts for 2023 and earlier can run high in some counties because of a known issue in NCRC’s working copy of HMDA. See Methods. Figures for 2024 and later are not affected.');
-    }
     if (!msgs.length) return;
     var el = $('deStatus');
     el.textContent = msgs.join(' ');
@@ -189,7 +186,11 @@
         return '<tr><th scope="row">' + esc(g[1]) + '</th>' + periods.map(function (p) { return '<td class="num">' + fmtPct(p.shares[g[0]]) + '</td>'; }).join('') + '</tr>';
       }).join('');
     $('dePopCaption').innerHTML = '<strong>Source:</strong> U.S. Census Bureau, 2010 and 2020 Censuses (adults 18 and older) and ACS 5-year estimates, combined across the selected counties. ' +
-      'Hispanic includes people of any race. Groups under 1% of the latest population are not shown.';
+      'Hispanic includes people of any race. Groups under 1% of the latest population are not shown.' +
+      // A period with no figures has no column. Say why for Connecticut planning regions.
+      (!periods.some(function (p) { return p.key === 'census2010'; }) &&
+        Object.keys(census).some(function (g) { return /^091/.test(String(g)); })
+        ? ' The 2010 Census is not shown because it was not published for Connecticut planning regions.' : '');
     return { periods: periods, groups: groups };
   }
 

@@ -61,7 +61,15 @@ def test_old_wording_is_gone():
             text = _read(p)
             assert 'repeats some Connecticut loans' not in text, p
             assert 'Known data issue' not in text, p
+            assert 'known issue in NCRC' not in text, p
+            assert 'can run high in some counties' not in text, p
 
 
 def test_note_style():
     assert '—' not in NOTE and ';' not in NOTE
+
+
+def test_area_report_explains_missing_2010_census_for_regions():
+    text = _read(DE / 'static' / 'js' / 'de_area_report.js')
+    assert 'not published for Connecticut planning regions' in text
+    assert "p.key === 'census2010'" in text
