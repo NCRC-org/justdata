@@ -2,6 +2,13 @@
 """
 Connecticut County/Planning Region Mapping Utility
 
+DEPRECATED (2026-12-07). Its premise is wrong: planning regions are NOT groups
+of old counties (their borders cut across county lines), so
+PLANNING_REGION_TO_COUNTIES below is not a valid mapping. LendSight, BizSight
+and BranchSight now use justdata/shared/utils/ct_geography.py, which maps by
+census tract. Kept only because DataExplorer's connecticut_census_normalizer
+still imports PLANNING_REGION_TO_COUNTIES; do not use it in new code.
+
 Connecticut eliminated county governments in 1960, but the Census Bureau and federal
 data systems still use county FIPS codes. The state now uses planning regions for
 administrative purposes.

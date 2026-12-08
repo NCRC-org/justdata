@@ -97,7 +97,10 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # LendSight 20, MergerMeter 5: legacy Connecticut loans on 2010 tracts (2018-2021) placed in
 # their planning region (de_hmda and both LendSight summaries rebuilt). BizSight 19: 2025 and
 # 2023 lender rosters loaded, so no 2025 lender shows as "Unknown" (2026-12-07).
-REPORT_REVISIONS = {'bizsight': 19, 'lendsight': 20, 'branchsight': 12, 'mergermeter': 5}
+# LendSight 21, BizSight 20, BranchSight 13: Connecticut old counties and planning regions both
+# selectable; old counties placed by tract (HMDA, SOD, census), BizSight old counties on their
+# pre-2024 years with a Connecticut note, BranchSight regions get 2017-2023 branches (2026-12-07).
+REPORT_REVISIONS = {'bizsight': 20, 'lendsight': 21, 'branchsight': 13, 'mergermeter': 5}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 

@@ -815,7 +815,9 @@ def counties_by_state(state_code):
             })
 
         print(f"[DEBUG] branchsight/counties-by-state: Found {len(counties)} counties for state_code: {state_code}")
-        return jsonify(counties)
+        # Connecticut: label old counties and planning regions by type.
+        from justdata.shared.utils.ct_geography import relabel_picker_counties
+        return jsonify(relabel_picker_counties(counties))
     except Exception as e:
         import traceback
         traceback.print_exc()

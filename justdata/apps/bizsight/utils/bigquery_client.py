@@ -323,6 +323,14 @@ class BigQueryClient:
             Query job result with county-level minority percentage
         """
         geoid5_padded = str(geoid5).zfill(5)
+        # shared.census codes Connecticut tracts by planning region only, so an
+        # old county takes its tracts from the Connecticut tract lookup.
+        from justdata.shared.utils import ct_geography
+        if ct_geography.is_old_county(geoid5_padded):
+            tracts = ', '.join(f"'{t}'" for t in ct_geography.tracts_in(geoid5_padded))
+            tract_filter = f"LPAD(CAST(c.geoid AS STRING), 11, '0') IN ({tracts})"
+        else:
+            tract_filter = f"SUBSTR(c.geoid, 1, 5) = '{geoid5_padded}'"
         
         sql = f"""
         SELECT 
@@ -335,9 +343,7 @@ class BigQueryClient:
                 NULLIF(COALESCE(c.total_persons, 0), 0)
             ) * 100, 0.5) OVER() as county_median_minority_pct
         FROM `{self.project_id}.shared.census` c
-        JOIN `{self.project_id}.shared.cbsa_to_county` g 
-            ON SUBSTR(c.geoid, 1, 5) = LPAD(CAST(g.geoid5 AS STRING), 5, '0')
-        WHERE LPAD(CAST(g.geoid5 AS STRING), 5, '0') = '{geoid5_padded}'
+        WHERE {tract_filter}
             -- FFIEC county summary row (tract 999999) is not a tract
             AND NOT ENDS_WITH(LPAD(CAST(c.geoid AS STRING), 11, '0'), '999999')
         LIMIT 1

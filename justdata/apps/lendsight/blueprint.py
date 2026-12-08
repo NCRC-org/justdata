@@ -875,7 +875,9 @@ def counties_by_state(state_code):
         if counties:
             print(f"[DEBUG] Sample counties: {counties[:3]}")
 
-        return jsonify(counties)
+        # Connecticut: label old counties and planning regions by type.
+        from justdata.shared.utils.ct_geography import relabel_picker_counties
+        return jsonify(relabel_picker_counties(counties))
     except Exception as e:
         import traceback
         print(f"[ERROR] /lendsight/counties-by-state endpoint failed: {e}")

@@ -12,6 +12,7 @@ Returns data in a format compatible with report generation across all apps.
 
 import os
 import requests
+from justdata.shared.utils.ct_census import census_get
 from requests.exceptions import HTTPError, Timeout, RequestException
 from typing import Dict, List, Optional, Any
 import logging
@@ -126,7 +127,7 @@ def get_adult_population_demographics_for_county(
                 'key': api_key
             }
             # Reduced timeout and better error handling for 503/timeout
-            response = requests.get(url, params=params, timeout=10)
+            response = census_get(url, params=params, timeout=10)
             # Check for 503 immediately without waiting
             if response.status_code == 503:
                 logger.warning(f"ACS {attempt_year} {acs_label} returned 503 (Service Unavailable) for {display_name} - skipping remaining attempts")
@@ -174,7 +175,7 @@ def get_adult_population_demographics_for_county(
                 'in': f'state:{state_fips}',
                 'key': api_key
             }
-            response_race = requests.get(url, params=params_race, timeout=10)
+            response_race = census_get(url, params=params_race, timeout=10)
             # Check for 503 immediately
             if response_race.status_code == 503:
                 logger.warning(f"ACS {attempt_year} {acs_label} race API returned 503 (Service Unavailable) for {display_name}")

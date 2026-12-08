@@ -8,6 +8,8 @@ import os
 from justdata.shared.utils.bigquery_client import get_bigquery_client, execute_query, escape_sql_string
 from typing import List, Optional, Dict, Any
 from justdata.apps.lendsight.config import PROJECT_ID
+from justdata.apps.lendsight import ct_queries
+from justdata.shared.utils import ct_geography
 
 # App name for per-app credential support
 APP_NAME = 'LENDSIGHT'
@@ -478,6 +480,12 @@ def execute_county_summary_query(county: str, year: int, loan_purpose: list = No
         ORDER BY lender_name, year
         """
         
+        # A Connecticut old county is not in the summaries (keyed by planning
+        # region); build the same rows from de_hmda by tract.
+        ct_geo = ct_geography.geoid5_for_county_state(exact_county)
+        if ct_geography.is_old_county(ct_geo):
+            sql = ct_queries.county_summary_sql(ct_geo, year, purpose_filter)
+
         return execute_query(client, sql)
         
     except Exception as e:
@@ -583,6 +591,12 @@ def execute_tract_summary_query(county: str, year: int, loan_purpose: list = Non
         ORDER BY lender_name, tract_code, year
         """
         
+        # A Connecticut old county is not in the summaries (keyed by planning
+        # region); build the same rows from de_hmda by tract.
+        ct_geo = ct_geography.geoid5_for_county_state(exact_county)
+        if ct_geography.is_old_county(ct_geo):
+            sql = ct_queries.tract_summary_sql(ct_geo, year, purpose_filter)
+
         return execute_query(client, sql)
         
     except Exception as e:

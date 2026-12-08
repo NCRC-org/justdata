@@ -553,6 +553,13 @@ def get_tract_population_data_for_counties(df: pd.DataFrame, app_name: str = 'le
               -- FFIEC adds a county summary row (tract 999999) for 1,747 counties; it is not a tract.
               AND SUBSTR(LPAD(geoid, 11, '0'), 6, 6) != '999999'
         """
+        # shared.census codes Connecticut tracts by planning region only: for any
+        # Connecticut code read the whole state and key each tract both ways,
+        # so old counties and old-county-coded HMDA tracts find their people.
+        from justdata.shared.utils import ct_geography
+        has_ct = any(ct_geography.is_ct(c) for c in counties)
+        if has_ct:
+            counties = sorted(set(counties) | set(ct_geography.CT_PLANNING_REGIONS))
         job = client.query(sql, job_config=bigquery.QueryJobConfig(
             query_parameters=[bigquery.ArrayQueryParameter('counties', 'STRING', counties)]))
         tract_data = {}
@@ -561,7 +568,7 @@ def get_tract_population_data_for_counties(df: pd.DataFrame, app_name: str = 'le
                 'total_population': float(row.total_persons),
                 'minority_percentage': float(row.minority_population) if row.minority_population is not None else None,
             }
-        return tract_data
+        return ct_geography.with_both_codings(tract_data) if has_ct else tract_data
     except Exception as e:
         logger.error(f"Tract population lookup failed for {len(counties)} counties ({app_name}): {e}")
         return {}
