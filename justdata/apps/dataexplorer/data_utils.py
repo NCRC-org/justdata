@@ -7,6 +7,7 @@ Includes input validation, deterministic queries, and proper error handling.
 from typing import List, Dict, Any, Optional
 from justdata.shared.utils.bigquery_client import get_bigquery_client, escape_sql_string, execute_query
 from justdata.shared.core.sod_years import sod_all_years
+from justdata.apps.dataexplorer.ct_branch_geo import sod_region_geoid5_sql
 from justdata.apps.dataexplorer.config import (
     PROJECT_ID, MAX_YEARS, MAX_GEOIDS, MAX_LENDERS
 )
@@ -259,11 +260,11 @@ def get_lender_target_counties(
         # Note: SOD25 uses 'geoid5' as the column name, not 'county_code'
         query = f"""
         SELECT DISTINCT
-            geoid5 as geoid
+            {sod_region_geoid5_sql('')} as geoid
         FROM {sod_all_years(PROJECT_ID)}
         WHERE (rssd = '{escaped_rssd_unpadded}' OR rssd = '{escaped_rssd_padded}')
           AND CAST(year AS STRING) = '{validated_year}'
-        ORDER BY geoid5
+        ORDER BY geoid
         """
         
         # Execute query
@@ -271,7 +272,8 @@ def get_lender_target_counties(
         results = execute_query(client, query)
         
         # Extract GEOIDs
-        geoids = [row['geoid'] for row in results]
+        # A Connecticut branch with no usable tract has no planning region: skip it.
+        geoids = [row['geoid'] for row in results if row.get('geoid')]
         
         logger.info(f"Found {len(geoids)} target counties for lender {lender_id} in year {validated_year}")
         

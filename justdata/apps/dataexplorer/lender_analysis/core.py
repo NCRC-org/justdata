@@ -13,6 +13,7 @@ import pandas as pd
 
 from justdata.apps.dataexplorer.config import PROJECT_ID
 from justdata.shared.core.sod_years import SOD_LATEST_YEAR
+from justdata.apps.dataexplorer.ct_branch_geo import sod_region_geoid5_sql
 from justdata.apps.dataexplorer.data_utils import get_peer_lenders, validate_years
 from justdata.apps.dataexplorer.lender_analysis import pushdown
 from justdata.apps.dataexplorer.lender_report_builder import build_lender_report
@@ -482,7 +483,7 @@ def run_lender_analysis(
                 COUNT(*) as branch_count
             FROM `{PROJECT_ID}.branchsight.sod` b
             LEFT JOIN `{PROJECT_ID}.shared.cbsa_to_county` c
-                ON CAST(b.geoid5 AS STRING) = CAST(c.geoid5 AS STRING)
+                ON {sod_region_geoid5_sql('b')} = CAST(c.geoid5 AS STRING)
             WHERE (b.rssd = '{escaped_rssd_unpadded}' OR b.rssd = '{escaped_rssd_padded}' OR b.rssd = '{escape_sql_string(rssd_original)}')
               AND CAST(b.year AS STRING) = '{branch_year}'
               AND c.cbsa_code IS NOT NULL
@@ -502,6 +503,7 @@ def run_lender_analysis(
             
             # Step 3: Get all counties in those CBSAs
             cbsa_codes_str = "', '".join([escape_sql_string(c) for c in target_cbsa_codes])
+            # Connecticut is reported by planning region only: leave out the old county rows.
             counties_in_cbsas_query = f"""
             SELECT DISTINCT
                 CAST(geoid5 AS STRING) as geoid5
