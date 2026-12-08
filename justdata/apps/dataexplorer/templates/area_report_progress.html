@@ -148,6 +148,7 @@
         
         <div class="error-message" id="errorMessage"></div>
         
+        <a href="" class="back-link" id="reloadLink" hidden>Reload this page</a>
         <a href="/" class="back-link" id="backLink" style="display: none;">Return to Home</a>
     </div>
     
@@ -163,6 +164,12 @@
             progressBar.style.width = percent + '%';
             progressText.textContent = step || 'Processing...';
             progressPercent.textContent = percent + '%';
+        }
+
+        function showStuck(message) {
+            errorMessage.textContent = message;
+            errorMessage.classList.add('show');
+            document.getElementById('reloadLink').hidden = false;
         }
 
         function showError(error) {
@@ -181,6 +188,7 @@
             ui: {
                 update: updateProgress,
                 error: showError,
+                stuck: showStuck,
                 redirect: function (url) {
                     progressText.textContent = 'Report ready! Redirecting...';
                     setTimeout(function () { window.location.href = url; }, 1000);

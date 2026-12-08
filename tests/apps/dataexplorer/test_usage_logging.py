@@ -80,7 +80,7 @@ def test_each_worker_thread_labels_its_queries_with_the_job(monkeypatch):
 
         labelled, logged, done = [], [], threading.Event()
         monkeypatch.setattr(blueprint, 'set_query_context', lambda **k: labelled.append(k))
-        monkeypatch.setattr(usage, 'log_report', lambda *a, **k: (logged.append((a, k)), done.set()))
+        monkeypatch.setattr(usage, 'log_report_now', lambda *a, **k: (logged.append((a, k)), done.set()))
         monkeypatch.setattr(blueprint, '_runner_for',
                             lambda kind: (lambda req, job_id, tracker: {'success': False, 'error': 'boom detail'}))
         blueprint._start_worker(rec)

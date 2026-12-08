@@ -37,7 +37,7 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Optional, Tuple
 
 from justdata.apps.dataexplorer import job_store as js
@@ -52,11 +52,13 @@ MAX_ATTEMPTS = 3                 # runs in all, the first included
 PROGRESS_MIN_INTERVAL = 2.0      # seconds between progress writes
 RESULT_RETENTION_DAYS = 90
 CHUNK_BYTES = 700_000            # raw bytes per chunk; a Firestore document holds up to 1 MiB
-LOCAL_CACHE_SIZE = 8             # results kept in this instance's memory
+LOCAL_CACHE_SIZE = 2             # decoded results kept in this instance's memory
+MAX_RUN_SECONDS = 30 * 60        # a run older than this (from its claim) counts as stale and stops heartbeating
 
 UNAVAILABLE = "This report is no longer available."
 STALLED_FAILURE = ("This report stopped before it finished and could not be restarted after "
                    f"{MAX_ATTEMPTS} tries. Please run it again.")
+TOO_LONG_FAILURE = "This report took too long and was stopped. Please try again, or narrow the geography."
 AREA_NO_DATA_MESSAGE = "No HMDA data was found for the selected counties and years."
 LENDER_NO_DATA_MESSAGE = "No lending activity was found for the selected lender and geography."
 NO_DATA_MESSAGE = LENDER_NO_DATA_MESSAGE      # kept for older imports
@@ -80,6 +82,7 @@ SAFE_MESSAGE_PREFIXES = (
     "Data access temporarily unavailable",
     "Lender LEI is required",
     "The filters are not in a form this report accepts",
+    "This report took too long and was stopped",
 )
 _SAFE_MESSAGE_PATTERNS = (re.compile(r"^The \w+ filter has a value this report does not accept\.$"),)
 SAFE_MESSAGE_MAX_CHARS = 600
@@ -99,8 +102,9 @@ def no_data_message(report_type: str) -> str:
     return AREA_NO_DATA_MESSAGE if report_type == "area" else LENDER_NO_DATA_MESSAGE
 
 
-class Superseded(Exception):
-    """Raised inside a worker once another run has taken the job over."""
+class Superseded(BaseException):
+    """Raised inside a worker once another run has taken the job over. A BaseException
+    on purpose: the analysis code's `except Exception` blocks must not swallow it."""
 
 
 def current_report_version() -> int:
@@ -139,13 +143,20 @@ def request_hash(report_type: str, request: Dict) -> str:
 
 
 def _json_default(o):
-    if isinstance(o, (datetime,)):
+    from decimal import Decimal
+    if isinstance(o, (datetime, date)):
         return o.isoformat()
+    if isinstance(o, Decimal):
+        return float(o)
     if isinstance(o, (set, frozenset, tuple)):
         return list(o)
-    for attr in ("item", "tolist"):          # numpy scalars and arrays
+    if hasattr(o, "to_dict") and hasattr(o, "columns"):      # a DataFrame left in a result
+        logger.warning("DataExplorer result held a DataFrame; stored as records")
+        return o.to_dict("records")
+    for attr in ("tolist", "item"):          # numpy arrays and pandas Series, then numpy scalars
         if hasattr(o, attr):
             return getattr(o, attr)()
+    logger.warning("DataExplorer result held a %s; stored as text", type(o).__name__)
     return str(o)
 
 
@@ -201,7 +212,7 @@ class JobService:
             "app": APP, "report_type": report_type, "status": status, "percent": 0,
             "step": "Starting...", "error": None, "heartbeat_at": now, "created_at": now,
             "updated_at": now, "request": request, "request_hash": request_hash(report_type, request),
-            "cost": None, "attempts": 1, "report_version": current_report_version(),
+            "cost": None, "attempts": 1, "run_started_at": None, "report_version": current_report_version(),
             "data_version": current_data_version(), "notified": False, "result": None,
         }
 
@@ -236,26 +247,29 @@ class JobService:
         committed record's token, never from a flag set inside the function.
         """
         token, ref = uuid.uuid4().hex, uuid.uuid4().hex[:8]
-        failure = {"message": f"{STALLED_FAILURE} Reference: {ref}", "ref": ref}
+        stalled = {"message": f"{STALLED_FAILURE} Reference: {ref}", "ref": ref}
+        too_long = {"message": f"{TOO_LONG_FAILURE} Reference: {ref}", "ref": ref}
 
         def decide(rec):
             now = self.now()
             status = rec.get("status")
             if status == QUEUED:
                 return {"status": RUNNING, "run_token": token, "step": "Starting...",
-                        "heartbeat_at": now, "updated_at": now}
+                        "heartbeat_at": now, "run_started_at": now, "updated_at": now}
             if status == RUNNING and self.is_stale(rec):
                 if rec.get("attempts", 1) >= MAX_ATTEMPTS:
+                    failure = too_long if self.is_over_age(rec) else stalled
                     return {"status": FAILED, "run_token": token, "error": failure, "updated_at": now}
                 return {"status": RUNNING, "run_token": token, "attempts": rec.get("attempts", 1) + 1,
-                        "percent": 0, "step": "Restarting...", "heartbeat_at": now, "updated_at": now}
+                        "percent": 0, "step": "Restarting...", "heartbeat_at": now, "run_started_at": now,
+                        "updated_at": now}
             return None
 
         rec = self.store.transact(job_id, decide)
         if rec is None or rec.get("run_token") != token:
             return rec, "none"
         if rec.get("status") == FAILED:
-            logger.error("[ERROR] ref=%s job=%s: stalled after %s attempts", ref, job_id, MAX_ATTEMPTS)
+            logger.error("[ERROR] ref=%s job=%s: stopped after %s attempts", ref, job_id, MAX_ATTEMPTS)
             return rec, "failed"
         return rec, "started"
 
@@ -272,7 +286,7 @@ class JobService:
             now = self.now()
             return {"status": QUEUED, "run_token": token, "attempts": 1, "percent": 0,
                     "step": "Waiting to rerun on the current version...", "error": None, "result": None,
-                    "run_by": triggered_by, "heartbeat_at": now, "updated_at": now,
+                    "run_by": triggered_by, "heartbeat_at": now, "run_started_at": None, "updated_at": now,
                     "report_version": current_report_version(), "data_version": current_data_version(),
                     "cost": None}
 
@@ -314,7 +328,6 @@ class JobService:
                 return                       # the run is finalized below, after the result is stored
             writer.set(int(data.get("percent") or 0), data.get("step") or "Processing...")
 
-        tracker = ProgressTracker(job_id, callback)
         try:
             began = self.guarded_update(job_id, token, {"status": RUNNING, "updated_at": self.now(),
                                                          "heartbeat_at": self.now()})
@@ -327,8 +340,10 @@ class JobService:
         stop = threading.Event()
         threading.Thread(target=writer.heartbeat_loop, args=(stop,), daemon=True).start()
         outcome, result, internal, exc = FAILED, None, None, None
+        applied = False
         try:
             try:
+                tracker = ProgressTracker(job_id, callback)
                 result = runner(request, job_id, tracker)
                 if result.get("success"):
                     outcome = DONE
@@ -341,14 +356,22 @@ class JobService:
             except Exception as e:            # noqa: BLE001 - a job never takes the thread down
                 logger.error("DataExplorer job %s failed: %s", job_id, e, exc_info=True)
                 exc, internal = e, str(e)
-            applied = False
             if outcome is not None and not writer.superseded:
+                # Usage row and cost are written here, in this request's own time and before
+                # the outcome is recorded: after the stream closes this instance may get no CPU.
+                # A usage failure never fails the report. (If the outcome is then refused
+                # because another run took over, that run logs its own row.)
+                if on_finished and self._still_current(job_id, token):
+                    self._safe(lambda: on_finished(outcome, result, internal))
                 applied = self._finish(job_id, token, outcome, result, internal, exc)
         finally:
             stop.set()                        # the heartbeat runs until the job is marked done
-        if applied and on_finished:
-            self._safe(lambda: on_finished(outcome, result, internal))
         return applied
+
+    def _still_current(self, job_id, token) -> bool:
+        """False only when the record is readable and now carries another run's token."""
+        rec = self._safe(lambda: self.store.get(job_id))
+        return rec is None or rec.get("run_token") == token
 
     def _finish(self, job_id, token, outcome, result, internal, exc) -> bool:
         """Record the outcome if this run is still current. Returns True if recorded."""
@@ -405,8 +428,17 @@ class JobService:
         waiting for a stream to pick it up, not stale."""
         if rec.get("status") != RUNNING:
             return False
+        if self.is_over_age(rec):
+            return True
         beat = _aware(rec.get("heartbeat_at"))
         return beat is None or (self.now() - beat).total_seconds() > STALE_AFTER
+
+    def is_over_age(self, rec: Dict) -> bool:
+        """A running job claimed more than MAX_RUN_SECONDS ago, whatever its heartbeat says
+        (a hung BigQuery or Claude call keeps its thread, and so its heartbeat, alive)."""
+        started = _aware(rec.get("run_started_at"))
+        return rec.get("status") == RUNNING and started is not None \
+            and (self.now() - started).total_seconds() > MAX_RUN_SECONDS
 
     def needs_claim(self, rec: Optional[Dict]) -> bool:
         return bool(rec) and (rec.get("status") == QUEUED or self.is_stale(rec))
@@ -446,7 +478,7 @@ class JobService:
 
     def record_cost(self, job_id: str, costs: Optional[Dict]) -> None:
         if costs:
-            self._safe(lambda: self.store.update(job_id, {"cost": dict(costs)}))
+            self._safe(lambda: self.store.update(job_id, {"cost": js.firestore_safe(dict(costs))}))
 
     def prune_expired(self) -> int:
         """Delete result chunks past 90 days (use if no Firestore TTL policy is set)."""
@@ -482,6 +514,7 @@ class _ProgressWriter:
         self._lock = threading.Lock()
         self._percent, self._step, self._dirty, self._last = 0, "Starting...", False, 0.0
         self.superseded = False
+        self._began = time.monotonic()
 
     def set(self, percent: int, step: str) -> None:
         with self._lock:
@@ -512,8 +545,8 @@ class _ProgressWriter:
         # Wake at the progress interval: flush a pending change at once, and
         # write a heartbeat whenever HEARTBEAT_INTERVAL has passed without a write.
         while not stop.wait(PROGRESS_MIN_INTERVAL):
-            if self.superseded:
-                return
+            if self.superseded or time.monotonic() - self._began > MAX_RUN_SECONDS:
+                return                         # too old: stop heartbeating so the job reads as stale
             if self._dirty or time.monotonic() - self._last >= HEARTBEAT_INTERVAL:
                 self.flush()
 

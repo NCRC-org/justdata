@@ -174,7 +174,8 @@ class JobsDb(FakeDb):
         self.docs, self.fail_on, self.batches = docs, None, []
 
     def collection(self, name):
-        if name in ("report_jobs", "report_jobs_testing"):
+        from justdata.apps.dataexplorer.job_store import ALL_COLLECTIONS
+        if name in ALL_COLLECTIONS:
             return _JobColl(self, (name,))
         return super().collection(name)
 
@@ -197,7 +198,8 @@ class JobsDb(FakeDb):
 
 def _jobs_db(n_chunks=3):
     docs = {}
-    for coll in ("report_jobs", "report_jobs_testing"):
+    from justdata.apps.dataexplorer.job_store import ALL_COLLECTIONS
+    for coll in ALL_COLLECTIONS:
         docs[(coll, "j1")] = {"owner": "u1"}
         docs[(coll, "jo")] = {"owner": "other"}
         for i in range(n_chunks):
@@ -211,10 +213,12 @@ def test_account_deletion_removes_dataexplorer_jobs_and_chunks_in_both_collectio
     result = ad.delete_account("u1", "self", bigquery_client=object(), db=db, firebase_auth=FakeAuth(db),
                                bigquery_steps=_steps(db.order))
     assert result.ok
-    assert result.counts["report_jobs"] == 1 and result.counts["report_jobs_testing"] == 1
-    assert result.counts["report_jobs/result_chunks"] == 3 and result.counts["report_jobs_testing/result_chunks"] == 3
+    from justdata.apps.dataexplorer.job_store import ALL_COLLECTIONS
+    assert len(ALL_COLLECTIONS) >= 5
+    for coll in ALL_COLLECTIONS:
+        assert result.counts[coll] == 1 and result.counts[f"{coll}/result_chunks"] == 3
     assert sorted(db.docs) == sorted(p for p in db.docs if p[1] == "jo")   # only the other user's remain
-    assert len([p for p in db.docs if p[1] == "jo"]) == 8                  # 2 collections x (job + 3 chunks)
+    assert len([p for p in db.docs if p[1] == "jo"]) == 4 * len(ALL_COLLECTIONS)   # job + 3 chunks each
 
 
 def test_dataexplorer_chunks_are_deleted_in_batches_under_the_limit(monkeypatch):
@@ -223,7 +227,7 @@ def test_dataexplorer_chunks_are_deleted_in_batches_under_the_limit(monkeypatch)
     db = _jobs_db(n_chunks=5)
     ad.delete_account("u1", "self", bigquery_client=object(), db=db, firebase_auth=FakeAuth(db),
                       bigquery_steps=_steps(db.order))
-    assert db.batches and max(db.batches) <= 2 and sum(db.batches) == 10
+    assert db.batches and max(db.batches) <= 2 and sum(db.batches) == 5 * len(__import__("justdata.apps.dataexplorer.job_store", fromlist=["x"]).ALL_COLLECTIONS)
 
 
 @pytest.mark.parametrize("fail_on", ["job", "batch"])
@@ -233,7 +237,8 @@ def test_a_dataexplorer_deletion_error_is_recorded_and_the_account_stays(fail_on
     auth = FakeAuth(db)
     result = ad.delete_account("u1", "self", bigquery_client=object(), db=db, firebase_auth=auth,
                                bigquery_steps=_steps(db.order))
-    assert not result.ok and result.failed == {"report_jobs": "RuntimeError", "report_jobs_testing": "RuntimeError"}
+    from justdata.apps.dataexplorer.job_store import ALL_COLLECTIONS
+    assert not result.ok and result.failed == {c: "RuntimeError" for c in ALL_COLLECTIONS}
     assert auth.deleted == [] and "u1" in db.data["users"]
 
 

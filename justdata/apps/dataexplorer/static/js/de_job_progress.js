@@ -8,6 +8,11 @@
  * status endpoint (/api/job/<job_id>, read-only) keeps the display moving and is
  * how done, failed and "no longer available" are detected.
  *
+ * A job that stays queued for 60 seconds with no stream message means the stream never
+ * opened (nothing starts a queued job but an open stream), so the page says so and offers
+ * a reload instead of spinning. Only one status check runs at a time, so a dropped stream
+ * and the poll loop do not count the same failure twice.
+ *
  * A 401, 403 or a redirect to sign-in stops everything with a "sign in again"
  * message. A non-OK reply never resets the failure counter.
  */
@@ -17,6 +22,8 @@
   var POLL_MS = 3000;
   var MAX_FAILURES = 20;          // failed status checks in a row (about a minute)
   var MAX_BACKOFF_MS = 15000;
+  var QUEUED_LIMIT_MS = 60000;     // queued this long with no stream message: could not start
+  var COULD_NOT_START = 'This report could not start. Please reload the page.';
   var SIGN_IN_MESSAGE = 'Your session has ended. Sign in again, then reopen this report.';
   var GONE_MESSAGE = 'This report is no longer available.';
 
@@ -28,6 +35,11 @@
     var EventSourceCtor = opts.EventSource;
     var setT = opts.setTimeout || setTimeout;
     var clearT = opts.clearTimeout || clearTimeout;
+    var now = opts.now || Date.now;
+    var startedAt = now();
+    var sawMessage = false;
+    var lastStatus = null;
+    var inFlight = null;
 
     var es = null;
     var stopped = false;
@@ -50,6 +62,7 @@
 
     function handle(view) {
       if (stopped) { return; }
+      lastStatus = view.status || null;
       if (view.status === 'unknown') { fail(view.error || GONE_MESSAGE); return; }
       ui.update(view.percent || 0, view.step || 'Processing...');
       if (view.done) {
@@ -63,7 +76,17 @@
       return es !== null && es.readyState === 1;
     }
 
+    function couldNotStart() {
+      return !sawMessage && lastStatus === 'queued' && now() - startedAt >= QUEUED_LIMIT_MS;
+    }
+
     function checkStatus() {
+      if (inFlight) { return inFlight; }
+      inFlight = checkStatusOnce().then(function () { inFlight = null; }, function () { inFlight = null; });
+      return inFlight;
+    }
+
+    function checkStatusOnce() {
       return Promise.resolve()
         .then(function () { return doFetch(base + '/api/job/' + jobId, { credentials: 'same-origin' }); })
         .then(function (response) {
@@ -85,6 +108,9 @@
         .then(function () {
           if (!stopped && failures >= MAX_FAILURES) {
             fail('Connection lost. Reload this page to check the report again.');
+          } else if (!stopped && couldNotStart()) {
+            stop();
+            (ui.stuck || ui.error)(COULD_NOT_START);
           }
         });
     }
@@ -111,6 +137,7 @@
       es = new EventSourceCtor(base + '/progress/' + jobId);
       es.onmessage = function (event) {
         reconnects = 0;
+        sawMessage = true;
         var view;
         try { view = JSON.parse(event.data); } catch (e) { return; }
         handle(view);

@@ -101,3 +101,12 @@ def log_report(kind: str, payload: Dict[str, Any], caller, job_id: str, started_
     cache_hit marks a request answered by a stored report (as the Sight apps do)."""
     threading.Thread(target=_write, args=(kind, payload, caller, job_id, started_at, error, cache_hit),
                      daemon=True).start()
+
+
+def log_report_now(kind: str, payload: Dict[str, Any], caller, job_id: str, started_at: float,
+                   error: Optional[str] = None, cache_hit: bool = False) -> None:
+    """Same row, written before this returns. For a job worker, which must not leave the
+    write to a background thread: once its stream closes the instance may get no CPU.
+    Never raises (a usage failure must not fail a report)."""
+    _write(kind, payload, caller, job_id, started_at, error, cache_hit)
+

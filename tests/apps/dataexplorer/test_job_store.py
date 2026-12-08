@@ -834,12 +834,15 @@ def test_expired_chunks_are_pruned_and_the_record_stays(service, clock):
 
 
 def test_collection_follows_justdata_env(monkeypatch):
-    monkeypatch.setenv('JUSTDATA_ENV', 'testing')
-    assert js.collection_name() == 'report_jobs_testing'
-    monkeypatch.setenv('JUSTDATA_ENV', 'production')
-    assert js.collection_name() == 'report_jobs'
+    for env in ('testing', 'staging', 'production'):
+        monkeypatch.setenv('JUSTDATA_ENV', env)
+        assert js.collection_name() == f'report_jobs_{env}'
+    monkeypatch.setenv('JUSTDATA_ENV', 'something-else')
+    assert js.collection_name() == 'report_jobs_dev'
     monkeypatch.delenv('JUSTDATA_ENV')
-    assert js.collection_name() == 'report_jobs'
+    assert js.collection_name() == 'report_jobs_dev'
+    assert set(js.ALL_COLLECTIONS) >= {'report_jobs_testing', 'report_jobs_staging',
+                                       'report_jobs_production', 'report_jobs_dev', 'report_jobs'}
 
 
 def test_cost_is_recorded_on_the_job(service):
@@ -965,3 +968,300 @@ def test_page_shows_the_unknown_job_message_and_redirects_when_done():
         console.log(JSON.stringify({redirects: log.redirects, errors: log.errors, stopped: page.state().stopped}));
       })();""")
     assert out == {'redirects': ['/dataexplorer/report/J'], 'errors': [], 'stopped': True}
+
+
+# ---- review round: age limit, usage ordering, stream, BaseException, cache, JSON, Firestore shapes ---
+
+def _claimed_running(service, store, clock, attempts=1):
+    rec = _create(service)
+    store.update(rec['job_id'], {'status': js.RUNNING, 'attempts': attempts, 'run_started_at': clock(),
+                                 'heartbeat_at': clock()})
+    return rec
+
+
+def test_a_hung_run_with_a_fresh_heartbeat_is_stale_after_the_maximum_run_age(service, store, clock):
+    rec = _claimed_running(service, store, clock)
+    clock.advance(svc_mod.MAX_RUN_SECONDS - 5)
+    store.update(rec['job_id'], {'heartbeat_at': clock()})
+    assert not service.is_stale(store.get(rec['job_id']))
+    clock.advance(10)
+    store.update(rec['job_id'], {'heartbeat_at': clock()})            # the hung thread still heartbeats
+    assert service.is_stale(store.get(rec['job_id']))
+    new, outcome = service.claim(rec['job_id'])
+    assert outcome == 'started' and new['attempts'] == 2 and new['run_started_at'] == clock()
+
+
+def test_a_run_past_the_age_limit_with_attempts_used_up_fails_with_a_plain_message(service, store, clock):
+    rec = _claimed_running(service, store, clock, attempts=svc_mod.MAX_ATTEMPTS)
+    clock.advance(svc_mod.MAX_RUN_SECONDS + 1)
+    store.update(rec['job_id'], {'heartbeat_at': clock()})
+    new, outcome = service.claim(rec['job_id'])
+    assert outcome == 'failed' and new['status'] == js.FAILED
+    assert new['error']['message'].startswith(svc_mod.TOO_LONG_FAILURE) and new['error']['ref'] in new['error']['message']
+    assert svc_mod.safe_message(svc_mod.TOO_LONG_FAILURE) == svc_mod.TOO_LONG_FAILURE
+
+
+def test_the_heartbeat_loop_stops_once_the_run_is_too_old(service, monkeypatch):
+    rec = _create(service)
+    writer = svc_mod._ProgressWriter(service, rec['job_id'], rec['run_token'])
+    monkeypatch.setattr(svc_mod, 'MAX_RUN_SECONDS', -1)
+    monkeypatch.setattr(svc_mod, 'PROGRESS_MIN_INTERVAL', 0.01)
+    flushed = []
+    writer.flush = lambda: flushed.append(1)
+    stop = threading.Event()
+    t = threading.Thread(target=writer.heartbeat_loop, args=(stop,))
+    t.start()
+    t.join(2)
+    assert not t.is_alive() and not flushed
+
+
+def test_usage_and_cost_are_written_before_the_job_is_marked_done(service, store):
+    rec = _create(service)
+    _run(service, rec, _ok_runner(), on_finished=lambda *a: store.log.append('usage'))
+    assert store.log.index('usage') < store.log.index('status:done')
+
+
+def test_a_usage_failure_never_fails_the_report(service, store):
+    rec = _create(service)
+
+    def boom(*a):
+        raise RuntimeError('bigquery insert failed')
+
+    final = _run(service, rec, _ok_runner(), on_finished=boom)
+    assert final['status'] == js.DONE
+
+
+def test_the_progress_stream_is_capped_below_the_request_timeout():
+    assert bp.STREAM_MAX_SECONDS < 1920 and bp.STREAM_MAX_SECONDS == 1800
+
+
+def test_superseded_is_not_an_exception_so_analysis_code_cannot_swallow_it(service, store):
+    assert issubclass(svc_mod.Superseded, BaseException) and not issubclass(svc_mod.Superseded, Exception)
+    rec = _create(service)
+    reached = []
+
+    def runner(req, job_id, tracker):
+        _take_over(service, job_id)
+        try:
+            tracker.update_progress('q', 50, 'x')
+            svc_mod.JobService._safe(lambda: None)
+            tracker.update_progress('q', 60, 'y')        # the writer refuses: raises Superseded
+        except Exception:                                  # the analysis code's own broad catch
+            reached.append('swallowed')
+        reached.append('after')
+        return dict(RESULT)
+
+    final = _run(service, rec, runner)
+    assert 'swallowed' not in reached and final['status'] == js.RUNNING
+
+
+def test_job_code_has_no_broad_base_exception_handler():
+    root = Path(__file__).resolve().parents[3] / 'justdata/apps/dataexplorer'
+    for name in ('job_service.py', 'job_store.py'):
+        text = (root / name).read_text(encoding='utf-8')
+        assert 'except BaseException' not in text and '\n        except:' not in text
+
+
+def test_only_two_decoded_results_are_kept_per_instance(service):
+    ids = [_done_record(service)['job_id'] for _ in range(4)]
+    for job_id in ids:
+        assert service.load_result(job_id)
+    assert svc_mod.LOCAL_CACHE_SIZE == 2 and len(service._cache) == 2
+
+
+# JSON round trip
+
+def _area_result():
+    import numpy as np
+    import pandas as pd
+    from decimal import Decimal
+    return {'success': True,
+            'report_data': {'section1': {'rows': [{'name': 'Autauga', 'loans': np.int64(120), 'share': np.float64(12.5),
+                                                  'median': Decimal('151000.50'), 'gap': np.nan}],
+                                         'years': np.array([2023, 2024]), 'mix': pd.Series([1, 2, 3])},
+                            'section2': {'years': [2023, 2024], 'by_race': {'Black': np.float64(3.1)}}},
+            'metadata': {'years': (2023, 2024), 'generated_at': datetime(2026, 12, 8, 9, 0), 'flags': {'a', }},
+            'tables': {}, 'census_data': {'01001': {'demographics': {'total_population': np.int64(55000)}}},
+            'historical_census_data': {'01001': {'time_periods': {'acs': {'data_year': 2023}}}}}
+
+
+def _lender_result():
+    import numpy as np
+    import pandas as pd
+    return {'success': True,
+            'report_data': {'lender_background': {'name': 'Test Bank', 'assets': np.int64(10**10)},
+                            'peers': pd.DataFrame({'lei': ['A', 'B'], 'volume': [1.5, np.nan]})},
+            'metadata': {'lender': {'lei': 'X'}, 'years': [2023, 2024]},
+            'all_metros_data': [{'cbsa': '33860', 'loans': np.int64(4), 'pct': np.float64(0.25)}],
+            'peer_data': [{'lei': 'A', 'values': np.array([1.0, 2.0])}]}
+
+
+@pytest.mark.parametrize('make', [_area_result, _lender_result])
+def test_realistic_results_round_trip_through_the_store(service, make):
+    rec = _create(service)
+    final = _run(service, rec, _ok_runner(make()))
+    assert final['status'] == js.DONE, final.get('error')
+    service._cache.clear()                                   # read it back from the stored chunks
+    back = service.load_result(rec['job_id'], final)
+    assert back['success'] is True
+    json.dumps(back)                                         # plain JSON all the way down
+    assert svc_mod.unpack_result(store_chunks(service, rec, final), final['result']) == back
+    if make is _area_result:
+        row = back['report_data']['section1']['rows'][0]
+        assert row['loans'] == 120 and row['median'] == 151000.5 and back['report_data']['section1']['years'] == [2023, 2024]
+        assert back['metadata']['years'] == [2023, 2024] and back['metadata']['generated_at'].startswith('2026-12-08')
+    else:
+        assert back['report_data']['peers'][0] == {'lei': 'A', 'volume': 1.5}
+        assert back['peer_data'][0]['values'] == [1.0, 2.0]
+
+
+def store_chunks(service, rec, final):
+    return service.store.get_result_chunks(rec['job_id'], final['result']['token'])
+
+
+def test_numpy_decimal_series_and_dataframe_values_are_converted(caplog):
+    import numpy as np
+    import pandas as pd
+    from decimal import Decimal
+    chunks, meta = svc_mod.pack_result({'a': np.array([1, 2]), 'b': pd.Series([3, 4]), 'c': Decimal('1.5'),
+                                        'd': np.int64(7), 'e': pd.Timestamp('2026-12-08')})
+    out = svc_mod.unpack_result(chunks, meta)
+    assert out['a'] == [1, 2] and out['b'] == [3, 4] and out['c'] == 1.5 and out['d'] == 7
+    assert out['e'].startswith('2026-12-08')
+    with caplog.at_level('WARNING'):
+        chunks, meta = svc_mod.pack_result({'df': pd.DataFrame({'x': [1, 2]})})
+    assert svc_mod.unpack_result(chunks, meta)['df'] == [{'x': 1}, {'x': 2}]
+    assert 'DataFrame' in caplog.text                       # loud, not a printed table
+
+
+def test_an_unknown_object_in_a_result_is_logged(caplog):
+    with caplog.at_level('WARNING'):
+        svc_mod.pack_result({'x': object()})
+    assert 'stored as text' in caplog.text
+
+
+# Firestore value shapes
+
+class _Snap:
+    def __init__(self, data):
+        self._d = data
+        self.exists = data is not None
+
+    def to_dict(self):
+        return dict(self._d)
+
+
+class _FakeDoc:
+    def __init__(self, db, key):
+        self.db, self.key = db, key
+
+    def create(self, data):
+        _assert_firestore_ok(data)
+        self.db.docs[self.key] = dict(data)
+
+    def get(self, transaction=None):
+        return _Snap(self.db.docs.get(self.key))
+
+    def update(self, fields):
+        _assert_firestore_ok(fields)
+        self.db.docs[self.key].update(fields)
+
+
+class _FakeFirestore:
+    def __init__(self):
+        self.docs = {}
+
+    def collection(self, name):
+        db = self
+        class C:
+            def document(self, key):
+                return _FakeDoc(db, key)
+            def where(self, *a):
+                return self
+            def stream(self):
+                return [_Snap(d) for d in db.docs.values()]
+        return C()
+
+
+def _assert_firestore_ok(value, in_list=False):
+    """Firestore rejects an array directly inside an array, and numpy or Decimal values."""
+    from decimal import Decimal
+    if isinstance(value, dict):
+        for k, v in value.items():
+            assert isinstance(k, str) and k != ''
+            _assert_firestore_ok(v)
+    elif isinstance(value, list):
+        assert not in_list, 'nested array'
+        for v in value:
+            _assert_firestore_ok(v, in_list=True)
+    else:
+        assert not isinstance(value, Decimal) and type(value).__module__ != 'numpy'
+
+
+def test_the_wizard_payload_is_stored_as_json_text_and_comes_back_whole(service, monkeypatch):
+    nested = {'geography': {'counties': ['01001'], 'pairs': [[1, 2], [3]]}, 'years': [2023], 'filters': {'': 1, 'x': [[1]]}}
+    rec = service.new_record('u1', 'staff', 'area', nested, owner_email='u1@example.org')
+    fs = _FakeFirestore()
+    store = js.FirestoreJobStore(fs, 'report_jobs_testing')
+    store.create(rec)                                        # the fake refuses nested arrays
+    stored = next(iter(fs.docs.values()))
+    assert 'request' not in stored and json.loads(stored['request_json']) == nested
+    assert store.get(rec['job_id'])['request'] == nested
+    assert store.find_by_request('u1', rec['request_hash'])[0]['request'] == nested
+
+
+def test_cost_values_from_numpy_and_decimal_are_converted_before_writing(service, monkeypatch):
+    import numpy as np
+    from decimal import Decimal
+    rec = service.new_record('u1', 'staff', 'area', AREA_REQUEST)
+    fs = _FakeFirestore()
+    store = js.FirestoreJobStore(fs, 'report_jobs_testing')
+    store.create(rec)
+    JobService(store, lambda: T0).record_cost(rec['job_id'], {'bytes_billed': np.int64(5), 'total': Decimal('0.02'),
+                                                              'tags': np.array([1, 2])})
+    cost = fs.docs[rec['job_id']]['cost']
+    assert cost == {'bytes_billed': 5, 'total': 0.02, 'tags': [1, 2]}
+
+
+# the page: could not start, one check at a time
+
+HARNESS2 = HARNESS.replace("const page = P.create({jobId: 'J',", "let nowMs = 0; log.stuck = [];\nconst page = P.create({jobId: 'J', now: () => nowMs,").replace(
+    "ui: {update:", "ui: {stuck: (m) => log.stuck.push(m), update:")
+
+
+def test_page_says_it_could_not_start_when_queued_for_a_minute_with_no_stream_message():
+    out = _node(HARNESS2 + """
+      (async () => {
+        reply = () => ({ok: true, status: 200, redirected: false, json: async () => ({status: 'queued', percent: 0, step: 'Starting...', done: false})});
+        page.start();
+        await page._checkStatus(); const early = log.stuck.length;
+        nowMs = 61000; await page._checkStatus();
+        console.log(JSON.stringify({early, stuck: log.stuck, errors: log.errors, stopped: page.state().stopped}));
+      })();""")
+    assert out['early'] == 0 and out['stopped'] and out['errors'] == []
+    assert out['stuck'] == ['This report could not start. Please reload the page.']
+
+
+def test_page_does_not_give_up_on_a_queued_job_once_the_stream_has_spoken():
+    out = _node(HARNESS2 + """
+      (async () => {
+        reply = () => ({ok: true, status: 200, redirected: false, json: async () => ({status: 'queued', percent: 0, done: false})});
+        page.start(); sources[0].readyState = 1;
+        sources[0].onmessage({data: JSON.stringify({status: 'running', percent: 3, step: 's', done: false})});
+        nowMs = 120000; await page._checkStatus();
+        console.log(JSON.stringify({stuck: log.stuck}));
+      })();""")
+    assert out['stuck'] == []
+
+
+def test_a_dropped_stream_and_the_poll_loop_share_one_status_check():
+    out = _node(HARNESS2 + """
+      (async () => {
+        let calls = 0;
+        reply = () => { calls++; return {ok: false, status: 503, redirected: false, json: async () => ({})}; };
+        page.start();
+        const a = page._checkStatus(), b = page._checkStatus();
+        await a; await b;
+        console.log(JSON.stringify({calls, failures: page.state().failures}));
+      })();""")
+    assert out == {'calls': 1, 'failures': 1}

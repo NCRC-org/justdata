@@ -456,6 +456,7 @@ def api_clear_cache():
 # The report POSTs, the status endpoint and the report page never start work.
 # ---------------------------------------------------------------------------
 
+STREAM_MAX_SECONDS = 1800     # justdata-testing's request timeout is 1,920 s (deploy-cloudrun.yml)
 STORE_DOWN_MESSAGE = "Reports are temporarily unavailable. Please try again in a moment."
 
 
@@ -533,22 +534,23 @@ def _start_worker(rec):
     """Start the claimed run on a background thread of THIS instance. Only the
     progress stream calls this, so the instance holds an open request."""
     import threading
-    from .usage import NO_DATA, log_report
+    from .usage import NO_DATA, log_report_now
     from .job_store import DONE, NO_DATA as NO_DATA_STATUS
     job_id, report_type = rec['job_id'], rec.get('report_type')
     request_data, token = rec.get('request') or {}, rec['run_token']
     caller, runner, started_at = _caller_for_record(rec), _runner_for(report_type), time.time()
 
     def finished(outcome, result, internal):
-        # Only a run whose outcome was recorded is logged. The exception text goes
-        # to this internal row, never to the user.
+        # Called by the worker just before it records the outcome, so the usage row and
+        # the cost are written while this instance still has CPU (never after the stream
+        # closes). The exception text goes to this internal row, never to the user.
         if outcome == DONE:
             error = None
         elif outcome == NO_DATA_STATUS:
             error = NO_DATA
         else:
             error = str(internal or 'Failed')
-        log_report(report_type, request_data, caller, job_id, started_at, error=error)
+        log_report_now(report_type, request_data, caller, job_id, started_at, error=error)
 
     def target():
         # Label this run's BigQuery jobs with the app and job id so the run's cost is
@@ -759,7 +761,8 @@ def progress_handler(job_id):
 
     def event_stream():
         last, failures = None, 0
-        for _ in range(1200):                      # about an hour at 3 seconds
+        deadline = time.monotonic() + STREAM_MAX_SECONDS   # ends before the request timeout; the page reconnects
+        while time.monotonic() < deadline:
             try:
                 rec = _read_record(svc, job_id)
                 rec = _claim_and_start(svc, rec) if svc.can_view(rec, uid, is_admin) else None

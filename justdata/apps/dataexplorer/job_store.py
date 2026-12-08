@@ -32,6 +32,19 @@ stored). A Firestore TTL policy on the collection group `result_chunks`, field
 on the record itself would delete it, which the product rules forbid). The app
 also refuses an expired result (record.result.expires_at) and
 `prune_expired_results` deletes expired chunks if the TTL policy is not set.
+
+Admin setup (nothing here is created by the app; an admin does it in the Firestore console):
+- TTL policy: collection group `result_chunks`, field `expires_at`. One policy covers the
+  chunk subcollections under every environment's collection (report_jobs_testing, _staging,
+  _production, _dev). It is cleanup only; the app works without it.
+- Single-field index exemption: collection group `result_chunks`, field `data`, disable
+  ascending, descending and array indexing (and `token`, `index` need no change). Firestore
+  indexes every field by default, and the chunk bytes should not be indexed.
+- No composite index is needed for anything the app calls today (find_by_request uses two
+  equality filters). list_by_owner, for the later "Your reports" page, would need a composite
+  index on owner ascending and created_at descending.
+Equivalent firestore.indexes.json fieldOverrides entry:
+  {"collectionGroup": "result_chunks", "fieldPath": "data", "indexes": []}
 """
 import abc
 import copy
@@ -55,16 +68,25 @@ class JobStoreUnavailable(Exception):
     """The shared job store cannot be reached or is not configured. Retryable."""
 
 
-LIVE_COLLECTION = "report_jobs"
-TESTING_COLLECTION = "report_jobs_testing"
-ALL_COLLECTIONS = (LIVE_COLLECTION, TESTING_COLLECTION)   # sign-in accounts are shared by every deploy
-OWNER_FIELD = "owner"                                     # Firebase uid on every job record
-DELETE_BATCH = 400                                        # under Firestore's 500 writes per batch
+KNOWN_ENVS = ("testing", "staging", "production")
+DEV_ENV = "dev"                                      # JUSTDATA_ENV unset (a local run)
+# One collection per environment, so a report built on staging is never served on
+# production. The plain `report_jobs` collection (an earlier layout) never received data
+# from a deployed site; it is still listed for account deletion, in case a local run
+# with Firestore credentials wrote to it.
+LEGACY_COLLECTION = "report_jobs"
+ENV_COLLECTIONS = tuple(f"report_jobs_{e}" for e in KNOWN_ENVS + (DEV_ENV,))
+# Sign-in accounts are shared by every deploy, so account deletion covers all of them.
+ALL_COLLECTIONS = ENV_COLLECTIONS + (LEGACY_COLLECTION,)
+OWNER_FIELD = "owner"                                # Firebase uid on every job record
+DELETE_BATCH = 400                                   # under Firestore's 500 writes per batch
 
 
 def collection_name() -> str:
-    """Testing and production keep separate collections (read at call time)."""
-    return TESTING_COLLECTION if os.getenv("JUSTDATA_ENV") == "testing" else LIVE_COLLECTION
+    """This deploy's collection: report_jobs_<JUSTDATA_ENV> for testing, staging and
+    production, report_jobs_dev when it is unset or anything else (read at call time)."""
+    env = os.getenv("JUSTDATA_ENV")
+    return f"report_jobs_{env if env in KNOWN_ENVS else DEV_ENV}"
 
 
 def delete_owner_jobs(db, collection: str, owner: str):
@@ -86,6 +108,46 @@ def delete_owner_jobs(db, collection: str, owner: str):
         snap.reference.delete()
         jobs += 1
     return jobs, chunks
+
+
+def firestore_safe(value):
+    """Plain Firestore values: numpy and Decimal numbers become Python numbers, sets and
+    tuples become lists, anything unknown becomes text. Dict keys become text."""
+    from decimal import Decimal
+    if value is None or isinstance(value, (bool, int, float, str, bytes, datetime)):
+        return value
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, dict):
+        return {str(k): firestore_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [firestore_safe(v) for v in value]
+    for attr in ("tolist", "item"):                    # numpy arrays and scalars, pandas Series
+        if hasattr(value, attr):
+            return firestore_safe(getattr(value, attr)())
+    return str(value)
+
+
+def encode_record(record: Dict) -> Dict:
+    """The record as Firestore stores it. The wizard payload comes from the browser and
+    may hold an array inside an array or an odd key, which Firestore rejects, so it is
+    stored as one JSON text field (request_json) and rebuilt on read."""
+    import json
+    out = firestore_safe(record)
+    if "request" in out:
+        out["request_json"] = json.dumps(record.get("request"), default=str)
+        del out["request"]
+    return out
+
+
+def decode_record(data: Optional[Dict]) -> Optional[Dict]:
+    import json
+    if data is None:
+        return None
+    data = dict(data)
+    if "request_json" in data:
+        data["request"] = json.loads(data.pop("request_json"))
+    return data
 
 
 def utcnow() -> datetime:
@@ -233,18 +295,18 @@ class FirestoreJobStore(JobStore):
     def create(self, record):
         from google.api_core.exceptions import AlreadyExists
         try:
-            self._ref(record["job_id"]).create(record)
+            self._ref(record["job_id"]).create(encode_record(record))
         except AlreadyExists as e:
             raise ValueError("job exists") from e
 
     def get(self, job_id):
         snap = self._ref(job_id).get()
-        return snap.to_dict() if snap.exists else None
+        return decode_record(snap.to_dict()) if snap.exists else None
 
     def update(self, job_id, fields):
         from google.api_core.exceptions import NotFound
         try:
-            self._ref(job_id).update(fields)
+            self._ref(job_id).update(firestore_safe(fields))
         except NotFound:
             pass
 
@@ -258,10 +320,10 @@ class FirestoreJobStore(JobStore):
             snap = ref.get(transaction=txn)
             if not snap.exists:
                 return None
-            rec = snap.to_dict()
+            rec = decode_record(snap.to_dict())
             upd = fn(dict(rec))
             if upd:
-                txn.update(ref, upd)
+                txn.update(ref, firestore_safe(upd))
                 rec.update(upd)
             return rec
 
@@ -270,13 +332,13 @@ class FirestoreJobStore(JobStore):
     def find_by_request(self, owner, request_hash):
         q = (self._db.collection(self._collection)
              .where("owner", "==", owner).where("request_hash", "==", request_hash))
-        return [d.to_dict() for d in q.stream()]
+        return [decode_record(d.to_dict()) for d in q.stream()]
 
     def list_by_owner(self, owner, limit=50):
         # Needs the composite index owner ASC, created_at DESC (see the report).
         q = (self._db.collection(self._collection).where("owner", "==", owner)
              .order_by("created_at", direction="DESCENDING").limit(limit))
-        return [d.to_dict() for d in q.stream()]
+        return [decode_record(d.to_dict()) for d in q.stream()]
 
     def put_result(self, job_id, token, chunks, expires_at):
         sub = self._ref(job_id).collection(CHUNKS)
