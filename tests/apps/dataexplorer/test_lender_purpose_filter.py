@@ -15,9 +15,10 @@ def test_no_hard_coded_all_purposes_left():
 def test_purpose_param_and_clause():
     assert loan_purpose_param(['purchase']) == 'purchase'
     assert loan_purpose_param(['purchase', 'refinance', 'equity']) == 'all'
-    assert loan_purpose_clause(['purchase']) == "(h.loan_purpose = '1')"
-    assert loan_purpose_clause(['refinance', 'equity']) == "(h.loan_purpose IN ('31','32') OR h.loan_purpose IN ('2','4'))"
-    assert loan_purpose_clause(None) == loan_purpose_clause(['purchase', 'refinance', 'equity']) == "1=1"
+    assert loan_purpose_clause(['purchase']) == "h.loan_purpose IN ('1')"
+    assert loan_purpose_clause(['refinance', 'equity']) == "h.loan_purpose IN ('31', '32', '2', '4')"
+    # Loan purpose 5 is never counted: none or all three still name the codes
+    assert loan_purpose_clause(None) == loan_purpose_clause(['purchase', 'refinance', 'equity']) == "h.loan_purpose IN ('1', '31', '32', '2', '4')"
 
 
 def test_peer_sheet_query_has_a_purpose_slot():

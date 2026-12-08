@@ -12,10 +12,11 @@
 
   var R = root.AppReport, esc = R.esc, C = R.charts;
   var DASH = '—';
+  var U = root.DEUnits;
   var cfg = root.DE_LENDER || {};
   var rd = cfg.reportData || {}, md = cfg.metadata || {};
   // Applications mode (action taken 1 to 5) counts applications, not originations.
-  var APPS = rd.data_type === 'applications';
+  var APPS = U.isApplications(rd, md);
   var UNIT = APPS ? 'Applications' : 'Originations';
   var UNIT_LOWER = APPS ? 'applications' : 'originations';
   var ALL_UNIT = APPS ? 'All applications' : 'All loans';
@@ -63,7 +64,7 @@
       var nonMetro = /non-metro$/.test(m.name);
       return { title: ' in ' + m.name, line: m.name + ', ' + cs, tile: nonMetro ? 'In ' + m.name + ' counties' : 'In the ' + short + ' metro' };
     }
-    if (scope === 'loan_cbsas') return { title: ' in ' + n + ' ' + plural, line: 'Metros with at least 1% of the lender’s loans, ' + n + ' ' + plural, tile: 'In the ' + n + ' ' + plural + ' analyzed' };
+    if (scope === 'loan_cbsas') return { title: ' in ' + n + ' ' + plural, line: U.t(APPS, 'Metros with at least 1% of the lender’s loans, ' + n + ' ' + plural), tile: 'In the ' + n + ' ' + plural + ' analyzed' };
     if (scope === 'branch_cbsas') return { title: ' in ' + n + ' ' + plural, line: 'Metros with more than 1% of the lender’s branches, ' + n + ' ' + plural, tile: 'In the ' + n + ' ' + plural + ' analyzed' };
     if (scope === 'all_cbsas') return { title: ', nationwide', line: 'Nationwide, every county where the lender made loans', tile: 'Nationwide' };
     return { title: '', line: (md.geographic_selection_method || DASH) + (md.geography ? ', ' + md.geography : ''), tile: 'In the analysis geography' };
@@ -184,9 +185,9 @@
         '</td><td class="num de-purpose">' + n(r.home_purchase) + '</td><td class="num de-purpose">' + n(r.refinance) + '</td><td class="num de-purpose">' + n(r.home_equity) + '</td></tr>';
     }).join('');
     var context = v.area_share_of_national_pct !== null && v.area_share_of_national_pct !== undefined
-      ? ' This area holds ' + p(v.area_share_of_national_pct) + ' of the lender’s loans nationwide (' + n(v.area_loans) + ' of ' + n(v.national_loans) + ').' : '';
+      ? U.t(APPS, ' This area holds ' + p(v.area_share_of_national_pct) + ' of the lender’s loans nationwide (' + n(v.area_loans) + ' of ' + n(v.national_loans) + ').') : '';
     $('deMetrosCaption').innerHTML = '<strong>Source:</strong> HMDA, ' + esc(yearsLabel(rd.years)) + ', with the filters listed above. Every county selected for this report is listed, ' +
-      'including counties where the lender made no loans.' + esc(context);
+      'including counties with no ' + (APPS ? 'applications' : 'loans') + ' from the lender.' + esc(context);
   }
 
   function metros() {
@@ -234,8 +235,9 @@
 
   function init() {
     notices();
+    var chosen = U.chosenPurposes((md.hmda_filters || {}).loan_purpose);
     var title = $('deCountChartTitle');
-    if (title) title.textContent = UNIT + ' by loan purpose';
+    if (title) title.textContent = UNIT + (chosen.length === 1 ? ' for ' + { purchase: 'home purchase', refinance: 'refinance', equity: 'home equity' }[chosen[0]] : ' by loan purpose');
     var cv = $('dePurposeChart');
     if (cv) cv.setAttribute('aria-label', UNIT + ' by loan purpose and year');
     facts();
@@ -243,6 +245,11 @@
     root.DELenderBackground.render(rd.lender_background, md.lender || rd.lender_info);
     metros();
     root.DELenderTables.init(rd, md);
+    // Fixed text of the page (captions, legend, Methods) follows the unit chosen.
+    if (APPS) {
+      ['deSection1', 'deSection2Intro', 'deMethods'].forEach(function (id) { U.relabelDom(APPS, $(id)); });
+      U.relabelDom(APPS, document.querySelector('.de-legend'));
+    }
     C.ready().then(function () {
       barChart($('dePurposeChart'), rd.loan_purpose_over_time, false);
       barChart($('deAmountChart'), rd.loan_amount_purpose_over_time, true);

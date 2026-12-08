@@ -20,7 +20,7 @@ from justdata.apps.dataexplorer.lender_report_builder import build_lender_report
 from justdata.apps.lendsight.core import load_sql_template
 # The wizard's loan purposes reach the subject-lender queries (QA follow-up F4,
 # 2026-12-04: '@loan_purpose' was hard-coded to 'all', so the filter was ignored).
-from justdata.apps.lendsight.data_utils import loan_purpose_param
+from justdata.apps.dataexplorer.shared.filters import loan_purpose_param, purpose_codes_sql
 from justdata.shared.utils.bigquery_client import (
     escape_sql_string,
     execute_query,
@@ -34,6 +34,7 @@ from justdata.apps.dataexplorer.lender_analysis.data_check import check_lender_h
 from justdata.apps.dataexplorer.lender_analysis.filters import (
     FilterValueError,
     apply_filters_to_sql_template,
+    loan_purpose_clause,
     parse_lender_wizard_parameters,
 )
 from justdata.apps.dataexplorer.lender_analysis.formatters import (
@@ -279,6 +280,7 @@ def run_lender_analysis(
               AND {total_units_clause}
               AND {construction_clause}
               AND {loan_type_clause}
+              AND {loan_purpose_clause(query_filters.get('loan_purpose'))}
               AND {reverse_clause}
               AND h.geoid5 IS NOT NULL
               AND NOT (h.geoid5 BETWEEN '09001' AND '09015')
@@ -569,20 +571,9 @@ def run_lender_analysis(
             # Build loan_purpose filter clause
             loan_purpose = query_filters.get('loan_purpose', ['purchase', 'refinance', 'equity'])
             logger.info(f"[loan_cbsas] Applying loan_purpose filter: {loan_purpose}")
-            loan_purpose_conditions = []
-            if 'purchase' in loan_purpose:
-                loan_purpose_conditions.append("h.loan_purpose = '1'")
-            if 'refinance' in loan_purpose:
-                loan_purpose_conditions.append("h.loan_purpose IN ('31','32')")
-            if 'equity' in loan_purpose:
-                loan_purpose_conditions.append("h.loan_purpose IN ('2','4')")
-            
-            if loan_purpose_conditions:
-                loan_purpose_clause = "(" + " OR ".join(loan_purpose_conditions) + ")"
-            else:
-                loan_purpose_clause = "1=1"  # No loan purpose filter
-            
-            logger.info(f"[loan_cbsas] loan_purpose_clause: {loan_purpose_clause}")
+            # Same clause as every other query: the chosen purposes' codes, never code 5
+            purpose_sql = loan_purpose_clause(loan_purpose)
+            logger.info(f"[loan_cbsas] loan_purpose clause: {purpose_sql}")
             
             # Get lender loans per CBSA (aggregate at CBSA level, not county level)
             # Join to cbsa_to_county to get CBSA for each county, then aggregate by CBSA
@@ -604,7 +595,7 @@ def run_lender_analysis(
               AND {total_units_clause}
               AND {construction_clause}
               AND {loan_type_clause}
-              AND {loan_purpose_clause}
+              AND {purpose_sql}
               AND {reverse_clause}
               AND c.cbsa_code IS NOT NULL
             GROUP BY 1
@@ -903,6 +894,7 @@ def run_lender_analysis(
           AND {construction_clause}
           AND {loan_type_clause}
           AND {reverse_clause}
+          AND {purpose_codes_sql('h')}
           {lender_type_filter}
         GROUP BY h.lei, l.type_name
         """
@@ -910,7 +902,7 @@ def run_lender_analysis(
         try:
             volume_rows, _ = pushdown.run_query(
                 client, volume_query,
-                pushdown.query_params(years=validated_years, loan_purpose='all', geoids=target_county_geoids,
+                pushdown.query_params(years=validated_years, loan_purpose=loan_purpose_param(None), geoids=target_county_geoids,
                                       subject_lei=subject_lei),
                 label='peer selection volumes')
             for row in volume_rows:
@@ -1180,7 +1172,8 @@ def run_lender_analysis(
             action_taken=query_filters.get('action_taken', ['1']),
             all_metros_data=all_metros_results,  # For top metros table - shows all metros, not just selected geography
             geography_scope=geography_scope,  # Pass geography scope to conditionally build Table 3
-            selected_counties=_county_names(client, target_county_geoids) if geography_scope == 'custom' else None
+            selected_counties=_county_names(client, target_county_geoids) if geography_scope == 'custom' else None,
+            loan_purposes=query_filters.get('loan_purpose')
         )
         
         # Tier 1 lender background: FDIC records, SOD branches, CRA ratings and

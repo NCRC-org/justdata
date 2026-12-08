@@ -176,13 +176,14 @@ global.window = global;
 global.document = {getElementById: id => (id === 'deReport' ? null : el(id)), readyState: 'complete'};
 window.AppReport = {esc: s => String(s), charts: {}};
 window.DEAreaTables = {MIN_BASE: 30};
+window.DEUnits = require(%s);
 window.DE_AREA = {reportData: %s, metadata: {}, census: {'09110': {}}};
 eval(fs.readFileSync(%s, 'utf8'));
 window.DEAreaReport.housing();
 console.log(JSON.stringify({costs: els.deHousingCostsTable.tBodies[0].innerHTML,
   occ: els.deOccupancyTable.tBodies[0].innerHTML, units: els.deUnitsTable.tBodies[0].innerHTML,
   caption: els.deHousingCaption.innerHTML}));
-""" % (json.dumps(rd), json.dumps(str(JS)))
+""" % (json.dumps(str(JS.with_name('de_units.js'))), json.dumps(rd), json.dumps(str(JS)))
     f = tmp_path / 'run.js'
     f.write_text(script, encoding='utf-8')
     out = json.loads(subprocess.run(['node', str(f)], capture_output=True, text=True, encoding='utf-8', check=True).stdout)

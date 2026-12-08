@@ -6,7 +6,7 @@ import pandas as pd
 
 from justdata.apps.dataexplorer.config import PROJECT_ID
 from justdata.apps.dataexplorer.data_utils import validate_years
-from justdata.apps.dataexplorer.lender_analysis.filters import parse_lender_wizard_parameters
+from justdata.apps.dataexplorer.lender_analysis.filters import loan_purpose_clause, parse_lender_wizard_parameters
 from justdata.shared.utils.bigquery_client import escape_sql_string, execute_query, get_bigquery_client
 
 logger = logging.getLogger(__name__)
@@ -138,6 +138,7 @@ def check_lender_has_data(
             WHERE h.lei = '{escape_sql_string(subject_lei)}'
               AND h.activity_year IN ({years_int_str})
               AND CAST(h.county_code AS STRING) IN ('{geoids_str}')
+              AND {loan_purpose_clause(query_filters.get('loan_purpose'))}
               AND {action_taken_clause}
               AND {occupancy_clause}
               AND {total_units_clause}
@@ -160,6 +161,7 @@ def check_lender_has_data(
               AND {construction_clause}
               AND {loan_type_clause}
               AND {reverse_clause}
+              AND {loan_purpose_clause(query_filters.get('loan_purpose'))}
               AND h.county_code IS NOT NULL
             LIMIT 1
             """

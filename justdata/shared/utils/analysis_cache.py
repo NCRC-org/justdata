@@ -103,8 +103,11 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # DataExplorer 1: first revision, for the shared job store (stored reports are reused, and an
 # older one reruns when opened, only while this matches). Bump it when a change alters the
 # figures a Lender or Area Report holds (2026-12-08).
+# DataExplorer 2: the Area Report now applies the loan type filter, loan purpose 5 is left out
+# of every count, applications are labeled as applications, and loan purpose views follow the
+# purposes chosen (2026-12-08). Stored reports from revision 1 are rebuilt when opened.
 REPORT_REVISIONS = {'bizsight': 20, 'lendsight': 21, 'branchsight': 13, 'mergermeter': 5,
-                    'dataexplorer': 1}
+                    'dataexplorer': 2}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 

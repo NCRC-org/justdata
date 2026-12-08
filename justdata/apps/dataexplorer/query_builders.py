@@ -120,9 +120,12 @@ def build_hmda_query(
         where_clauses.append(f"reverse_mortgage NOT IN ({','.join(excluded_codes)})")
 
     # Loan purpose filter
-    if loan_purpose:
-        escaped_purposes = [f"'{escape_sql_string(str(purpose))}'" for purpose in loan_purpose]
-        where_clauses.append(f"loan_purpose IN ({','.join(escaped_purposes)})")
+    # Loan purpose 5 (not applicable) is never counted, so the list is cut to the
+    # purposes DataExplorer reports on, and an empty list means all of them.
+    from justdata.apps.dataexplorer.shared.filters import INCLUDED_PURPOSE_CODES
+    purposes = [str(p) for p in (loan_purpose or []) if str(p) in INCLUDED_PURPOSE_CODES] or list(INCLUDED_PURPOSE_CODES)
+    escaped_purposes = [f"'{escape_sql_string(p)}'" for p in purposes]
+    where_clauses.append(f"loan_purpose IN ({','.join(escaped_purposes)})")
 
     # Occupancy filter
     if occupancy:

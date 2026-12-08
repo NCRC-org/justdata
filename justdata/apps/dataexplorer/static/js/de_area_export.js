@@ -15,10 +15,24 @@
 (function (root) {
   'use strict';
 
-  var PURPOSES = ['all', 'purchase', 'refinance', 'equity'];
-  var PURPOSE_LABELS = { all: 'All Loans', purchase: 'Home Purchase', refinance: 'Refinance', equity: 'Home Equity' };
-  var PURPOSE_SHORT = { all: 'All', purchase: 'HP', refinance: 'Refi', equity: 'HE' };
-  var PURPOSE_WORDS = { all: 'all loan purposes', purchase: 'home purchase loans', refinance: 'refinance loans', equity: 'home equity loans' };
+  var U = root.DEUnits || (typeof require === 'function' ? require('./de_units.js') : null);
+  // Sheets follow the loan purposes chosen (DEUnits.purposeViews): no empty or repeated purpose sheets.
+  var SHORT = { purchase: 'HP', refinance: 'Refi', equity: 'HE' };
+  var WORDS = { purchase: 'home purchase', refinance: 'refinance', equity: 'home equity' };
+  var HHI_KEYS = { purchase: 'Home Purchase', refinance: 'Refinance', equity: 'Home Equity' };
+  var APPS = false;   // set per workbook in build() and notesAoa(); every label goes through unitText
+
+  function unitText(s) { return U.t(APPS, s); }
+  /** Sheet name part for a view: All, one purpose, or the two joined, such as HP+Refi. */
+  function viewShort(key, chosen) {
+    if (key !== 'all') return SHORT[key];
+    return chosen.length === 3 ? 'All' : chosen.map(function (k) { return SHORT[k]; }).join('+');
+  }
+  /** Words for a view in sheet descriptions: all loan purposes, one purpose, or two joined. */
+  function viewWords(key, chosen) {
+    if (key !== 'all') return WORDS[key];
+    return chosen.length === 3 ? 'all loan purposes' : chosen.map(function (k) { return WORDS[k]; }).join(' and ');
+  }
   var CONTACT_EMAIL = 'research@ncrc.org';
 
   function sheetName(s) { return String(s).replace(/[\\\/?*\[\]:]/g, ' ').substring(0, 31); }
@@ -60,8 +74,12 @@
     var headers = Object.keys(rows[0]).filter(function (k) { return k.charAt(0) !== '_'; });
     Object.keys(extra || {}).forEach(function (h) { if (headers.indexOf(h) === -1) headers.push(h); });
     headers.sort(function (a, b) { return headerRank(a) - headerRank(b); });
-    return [headers].concat(rows.map(function (r) {
-      return headers.map(function (h) { return cell(extra && extra[h] && r[h] === undefined ? extra[h](r) : r[h]); });
+    // Headers and the Metric column's total row say applications when applications were chosen.
+    return [headers.map(unitText)].concat(rows.map(function (r) {
+      return headers.map(function (h) {
+        var v = cell(extra && extra[h] && r[h] === undefined ? extra[h](r) : r[h]);
+        return h === 'Metric' && v === 'Total Loans' ? unitText(v) : v;
+      });
     }));
   }
 
@@ -124,6 +142,7 @@
   function notesAoa(md, geoLine, census, s3Scope) {
     var ys = (md.years || []).slice().sort();
     var f = md.filters || {};
+    APPS = U.isApplications(null, md);
     var R = root.DEAreaReport || {};
     var acsY = latestAcsYear(census);
     var acs = acsY ? (acsY - 4) + ' to ' + acsY : 'the latest release';
@@ -180,6 +199,14 @@
       ['Questions', 'NCRC Research, ' + CONTACT_EMAIL],
       ['NCRC', 'National Community Reinvestment Coalition, Washington, DC, ncrc.org']
     ];
+    // Every label and note says applications when applications were chosen.
+    rows = rows.map(function (r) { return r.map(function (c) { return typeof c === 'string' ? unitText(c) : c; }); });
+    // These two rows are written after the unit wording is applied: the code 5 figure counts originations.
+    var at = rows.map(function (r) { return r[0]; }).indexOf('Home equity') + 1;
+    rows.splice(at, 0,
+      ['Loan purpose 5', 'Loans with no applicable loan purpose (HMDA code 5) are not included. There were about 1,100 such originations nationwide in 2025, under 0.02% of the total.']);
+    var m = rows.map(function (r) { return r[0]; }).indexOf('Section 2');
+    rows.splice(m + 1, 0, [unitText('Loan purpose sheets'), 'Sheets for loan purposes follow the purposes chosen for the report. A report for one purpose has no separate sheet for each purpose.']);
     return rows;
   }
 
@@ -203,8 +230,20 @@
   function build(rd, md, census, geoLine, allLenders) {
     var X = root.XLSX;
     md = md || {};
+    APPS = U.isApplications(rd, md);
+    var s2all = (rd.section2 || {}).by_purpose || {}, s3all = (rd.section3 || {}).by_purpose || {};
+    var pv = U.purposeViews(APPS, (md.filters || {}).loanPurpose, Object.keys(s2all).length ? Object.keys(s2all) : Object.keys(s3all));
+    var chosen = pv.chosen, VIEWS = pv.views.map(function (v) { return v.key; });
+    // Charts and HHI hold only the purposes chosen.
+    var keepPurposes = function (rows) {
+      return (rows || []).map(function (r) {
+        var o = { year: r.year };
+        chosen.forEach(function (k) { o[HHI_KEYS[k]] = r[HHI_KEYS[k]]; });
+        return o;
+      });
+    };
     var sheets = [];   // {name, desc, aoa, cols}
-    function push(name, desc, aoa, cols) { sheets.push({ name: sheetName(name), desc: desc, aoa: aoa, cols: cols }); }
+    function push(name, desc, aoa, cols) { sheets.push({ name: sheetName(name), desc: unitText(desc), aoa: aoa, cols: cols }); }
 
     // Section 1
     var popRows = [['County GEOID', 'Period', 'Adults (18 and older)', 'White (%)', 'Black (%)', 'Hispanic (%)', 'Asian (%)', 'Native American (%)', 'Hawaiian or Pacific Islander (%)', 'Multiracial (%)']];
@@ -219,8 +258,8 @@
       });
     });
     if (popRows.length > 1) push('S1 Population', 'Section 1. Adult population by race and ethnicity, by county and period.', popRows);
-    if (rd.loan_purpose_over_time) push('S1 Loan Purpose', 'Section 1. Originations by loan purpose and year.', rowsToAoa(rd.loan_purpose_over_time));
-    if (rd.loan_amount_purpose_over_time) push('S1 Loan Amounts', 'Section 1. Dollar volume by loan purpose and year.', rowsToAoa(rd.loan_amount_purpose_over_time));
+    if (rd.loan_purpose_over_time) push('S1 Loan Purpose', 'Section 1. Originations by loan purpose and year.', rowsToAoa(keepPurposes(rd.loan_purpose_over_time)));
+    if (rd.loan_amount_purpose_over_time) push('S1 Loan Amounts', 'Section 1. Dollar volume by loan purpose and year.', rowsToAoa(keepPurposes(rd.loan_amount_purpose_over_time)));
     if (rd.housing_costs && rd.housing_costs.length) push('S1 Housing Costs', 'Section 1. Housing costs and cost burden.', section1Aoa(rd.housing_costs));
     if (rd.owner_occupancy && rd.owner_occupancy.length) push('S1 Homeownership', 'Section 1. Homeownership by race and ethnicity.', section1Aoa(rd.owner_occupancy));
     if (rd.housing_units && rd.housing_units.length) push('S1 Housing Units', 'Section 1. Housing units by structure type.', section1Aoa(rd.housing_units));
@@ -232,11 +271,11 @@
       ['loans_by_neighborhood_income', 'Tract Income', 'loans by neighborhood (tract) income'],
       ['loans_by_neighborhood_demographics', 'Tract Demo', 'loans by neighborhood demographics'],
       ['loans_by_loan_costs', 'Costs', 'average loan costs']];
-    PURPOSES.forEach(function (p) {
+    VIEWS.forEach(function (p) {
       var d = s2[p];
       if (!d) return;
       S2.forEach(function (t) {
-        if (d[t[0]] && d[t[0]].length) push('S2 ' + PURPOSE_SHORT[p] + ' ' + t[1], 'Section 2, ' + PURPOSE_WORDS[p] + ': ' + t[2] + ', by year.', rowsToAoa(d[t[0]]));
+        if (d[t[0]] && d[t[0]].length) push('S2 ' + viewShort(p, chosen) + ' ' + t[1], 'Section 2, ' + viewWords(p, chosen) + ': ' + t[2] + ', by year.', rowsToAoa(d[t[0]]));
       });
     });
 
@@ -248,7 +287,7 @@
       ['loans_by_borrower_income', 'Borrower Income', 'lenders by borrower income'],
       ['loans_by_neighborhood_income', 'Tract Income', 'lenders by neighborhood (tract) income'],
       ['loans_by_neighborhood_demographics', 'Tract Demo', 'lenders by neighborhood demographics']];
-    PURPOSES.forEach(function (p) {
+    VIEWS.forEach(function (p) {
       var top = s3[p];
       var all = full[p];
       if (!top && !all) return;
@@ -261,11 +300,11 @@
       });
       S3.forEach(function (t) {
         var rows = src[t[0]];
-        if (rows && rows.length) push('S3 ' + PURPOSE_SHORT[p] + ' ' + t[1], 'Section 3, ' + PURPOSE_WORDS[p] + ': ' + scope + ' (' + rows.length.toLocaleString('en-US') + '), ' + t[2] + '.', rowsToAoa(rows));
+        if (rows && rows.length) push('S3 ' + viewShort(p, chosen) + ' ' + t[1], 'Section 3, ' + viewWords(p, chosen) + ': ' + scope + ' (' + rows.length.toLocaleString('en-US') + '), ' + t[2] + '.', rowsToAoa(rows));
       });
       var costs = all ? all.loans_by_loan_costs : ((top || {}).loans_by_loan_costs || {}).All;
       if (costs && costs.length) {
-        push('S3 ' + PURPOSE_SHORT[p] + ' Costs', 'Section 3, ' + PURPOSE_WORDS[p] + ': ' + scope + ' (' + costs.length.toLocaleString('en-US') + '), average loan costs in the latest year.',
+        push('S3 ' + viewShort(p, chosen) + ' Costs', 'Section 3, ' + viewWords(p, chosen) + ': ' + scope + ' (' + costs.length.toLocaleString('en-US') + '), average loan costs in the latest year.',
           rowsToAoa(costs, { 'Lender Type': function (r) { return types[r.Lender] || null; } }));
       }
     });
@@ -273,8 +312,8 @@
     // Section 4
     var hhi = (rd.section4 || {}).hhi_by_year_purpose;
     if (hhi && hhi.length) {
-      push('S4 HHI', 'Section 4. Market concentration (HHI) by loan purpose and year.', [['Year', 'Home Purchase HHI', 'Refinance HHI', 'Home Equity HHI']].concat(hhi.map(function (r) {
-        return [r.year, round(r['Home Purchase'] === undefined ? null : r['Home Purchase'], 0), round(r.Refinance === undefined ? null : r.Refinance, 0), round(r['Home Equity'] === undefined ? null : r['Home Equity'], 0)];
+      push('S4 HHI', 'Section 4. Market concentration (HHI) by loan purpose and year.', [['Year'].concat(chosen.map(function (k) { return HHI_KEYS[k] + ' HHI'; }))].concat(hhi.map(function (r) {
+        return [r.year].concat(chosen.map(function (k) { var v = r[HHI_KEYS[k]]; return round(v === undefined ? null : v, 0); }));
       })));
     }
 
@@ -329,5 +368,5 @@
       .catch(function () { done(null); });
   }
 
-  root.DEAreaExport = { exportExcel: exportExcel, cell: cell, notesAoa: notesAoa, acsPeriod: acsPeriod, populationPeriod: populationPeriod };
+  root.DEAreaExport = { exportExcel: exportExcel, build: build, cell: cell, notesAoa: notesAoa, acsPeriod: acsPeriod, populationPeriod: populationPeriod };
 })(window);

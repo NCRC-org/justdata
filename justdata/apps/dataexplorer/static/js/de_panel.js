@@ -289,6 +289,16 @@
   var running = false;
   var ready = false;     // true once the URL's choices are applied (Run stays disabled until then)
 
+  // Run stays off while any filter group has no box ticked, and the group says so at once.
+  function showEmptyGroups() {
+    var empty = F.emptyGroups();
+    Array.prototype.forEach.call(form.querySelectorAll('[data-empty-for]'), function (p) {
+      p.hidden = empty.indexOf(p.getAttribute('data-empty-for')) === -1;
+    });
+    return empty.length > 0;
+  }
+  function setRun() { $('runBtn').disabled = running || !ready || showEmptyGroups(); }
+
   function run() {
     if (running || !ready) return;
     var problem = validate();
@@ -317,8 +327,8 @@
       location.assign(CFG.baseUrl + '/report/' + encodeURIComponent(res.report_id));
     }).catch(function (err) {
       running = false;
-      $('runBtn').disabled = false;
       if (window.AppStates) window.AppStates.error(err && err.message ? err.message : 'The report could not be started. Try again in a moment.', null);
+      setRun();
     });
   }
 
@@ -393,7 +403,7 @@
     form.addEventListener('change', function (e) {
       if (e.target.name === 'type') showType();
       else if (e.target.name === 'geo') showGeo();
-      else sync();
+      else { sync(); setRun(); }
     });
     form.addEventListener('click', function (e) {
       var b = e.target.closest('[data-bulk]');
@@ -403,6 +413,7 @@
       Array.prototype.forEach.call(body.querySelectorAll('input[type="checkbox"]'), function (c) { c.checked = on; });
       if (window.AppChoices) window.AppChoices.update(b.closest('details'));
       sync();
+      setRun();
     });
     form.addEventListener('submit', function (e) { e.preventDefault(); run(); });
     if (window.AppStates) {
@@ -413,12 +424,12 @@
         $('dePLMetro').replaceChildren(U.option('', 'Choose a lender first'));
         $('dePAMetro').value = '';
         // form.reset() has already restored the default ticks
-        setTimeout(function () { refreshPickers(); showCard(); showType(); showGeo(); history.replaceState(null, '', CFG.baseUrl + '/'); }, 0);
+        setTimeout(function () { refreshPickers(); showCard(); showType(); showGeo(); history.replaceState(null, '', CFG.baseUrl + '/'); setRun(); }, 0);
       });
     }
     // Back to this page from a report: the browser may restore it from its cache.
     window.addEventListener('pageshow', function (e) {
-      if (e.persisted) { running = false; $('runBtn').disabled = false; if (window.AppStates) window.AppStates.idle(); }
+      if (e.persisted) { running = false; if (window.AppStates) window.AppStates.idle(); setRun(); }
     });
     $('runBtn').textContent = 'Run report';
     showCard();
@@ -429,7 +440,7 @@
     try { applied = Promise.resolve(restore()); } catch (e) { hint('Part of the link could not be applied.'); }
     applied.catch(function () {}).then(function () {
       ready = true;
-      if (!running) $('runBtn').disabled = false;
+      if (!running) setRun();
     });
   }
 

@@ -529,7 +529,8 @@ def test_reuse_stops_when_report_version_or_data_changes_or_90_days_pass(service
     monkeypatch.setattr(svc_mod, 'current_data_version', lambda: 'hmda-2026-12')
     assert service.find_reusable('u1', 'area', AREA_REQUEST) is None
     monkeypatch.undo()
-    monkeypatch.setattr(svc_mod, 'current_report_version', lambda: 2)
+    newer = svc_mod.current_report_version() + 1
+    monkeypatch.setattr(svc_mod, 'current_report_version', lambda: newer)
     assert service.find_reusable('u1', 'area', AREA_REQUEST) is None
     monkeypatch.undo()
     clock.advance(86400 * svc_mod.RESULT_RETENTION_DAYS + 1)

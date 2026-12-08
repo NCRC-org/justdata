@@ -45,7 +45,8 @@ function makeEnv(opts) {
   }
   const form = {
     addEventListener(t, f) { handlers[t] = f; },
-    querySelectorAll() { return []; },
+    // The filter groups (purpose, occupancy, construction, loan type) have a box ticked, as on the default panel.
+    querySelectorAll(sel) { return /:checked/.test(sel || '') ? [{ value: 'x', checked: true }] : []; },
     querySelector(sel) {
       const m = /name="(\w+)"/.exec(sel);
       const name = m ? m[1] : '';

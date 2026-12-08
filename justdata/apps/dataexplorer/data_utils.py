@@ -14,6 +14,11 @@ from justdata.apps.dataexplorer.config import (
 from justdata.apps.dataexplorer.query_builders import (
     build_hmda_query, build_sb_query, build_branch_query, build_lender_lookup_query
 )
+from justdata.apps.dataexplorer.shared.filters import (
+    INCLUDED_PURPOSE_CODES,
+    loan_purpose_param as _shared_loan_purpose_param,
+    loan_type_clause as _shared_loan_type_clause,
+)
 import logging
 import time
 
@@ -21,6 +26,9 @@ logger = logging.getLogger(__name__)
 
 # App name for per-app credential support
 APP_NAME = 'DATAEXPLORER'
+
+# SQL list of the loan purpose codes every count uses (code 5, not applicable, is left out)
+_INCLUDED_PURPOSES_SQL = ", ".join(f"'{c}'" for c in INCLUDED_PURPOSE_CODES)
 
 # Cache for lenders list (with LAR count)
 _lenders_cache = None
@@ -326,6 +334,7 @@ def load_all_lenders18() -> List[Dict[str, Any]]:
             ON l.lei = g.lei
         LEFT JOIN `{PROJECT_ID}.shared.de_hmda` h
             ON l.lei = h.lei
+            AND h.loan_purpose IN ({_INCLUDED_PURPOSES_SQL})
         WHERE l.respondent_name IS NOT NULL
           AND l.lei IS NOT NULL
         GROUP BY
@@ -1010,6 +1019,7 @@ def get_peer_lenders(
                 ON h.lei = l.lei
             WHERE h.lei != '{escaped_lender_id}'
               AND h.action_taken = '1'
+              AND h.loan_purpose IN ({_INCLUDED_PURPOSES_SQL})
             GROUP BY h.lei, l.respondent_name
             HAVING SUM(h.loan_amount) >= {min_volume}
                AND SUM(h.loan_amount) <= {max_volume}
@@ -1097,9 +1107,19 @@ def _apply_mortgage_filters(
     occupancy: list = None,
     total_units: list = None,
     construction: list = None,
-    exclude_reverse_mortgages: bool = True
+    exclude_reverse_mortgages: bool = True,
+    loan_type: list = None
 ) -> str:
     """Swap the wizard filters into the hardcoded clauses of the LendSight SQL template."""
+    # Loan type: the template has no loan type line, so add one after the construction
+    # line (before that line is swapped below, which keeps the same anchor text).
+    loan_type_sql = _shared_loan_type_clause(loan_type)
+    if loan_type_sql:
+        anchor = "h.construction_method = '1'  -- Site-built"
+        if anchor not in sql:
+            raise ValueError("SQL template no longer has the construction line to add the loan type filter after")
+        sql = sql.replace(anchor, f"{anchor}\n    AND {loan_type_sql}  -- Loan type filter", 1)
+
     # Apply action_taken filter (replace hardcoded '1' with filter)
     if action_taken:
         if len(action_taken) == 1:
@@ -1212,11 +1232,9 @@ def execute_mortgage_query_with_filters(
         # Escape apostrophes in county name for SQL (double them)
         escaped_county = ls_escape_sql_string(exact_county)
         
-        # Convert loan_purpose list to comma-separated string for SQL
-        if loan_purpose is None or len(loan_purpose) == 0 or set(loan_purpose) == {'purchase', 'refinance', 'equity'}:
-            loan_purpose_str = 'all'
-        else:
-            loan_purpose_str = ','.join(sorted(loan_purpose))
+        # Name the chosen purposes (all three when none or all are chosen), so loan
+        # purpose 5 is never counted
+        loan_purpose_str = _shared_loan_purpose_param(loan_purpose)
         
         # Start with base SQL template
         sql = sql_template
@@ -1234,7 +1252,8 @@ def execute_mortgage_query_with_filters(
         sql = sql.replace('@loan_purpose', f"'{loan_purpose_str}'")
         
         sql = _apply_mortgage_filters(
-            sql, action_taken, occupancy, total_units, construction, exclude_reverse_mortgages)
+            sql, action_taken, occupancy, total_units, construction, exclude_reverse_mortgages,
+            loan_type)
         
         # Execute query
         return execute_query(client, sql)
@@ -1294,7 +1313,8 @@ def build_area_mortgage_query(
     occupancy: list = None,
     total_units: list = None,
     construction: list = None,
-    exclude_reverse_mortgages: bool = True
+    exclude_reverse_mortgages: bool = True,
+    loan_type: list = None
 ):
     """The LendSight mortgage template for ALL counties and years in one statement.
 
@@ -1311,16 +1331,16 @@ def build_area_mortgage_query(
     if not county_states or not years:
         raise ValueError("At least one county and one year are required")
 
-    if loan_purpose is None or len(loan_purpose) == 0 or set(loan_purpose) == {'purchase', 'refinance', 'equity'}:
-        loan_purpose_str = 'all'
-    else:
-        loan_purpose_str = ','.join(sorted(loan_purpose))
+    # Name the chosen purposes (all three when none or all are chosen), so loan
+    # purpose 5 is never counted
+    loan_purpose_str = _shared_loan_purpose_param(loan_purpose)
 
     sql = sql_template.replace(county_clause, "h.county_state IN UNNEST(@counties)")
     sql = sql.replace(year_clause, "h.activity_year IN UNNEST(@years)")
     sql = sql.replace('@loan_purpose', f"'{loan_purpose_str}'")
     sql = _apply_mortgage_filters(
-        sql, action_taken, occupancy, total_units, construction, exclude_reverse_mortgages)
+        sql, action_taken, occupancy, total_units, construction, exclude_reverse_mortgages,
+        loan_type)
     params = [
         bigquery.ArrayQueryParameter('counties', 'STRING', list(county_states)),
         bigquery.ArrayQueryParameter('years', 'INT64', [int(y) for y in years]),
@@ -1338,7 +1358,8 @@ def execute_area_mortgage_query(
     total_units: list = None,
     construction: list = None,
     exclude_reverse_mortgages: bool = True,
-    timeout: int = 300
+    timeout: int = 300,
+    loan_type: list = None
 ) -> List[dict]:
     """Run the Area Report's HMDA query once for all counties and years.
 
@@ -1352,7 +1373,7 @@ def execute_area_mortgage_query(
     county_states = resolve_county_states(county_names)
     sql, params = build_area_mortgage_query(
         sql_template, county_states, years, loan_purpose, action_taken, occupancy,
-        total_units, construction, exclude_reverse_mortgages)
+        total_units, construction, exclude_reverse_mortgages, loan_type)
     client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
     rows = run_query(client, sql, params=params, timeout=timeout)
 

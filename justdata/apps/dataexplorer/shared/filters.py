@@ -6,6 +6,62 @@ import pandas as pd
 
 logger = logging.getLogger(__name__)
 
+# HMDA loan purpose codes by report purpose name. Code 5 ("not applicable") is in no
+# group: every DataExplorer count leaves it out (Jay, 2026-12-08).
+PURPOSE_CODES_BY_NAME = {
+    'purchase': ('1',),
+    'refinance': ('31', '32'),
+    'equity': ('2', '4'),
+}
+ALL_PURPOSE_NAMES = ('purchase', 'refinance', 'equity')
+INCLUDED_PURPOSE_CODES = ('1', '31', '32', '2', '4')
+
+
+def purpose_codes_sql(alias: str = 'h', purposes=None) -> str:
+    """SQL clause limiting loan_purpose to the chosen purposes' codes.
+
+    No purposes (or none recognised) means all three, so code 5 is always left out.
+    alias is the table alias, or '' for an unaliased table.
+    """
+    names = [p for p in (purposes or []) if p in PURPOSE_CODES_BY_NAME] or list(ALL_PURPOSE_NAMES)
+    codes = [c for n in ALL_PURPOSE_NAMES if n in names for c in PURPOSE_CODES_BY_NAME[n]]
+    col = f"{alias}.loan_purpose" if alias else "loan_purpose"
+    return f"{col} IN ({', '.join(repr(c) for c in codes)})"
+
+
+def loan_purpose_param(purposes=None) -> str:
+    """The @loan_purpose value for the LendSight mortgage template, DataExplorer style.
+
+    The template treats 'all' as "no purpose filter", which lets code 5 through, so
+    DataExplorer names the chosen purposes (all three when none or all are chosen).
+    """
+    names = [p for p in (purposes or []) if p in PURPOSE_CODES_BY_NAME] or list(ALL_PURPOSE_NAMES)
+    return ','.join(sorted(set(names)))
+
+
+def purpose_views(purposes=None) -> list:
+    """The loan purpose views a report builds and shows, in order.
+
+    'all' is always first. It holds the chosen purposes together. Each chosen purpose
+    gets its own view only when two or three are chosen. With one purpose chosen the
+    'all' view is the only view. Page, Excel and stored report all follow this list.
+    """
+    names = [n for n in ALL_PURPOSE_NAMES if n in (purposes or [])] or list(ALL_PURPOSE_NAMES)
+    return ['all'] + (names if len(names) >= 2 else [])
+
+
+def loan_type_clause(loan_type, alias: str = 'h') -> str:
+    """SQL clause for HMDA loan type codes (['1','2','3','4']); '' when none are given."""
+    values = [str(v) for v in (loan_type or [])]
+    if not values:
+        return ''
+    if any(v not in ('1', '2', '3', '4') for v in values):
+        raise ValueError("Loan type codes must be 1, 2, 3 or 4")
+    col = f"{alias}.loan_type"
+    if len(values) == 1:
+        return f"{col} = '{values[0]}'"
+    return f"{col} IN ('" + "', '".join(values) + "')"
+
 
 def filter_df_by_loan_purpose(df: pd.DataFrame, purpose: str) -> pd.DataFrame:
     """
@@ -19,7 +75,8 @@ def filter_df_by_loan_purpose(df: pd.DataFrame, purpose: str) -> pd.DataFrame:
         Filtered DataFrame
     """
     if purpose == 'all':
-        return df.copy()
+        # All purposes means the purposes the report offers: loan purpose 5 stays out.
+        return df[df['loan_purpose'].astype(str).isin(INCLUDED_PURPOSE_CODES)].copy()
     
     # HMDA loan purpose codes
     purpose_codes = {

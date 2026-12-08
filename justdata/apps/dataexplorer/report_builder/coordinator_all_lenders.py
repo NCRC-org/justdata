@@ -19,7 +19,7 @@ from justdata.apps.dataexplorer.report_builder.sections.lender_neighborhood_inco
 from justdata.apps.dataexplorer.report_builder.sections.lender_race_ethnicity import (
     create_lender_race_ethnicity_table,
 )
-from justdata.apps.dataexplorer.shared.filters import filter_df_by_loan_purpose
+from justdata.apps.dataexplorer.shared.filters import filter_df_by_loan_purpose, purpose_views
 
 # Import LendSight's proven table building function
 from justdata.apps.lendsight.report_builder import (
@@ -37,7 +37,8 @@ def build_area_report_all_lenders(
     historical_census_data: Dict = None,
     hud_data: Dict = None,
     progress_tracker=None,
-    action_taken: List[str] = None
+    action_taken: List[str] = None,
+    loan_purposes: List[str] = None
 ) -> Dict[str, Any]:
     """
     Build area analysis report with ALL lenders (not just top 10) for Excel export.
@@ -52,7 +53,8 @@ def build_area_report_all_lenders(
         census_data=census_data,
         historical_census_data=historical_census_data,
         progress_tracker=progress_tracker,
-        action_taken=action_taken
+        action_taken=action_taken,
+        loan_purposes=loan_purposes
     )
     
     # Now rebuild Section 3 with ALL lenders
@@ -100,7 +102,7 @@ def build_area_report_all_lenders(
         return report_data
     
     # Generate tables for each loan purpose with ALL lenders
-    loan_purposes = ['all', 'purchase', 'refinance', 'equity']
+    loan_purposes = purpose_views(loan_purposes)
     section3_tables_all = {}
     
     for purpose in loan_purposes:

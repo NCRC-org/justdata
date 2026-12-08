@@ -25,6 +25,7 @@ COUNTY_LOANS_SQL = """
 SELECT geoid5, COUNT(*) AS loans
 FROM `{project}.shared.de_hmda`
 WHERE lei = @lei AND activity_year = @year AND action_taken = '1'
+  AND loan_purpose IN ('1', '31', '32', '2', '4')  -- loan purpose 5 (not applicable) is never counted
 GROUP BY geoid5
 """
 

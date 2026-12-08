@@ -953,7 +953,8 @@ def build_lender_report(
     action_taken: List[str] = None,
     all_metros_data: List[Dict[str, Any]] = None,  # Optional: All metros data for top metros table (not limited to selected geography)
     geography_scope: str = None,  # Optional: Geography scope ('custom', 'loan_cbsas', 'branch_cbsas', 'all_cbsas')
-    selected_counties: List[Dict[str, str]] = None  # Optional: [{'geoid5', 'name'}] for the custom county view
+    selected_counties: List[Dict[str, str]] = None,  # Optional: [{'geoid5', 'name'}] for the custom county view
+    loan_purposes: List[str] = None  # Chosen purposes; limits the purpose views that are built
 ) -> Dict[str, Any]:
     """
     Build lender analysis report data structure.
@@ -1271,8 +1272,9 @@ def build_lender_report(
     }
     
     # Section 2: Comparison Tables (by loan purpose)
-    # Generate tables for each loan purpose: all, purchase, refinance, equity
-    loan_purposes = ['all', 'purchase', 'refinance', 'equity']
+    # Only the views the page will show (see purpose_views), so page, Excel and stored report agree
+    from justdata.apps.dataexplorer.shared.filters import purpose_views
+    loan_purposes = purpose_views(loan_purposes)
     section2_tables = {}
     
     # Import filter function from area_report_builder
