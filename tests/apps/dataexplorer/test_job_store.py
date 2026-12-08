@@ -825,6 +825,34 @@ def test_owner_records_are_queryable(service):
     assert len(service.store.list_by_owner('u1')) == 1
 
 
+def test_firestore_list_by_owner_uses_equality_only_and_sorts_here():
+    from types import SimpleNamespace
+    calls = []
+
+    class Query:
+        def where(self, *a, **k):
+            calls.append(('where', a))
+            return self
+
+        def order_by(self, *a, **k):
+            calls.append(('order_by', a))
+            return self
+
+        def limit(self, n):
+            calls.append(('limit', n))
+            return self
+
+        def stream(self):
+            old = datetime(2026, 1, 1, tzinfo=timezone.utc)
+            return [SimpleNamespace(to_dict=lambda t=t, i=i: {'job_id': i, 'created_at': t})
+                    for i, t in (('old', old), ('new', old + timedelta(days=5)))]
+
+    db = SimpleNamespace(collection=lambda name: Query())
+    rows = js.FirestoreJobStore(db, 'report_jobs_testing').list_by_owner('u1')
+    assert [r['job_id'] for r in rows] == ['new', 'old']
+    assert [c[0] for c in calls] == ['where', 'limit'] and calls[1][1] == 200
+
+
 def test_expired_chunks_are_pruned_and_the_record_stays(service, clock):
     rec = _done_record(service)
     clock.advance(86400 * 91)

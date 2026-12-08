@@ -40,9 +40,10 @@ Admin setup (nothing here is created by the app; an admin does it in the Firesto
 - Single-field index exemption: collection group `result_chunks`, field `data`, disable
   ascending, descending and array indexing (and `token`, `index` need no change). Firestore
   indexes every field by default, and the chunk bytes should not be indexed.
-- No composite index is needed for anything the app calls today (find_by_request uses two
-  equality filters). list_by_owner, for the later "Your reports" page, would need a composite
-  index on owner ascending and created_at descending.
+- No composite index is needed for anything the app calls today. find_by_request uses two
+  equality filters and list_by_owner (the account page's "Your reports") uses one equality
+  filter on owner, both served by Firestore's automatic single-field indexes. list_by_owner
+  sorts newest first in Python, so it needs no index on created_at.
 Equivalent firestore.indexes.json fieldOverrides entry:
   {"collectionGroup": "result_chunks", "fieldPath": "data", "indexes": []}
 """
@@ -154,6 +155,19 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _newest_first(rows: List[Dict]) -> List[Dict]:
+    """Rows sorted by created_at, newest first; a missing or naive time sorts as oldest or UTC."""
+    floor = datetime.min.replace(tzinfo=timezone.utc)
+
+    def key(r):
+        t = r.get("created_at")
+        if not isinstance(t, datetime):
+            return floor
+        return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+    return sorted(rows, key=key, reverse=True)
+
+
 class JobStore(abc.ABC):
     """What the job service needs from storage."""
 
@@ -182,8 +196,10 @@ class JobStore(abc.ABC):
         composite index is needed); the caller picks the newest."""
 
     @abc.abstractmethod
-    def list_by_owner(self, owner: str, limit: int = 50) -> List[Dict]:
-        """An owner's records, newest first (for the later "Your reports" page)."""
+    def list_by_owner(self, owner: str, limit: int = 200) -> List[Dict]:
+        """Up to `limit` of an owner's records, newest first (the account page's "Your
+        reports"). Reads by owner equality only, so no composite index is needed, and sorts
+        in Python. Past `limit` records, which ones are read is not defined."""
 
     @abc.abstractmethod
     def put_result(self, job_id: str, token: str, chunks: List[bytes], expires_at: datetime) -> None:
@@ -243,11 +259,10 @@ class InMemoryJobStore(JobStore):
             return [copy.deepcopy(r) for r in self._records.values()
                     if r.get("owner") == owner and r.get("request_hash") == request_hash]
 
-    def list_by_owner(self, owner, limit=50):
+    def list_by_owner(self, owner, limit=200):
         with self._lock:
             rows = [copy.deepcopy(r) for r in self._records.values() if r.get("owner") == owner]
-        rows.sort(key=lambda r: r.get("created_at") or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
-        return rows[:limit]
+        return _newest_first(rows)[:limit]
 
     def put_result(self, job_id, token, chunks, expires_at):
         with self._lock:
@@ -334,11 +349,11 @@ class FirestoreJobStore(JobStore):
              .where("owner", "==", owner).where("request_hash", "==", request_hash))
         return [decode_record(d.to_dict()) for d in q.stream()]
 
-    def list_by_owner(self, owner, limit=50):
-        # Needs the composite index owner ASC, created_at DESC (see the report).
-        q = (self._db.collection(self._collection).where("owner", "==", owner)
-             .order_by("created_at", direction="DESCENDING").limit(limit))
-        return [decode_record(d.to_dict()) for d in q.stream()]
+    def list_by_owner(self, owner, limit=200):
+        # Equality on owner only (automatic single-field index), capped, sorted here.
+        # Ordering in the query would need a composite index on owner and created_at.
+        q = self._db.collection(self._collection).where(OWNER_FIELD, "==", owner).limit(limit)
+        return _newest_first([decode_record(d.to_dict()) for d in q.stream()])
 
     def put_result(self, job_id, token, chunks, expires_at):
         sub = self._ref(job_id).collection(CHUNKS)
