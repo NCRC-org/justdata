@@ -9,6 +9,7 @@ Used by BizSight and BranchSight for historical census data in reports.
 import os
 import requests
 from justdata.shared.utils.ct_census import census_get
+from justdata.shared.utils.census_parallel import map_in_order
 from requests.exceptions import HTTPError, Timeout, RequestException
 from typing import Dict, List, Optional, Any
 import logging
@@ -117,32 +118,36 @@ def get_census_data_for_geoids(geoids: List[str], api_key: Optional[str] = None)
         })
     
     result = {}
-    
-    # Process each state
-    for state_fips, counties in counties_by_state.items():
-        for county_info in counties:
-            geoid5 = county_info['geoid5']
-            county_fips = county_info['county_fips']
-            
-            # Get county name from geo table (we'll fetch it if needed)
-            logger.info(f"[DEBUG] get_census_data_for_geoids: Calling get_census_data_for_county for {geoid5} (state_fips={state_fips}, county_fips={county_fips})")
-            county_data = get_census_data_for_county(
-                state_fips=state_fips,
-                county_fips=county_fips,
-                county_name=f"County {county_fips}, State {state_fips}",
-                api_key=api_key
-            )
-            
-            logger.info(f"[DEBUG] get_census_data_for_geoids: get_census_data_for_county returned type={type(county_data)}, empty={not county_data}")
-            if county_data:
-                time_periods = county_data.get('time_periods', {})
-                logger.info(f"[DEBUG] get_census_data_for_geoids: county_data has time_periods type={type(time_periods)}, keys={list(time_periods.keys()) if time_periods else 'EMPTY'}")
-                result[geoid5] = county_data
-                logger.info(f"[DEBUG] get_census_data_for_geoids: Added data for {geoid5}, time_periods keys: {list(time_periods.keys()) if time_periods else 'EMPTY'}")
-            else:
-                logger.error(f"[CRITICAL] get_census_data_for_geoids: No data returned for {geoid5} (state_fips={state_fips}, county_fips={county_fips})")
-                logger.error(f"[CRITICAL] This means get_census_data_for_county returned empty dict - check API calls above")
-    
+
+    # One task per county, in the same order the old nested loop visited them
+    # (states in first-seen order, counties in input order). The county fetches
+    # run on a bounded thread pool; results are added in task order.
+    tasks = [(state_fips, county_info)
+             for state_fips, counties in counties_by_state.items()
+             for county_info in counties]
+
+    def fetch(task):
+        state_fips, county_info = task
+        county_fips = county_info['county_fips']
+        logger.info(f"[DEBUG] get_census_data_for_geoids: Calling get_census_data_for_county for {county_info['geoid5']} (state_fips={state_fips}, county_fips={county_fips})")
+        return get_census_data_for_county(
+            state_fips=state_fips,
+            county_fips=county_fips,
+            county_name=f"County {county_fips}, State {state_fips}",
+            api_key=api_key
+        )
+
+    for (state_fips, county_info), county_data in zip(tasks, map_in_order(fetch, tasks)):
+        geoid5 = county_info['geoid5']
+        county_fips = county_info['county_fips']
+        if county_data:
+            time_periods = county_data.get('time_periods', {})
+            result[geoid5] = county_data
+            logger.info(f"[DEBUG] get_census_data_for_geoids: Added data for {geoid5}, time_periods keys: {list(time_periods.keys()) if time_periods else 'EMPTY'}")
+        else:
+            logger.error(f"[CRITICAL] get_census_data_for_geoids: No data returned for {geoid5} (state_fips={state_fips}, county_fips={county_fips})")
+            logger.error(f"[CRITICAL] This means get_census_data_for_county returned empty dict - check API calls above")
+
     return result
 
 

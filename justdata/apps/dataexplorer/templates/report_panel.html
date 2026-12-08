@@ -3,6 +3,8 @@
   same page frame as LendSight. Replaces the former card wizard. Context: report_panel_context() in
   blueprint.py. Script: static/js/de_panel.js, which posts the report
   payload (static/js/de_panel_payload.js) and opens the report page.
+  Scripts load in this order: de_picker.js, de_panel_util.js (helpers and the
+  dependency loader), de_panel_payload.js, de_panel.js.
 #}
 {% extends "app_page.html" %}
 
@@ -14,6 +16,7 @@
 
 {% block controls %}
 <form id="{{ form_id }}" novalidate>
+  <p class="app-field-error" id="dePLoadError" role="alert" hidden>Part of this page did not load. Please reload.</p>
   <fieldset class="app-step de-p-type">
     <legend class="visually-hidden">Report type</legend>
     <div class="de-seg" role="radiogroup" aria-label="Report type">
@@ -144,10 +147,17 @@
 <script>
   window.DE_PANEL = {
     baseUrl: '/dataexplorer',
-    latestYear: {{ latest_hmda_year|tojson }}
+    latestYear: {{ latest_hmda_year|tojson }},
+    // de_panel.js (through de_panel_util.js) loads these again once if a request for them failed (heavy load).
+    // de_panel_util.js is not listed: it is the loader, so it cannot retry itself. If it is missing, the panel shows the load error.
+    scripts: {
+      picker: {{ url_for('dataexplorer.static', filename='js/de_picker.js')|tojson }},
+      payload: {{ url_for('dataexplorer.static', filename='js/de_panel_payload.js')|tojson }}
+    }
   };
 </script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_picker.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_panel_util.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_panel_payload.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_panel.js') }}"></script>
 {% endblock %}

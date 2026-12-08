@@ -13,6 +13,7 @@ Returns data in a format compatible with report generation across all apps.
 import os
 import requests
 from justdata.shared.utils.ct_census import census_get
+from justdata.shared.utils.census_parallel import map_in_order
 from requests.exceptions import HTTPError, Timeout, RequestException
 from typing import Dict, List, Optional, Any
 import logging
@@ -297,27 +298,31 @@ def get_adult_population_demographics_for_geoids(
         return {}
     
     result = {}
-    
-    # Process each geoid
+
+    # Counties are fetched on a bounded thread pool; results are added in the
+    # order of geoids, as the old serial loop did.
+    valid = []
     for geoid in geoids:
         if len(geoid) != 5:
             logger.warning(f"Invalid geoid length: {geoid} (expected 5 digits)")
             continue
-        
+        valid.append(geoid)
+
+    def fetch(geoid):
         state_fips = geoid[:2]
         county_fips = geoid[2:]
-        
-        county_data = get_adult_population_demographics_for_county(
+        return get_adult_population_demographics_for_county(
             state_fips=state_fips,
             county_fips=county_fips,
             county_name=f"County {county_fips}, State {state_fips}",
             api_key=api_key
         )
-        
+
+    for geoid, county_data in zip(valid, map_in_order(fetch, valid)):
         if county_data:
             county_data['geoid5'] = geoid
-            county_data['state_fips'] = state_fips
-            county_data['county_fips'] = county_fips
+            county_data['state_fips'] = geoid[:2]
+            county_data['county_fips'] = geoid[2:]
             result[geoid] = county_data
-    
+
     return result

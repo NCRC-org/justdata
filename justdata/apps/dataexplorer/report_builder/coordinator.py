@@ -13,7 +13,9 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import pandas as pd
 
-from justdata.apps.dataexplorer.report_builder.queries import fetch_acs_housing_data
+from justdata.apps.dataexplorer.report_builder.housing_fetch import (
+    fetch_acs_housing_data_parallel as fetch_acs_housing_data,
+)
 from justdata.apps.dataexplorer.report_builder.sections.housing_costs import (
     create_housing_costs_table,
 )

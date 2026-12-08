@@ -1265,3 +1265,15 @@ def test_a_dropped_stream_and_the_poll_loop_share_one_status_check():
         console.log(JSON.stringify({calls, failures: page.state().failures}));
       })();""")
     assert out == {'calls': 1, 'failures': 1}
+
+
+def test_request_hash_ignores_the_page_timestamp():
+    """The page stamps every request with the click time; a repeat request must
+    still match its stored report (load test, 2026-12-08)."""
+    from justdata.apps.dataexplorer.job_service import request_hash
+    base = {"analysis_type": "lender", "lender": {"lei": "WV0OVGBTLUP1XIUJE722"},
+            "geography_scope": "loan_cbsas", "comparison_group": "mortgage", "filters": {"actionTaken": "origination"}}
+    a = dict(base, timestamp="2026-12-08T20:01:00.000Z")
+    b = dict(base, timestamp="2026-12-08T20:05:30.000Z")
+    assert request_hash("lender", a) == request_hash("lender", b)
+    assert request_hash("lender", a) != request_hash("lender", dict(b, comparison_group="banks"))
