@@ -8,7 +8,7 @@ Do not add access rules to this file; change the matrix instead.
 
 Testing-site overlay: on JUSTDATA_ENV=testing, get_access_row() applies
 main/auth/access_overlay.py, which limits non-staff users to the three Sight
-apps (LendSight, BizSight, BranchSight). MergerMeter is staff-only on every
+apps (LendSight, BizSight, BranchSight) and DataExplorer. MergerMeter is staff-only on every
 deploy (D2, resolved 2026-10-07), and since 2026-10-27 admin-only, with the
 rest of both staff groups (spec 05 line 2). This file does not special-case either;
 it just reads the overlaid rows.
@@ -26,11 +26,17 @@ class AppEntry:
     key: str            # ACCESS_MATRIX key, also the data-app attribute
     name: str           # display name
     url: str            # matches the blueprint url_prefix in main/app.py
-    purpose: str        # one line, <= 90 chars
+    # One line, about 90 characters or fewer. DataExplorer's line is 91: Jay's
+    # wording (2026-12-08), used as written. Nothing enforces the length.
+    purpose: str
     sources: tuple = field(default_factory=tuple)  # dataset chips
     # Landing page "What you can ask" question, worded to match what the app
     # actually computes (spec 02 audit, 2026-10-07). Empty = not shown.
     question: str = ""
+    # Premium products get their own gold-framed card on the landing page,
+    # beside the group's other cards. Presentation only, like staff_only: who
+    # can open the app is still ACCESS_MATRIX plus the testing overlay.
+    premium: bool = False
 
 
 @dataclass(frozen=True)
@@ -48,8 +54,10 @@ NAV_GROUPS = (
         AppEntry("home", "Home", "/", "Platform overview"),
         AppEntry("apps", "All apps", "/apps", "Open any tool you have access to"),
     )),
-    # One group for the three report apps (Jay, 2026-12-01), matching the
-    # landing page's app cards: drawer, launcher and footer read the same list.
+    # One group for the report apps (Jay, 2026-12-01), matching the landing
+    # page's app cards: drawer, launcher and footer read the same list.
+    # DataExplorer joined it on 2026-12-08 as the premium card (Jay): it sits
+    # last, and the landing page draws it apart from the three county reports.
     NavGroup("Reports", (
         AppEntry("lendsight", "LendSight", "/lendsight",
                  "Mortgage lending by lender, geography and borrower.",
@@ -62,11 +70,15 @@ NAV_GROUPS = (
         AppEntry("branchsight", "BranchSight", "/branchsight",
                  "Branch openings, closures and deposit share over time.",
                  ("FDIC SOD", "FFIEC census"),
-                 "Where are banks opening and closing branches, and how many serve "
-                 "low- and moderate-income and majority-minority neighborhoods?"),
+                 "Where are banks operating branches and who do they serve?"),
+        AppEntry("dataexplorer", "DataExplorer", "/dataexplorer",
+                 "Create detailed reports of mortgage lending data for specific places or specific lenders.",
+                 ("HMDA", "CRA small business", "FDIC SOD", "Census ACS"),
+                 "How does one lender compare with its peers across every metro it serves?",
+                 premium=True),
     )),
-    # Staff and senior executives (Jay, 2026-12-01): MergerMeter and BranchMapper;
-    # DataExplorer joined on 2026-12-03 (Jay).
+    # Staff and senior executives (Jay, 2026-12-01): MergerMeter and BranchMapper.
+    # DataExplorer joined on 2026-12-03 (Jay) and moved to Reports on 2026-12-08.
     # Who can open them is ACCESS_MATRIX; this group only presents them.
     NavGroup("Staff tools", (
         AppEntry("mergermeter", "MergerMeter", "/mergermeter",
@@ -76,9 +88,6 @@ NAV_GROUPS = (
         AppEntry("branchmapper", "BranchMapper", "/branchmapper",
                  "Map a bank's branch network against neighborhood data.",
                  ("FDIC SOD", "Census")),
-        AppEntry("dataexplorer", "DataExplorer", "/dataexplorer",
-                 "Build your own mortgage report by area or lender.",
-                 ("HMDA", "CRA small business", "FDIC SOD", "Census ACS")),
         # Senior executives and admins only: staff cannot open it, so it is
         # dropped from their list (resolve_registry hides items a role cannot open).
         AppEntry("analytics", "Analytics", "/analytics",

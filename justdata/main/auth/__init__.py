@@ -271,7 +271,7 @@ ACCESS_MATRIX = {
 
 # External tester (spec 08). Firestore users is shared with production, so on
 # every deploy but testing a tester has exactly public_registered's access; the
-# testing overlay (access_overlay.py) opens the three Sight apps.
+# testing overlay (access_overlay.py) opens the three Sight apps and DataExplorer.
 for _row in ACCESS_MATRIX.values():
     _row['tester'] = _row['public_registered']
 
@@ -361,7 +361,7 @@ FEATURE_PERMISSIONS['tester'] = {
     **FEATURE_PERMISSIONS['public_registered'],
     'can_export': True,
     'export_formats': ['excel', 'pdf'],
-    'description': 'External tester - the three Sight apps on the testing site only',
+    'description': 'External tester - the three Sight apps and DataExplorer on the testing site only',
 }
 
 # Tier pricing information

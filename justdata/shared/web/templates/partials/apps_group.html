@@ -18,7 +18,7 @@
         {% else %}
         <div class="apps-grid">
             {% for item in group_items %}
-            {# The three report apps are one group now: equal cards in a row. #}
+            {# The report apps are one group: equal cards in a row (DataExplorer, the premium one, is last). #}
             {% set featured = false %}
             {% include "partials/apps_card.html" %}
             {% endfor %}

@@ -5,6 +5,7 @@
     <div class="apps-card-body">
         <div class="apps-card-top">
             <h3 class="apps-card-name">{{ item.name }}</h3>
+            {% if item.premium %}<span class="home-chip home-chip--premium">Premium</span>{% endif %}
             {% if locked %}
             <span class="home-chip home-chip--lock"><i data-lucide="lock" aria-hidden="true"></i> {{ item.tag or 'Locked' }}</span>
             {% endif %}

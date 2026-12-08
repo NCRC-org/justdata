@@ -29,11 +29,12 @@
                 {% if item.state == 'available' %}
                 <a href="{{ item.url }}" class="nav-item{% if active %} is-active{% endif %}" data-app="{{ item.key }}"{% if active %} aria-current="page"{% endif %}>
                     <span class="nav-item-name">{{ item.name }}</span>
+                    {% if item.premium %}<span class="nav-item-tag">Premium</span>{% endif %}
                 </a>
                 {% else %}
                 <a href="/apps#request-access" class="nav-item is-locked" data-app="{{ item.key }}" aria-describedby="navLockedHelp">
                     <span class="nav-item-name">{{ item.name }}</span>
-                    {% if item.tag %}<span class="nav-item-tag">{{ item.tag }}</span>{% endif %}
+                    {% if item.premium and not item.tag %}<span class="nav-item-tag">Premium</span>{% elif item.tag %}<span class="nav-item-tag">{{ item.tag }}</span>{% endif %}
                     <i data-lucide="lock" aria-hidden="true"></i>
                 </a>
                 {% endif %}

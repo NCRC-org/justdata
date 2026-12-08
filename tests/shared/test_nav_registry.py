@@ -1,7 +1,7 @@
 """Nav registry and testing-site access overlay (spec 01).
 
 On JUSTDATA_ENV=testing every non-staff role sees exactly the four tester
-apps in the drawer, and the route gate (get_app_access) agrees with it.
+apps (the three Sight apps and DataExplorer) in the drawer, and the route gate (get_app_access) agrees with it.
 Staff roles, and every role on other deploys, read ACCESS_MATRIX unchanged.
 """
 
@@ -26,7 +26,8 @@ REGISTRY_APP_KEYS = [
 def test_staff_only_groups_hold_the_consolidation_and_staff_tools():
     groups = {g.label: [e.key for e in g.items] for g in NAV_GROUPS if g.staff_only}
     assert groups == {
-        "Staff tools": ["mergermeter", "branchmapper", "dataexplorer", "analytics"],
+        # DataExplorer left Staff tools for the Reports group on 2026-12-08 (premium card).
+        "Staff tools": ["mergermeter", "branchmapper", "analytics"],
         "Admin tools": ["admin", "dotlender"],
     }
 
@@ -61,12 +62,12 @@ def testing_env(monkeypatch):
     monkeypatch.setenv("JUSTDATA_ENV", "testing")
 
 
-def test_tester_apps_are_exactly_the_three_sight_apps():
-    assert set(TESTER_APPS) == {"lendsight", "bizsight", "branchsight"}
+def test_tester_apps_are_the_three_sight_apps_and_dataexplorer():
+    assert set(TESTER_APPS) == {"lendsight", "bizsight", "branchsight", "dataexplorer"}
 
 
 @pytest.mark.parametrize("user_type", NON_STAFF_ROLES)
-def test_testing_env_non_staff_see_exactly_the_three_tester_apps(testing_env, user_type):
+def test_testing_env_non_staff_see_exactly_the_four_tester_apps(testing_env, user_type):
     drawer = _drawer(user_type)
     assert set(drawer) == set(TESTER_APPS)
     expected = "available" if user_type in TESTER_ROLES else "locked"

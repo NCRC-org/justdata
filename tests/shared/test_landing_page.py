@@ -72,16 +72,16 @@ def _section(html, section_id):
     ("public_registered", True, "Request access to run reports"),
     ("member", True, "Start a LendSight report"),
 ])
-def test_landing_app_cards_are_the_three_reports(platform_app, monkeypatch, user_type, signed_in, button):
+def test_landing_app_cards_are_the_three_reports_and_the_premium_card(platform_app, monkeypatch, user_type, signed_in, button):
     monkeypatch.setenv("JUSTDATA_ENV", "testing")
     html = _home(platform_app, user_type, signed_in)
     cards = _section(html, "apps")
-    assert re.findall(r'data-card="([a-z]+)"', cards) == ["lendsight", "bizsight", "branchsight"]
+    assert re.findall(r'data-card="([a-z]+)"', cards) == ["lendsight", "bizsight", "branchsight", "dataexplorer"]
     assert button in cards
     assert 'id="roster"' not in html and "MergerMeter" not in html
     for gone in ('id="platformStats"', 'class="home-q"', "Go to the launcher", "All apps →"):
         assert gone not in html
-    assert ("Each report covers one county." in cards) == (user_type == "member")
+    assert ("DataExplorer covers a metro area or a lender across every market it serves." in cards) == (user_type == "member")
 
 
 @pytest.mark.parametrize("user_type,groups", [
