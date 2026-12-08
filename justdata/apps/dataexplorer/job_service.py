@@ -137,8 +137,15 @@ def _canonical(value: Any) -> Any:
     return value
 
 
+# Request fields that change on every click and say nothing about the report asked for.
+# The page sends a fresh "timestamp" with each request, so leaving it in the fingerprint
+# meant a repeat request never matched its stored report (load test, 2026-12-08).
+VOLATILE_REQUEST_KEYS = ("timestamp",)
+
+
 def request_hash(report_type: str, request: Dict) -> str:
-    payload = json.dumps({"type": report_type, "request": _canonical(request)}, sort_keys=True, default=str)
+    stable = {k: v for k, v in (request or {}).items() if k not in VOLATILE_REQUEST_KEYS}
+    payload = json.dumps({"type": report_type, "request": _canonical(stable)}, sort_keys=True, default=str)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 

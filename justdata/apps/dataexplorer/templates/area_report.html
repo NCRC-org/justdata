@@ -33,9 +33,12 @@
   <section class="app-result-section" id="deInfo">
     <h3>About this area</h3>
     <dl class="de-facts" id="deFacts"></dl>
-    <details class="app-details de-markets" id="deCountiesDetails" hidden>
-      <summary id="deCountiesSummary">Counties analyzed</summary>
-      <ul class="de-market-list" id="deCountiesList"></ul>
+    {# de_area_report.js fills this list for two or more counties. A one-county area (Worcester, MA-CT
+       after the old Connecticut county is dropped) is drawn here so the county is always named. #}
+    {% set one_county = (metadata.county_names or [])|length == 1 %}
+    <details class="app-details de-markets" id="deCountiesDetails"{% if not one_county %} hidden{% endif %}>
+      <summary id="deCountiesSummary">Counties analyzed{% if one_county %} (1){% endif %}</summary>
+      <ul class="de-market-list" id="deCountiesList">{% if one_county %}<li>{{ metadata.county_names[0] }}</li>{% endif %}</ul>
     </details>
   </section>
 

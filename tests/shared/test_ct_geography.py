@@ -30,7 +30,7 @@ def test_lookup_has_every_2020_tract_in_both_codings_and_one_home_each():
         assert region in ct.CT_PLANNING_REGIONS
         # Same tract, other coding: same last six digits, same homes.
         assert t2020[region + t[5:]] == [county, region]
-    assert len(data["tracts_2010"]) == 825
+    assert len(data["tracts_2010"]) == 819  # 825 less 6 Massachusetts tracts in the source table
     assert len(data["towns"]) == 169
 
 

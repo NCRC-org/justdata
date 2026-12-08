@@ -12,7 +12,7 @@
 
   var CFG = window.DE_PANEL || { baseUrl: '/dataexplorer' };
   var API = CFG.baseUrl + '/api';
-  var P = window.DEPanelPayload;
+  var P = null;          // window.DEPanelPayload, read in boot() once the scripts it needs are present
   var form = document.getElementById('dePanelForm');
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) {
@@ -30,7 +30,8 @@
     lenders: null,         // all lenders, for search
     lenderMetro: null, lenderMetroName: null,
     areaMetro: null, areaMetroName: null,
-    pendingExcluded: []    // counties to untick once a restored list loads
+    pendingExcluded: [],   // counties to untick once a restored list loads
+    areaFill: null         // promise: area metro list filled and the URL's metro applied
   };
 
   function getJSON(url) {
@@ -143,17 +144,18 @@
       showCard();
     }).catch(function () {});
     var lei = S.lender.lei;
-    getJSON(API + '/lender-markets?lei=' + encodeURIComponent(lei)).then(function (b) {
-      if (!S.lender || S.lender.lei !== lei) return;
+    var marketsDone = getJSON(API + '/lender-markets?lei=' + encodeURIComponent(lei)).then(function (b) {
+      if (!S.lender || S.lender.lei !== lei) return null;
       S.markets = b;
       showCard();
-      fillLenderMetros();
+      return fillLenderMetros();
     }).catch(function () {
-      if (!S.lender || S.lender.lei !== lei) return;
+      if (!S.lender || S.lender.lei !== lei) return null;
       $('dePCardLoans').textContent = 'Lending by metro could not be loaded.';
-      fillLenderMetros();
+      return fillLenderMetros();
     });
     sync();
+    return marketsDone;
   }
 
   // ---- Metro lists -----------------------------------------------------------------
@@ -172,8 +174,8 @@
   /** The lender's metros first (ranked by loans), then every other metro. */
   function fillLenderMetros() {
     var sel = $('dePLMetro');
-    if (!S.lender) { sel.replaceChildren(option('', 'Choose a lender first')); return; }
-    loadAllMetros().catch(function () { return []; }).then(function (all) {
+    if (!S.lender) { sel.replaceChildren(option('', 'Choose a lender first')); return Promise.resolve(); }
+    return loadAllMetros().catch(function () { return []; }).then(function (all) {
       var mine = (S.markets && S.markets.markets) || [];
       var seen = {};
       sel.replaceChildren(option('', 'Choose a metro'));
@@ -194,8 +196,10 @@
         sel.appendChild(g2);
       }
       $('dePLMetroHint').textContent = S.markets ? 'Loan counts are all of the lender’s ' + S.markets.year + ' originations.' : '';
-      if (S.lenderMetro) { sel.value = S.lenderMetro; if (sel.value) loadLenderCounties(); }
+      var counties = null;
+      if (S.lenderMetro) { sel.value = S.lenderMetro; if (sel.value) counties = loadLenderCounties(); }
       refreshPickers();
+      return counties;
     });
   }
 
@@ -206,12 +210,15 @@
 
   function fillAreaMetros() {
     var sel = $('dePAMetro');
-    loadAllMetros().then(function (all) {
+    S.areaFill = loadAllMetros().then(function (all) {
       sel.replaceChildren(option('', 'Choose a metro'));
       all.forEach(function (m) { sel.appendChild(option(m.code, m.name)); });
-      if (S.areaMetro) { sel.value = S.areaMetro; if (sel.value) loadAreaCounties(); }
+      var counties = null;
+      if (S.areaMetro) { sel.value = S.areaMetro; if (sel.value) counties = loadAreaCounties(); }
       refreshPickers();
+      return counties;
     }).catch(function () { sel.replaceChildren(option('', 'Metros could not be loaded')); refreshPickers(); });
+    return S.areaFill;
   }
 
   function metroName(sel) {
@@ -240,14 +247,15 @@
     S.lenderMetro = sel.value || null;
     S.lenderMetroName = metroName(sel);
     $('dePLCountiesBox').hidden = true;
-    if (!S.lenderMetro || !S.lender) { sync(); return; }
+    if (!S.lenderMetro || !S.lender) { sync(); return Promise.resolve(); }
     var code = S.lenderMetro;
     $('dePLCounties').innerHTML = '';
-    getJSON(API + '/lender-markets/' + encodeURIComponent(code) + '/counties?lei=' + encodeURIComponent(S.lender.lei)).then(function (b) {
+    var done = getJSON(API + '/lender-markets/' + encodeURIComponent(code) + '/counties?lei=' + encodeURIComponent(S.lender.lei)).then(function (b) {
       if (S.lenderMetro !== code) return;
       renderCounties('dePLCountiesBox', 'dePLCounties', b.counties || [], true);
     }).catch(function () { hint('The counties for this metro could not be loaded.'); });
     sync();
+    return done;
   }
 
   function loadAreaCounties() {
@@ -255,9 +263,9 @@
     S.areaMetro = sel.value || null;
     S.areaMetroName = metroName(sel);
     $('dePACountiesBox').hidden = true;
-    if (!S.areaMetro) { sync(); return; }
+    if (!S.areaMetro) { sync(); return Promise.resolve(); }
     var code = S.areaMetro;
-    getJSON(API + '/metros/' + encodeURIComponent(code) + '/counties').then(function (b) {
+    var done = getJSON(API + '/metros/' + encodeURIComponent(code) + '/counties').then(function (b) {
       if (S.areaMetro !== code) return;
       var list = (b.counties || []).map(function (c) {
         var name = String(c.name || '');
@@ -267,6 +275,7 @@
       renderCounties('dePACountiesBox', 'dePACounties', list, false);
     }).catch(function () { hint('The counties for this metro could not be loaded.'); });
     sync();
+    return done;
   }
 
   function boxes(listId) { return Array.prototype.slice.call($(listId).querySelectorAll('input[type="checkbox"]')); }
@@ -350,9 +359,10 @@
   }
 
   var running = false;
+  var ready = false;     // true once the URL's choices are applied (Run stays disabled until then)
 
   function run() {
-    if (running) return;
+    if (running || !ready) return;
     var problem = validate();
     if (problem) { hint(problem); return; }
     hint('');
@@ -412,12 +422,16 @@
     if (changed) $('dePMore').open = true;
     showType();
     showGeo();
-    if (q.type !== 'area' && q.lei) {
-      loadLenders().then(function (all) {
+    if (q.type === 'area') return Promise.resolve(S.areaFill);
+    if (q.lei) {
+      return loadLenders().then(function (all) {
         var l = all.filter(function (x) { return (x.lei || x.lender_id) === q.lei; })[0];
-        if (l) pickLender(l, true); else hint('The lender in this link was not found.');
+        if (l) return pickLender(l, true);
+        hint('The lender in this link was not found.');
+        return null;
       }).catch(function () { hint('Lenders could not be loaded. Try again in a moment.'); });
     }
+    return Promise.resolve();
   }
 
   // ---- Wiring ----------------------------------------------------------------------
@@ -488,8 +502,71 @@
     });
     $('runBtn').textContent = 'Run report';
     showCard();
-    restore();
+    // Run stays disabled until the URL's lender, metro and counties are in place. Whatever
+    // happens while restoring (a failed list, an unknown lender), the person gets the
+    // button back with a hint, never a silent reset.
+    var applied = Promise.resolve();
+    try { applied = Promise.resolve(restore()); } catch (e) { hint('Part of the link could not be applied.'); }
+    applied.catch(function () {}).then(function () {
+      ready = true;
+      if (!running) $('runBtn').disabled = false;
+    });
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+  // ---- Start: wait for the scripts this one depends on ---------------------------------
+
+  // Scripts that must be present, in load order: [global name, config key, functions it must offer].
+  var DEPS = [
+    ['DEPicker', 'picker', ['attach', 'rank', 'spellOut']],
+    ['DEPanelPayload', 'payload', ['fromQuery', 'toQuery', 'lenderPayload', 'areaPayload']]
+  ];
+
+  function depReady(dep) {
+    var obj = window[dep[0]];
+    return !!obj && dep[2].every(function (fn) { return typeof obj[fn] === 'function'; });
+  }
+
+  /** Load a script again once, for a request that failed under load. Resolves either way. */
+  function reloadScript(url) {
+    return new Promise(function (resolve) {
+      var done = false;
+      var finish = function () { if (!done) { done = true; resolve(); } };
+      var el = document.createElement('script');
+      el.src = url + (url.indexOf('?') === -1 ? '?' : '&') + 'retry=' + Date.now();
+      el.onload = finish;
+      el.onerror = finish;
+      document.head.appendChild(el);
+      setTimeout(finish, 10000);
+    });
+  }
+
+  /** Resolves true when every dependency is usable, after one retry of any that are missing. */
+  function ensureDeps() {
+    var urls = CFG.scripts || {};
+    return DEPS.reduce(function (chain, dep) {
+      return chain.then(function () {
+        if (depReady(dep) || !urls[dep[1]]) return null;
+        return reloadScript(urls[dep[1]]);
+      });
+    }, Promise.resolve()).then(function () { return DEPS.every(depReady); });
+  }
+
+  function showLoadError() {
+    var box = $('dePLoadError');
+    if (box) box.hidden = false;
+    else hint('Part of this page did not load. Please reload.');
+    $('runBtn').disabled = true;
+  }
+
+  function boot() {
+    // Disabled from the first moment: it is enabled only after the URL's choices are applied.
+    $('runBtn').disabled = true;
+    ensureDeps().then(function (ok) {
+      if (!ok) { showLoadError(); return; }
+      P = window.DEPanelPayload;
+      init();
+    }).catch(showLoadError);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
