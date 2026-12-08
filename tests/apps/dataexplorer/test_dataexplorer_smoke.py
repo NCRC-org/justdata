@@ -11,9 +11,11 @@ def test_dataexplorer_health(unified_client):
     assert resp.status_code == 200
 
 
-def test_dataexplorer_wizard(unified_client):
-    resp = unified_client.get("/dataexplorer/wizard")
-    assert resp.status_code in (200, 302, 401, 403)
+def test_dataexplorer_wizard_routes_removed(unified_client):
+    # The unified app serves its landing page for unknown paths, so check the route table.
+    rules = {r.rule for r in unified_client.application.url_map.iter_rules()}
+    assert "/dataexplorer/wizard" not in rules
+    assert "/dataexplorer/wizard-legacy" not in rules
 
 
 def test_dataexplorer_api_states(unified_client):

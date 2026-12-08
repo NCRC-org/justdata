@@ -88,15 +88,6 @@ def index():
     return render_template('report_panel.html', **report_panel_context())
 
 
-@dataexplorer_bp.route('/wizard-legacy')
-@login_required
-@require_access('dataexplorer', 'full')
-def wizard_legacy():
-    """The former card wizard, kept until its removal is approved."""
-    breadcrumb_items = [{'name': 'DataExplorer', 'url': '/dataexplorer'}]
-    return render_template('wizard.html', version=__version__, app_name='DataExplorer', breadcrumb_items=breadcrumb_items)
-
-
 @dataexplorer_bp.route('/dashboard')
 @require_access('dataexplorer', 'full')
 def dashboard():
@@ -106,14 +97,6 @@ def dashboard():
         {'name': 'Dashboard', 'url': '/dataexplorer/dashboard'}
     ]
     return render_template('dashboard.html', version=__version__, app_name='DataExplorer', breadcrumb_items=breadcrumb_items)
-
-
-@dataexplorer_bp.route('/wizard')
-@require_access('dataexplorer', 'full')
-def wizard():
-    """Wizard page for guided analysis."""
-    breadcrumb_items = [{'name': 'DataExplorer', 'url': '/dataexplorer'}]
-    return render_template('wizard.html', version=__version__, app_name='DataExplorer', breadcrumb_items=breadcrumb_items)
 
 
 @dataexplorer_bp.route('/api/lender-markets', methods=['GET'])
@@ -278,8 +261,8 @@ def api_lender_lookup():
 def get_all_lenders():
     """Get all lenders from Lenders18 table."""
     try:
-        from .data_utils import load_all_lenders18
-        lenders = load_all_lenders18()
+        from .lender_search import get_lenders_with_aliases
+        lenders = get_lenders_with_aliases()
         logger.info(f"Returning {len(lenders)} lenders")
         return jsonify({
             'success': True,
@@ -613,6 +596,10 @@ def api_generate_lender_report():
                 )
 
                 if result.get('success'):
+                    # The analysis metadata omits the loan purpose; add it so the page and Excel state it.
+                    from justdata.apps.dataexplorer.lender_analysis.filters import add_loan_purpose_to_metadata
+                    add_loan_purpose_to_metadata(result, data.get('filters'))
+                    store_analysis_result(job_id, result)
                     logger.info(f"Lender analysis completed successfully for job {job_id}")
                     log_report('lender', data, caller, job_id, started_at)
                 else:
@@ -823,9 +810,8 @@ def show_report(job_id):
                                  help_url=None,
                                  version=__version__,
                                  app_name='DataExplorer')
-        elif request.args.get('legacy') != '1':
+        else:
             # Area Report on the shared JustData framework (area_report.html).
-            # ?legacy=1 still serves the former page for comparison until it is retired.
             from justdata.shared.web.app_page import find_app
             group_label, app_entry = find_app('dataexplorer')
             years = (report_data.get('section2') or {}).get('years') or metadata.get('years') or []
@@ -841,20 +827,6 @@ def show_report(job_id):
                                  help_url=None,
                                  version=__version__,
                                  app_name='DataExplorer')
-        else:
-            breadcrumb_items = [
-                {'name': 'DataExplorer', 'url': '/dataexplorer'},
-                {'name': 'Area Analysis', 'url': f'/dataexplorer/report/{job_id}'}
-            ]
-            historical_census_data = result.get('historical_census_data', {})
-            return render_template('area_report_template.html',
-                                 report_data=report_data,
-                                 metadata=metadata,
-                                 census_data=result.get('census_data', {}),
-                                 historical_census_data=historical_census_data,
-                                 version=__version__,
-                                 app_name='DataExplorer',
-                                 breadcrumb_items=breadcrumb_items)
 
     except Exception as e:
         logger.error(f"Error displaying report {job_id}: {e}", exc_info=True)

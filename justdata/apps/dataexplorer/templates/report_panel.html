@@ -1,9 +1,8 @@
 {#
   DataExplorer report setup on the analysis-app standard (app_page.html), the
-  same page frame as LendSight. Replaces the card wizard (still reachable at
-  /dataexplorer/wizard-legacy). Context: report_panel_context() in
-  blueprint.py. Script: static/js/de_panel.js, which posts the same payload
-  the wizard posted (static/js/de_panel_payload.js) and opens the report page.
+  same page frame as LendSight. Replaces the former card wizard. Context: report_panel_context() in
+  blueprint.py. Script: static/js/de_panel.js, which posts the report
+  payload (static/js/de_panel_payload.js) and opens the report page.
 #}
 {% extends "app_page.html" %}
 

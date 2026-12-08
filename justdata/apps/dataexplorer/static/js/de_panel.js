@@ -75,7 +75,11 @@
 
   function loadLenders() {
     if (S.lenders) return Promise.resolve(S.lenders);
-    return getJSON(API + '/lenders').then(function (b) { S.lenders = b.lenders || []; return S.lenders; });
+    if (!S.lendersLoading) {
+      S.lendersLoading = getJSON(API + '/lenders').then(function (b) { S.lenders = b.lenders || []; return S.lenders; })
+        .catch(function (e) { S.lendersLoading = null; throw e; });
+    }
+    return S.lendersLoading;
   }
 
   function renderResults(list, note) {
@@ -98,7 +102,11 @@
       if ($('dePLenderSearch').value.trim().toLowerCase() !== term) return;
       // Word-start matches first, then anywhere in a word; the list is already
       // largest lenders first, so ties keep that order.
-      var hits = window.DEPicker.rank(term, all, function (l) { return [l.name, l.lei]; }, 12, true);
+      // Searched: display name, LEI and the server's aliases (GLEIF legal name), so "Navy Federal" finds NAVY FCU.
+      var fields = function (l) { return [l.name, l.lei].concat(l.aliases || []); };
+      var hits = window.DEPicker.rank(term, all, fields, 12, true);
+      // Typed abbreviations ("navy fcu") are also tried written out.
+      if (!hits.length) { var spelled = window.DEPicker.spellOut(term); if (spelled !== term) hits = window.DEPicker.rank(spelled, all, fields, 12, true); }
       renderResults(hits, hits.length ? null : 'No lenders match that search.');
     }).catch(function () { renderResults([], 'Lenders could not be loaded. Try again in a moment.'); });
   }
@@ -419,6 +427,8 @@
     var timer = null;
     input.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(function () { search(input.value); }, 150); });
     input.addEventListener('focus', function () { loadLenders().catch(function () {}); });
+    // Load the lender list when the page opens: the first load runs a large server query.
+    loadLenders().catch(function () {});
     input.addEventListener('keydown', function (e) {
       if (e.key === 'ArrowDown') { e.preventDefault(); setActive(activeIndex + 1); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(activeIndex - 1); }

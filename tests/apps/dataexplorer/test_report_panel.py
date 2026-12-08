@@ -10,7 +10,6 @@ import pytest
 
 DE = Path(__file__).resolve().parents[3] / 'justdata' / 'apps' / 'dataexplorer'
 PAYLOAD_JS = DE / 'static' / 'js' / 'de_panel_payload.js'
-API_CLIENT_JS = DE / 'static' / 'js' / 'api-client.js'
 
 
 @pytest.fixture
@@ -48,10 +47,10 @@ def test_panel_renders_on_app_page(app):
     assert 'disclaimer' not in html.lower()
 
 
-def test_routes_entry_is_panel_and_legacy_wizard_kept(app):
+def test_routes_entry_is_panel_and_wizard_removed(app):
     rules = {r.rule: r.endpoint for r in app.url_map.iter_rules()}
     assert rules['/dataexplorer/'] == 'dataexplorer.index'
-    assert rules['/dataexplorer/wizard-legacy'] == 'dataexplorer.wizard_legacy'
+    assert '/dataexplorer/wizard-legacy' not in rules and '/dataexplorer/wizard' not in rules
     assert rules['/dataexplorer/api/lender-markets'] == 'dataexplorer.api_lender_markets'
     assert rules['/dataexplorer/api/lender-markets/<code>/counties'] == 'dataexplorer.api_lender_market_counties'
 
@@ -126,17 +125,10 @@ def _node(script):
     return json.loads(res.stdout)
 
 
-def _api_client_keys(func):
-    """Top-level keys of the JSON body api-client.js posts in generateAreaReport/generateLenderReport."""
-    src = API_CLIENT_JS.read_text(encoding='utf-8')
-    body = src.split(f'async {func}(wizardData)', 1)[1].split('JSON.stringify({', 1)[1].split('})\n', 1)[0]
-    keys, depth = [], 0
-    for line in body.splitlines():
-        m = re.match(r'\s*([a-z_]+):', line)
-        if m and depth == 0:
-            keys.append(m.group(1))
-        depth += line.count('{') - line.count('}')
-    return set(keys)
+# Top-level keys the analysis routes read (the shape the former wizard posted).
+LENDER_KEYS = {'analysis_type', 'lender', 'geography_scope', 'custom_cbsa', 'custom_cbsa_name',
+               'custom_counties', 'comparison_group', 'filters', 'timestamp'}
+AREA_KEYS = {'analysis_type', 'geography', 'filters', 'timestamp'}
 
 
 def test_payload_matches_wizard_keys():
@@ -148,8 +140,8 @@ def test_payload_matches_wizard_keys():
       const area = P.areaPayload({{metro: '37980', metroName: 'Philadelphia', counties: ['34007', '42101']}});
       console.log(JSON.stringify({{lender, area}}));
     """)
-    lender_expected = _api_client_keys('generateLenderReport') - {'disclaimer_accepted'}
-    area_expected = _api_client_keys('generateAreaReport') - {'disclaimer_accepted'}
+    lender_expected = LENDER_KEYS
+    area_expected = AREA_KEYS
     assert 'geography_scope' in lender_expected and 'geography' in area_expected
     assert set(out['lender']) == lender_expected
     assert set(out['area']) == area_expected

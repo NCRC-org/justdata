@@ -20,6 +20,26 @@ def loan_purpose_clause(purposes: Optional[List[str]]) -> str:
     return "(" + " OR ".join(picked) + ")"
 
 
+_WIZARD_PURPOSES = {'home-purchase': 'purchase', 'refinance': 'refinance', 'home-equity': 'equity'}
+
+
+def selected_loan_purposes(wizard_filters: Optional[Dict[str, Any]]) -> List[str]:
+    """Loan purposes the report was run for, in the query's keys ('purchase', 'refinance', 'equity').
+
+    Same rule as parse_lender_wizard_parameters: no recognised purpose means all three.
+    """
+    picked = [_WIZARD_PURPOSES[p] for p in (wizard_filters or {}).get('loanPurpose', []) if p in _WIZARD_PURPOSES]
+    return picked or list(_WIZARD_PURPOSES.values())
+
+
+def add_loan_purpose_to_metadata(result: Optional[Dict[str, Any]], wizard_filters: Optional[Dict[str, Any]]) -> None:
+    """Record the selected loan purposes in result['metadata']['hmda_filters'] so the report page and
+    Excel Notes can state them. Leaves a value already set by the analysis alone."""
+    hmda_filters = ((result or {}).get('metadata') or {}).get('hmda_filters')
+    if isinstance(hmda_filters, dict):
+        hmda_filters.setdefault('loan_purpose', selected_loan_purposes(wizard_filters))
+
+
 def apply_filters_to_sql_template(sql_template: str, query_filters: Dict[str, Any]) -> str:
     """
     Apply query filters to SQL template by replacing hardcoded filter values.

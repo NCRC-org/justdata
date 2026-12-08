@@ -167,7 +167,14 @@
     return { refresh: refresh, input: input };
   }
 
-  var api = { rank: rank, attach: attach };
+  // Abbreviations a person may type in a lender name, written out. Whole words only, so
+  // "customers" is not changed. Matches the server's aliases (lender_search.EXPANSIONS).
+  var SPELL_OUT = { fcu: 'federal credit union', cu: 'credit union', fsb: 'federal savings bank', ssb: 'state savings bank' };
+  function spellOut(term) {
+    return String(term).replace(/[a-z0-9]+/gi, function (w) { return SPELL_OUT[w.toLowerCase()] || w; });
+  }
+
+  var api = { rank: rank, attach: attach, spellOut: spellOut };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DEPicker = api;
 })(typeof window !== 'undefined' ? window : this);

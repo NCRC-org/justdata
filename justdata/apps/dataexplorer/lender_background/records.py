@@ -14,6 +14,8 @@ from typing import Any, Dict, List, Optional
 
 from google.cloud import bigquery
 
+from justdata.shared.core.sod_years import SOD_LATEST_YEAR
+
 logger = logging.getLogger(__name__)
 
 SOD_CURRENT = 'justdata-ncrc.branchsight.sod'
@@ -38,6 +40,12 @@ MIN_COUNT_FOR_PERCENTILE = 10
 MIN_ORIGINATIONS_FOR_MARKET_SHARE = 30
 # Branch table: below this many branches, show "x of n" instead of a percentage.
 MIN_BRANCHES_FOR_PCT = 10
+
+
+def sod_table_for_year(year: int) -> str:
+    """branchsight.sod holds only the latest SOD year, sod_legacy every earlier one
+    (justdata/shared/core/sod_years.py). Reading the year from the wrong table returns no rows."""
+    return SOD_CURRENT if int(year) >= SOD_LATEST_YEAR else SOD_LEGACY
 
 
 def _run(client, sql: str, params: List[Any]) -> List[Dict[str, Any]]:
@@ -88,7 +96,7 @@ def deposits_vs_lending(client, rssd: str, lei: str, sod_year: int, hmda_year: i
     (every loan purpose, no other filters) by the same institution in hmda_year.
     Non-metro counties are grouped by state.
     """
-    sod_table = SOD_CURRENT if sod_year > 2025 else SOD_LEGACY
+    sod_table = sod_table_for_year(sod_year)
     sql = f"""
     WITH xw AS (
       SELECT geoid5, ANY_VALUE(cbsa_code) AS cbsa_code, ANY_VALUE(cbsa) AS cbsa, ANY_VALUE(state) AS state

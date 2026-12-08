@@ -68,14 +68,14 @@ def _get(app, monkeypatch, url):
     return client.get(url)
 
 
-def test_show_report_serves_new_area_page_and_keeps_legacy(app, monkeypatch):
+def test_show_report_serves_area_page_and_ignores_legacy_flag(app, monkeypatch):
     new = _get(app, monkeypatch, '/dataexplorer/report/abc')
     assert new.status_code == 200
     body = new.get_data(as_text=True)
     assert 'de_area_report.js' in body and 'class="app-header"' in body
     old = _get(app, monkeypatch, '/dataexplorer/report/abc?legacy=1')
     assert old.status_code == 200
-    assert 'de_area_report.js' not in old.get_data(as_text=True)
+    assert old.status_code == 200 and 'de_area_report.js' in old.get_data(as_text=True)
 
 
 def test_hhi_groups_refinance_and_home_equity_codes():
