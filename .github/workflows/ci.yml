@@ -99,15 +99,12 @@ jobs:
           # Several are listed in ARCHITECTURE.md under refactor/split-shared-templates.
           ALLOWLIST=(
             "justdata/apps/branchmapper/templates/partials/_branchmapper_scripts.html"
-            "justdata/apps/dataexplorer/templates/partials/_dataexplorer_scripts.html"
             "justdata/shared/web/templates/justdata_landing_page.html"
             "justdata/apps/electwatch/templates/partials/_electwatch_scripts.html"
             "justdata/apps/electwatch/templates/partials/_electwatch_head.html"
             "justdata/apps/bizsight/templates/partials/_bizsight_report_scripts.html"
             "justdata/apps/lendsight/templates/partials/_lendsight_report_scripts.html"
-            "justdata/apps/dataexplorer/templates/partials/_lender_report_scripts.html"
             "justdata/apps/mergermeter/templates/partials/_analysis_scripts.html"
-            "justdata/apps/dataexplorer/templates/partials/_wizard_head.html"
             "justdata/shared/web/templates/admin-users.html"
             "justdata/apps/mergermeter/templates/partials/_analysis_template_scripts.html"
             "justdata/apps/branchsight/templates/partials/_branchsight_report_scripts.html"
@@ -148,7 +145,6 @@ jobs:
           # The analytics-*.js files are tracked under
           # refactor/modularize-analytics-pages.
           ALLOWLIST=(
-            "justdata/apps/dataexplorer/static/js/wizard/dataexplorer_wizard_step_lender.js"
             "justdata/apps/analytics/static/js/analytics-lender.js"
             "justdata/apps/analytics/static/js/analytics-dashboard.js"
             "justdata/apps/analytics/static/js/analytics-coalitions.js"
@@ -156,10 +152,6 @@ jobs:
             "justdata/apps/analytics/static/js/analytics-maps.js"
             "justdata/shared/web/static/js/components/GoalsCalculator.js"
             "justdata/shared/web/static/js/auth.js"
-            "justdata/apps/dataexplorer/static/js/wizard/dataexplorer_wizard_step_geography.js"
-            "justdata/apps/dataexplorer/static/js/wizard.js"
-            "justdata/apps/dataexplorer/static/js/wizard/dataexplorer_wizard_step_filters.js"
-            "justdata/apps/dataexplorer/static/js/wizard/dataexplorer_wizard_step_geography_custom.js"
             "justdata/apps/analytics/static/js/analytics-user-map.js"
           )
           FAILED=0

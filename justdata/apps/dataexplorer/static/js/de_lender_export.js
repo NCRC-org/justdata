@@ -7,6 +7,8 @@
 (function (root) {
   'use strict';
 
+  var PURPOSE_NAMES = { purchase: 'Home purchase', refinance: 'Refinance', equity: 'Home equity' };
+
   function status(text, isError) {
     var el = document.getElementById('deStatus');
     if (!el) return;
@@ -15,42 +17,71 @@
     el.classList.toggle('is-error', !!isError);
   }
 
+  var DASH = '\u2014';
+
+  // Columns that hold identifiers (LEI, RSSD, codes): always written as text, never as numbers.
+  var TEXT_HEADER = /(^|[\s_-])(lei|rssd|cert|geoid|fips|code|charter|id)($|[\s_-])/i;
+
+  // A whole string that is a plain number ("1,234", "12.5" or "12.5%") becomes a number.
+  // Anything else stays text. The old rule read only the leading digits, so an LEI
+  // that starts with digits was cut down to a number (for example 2549005).
   function toNumber(value) {
     if (typeof value !== 'string') return value;
-    var m = value.replace(/,/g, '').match(/^([\d.]+)/);
-    return (m && !isNaN(parseFloat(m[1]))) ? parseFloat(m[1]) : value;
+    var t = value.trim();
+    if (!/^(\d[\d,]*\.?\d*|\.\d+)%?$/.test(t)) return value;
+    if (/^0\d/.test(t)) return value; // zero-padded ("0123") stays text so the zeros are kept
+    var n = parseFloat(t.replace(/,/g, '').replace(/%$/, ''));
+    return isNaN(n) ? value : n;
+  }
+
+  // One cell of a data sheet. A lone dash, or a replacement character where a dash was meant, is
+  // written as an em dash so it matches the page.
+  function cell(header, value) {
+    if (value === null || value === undefined) return value;
+    if (typeof value === 'string' && /^[\s\u2014\u2013\u2212\uFFFD-]+$/.test(value) && value.trim() !== '') return DASH;
+    if (TEXT_HEADER.test(String(header))) return value === null ? value : String(value);
+    return toNumber(value);
   }
 
   function sheet(data) {
     if (!data || !data.length) return XLSX.utils.aoa_to_sheet([['No data available']]);
     var headers = Object.keys(data[0]);
-    var rows = [headers].concat(data.map(function (r) { return headers.map(function (h) { return toNumber(r[h]); }); }));
+    var rows = [headers].concat(data.map(function (r) { return headers.map(function (h) { return cell(h, r[h]); }); }));
     return XLSX.utils.aoa_to_sheet(rows);
   }
 
-  function add(wb, data, name) {
-    if (data && data.length) XLSX.utils.book_append_sheet(wb, sheet(data), name.substring(0, 30));
+  // The workbook is collected first so the Contents sheet can list every sheet.
+  function add(wb, data, name, desc) {
+    if (data && data.length) wb.sheets.push({ name: name.substring(0, 30), data: data, desc: desc || '' });
   }
 
   function backgroundSheets(wb, bg) {
     if (!bg) return;
     if (bg.institution) {
       var inst = bg.institution;
-      add(wb, Object.keys(inst).map(function (k) { return { Field: k, Value: inst[k] }; }), 'BG-Institution');
+      add(wb, Object.keys(inst).map(function (k) { return { Field: k, Value: inst[k] }; }), 'BG-Institution', 'Lender Background. Institution facts from FDIC BankFind.');
     }
-    add(wb, (bg.history || []).map(function (e) { return { Date: e.date, Event: e.event, 'Other institution': e.other_institution || '', 'Other cert': e.other_cert || '', Detail: e.detail || '' }; }), 'BG-History');
-    add(wb, bg.financials, 'BG-Financials');
-    add(wb, bg.branches, 'BG-Branches');
-    add(wb, bg.markets && bg.markets.rows, 'BG-Markets');
-    add(wb, bg.cra_ratings, 'BG-CRA Ratings');
+    add(wb, (bg.history || []).map(function (e) { return { Date: e.date, Event: e.event, 'Other institution': e.other_institution || '', 'Other cert': e.other_cert || '', Detail: e.detail || '' }; }), 'BG-History', 'Lender Background. Structural history: mergers, name changes and other events.');
+    add(wb, bg.financials, 'BG-Financials', 'Lender Background. Financials from Call Reports.');
+    add(wb, bg.branches, 'BG-Branches', 'Lender Background. Branches, deposits and branch shares in LMI and majority-minority tracts, by year (FDIC Summary of Deposits).');
+    add(wb, bg.markets && bg.markets.rows, 'BG-Markets', 'Lender Background. The lender’s markets with the most deposits, with branches, deposit share and loan share.');
+    add(wb, bg.cra_ratings, 'BG-CRA Ratings', 'Lender Background. Federal CRA exam ratings.');
     var lf = bg.loan_features;
-    if (lf && lf.available && lf.has_data) add(wb, (lf.features || []).concat(lf.outcomes || []), 'BG-Loan Features ' + lf.year);
+    if (lf && lf.available && lf.has_data) add(wb, (lf.features || []).concat(lf.outcomes || []), 'BG-Loan Features ' + lf.year, 'Lender Background. HMDA loan features and outcomes, ' + lf.year + '.');
   }
 
-  function notes(metadata, reportData) {
-    var l = metadata.lender || {}, f = metadata.hmda_filters || {}, years = reportData.years || [];
+  var CONTACT_EMAIL = 'research@ncrc.org';
+
+  // "Generated" is the analysis time in ET when the report stored one, otherwise the download time in ET.
+  function stamp(metadata) { return root.DETime ? root.DETime.etStamp((metadata || {}).generated_at) : ''; }
+
+  // Notes & Methodology sheet. Same facts and wording as the "Methods and definitions" section of the
+  // report page (partials/_lender_report_methodology.html). Change both together.
+  function notesRows(metadata, reportData, now) {
+    var l = metadata.lender || {}, f = metadata.hmda_filters || {}, years = (reportData.years || []).slice().sort();
+    var units = reportData.data_type === 'applications' ? 'applications' : 'originations';
     var rows = [
-      ['LENDER ANALYSIS REPORT - NOTES AND METHODOLOGY'], [],
+      ['LENDER ANALYSIS REPORT: NOTES AND METHODOLOGY'], [],
       ['LENDER INFORMATION'],
       ['Lender Name:', l.name || 'N/A'], ['Type:', l.type_name || l.type || 'N/A'],
       ['Location:', [l.city, l.state].filter(Boolean).join(', ')], ['LEI:', l.lei || 'N/A'], ['RSSD:', l.rssd || 'N/A'],
@@ -58,34 +89,91 @@
       ['Peer Selection Method:', metadata.peer_selection_method || 'N/A'],
       ['National Data:', metadata.national_data_unavailable ? 'Could not be loaded. The All Metros sheet and lending over time cover only the selected geography' : 'Loaded'], ['Peer Count:', metadata.peer_count === undefined ? 'N/A' : metadata.peer_count],
       ['Geographic Selection Method:', metadata.geographic_selection_method || 'N/A'],
-      ['Markets Analyzed:', (metadata.markets_analyzed || []).map(function (m) { return m.name; }).join('; ') || 'N/A'], [],
+      ['Markets Analyzed:', (metadata.markets_analyzed || []).map(function (m) { return m.name; }).join('; ') || 'N/A'],
+      ['Generated:', now || ''], [],
       ['HMDA FILTERS']
     ];
-    ['action_taken', 'occupancy_type', 'total_units', 'construction_method', 'loan_type'].forEach(function (k) {
-      if (f[k]) rows.push([k.replace(/_/g, ' ') + ':', [].concat(f[k]).join(', ')]);
+    ['action_taken', 'occupancy_type', 'total_units', 'construction_method', 'loan_purpose', 'loan_type'].forEach(function (k) {
+      if (f[k]) rows.push([k.replace(/_/g, ' ') + ':', [].concat(f[k]).map(function (c) { return (k === 'loan_purpose' && PURPOSE_NAMES[c]) || c; }).join(', ')]);
     });
+    if (!f.loan_purpose) rows.push(['loan purpose:', 'Not recorded for this report']);
+    if (f.reverse_mortgage) rows.push(['reverse mortgages:', f.reverse_mortgage]);
     rows.push([], ['DATA SOURCES'],
-      ['HMDA Data:', 'Home Mortgage Disclosure Act (HMDA) data, compiled and maintained in NCRC\'s curated databases'],
-      ['Lender Background:', 'FDIC BankFind (institution, structural history, Call Reports), FDIC Summary of Deposits, federal CRA exam ratings, HMDA loan features'],
+      ['HMDA Data:', 'Home Mortgage Disclosure Act (HMDA) data, compiled and maintained in NCRC\u2019s curated databases. Data includes loan-level information on mortgage applications and originations.'],
+      ['Census Data:', 'U.S. Census Bureau American Community Survey (ACS) 5-year estimates for the most recent available year, the 2020 Decennial Census and the 2010 Decennial Census for historical comparisons.'],
+      ['Income Benchmarks:', 'HUD Low/Moderate Income data and FFIEC MSA/MD Median Family Income for borrower and neighborhood income classifications.'],
+      ['Branch Data:', 'FDIC Summary of Deposits (SOD) data for branch location information used in geographic selection methods.'],
+      ['Lender Information:', 'HMDA Lenders18 table and CFPB API for lender metadata including assets, type and location.'],
+      ['Lender Background:', 'FDIC BankFind (institution, structural history, Call Reports), FDIC Summary of Deposits, federal CRA exam ratings and HMDA loan features.'],
+      [], ['PEER SELECTION'],
+      ['Volume-Based Peer Selection:', 'Peer lenders are selected based on loan volume within the selected geography. By default, peers are lenders with loan volumes between 50% and 200% of the subject lender\u2019s volume in the selected geographic area. If no lender falls in that range, the report widens it to 25% to 400% and keeps the 20 largest. If there are still none, it uses the 20 largest lenders in the geography. The report states which rule it used.'],
+      ['Comparison Group:', 'The analysis can be filtered by lender type (All Lenders, Banks Only or Mortgage Companies Only) to ensure appropriate peer comparisons.'],
+      ['Geographic Scope:', 'Peer volume is calculated using the same geographic area selected for the subject lender analysis.'],
+      [], ['GEOGRAPHIC SELECTION METHODS'],
+      ['One metro:', 'The counties of one metro area (CBSA). All of its counties are included unless some were unchecked. The report lists each selected county.'],
+      ['Nationwide:', 'Every county where the lender made loans in the selected years.'],
+      ['Metros with more than 1% of the lender\u2019s branches:', 'Includes counties within metros where the lender has more than 1% of its total branches (based on FDIC Summary of Deposits data). All counties within those CBSAs are included.'],
+      ['Metros with at least 1% of the lender\u2019s loans:', 'Includes every county in each metro area (CBSA) that holds at least 1% of the lender\u2019s loans nationwide, counting the selected years and filters. In applications mode the count is applications. Non-metro counties are grouped by state and treated the same way.'],
       [], ['DEFINITIONS'],
-      ['Low Income Borrowers:', '≤50% of Area Median Family Income (AMFI)'], ['Moderate Income Borrowers:', '>50% and ≤80% of AMFI'],
-      ['Middle Income Borrowers:', '>80% and ≤120% of AMFI'], ['Upper Income Borrowers:', '>120% of AMFI'],
-      ['Majority Minority Census Tracts (MMCT):', 'Census tracts where minority population ≥50%'],
-      ['High / Middle / Moderate / Low Minority Tracts:', '≥80% / 50-80% / 20-50% / <20% minority population (fixed thresholds)'],
-      ['Home Equity:', 'HMDA loan purposes 2 (home improvement) and 4 (other purpose). HMDA has no separate home equity purpose'],
-      ['Race/Ethnicity Classification:', 'NCRC methodology - Hispanic borrowers counted in Hispanic category regardless of race'],
+      ['Low Income Borrowers:', 'Income \u226450% of Area Median Family Income (AMFI)'], ['Moderate Income Borrowers:', 'Income >50% and \u226480% of AMFI'],
+      ['Middle Income Borrowers:', 'Income >80% and \u2264120% of AMFI'], ['Upper Income Borrowers:', 'Income >120% of AMFI'],
+      ['Low to Moderate Income (LMI):', 'Low and Moderate Income combined (\u226480% of AMFI)'],
+      ['Neighborhood Income:', 'Low, Moderate, Middle and Upper Income Census Tracts use the same bands, applied to the tract median family income as a share of AMFI.'],
+      ['Majority Minority Census Tracts (MMCT):', 'Census tracts where minority population \u226550%'],
+      ['Minority Population:', 'Population that is not non-Hispanic White. Calculated as (total persons - total White) / total persons \u00d7 100, where total White is the non-Hispanic White population in the census tract.'],
+      ['High / Middle / Moderate / Low Minority Tracts:', '\u226580% / 50-80% / 20-50% / <20% minority population. Fixed thresholds, not quartiles, because the analysis may span dozens of CBSAs.'],
+      ['Hispanic:', 'Borrowers who indicated Hispanic or Latino ethnicity in any ethnicity field, regardless of race selection. NCRC methodology: Hispanic borrowers are counted in the Hispanic category regardless of race.'],
+      ['Other race groups:', 'Non-Hispanic borrowers whose first valid race selection is Black, Asian, Native American, Hawaiian or Pacific Islander (HoPI) or White. Multi-Racial: non-Hispanic borrowers who selected 2 or more distinct main race categories.'],
+      ['Home Purchase:', 'HMDA loan purpose code 1'], ['Refinance:', 'HMDA loan purpose codes 31 and 32'],
+      ['Home Equity:', 'HMDA loan purposes 2 (home improvement) and 4 (other purpose). HMDA has no separate home equity purpose. NCRC groups these two codes under this label, the same way LendSight does. Many of these loans are home equity lines of credit or closed-end second liens, but not all of them.'],
       [], ['CALCULATIONS'],
-      ['Subject Lender Percentages:', '(metric count / total ' + (reportData.data_type === 'applications' ? 'applications' : 'originations') + ') × 100 for each year'],
-      ['Peer Shares:', 'Pooled across all peer lenders (all peer loans with the characteristic divided by all peer loans). Peer Total Loans is the combined count for all peers. N/A means the peer group had no loans that year'],
+      ['Subject Lender Percentages:', '(metric count / total ' + units + ') \u00d7 100 for each year'],
+      ['Peer Shares:', 'Pooled across all peer lenders. The peer share is all peer loans with the characteristic divided by all peer loans, so larger peers count for more. The peer Total Loans row is the combined count for every peer lender, not the count for a typical peer.'],
+      ['No Peer Data:', 'When the peer group has no loans in a year, the peer and difference cells show a dash or N/A. No comparison is made for that year.'],
       ['Difference:', 'Subject percentage - Peer average percentage, shown in percentage points (pp)'],
-      ['Statistical Significance:', 'Chi-squared tests. Asterisk (*) indicates a significant negative difference (p < 0.05)'],
+      ['Statistical Significance:', 'Chi-squared test of independence, significance level \u03b1 = 0.05, applied to race and ethnicity, neighborhood income and borrower income comparisons. An asterisk (*) indicates a statistically significant negative difference (subject lender below peers).'],
+      ['When No Test Is Run:', 'The test runs only when the lender has at least 30 loans in the year and every expected cell in the table is at least 5. Otherwise the gap is shown with a dagger and no claim is made about it. No test is run when the peer group has no loans or the test cannot be computed.'],
+      ['Loan Costs:', 'Weighted averages, where each loan is weighted by the number of originations in that tract and loan purpose combination. Downpayment/Equity is Property Value - Loan Amount. Peer values are weighted by each peer\u2019s total loan volume. The difference is Subject - Peer, in dollars, or in percentage points (pp) for interest rates.'],
+      ['Top Metros Table:', 'Covers all of the lender\u2019s loans nationwide, regardless of the geographic scope selected for the main analysis. Metros holding at least 1% of the lender\u2019s loans are listed individually, up to 10. If none reach 1%, the 10 largest are listed. All other metros are combined in one row and non-metro areas in another. The Excel download lists every metro and each state\u2019s non-metro area.'],
       [], ['DATA NOTES'],
+      ['Data Aggregation:', 'Source data is aggregated at the census tract and loan purpose level (lender, year, county, tract and loan purpose).'],
+      ['Years:', 'Section 1 tables show all selected years. Section 2 tables show the most recent 3 years of data.'],
+      ['Loan Purpose Sheets:', 'Section 2 sheets are provided for All Loans, Home Purchase, Refinance and Home Equity separately.'],
+      ['Rounding:', 'Dollar amounts are rounded to the nearest dollar. Percentages are rounded to one decimal place, except interest rates, which are shown to two decimal places.'],
+      ['Suppressed Data:', 'Data may be suppressed or shown as N/A when there are insufficient loans for reliable calculation or when data is not available.'],
       ['All Metros Sheet:', 'Every metro (CBSA) and each state\u2019s non-metro area where the subject lender made loans, not limited to the selected geography'],
-      ['Peer Sheet:', 'All peer lenders with loan counts by CBSA and year'],
-      ['Years:', 'The three most recent years of HMDA data'],
-      ['BG sheets:', 'Lender Background tables. Small-number rules: shares hidden under 30 loans, no peer comparison under 100, no percentile under 10 loans with the feature']);
-    var ws = XLSX.utils.aoa_to_sheet(rows);
+      ['Peer Sheet:', 'All peer lenders with loan counts by CBSA and year. LEIs are written as text.'],
+      ['BG sheets:', 'Lender Background tables. Small-number rules: shares hidden under 30 loans, no peer comparison under 100, no percentile under 10 loans with the feature'],
+      [], ['CONTACT'], ['Questions:', 'NCRC Research, ' + CONTACT_EMAIL]);
+    return rows;
+  }
+
+  function notes(metadata, reportData) {
+    var ws = XLSX.utils.aoa_to_sheet(notesRows(metadata, reportData, stamp(metadata)));
     ws['!cols'] = [{ wch: 44 }, { wch: 90 }];
+    return ws;
+  }
+
+  function linkCell(text, target) {
+    return { t: 's', v: text, l: { Target: "#'" + target.replace(/'/g, "''") + "'!A1", Tooltip: 'Go to ' + target } };
+  }
+
+  // Rows of the Contents sheet: the Notes sheet first, then every data sheet in workbook order.
+  // Entries are plain {text, target} link descriptors so the list can be checked without a workbook.
+  function contentsRows(sheets, lenderName, now) {
+    var rows = [['CONTENTS'], [lenderName || ''], ['Generated ' + (now || '')], [], ['Sheet', 'What it holds'],
+      [{ text: 'Notes & Methodology', target: 'Notes & Methodology' }, 'Sources, filters, peer selection, definitions, calculations and contact.']];
+    sheets.forEach(function (s) { rows.push([{ text: s.name, target: s.name }, s.desc]); });
+    rows.push([], ['Questions: ' + CONTACT_EMAIL]);
+    return rows;
+  }
+
+  function contentsSheet(sheets, lenderName, metadata) {
+    var aoa = contentsRows(sheets, lenderName, stamp(metadata)).map(function (r) {
+      return r.map(function (c) { return (c && c.target) ? linkCell(c.text, c.target) : c; });
+    });
+    var ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = [{ wch: 30 }, { wch: 100 }];
     return ws;
   }
 
@@ -110,21 +198,28 @@
         return d;
       });
     }).then(function (d) {
-      var full = d.report_data || reportData, wb = XLSX.utils.book_new();
-      add(wb, full.loan_purpose_over_time, 'S1-Loan Purpose');
-      add(wb, full.loan_amount_purpose_over_time, 'S1-Loan Amounts');
-      add(wb, d.all_metros_data, 'S1-All Metros');
+      var full = d.report_data || reportData, wb = { sheets: [] };
+      add(wb, full.loan_purpose_over_time, 'S1-Loan Purpose', 'Section 1. Loans by loan purpose and year.');
+      add(wb, full.loan_amount_purpose_over_time, 'S1-Loan Amounts', 'Section 1. Loan dollars by loan purpose and year.');
+      add(wb, d.all_metros_data, 'S1-All Metros', 'Every metro and each state\u2019s non-metro area where the lender made loans.');
       var labels = { all: 'All Loans', purchase: 'Purchase', refinance: 'Refinance', equity: 'Equity' };
-      var tables = [['loans_by_race_ethnicity', 'Race'], ['loans_by_borrower_income', 'Borrower'], ['loans_by_neighborhood_income', 'Tract Inc'],
-        ['loans_by_neighborhood_demographics', 'Tract Demo'], ['loans_by_loan_costs', 'Loan Costs']];
+      var words = { all: 'all loans', purchase: 'home purchase', refinance: 'refinance', equity: 'home equity' };
+      var tables = [['loans_by_race_ethnicity', 'Race', 'by borrower race and ethnicity'], ['loans_by_borrower_income', 'Borrower', 'by borrower income'],
+        ['loans_by_neighborhood_income', 'Tract Inc', 'by neighborhood (tract) income'], ['loans_by_neighborhood_demographics', 'Tract Demo', 'by neighborhood demographics'],
+        ['loans_by_loan_costs', 'Loan Costs', 'average loan costs']];
       var bp = (full.section2 && full.section2.by_purpose) || {};
       Object.keys(labels).forEach(function (p) {
         if (!bp[p]) return;
-        tables.forEach(function (t) { add(wb, bp[p][t[0]], 'S2-' + labels[p] + '-' + t[1]); });
+        tables.forEach(function (t) { add(wb, bp[p][t[0]], 'S2-' + labels[p] + '-' + t[1], 'Section 2, ' + words[p] + ': lender compared with peers, ' + t[2] + ', by year.'); });
       });
-      add(wb, d.peer_data, 'Peers by CBSA & Year');
+      add(wb, d.peer_data, 'Peers by CBSA & Year', 'Every peer lender with loan counts by metro and year. LEIs are text.');
       backgroundSheets(wb, full.lender_background || reportData.lender_background);
-      XLSX.utils.book_append_sheet(wb, notes(metadata, full), 'Notes & Methodology');
+
+      var book = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(book, contentsSheet(wb.sheets, metadata.lender.name, metadata), 'Contents');
+      XLSX.utils.book_append_sheet(book, notes(metadata, full), 'Notes & Methodology');
+      wb.sheets.forEach(function (s) { XLSX.utils.book_append_sheet(book, sheet(s.data), s.name); });
+      wb = book;
       var name = (metadata.lender.name || 'Lender').replace(/[^a-z0-9]/gi, '_');
       var ys = full.years || reportData.years || [];
       var range = ys.length ? Math.min.apply(null, ys) + '-' + Math.max.apply(null, ys) : 'Report';
@@ -133,5 +228,6 @@
     }).catch(function (e) { status('The Excel file could not be created: ' + e.message, true); });
   }
 
-  root.DELenderExport = { exportExcel: exportExcel };
-})(window);
+  root.DELenderExport = { exportExcel: exportExcel, cell: cell, toNumber: toNumber, notesRows: notesRows, contentsRows: contentsRows };
+  if (typeof module !== 'undefined' && module.exports) module.exports = root.DELenderExport;
+})(typeof window !== 'undefined' ? window : this);

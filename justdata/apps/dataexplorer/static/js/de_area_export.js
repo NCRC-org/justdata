@@ -136,7 +136,7 @@
       ['Years', hmdaYears],
       ['Loans counted', f.actionTaken === 'application' ? 'Applications (action taken 1 to 5)' : 'Originations (action taken 1)'],
       ['HMDA filters', (R.filtersText && R.filtersText(f)) || ''],
-      ['Generated', new Date().toLocaleString()],
+      ['Generated', root.DETime ? root.DETime.etStamp(md.generated_at) : ''],
       [],
       ['SOURCES'],
       ['Mortgage lending', 'Home Mortgage Disclosure Act (HMDA) loan records, ' + hmdaYears + ', from NCRC’s curated HMDA database. Tract income and minority fields are the FFIEC census tract values that come with the HMDA records.'],
@@ -173,7 +173,7 @@
       ['Known data issue', 'NCRC’s working copy of HMDA repeats some Connecticut loans under counties in other states for 2018 to 2023. Counts for those years can run high in some counties. Figures for 2024 and later are not affected. A rebuild is planned.'],
       [],
       ['HOW TO CITE'],
-      ['Citation', 'National Community Reinvestment Coalition, JustData DataExplorer Area Report: ' + (geoLine || '') + ', ' + hmdaYears + '. Generated ' + new Date().toLocaleDateString() + '.'],
+      ['Citation', 'National Community Reinvestment Coalition, JustData DataExplorer Area Report: ' + (geoLine || '') + ', ' + hmdaYears + '. Generated ' + (root.DETime ? root.DETime.etDate(md.generated_at) : '') + '.'],
       [],
       ['CONTACT'],
       ['Questions', 'NCRC Research, ' + CONTACT_EMAIL],
@@ -283,7 +283,7 @@
 
     // Contents and Notes go first.
     var wb = X.utils.book_new();
-    var contents = [['CONTENTS'], [geoLine || ''], ['Generated ' + new Date().toLocaleString()], [], ['Sheet', 'What it holds'],
+    var contents = [['CONTENTS'], [geoLine || ''], ['Generated ' + (root.DETime ? root.DETime.etStamp((md || {}).generated_at) : '')], [], ['Sheet', 'What it holds'],
       [linkCell('Notes & Methods', 'Notes & Methods'), 'Sources, definitions, methods, how to cite and contact.']];
     sheets.forEach(function (s) { contents.push([linkCell(s.name, s.name), s.desc]); });
     contents.push([], ['Questions: ' + CONTACT_EMAIL]);

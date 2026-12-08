@@ -28,7 +28,8 @@
     action_taken: { 1: 'Originations', 2: 'Approved but not accepted', 3: 'Denied', 4: 'Withdrawn', 5: 'File closed', 6: 'Purchased' },
     occupancy_type: { 1: 'Owner-occupied', 2: 'Second residence', 3: 'Investment' },
     construction_method: { 1: 'Site-built', 2: 'Manufactured' },
-    loan_type: { 1: 'Conventional', 2: 'FHA', 3: 'VA', 4: 'USDA' }
+    loan_type: { 1: 'Conventional', 2: 'FHA', 3: 'VA', 4: 'USDA' },
+    loan_purpose: { purchase: 'Home purchase', refinance: 'Refinance', equity: 'Home equity' }
   };
 
   function $(id) { return document.getElementById(id); }
@@ -42,6 +43,7 @@
     if (f.occupancy_type) parts.push('Occupancy: ' + codes('occupancy_type', f.occupancy_type));
     if (f.total_units) parts.push('Units: ' + [].concat(f.total_units).join(', '));
     if (f.construction_method) parts.push('Construction: ' + codes('construction_method', f.construction_method));
+    if (f.loan_purpose) parts.push('Loan purpose: ' + codes('loan_purpose', f.loan_purpose));
     if (f.loan_type) parts.push('Loan type: ' + codes('loan_type', f.loan_type));
     if (f.reverse_mortgage) parts.push('Reverse mortgages ' + f.reverse_mortgage);
     return parts.join('; ');

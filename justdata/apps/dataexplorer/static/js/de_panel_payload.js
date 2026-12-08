@@ -1,7 +1,7 @@
 /**
- * DEPanelPayload: the JSON the report panel posts, in exactly the shape the
- * former wizard posted (static/js/api-client.js generateAreaReport and
- * generateLenderReport), so the analysis code is unchanged. The one key left
+ * DEPanelPayload: the JSON the report panel posts, in the shape the
+ * analysis routes expect (the shape the former wizard posted), so the analysis
+ * code is unchanged. The one key left
  * out is disclaimer_accepted: the disclaimer step is gone and no server code
  * reads it.
  *

@@ -1,8 +1,7 @@
 {#
   DataExplorer Area Report on the shared JustData framework (base_app.html,
   tokens.css, app.css, AppReport), the same frame as lender_report.html.
-  Same report data as the former area_report_template.html (still served at
-  ?legacy=1 for comparison); the page is drawn by static/js/de_area_*.js.
+  The page is drawn by static/js/de_area_*.js.
   Context from blueprint.show_report: report_data, metadata,
   historical_census_data, job_id, app, group_label, data_vintage.
 #}
@@ -143,6 +142,7 @@
   };
 </script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_area_tables.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_time.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_area_export.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_area_report.js') }}"></script>
 {% endblock %}
