@@ -8,7 +8,7 @@ Local setup, as the earlier QA scripts did: BigQuery jobs cannot be created in p
 justdata-ncrc from a workstation, so jobs run in hdma1-242116 and every reference to
 the de_hmda table (justdata-ncrc.dataexplorer.de_hmda and justdata-ncrc.shared.de_hmda)
 is rewritten to `hdma1-242116.justdata.de_hmda`. Other tables (shared.cbsa_to_county,
-shared.census, lendsight.lenders18) are read from justdata-ncrc. SELECT queries only.
+lendsight.lenders18) are read from justdata-ncrc. SELECT queries only.
 
 Run from the repo root:
     python scripts/dataexplorer/lender_pushdown_parity.py small      # one metro, custom counties
@@ -302,7 +302,8 @@ def _old_clauses(qf):
 
 
 def old_volume_sql(batch, qf, years, comparison_group):
-    """The old peer-selection volume query text (string-built, written independently of pushdown.py)."""
+    """The string-built peer-selection volume query text, written independently of pushdown.py.
+    It matches h.geoid5 directly, as core.py does now."""
     type_filter = {'banks': "AND (LOWER(l.type_name) LIKE '%bank%' OR LOWER(l.type_name) LIKE '%affiliate%')",
                    'credit_unions': "AND LOWER(l.type_name) LIKE '%credit union%'",
                    'mortgage': "AND LOWER(l.type_name) LIKE '%mortgage%'"}.get(comparison_group, '')
@@ -311,18 +312,8 @@ def old_volume_sql(batch, qf, years, comparison_group):
     return f"""
     SELECT h.lei, SUM(h.loan_amount) as total_volume, l.type_name
     FROM `justdata-ncrc.shared.de_hmda` h
-    LEFT JOIN `justdata-ncrc.shared.census` ct_tract
-        ON CAST(h.county_code AS STRING) LIKE '09%'
-        AND CAST(h.county_code AS STRING) NOT LIKE '091%'
-        AND h.census_tract IS NOT NULL
-        AND SUBSTR(LPAD(CAST(h.census_tract AS STRING), 11, '0'), 6, 6) = SUBSTR(LPAD(CAST(ct_tract.geoid AS STRING), 11, '0'), 6, 6)
     LEFT JOIN `justdata-ncrc.lendsight.lenders18` l ON h.lei = l.lei
-    WHERE COALESCE(
-            CASE WHEN CAST(h.county_code AS STRING) LIKE '09%' AND CAST(h.county_code AS STRING) NOT LIKE '091%'
-                      AND ct_tract.geoid IS NOT NULL THEN SUBSTR(LPAD(CAST(ct_tract.geoid AS STRING), 11, '0'), 1, 5)
-                 ELSE NULL END,
-            CAST(h.county_code AS STRING)
-        ) IN UNNEST([{arr}])
+    WHERE h.geoid5 IN UNNEST([{arr}])
       AND h.activity_year IN ({', '.join(map(str, years))})
       AND {act} AND {occ} AND {units} AND {cons} AND {ltype} AND {rev}
       {type_filter}

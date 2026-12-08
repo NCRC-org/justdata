@@ -264,31 +264,13 @@ def run_lender_analysis(
             else:
                 reverse_clause = "1=1"
             
-            # First, get all counties/planning regions where lender has loans
-            # Normalize all Connecticut data to planning region codes (new standard)
-            # For 2022-2023: Map legacy county codes to planning regions via tract
-            # For 2024: Already uses planning region codes - keep as-is
+            # First, get all counties/planning regions where lender has loans.
+            # geoid5 already holds the Connecticut planning region. Rows whose tract
+            # cannot be placed in a region keep an old county code (09001 to 09015);
+            # they are left out here so they never count toward a county or metro.
             counties_query = f"""
-            SELECT DISTINCT
-                COALESCE(
-                    -- For 2022-2023 legacy county codes, get planning region from tract
-                    CASE 
-                        WHEN CAST(h.county_code AS STRING) LIKE '09%' 
-                             AND CAST(h.county_code AS STRING) NOT LIKE '091%'
-                             AND h.census_tract IS NOT NULL
-                             AND ct_tract.geoid IS NOT NULL THEN
-                            SUBSTR(LPAD(CAST(ct_tract.geoid AS STRING), 11, '0'), 1, 5)
-                        ELSE NULL
-                    END,
-                    -- For 2024 planning region codes or if tract join fails, use county_code as-is
-                    CAST(h.county_code AS STRING)
-                ) as geoid5
+            SELECT DISTINCT h.geoid5 as geoid5
             FROM `{PROJECT_ID}.shared.de_hmda` h
-            LEFT JOIN `{PROJECT_ID}.shared.census` ct_tract
-                ON CAST(h.county_code AS STRING) LIKE '09%'
-                AND CAST(h.county_code AS STRING) NOT LIKE '091%'
-                AND h.census_tract IS NOT NULL
-                AND SUBSTR(LPAD(CAST(h.census_tract AS STRING), 11, '0'), 6, 6) = SUBSTR(LPAD(CAST(ct_tract.geoid AS STRING), 11, '0'), 6, 6)
             WHERE h.lei = '{escape_sql_string(subject_lei)}'
               AND h.activity_year IN ({years_int_str})
               AND {action_taken_clause}
@@ -297,7 +279,8 @@ def run_lender_analysis(
               AND {construction_clause}
               AND {loan_type_clause}
               AND {reverse_clause}
-              AND h.county_code IS NOT NULL
+              AND h.geoid5 IS NOT NULL
+              AND NOT (h.geoid5 BETWEEN '09001' AND '09015')
             """
             counties_result = execute_query(client, counties_query)
             target_county_geoids = [row['geoid5'] for row in counties_result if row.get('geoid5')]
@@ -525,6 +508,7 @@ def run_lender_analysis(
             FROM `{PROJECT_ID}.shared.cbsa_to_county`
             WHERE {_market_key(None)} IN ('{cbsa_codes_str}')
               AND geoid5 IS NOT NULL
+              AND NOT (geoid5 BETWEEN '09001' AND '09015')
             """
             counties_result = execute_query(client, counties_in_cbsas_query)
             target_county_geoids = [row['geoid5'] for row in counties_result if row.get('geoid5')]
@@ -608,24 +592,9 @@ def run_lender_analysis(
                 {_market_key('c')} as cbsa_code,
                 COUNT(*) as lender_loans
             FROM `{PROJECT_ID}.shared.de_hmda` h
-            LEFT JOIN `{PROJECT_ID}.shared.census` ct_tract
-                ON CAST(h.county_code AS STRING) LIKE '09%'
-                AND CAST(h.county_code AS STRING) NOT LIKE '091%'
-                AND h.census_tract IS NOT NULL
-                AND SUBSTR(LPAD(CAST(h.census_tract AS STRING), 11, '0'), 6, 6) = SUBSTR(LPAD(CAST(ct_tract.geoid AS STRING), 11, '0'), 6, 6)
             LEFT JOIN `{PROJECT_ID}.shared.cbsa_to_county` c
-                ON COALESCE(
-                    -- For 2022-2023 Connecticut: Use planning region from tract
-                    CASE
-                        WHEN CAST(h.county_code AS STRING) LIKE '09%'
-                             AND CAST(h.county_code AS STRING) NOT LIKE '091%'
-                             AND ct_tract.geoid IS NOT NULL THEN
-                            SUBSTR(LPAD(CAST(ct_tract.geoid AS STRING), 11, '0'), 1, 5)
-                        ELSE NULL
-                    END,
-                    -- For other states or 2024+: Use county_code directly
-                    CAST(h.county_code AS STRING)
-                ) = CAST(c.geoid5 AS STRING)
+                ON h.geoid5 = CAST(c.geoid5 AS STRING)
+                AND NOT (c.geoid5 BETWEEN '09001' AND '09015')
             WHERE h.lei = '{escape_sql_string(subject_lei)}'
               AND h.activity_year IN ({years_int_str})
               AND {action_taken_clause}
@@ -731,6 +700,7 @@ def run_lender_analysis(
             FROM `{PROJECT_ID}.shared.cbsa_to_county`
             WHERE {_market_key(None)} IN ('{cbsa_codes_str}')
               AND geoid5 IS NOT NULL
+              AND NOT (geoid5 BETWEEN '09001' AND '09015')
             """
             counties_result = execute_query(client, counties_in_cbsas_query)
             target_county_geoids = [row['geoid5'] for row in counties_result if row.get('geoid5')]
@@ -787,40 +757,14 @@ def run_lender_analysis(
                 missing_geoids = [g for g in batch if g not in found_geoids]
                 if missing_geoids:
                     missing_batch = "', '".join(missing_geoids)
-                    # Query HMDA data with Connecticut normalization to get county_state
+                    # Query HMDA data to get county_state. geoid5 already holds the
+                    # Connecticut planning region.
                     hmda_county_state_query = f"""
                     SELECT DISTINCT
-                        COALESCE(
-                            -- For 2022-2023 legacy county codes, get planning region from tract
-                            CASE 
-                                WHEN CAST(h.county_code AS STRING) LIKE '09%' 
-                                     AND CAST(h.county_code AS STRING) NOT LIKE '091%'
-                                     AND h.census_tract IS NOT NULL
-                                     AND ct_tract.geoid IS NOT NULL THEN
-                                    SUBSTR(LPAD(CAST(ct_tract.geoid AS STRING), 11, '0'), 1, 5)
-                                ELSE NULL
-                            END,
-                            -- For 2024 planning region codes or if tract join fails, use county_code as-is
-                            CAST(h.county_code AS STRING)
-                        ) as geoid5,
+                        h.geoid5 as geoid5,
                         h.county_state
                     FROM `{PROJECT_ID}.shared.de_hmda` h
-                    LEFT JOIN `{PROJECT_ID}.shared.census` ct_tract
-                        ON CAST(h.county_code AS STRING) LIKE '09%'
-                        AND CAST(h.county_code AS STRING) NOT LIKE '091%'
-                        AND h.census_tract IS NOT NULL
-                        AND SUBSTR(LPAD(CAST(h.census_tract AS STRING), 11, '0'), 6, 6) = SUBSTR(LPAD(CAST(ct_tract.geoid AS STRING), 11, '0'), 6, 6)
-                    WHERE COALESCE(
-                            CASE 
-                                WHEN CAST(h.county_code AS STRING) LIKE '09%' 
-                                     AND CAST(h.county_code AS STRING) NOT LIKE '091%'
-                                     AND h.census_tract IS NOT NULL
-                                     AND ct_tract.geoid IS NOT NULL THEN
-                                    SUBSTR(LPAD(CAST(ct_tract.geoid AS STRING), 11, '0'), 1, 5)
-                                ELSE NULL
-                            END,
-                            CAST(h.county_code AS STRING)
-                        ) IN ('{missing_batch}')
+                    WHERE h.geoid5 IN ('{missing_batch}')
                       AND h.county_state IS NOT NULL
                     LIMIT 1000
                     """
@@ -944,25 +888,9 @@ def run_lender_analysis(
             SUM(h.loan_amount) as total_volume,
             l.type_name
         FROM `{PROJECT_ID}.shared.de_hmda` h
-        LEFT JOIN `{PROJECT_ID}.shared.census` ct_tract
-            ON CAST(h.county_code AS STRING) LIKE '09%'
-            AND CAST(h.county_code AS STRING) NOT LIKE '091%'
-            AND h.census_tract IS NOT NULL
-            AND SUBSTR(LPAD(CAST(h.census_tract AS STRING), 11, '0'), 6, 6) = SUBSTR(LPAD(CAST(ct_tract.geoid AS STRING), 11, '0'), 6, 6)
         LEFT JOIN `{PROJECT_ID}.lendsight.lenders18` l
             ON h.lei = l.lei
-        WHERE COALESCE(
-                -- For 2022-2023: Use planning region from tract
-                CASE 
-                    WHEN CAST(h.county_code AS STRING) LIKE '09%' 
-                         AND CAST(h.county_code AS STRING) NOT LIKE '091%'
-                         AND ct_tract.geoid IS NOT NULL THEN
-                        SUBSTR(LPAD(CAST(ct_tract.geoid AS STRING), 11, '0'), 1, 5)
-                    ELSE NULL
-                END,
-                -- For 2024: Use planning region code directly from county_code
-                CAST(h.county_code AS STRING)
-            ) IN UNNEST(@geoids)
+        WHERE h.geoid5 IN UNNEST(@geoids)
           AND h.activity_year IN UNNEST(@years)
           AND {action_taken_clause}
           AND {occupancy_clause}
@@ -1275,12 +1203,14 @@ def run_lender_analysis(
                          COUNT(DISTINCT county_state) AS counties
                   FROM `{PROJECT_ID}.shared.cbsa_to_county`
                   WHERE county_state IN UNNEST(@counties)
+                    AND NOT (geoid5 BETWEEN '09001' AND '09015')
                   GROUP BY market, metro_code
                 ),
                 tot AS (
                   SELECT cbsa_code AS metro_code, COUNT(DISTINCT county_state) AS total_counties
                   FROM `{PROJECT_ID}.shared.cbsa_to_county`
                   WHERE cbsa_code IN (SELECT metro_code FROM sel WHERE metro_code IS NOT NULL)
+                    AND NOT (geoid5 BETWEEN '09001' AND '09015')
                   GROUP BY cbsa_code
                 )
                 SELECT sel.market, sel.counties, tot.total_counties
