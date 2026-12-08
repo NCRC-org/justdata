@@ -253,9 +253,11 @@
     return y ? (y - 4) + ' to ' + y : 'Latest';
   }
 
-  /** rows: periods from the server. metrics: [label, key, kind('usd'|'pct'|'int')] */
+  /** rows: periods from the server. metrics: [label, key, kind('usd'|'pct'|'int')].
+   *  Returns true if any figure in the table is blank (shown as a dash). */
   function periodTable(tableId, blockId, rows, metrics) {
-    if (!rows || !rows.length) { $(blockId).hidden = true; return; }
+    if (!rows || !rows.length) { $(blockId).hidden = true; return false; }
+    var anyBlank = false;
     var first = rows[0], last = rows[rows.length - 1];
     var t = $(tableId);
     // Earlier periods carry de-y-old so tablets and phones show the latest period and the change.
@@ -267,6 +269,8 @@
       var get = typeof m[1] === 'function' ? m[1] : function (r) { return r[m[1]]; };
       var f = m[2] === 'usd' ? fmtUsd : m[2] === 'pct' ? fmtPct : fmtInt;
       var a = get(first), b = get(last), ch = DASH;
+      rows.forEach(function (r) { var v = get(r); if (v === null || v === undefined || isNaN(v)) anyBlank = true; });
+      // No change is computed against a blank figure.
       if (rows.length > 1 && a !== null && a !== undefined && b !== null && b !== undefined && !isNaN(a) && !isNaN(b)) {
         if (m[2] === 'pct') ch = (b - a >= 0 ? '+' : '') + (b - a).toFixed(1) + ' pts';
         else if (a) ch = ((b - a) / a * 100 >= 0 ? '+' : '') + ((b - a) / a * 100).toFixed(1) + '%';
@@ -274,13 +278,19 @@
       return '<tr' + (m[3] ? ' class="de-total"' : '') + '><th scope="row">' + esc(m[0]) + '</th>' +
         rows.map(function (r) { return '<td class="num' + old(r) + '">' + esc(f(get(r))) + '</td>'; }).join('') + '<td class="num">' + esc(ch) + '</td></tr>';
     }).join('');
+    return anyBlank;
   }
 
   var RACE_KEYS = [['white', 'White'], ['black', 'Black'], ['hispanic', 'Hispanic'], ['asian', 'Asian'],
     ['native_american', 'Native American'], ['hopi', 'Hawaiian or Pacific Islander'], ['multi', 'Multiracial']];
 
+  var CT_BLANK_NOTE = 'A dash means the Census Bureau did not publish this figure for Connecticut planning regions in this period.';
+  function hasCtRegion() {
+    return Object.keys(census || {}).some(function (g) { return /^091/.test(String(g)); });
+  }
+
   function housing() {
-    periodTable('deHousingCostsTable', 'deHousingCostsBlock', rd.housing_costs, [
+    var blank = periodTable('deHousingCostsTable', 'deHousingCostsBlock', rd.housing_costs, [
       ['Median household income', 'median_household_income', 'usd'],
       ['Median home value', 'median_home_value', 'usd'],
       ['Median monthly owner costs', 'median_owner_costs', 'usd'],
@@ -294,16 +304,17 @@
     var occMetrics = [['All households', 'owner_occupied_pct_overall', 'pct', true]].concat(
       RACE_KEYS.filter(function (k) { return (shares[k[0]] || 0) >= 1 && occ.some(function (r) { return (r.owner_occupied_by_race || {})[k[0]] !== undefined; }); })
         .map(function (k) { return [k[1] + ' households', function (r) { var v = (r.owner_occupied_by_race || {})[k[0]]; return v === undefined ? null : v; }, 'pct']; }));
-    periodTable('deOccupancyTable', 'deOccupancyBlock', occ, occMetrics);
-    periodTable('deUnitsTable', 'deUnitsBlock', rd.housing_units, [
+    blank = periodTable('deOccupancyTable', 'deOccupancyBlock', occ, occMetrics) || blank;
+    blank = periodTable('deUnitsTable', 'deUnitsBlock', rd.housing_units, [
       ['Housing units', 'total_units', 'int', true],
       ['In buildings with 1 to 4 units', 'pct_1_4_units', 'pct'],
       ['Manufactured or mobile homes', 'pct_manufactured_mobile', 'pct'],
       ['In buildings with 5 or more units', 'pct_5_plus_units', 'pct'],
       ['Occupied 1 to 4 unit homes that are owner-occupied', 'pct_1_4_owner_occupied', 'pct']
-    ]);
+    ]) || blank;
     $('deHousingCaption').innerHTML = '<strong>Source:</strong> U.S. Census Bureau, ACS 5-year estimates, combined across the selected counties. Medians are weighted medians of the county medians. ' +
-      'Change is the percent change from the first period to the last, or the change in percentage points (pts) for shares. Homeownership is shown for groups that are at least 1% of the population.';
+      'Change is the percent change from the first period to the last, or the change in percentage points (pts) for shares. Homeownership is shown for groups that are at least 1% of the population.' +
+      (blank && hasCtRegion() ? ' ' + CT_BLANK_NOTE : '');
   }
 
   // ---- Section 4: HHI ------------------------------------------------------
@@ -384,7 +395,7 @@
     $('deExportXlsx').addEventListener('click', function () { root.DEAreaExport.exportExcel(rd, md, census, geoLine()); });
   }
 
-  root.DEAreaReport = { geoLine: geoLine, aggregatePopulation: aggregatePopulation, filtersText: filtersText };
+  root.DEAreaReport = { geoLine: geoLine, aggregatePopulation: aggregatePopulation, filtersText: filtersText, housing: housing };
   if (typeof document !== 'undefined' && document.getElementById('deReport')) {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   }

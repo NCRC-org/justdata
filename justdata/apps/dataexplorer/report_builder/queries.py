@@ -8,7 +8,9 @@ import pandas as pd
 import requests
 from requests.exceptions import HTTPError, RequestException, Timeout
 
+from justdata.shared.utils import ct_geography
 from justdata.shared.utils.acs_vintage import ACS5_LATEST_YEAR, acs5_attempt_years
+from justdata.shared.utils.ct_census import census_get
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +47,14 @@ def _census_api_request_with_retry(
                 logger.info(f"[{description}] Retry {attempt + 1}/{max_retries} after {delay:.1f}s delay...")
                 time.sleep(delay)
 
-            response = requests.get(url, params=params, timeout=timeout)
+            # census_get is requests.get for every area except Connecticut, where a
+            # county-level answer the Census Bureau does not publish is built from tracts.
+            response = census_get(url, params=params, timeout=timeout)
+
+            # No content: the Census Bureau does not publish this figure. Retrying cannot help.
+            if response.status_code == 204:
+                logger.info(f"[{description}] No content (204), not published for this area and period")
+                return None
 
             # Handle rate limiting (429) and service unavailable (503)
             if response.status_code == 429:
@@ -92,6 +101,17 @@ def _census_api_request_with_retry(
 
     logger.error(f"[{description}] All {max_retries} retries failed. Last error: {last_error}")
     return None
+
+
+# The 2006 to 2010 ACS is published on 2000 census tracts. The tract lookups in
+# ct_geography place 2010 and 2020 tracts only, so a Connecticut planning region cannot be
+# added up exactly for that period and it is left empty rather than estimated.
+_LAST_ACS_YEAR_ON_2000_TRACTS = 2010
+
+
+def _region_period_not_placeable(geoid5: str, year: int) -> bool:
+    return (ct_geography.geo_type(geoid5) == ct_geography.PLANNING_REGION
+            and int(year) <= _LAST_ACS_YEAR_ON_2000_TRACTS)
 
 
 # Delay between Census API calls to avoid rate limiting
@@ -261,6 +281,10 @@ def fetch_acs_housing_data(geoids: List[str], api_key: Optional[str] = None) -> 
                 
                 data_fetched = False
                 for attempt_year, attempt_type in attempts:
+                    if _region_period_not_placeable(geoid5, attempt_year):
+                        logger.info(f"ACS {attempt_year} housing data left empty for {geoid5}: "
+                                    "2000 census tracts cannot be placed in a planning region")
+                        continue
                     try:
                         url = f"https://api.census.gov/data/{attempt_year}/acs/{attempt_type}"
                         params = {
@@ -303,15 +327,21 @@ def fetch_acs_housing_data(geoids: List[str], api_key: Optional[str] = None) -> 
                                 except (ValueError, TypeError):
                                     return 0.0
                             
+                            def opt_int(key):
+                                # A figure the tract sums cannot give (a median) arrives as None.
+                                # Keep it empty instead of turning it into 0.
+                                v = record.get(key, 0)
+                                return None if v is None else safe_int(v)
+
                             period_data = {
                                 'year': f"{attempt_year} ACS",
-                                'median_home_value': safe_int(record.get('B25077_001E', 0)),
-                                'median_owner_costs': safe_int(record.get('B25088_001E', 0)),
-                                'median_rent': safe_int(record.get('B25064_001E', 0)),
+                                'median_home_value': opt_int('B25077_001E'),
+                                'median_owner_costs': opt_int('B25088_001E'),
+                                'median_rent': opt_int('B25064_001E'),
                                 # Burden percentages will be calculated from burden category variables
                                 'owner_cost_burden_pct': 0.0,  # Will be calculated from B25091 categories
                                 'rental_burden_pct': 0.0,  # Will be calculated from B25070 categories
-                                'median_household_income': safe_int(record.get('B19013_001E', 0)),
+                                'median_household_income': opt_int('B19013_001E'),
                                 'total_occupied_units': safe_int(record.get('B25003_001E', 0)),
                                 'owner_occupied_units': safe_int(record.get('B25003_002E', 0)),
                                 'total_housing_units': safe_int(record.get('B25001_001E', 0)),
