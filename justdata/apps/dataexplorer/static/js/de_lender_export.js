@@ -137,6 +137,7 @@
       ['Top Metros Table:', 'Covers all of the lender\u2019s loans nationwide, regardless of the geographic scope selected for the main analysis. Metros holding at least 1% of the lender\u2019s loans are listed individually, up to 10. If none reach 1%, the 10 largest are listed. All other metros are combined in one row and non-metro areas in another. The Excel download lists every metro and each state\u2019s non-metro area.'],
       [], ['DATA NOTES'],
       ['Data Aggregation:', 'Source data is aggregated at the census tract and loan purpose level (lender, year, county, tract and loan purpose).'],
+      ['Connecticut:', 'This report uses Connecticut’s nine planning regions in place of its eight former counties. The Census Bureau has treated planning regions as the state’s county equivalents since 2022, and mortgage and branch data have reported them since 2024. Records from earlier years are placed in a planning region by census tract. About 0.1% of Connecticut loans from 2018 to 2023 have a census tract that cannot be placed in a planning region. Those loans are counted in nationwide totals only.'],
       ['Years:', 'Section 1 tables show all selected years. Section 2 tables show the most recent 3 years of data.'],
       ['Loan Purpose Sheets:', 'Section 2 sheets are provided for All Loans, Home Purchase, Refinance and Home Equity separately.'],
       ['Rounding:', 'Dollar amounts are rounded to the nearest dollar. Percentages are rounded to one decimal place, except interest rates, which are shown to two decimal places.'],
