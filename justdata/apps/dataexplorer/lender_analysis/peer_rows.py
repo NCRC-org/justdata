@@ -24,6 +24,27 @@ _GROUP_COLUMNS = {'year', 'loan_purpose', 'tract_minority_population_percent'}
 _EXTRA_SUMMED = {'total_loan_amount', 'loans_with_demographic_data'}
 
 
+def column_kind(name: str) -> Optional[str]:
+    """How the Lender Report treats a tract row column when it folds rows.
+
+    'sum' (added up), 'avg' (averaged, weighted by loans), 'weight' (the loan
+    count that weights the averages), 'group' (a grouping column), 'drop' (never
+    read from peer rows) or None (a column this rule does not know). Both
+    PeerRowFolder and the SQL wrapper in pushdown.py use this one rule.
+    """
+    if name == 'total_originations':
+        return 'weight'
+    if name in _GROUP_COLUMNS:
+        return 'group'
+    if name in _DROPPED:
+        return 'drop'
+    if name.startswith('avg_'):
+        return 'avg'
+    if name.endswith('_originations') or name in _EXTRA_SUMMED:
+        return 'sum'
+    return None
+
+
 def _number(value: Any) -> Optional[float]:
     """A finite number, or None for missing or non-numeric values."""
     if value is None or isinstance(value, bool):

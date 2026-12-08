@@ -14,7 +14,7 @@ import pandas as pd
 from justdata.apps.dataexplorer.config import PROJECT_ID
 from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 from justdata.apps.dataexplorer.data_utils import get_peer_lenders, validate_years
-from justdata.apps.dataexplorer.lender_analysis.peer_rows import PeerRowFolder
+from justdata.apps.dataexplorer.lender_analysis import pushdown
 from justdata.apps.dataexplorer.lender_report_builder import build_lender_report
 from justdata.apps.lendsight.core import load_sql_template
 # The wizard's loan purposes reach the subject-lender queries (QA follow-up F4,
@@ -25,11 +25,13 @@ from justdata.shared.utils.bigquery_client import (
     execute_query,
     get_bigquery_client,
 )
+from justdata.shared.utils.error_ref import user_error
 from justdata.shared.utils.progress_tracker import ProgressTracker, store_analysis_result
 from justdata.shared.utils.unified_env import get_unified_config
 
 from justdata.apps.dataexplorer.lender_analysis.data_check import check_lender_has_data
 from justdata.apps.dataexplorer.lender_analysis.filters import (
+    FilterValueError,
     apply_filters_to_sql_template,
     parse_lender_wizard_parameters,
 )
@@ -72,6 +74,18 @@ def _county_names(client, geoids):
     return [{'geoid5': g, 'name': names.get(g, g)} for g in codes]
 
 
+def _query_failure(progress_tracker, what, exc):
+    """End a run whose data query failed: a safe message with a reference id for the user,
+    the real error and traceback in the server log. A report built without this data
+    (no peers, no subject rows) would look complete and be wrong, so the run stops."""
+    text, _ref = user_error(
+        f"We couldn't retrieve the {what} data from the database. Please try again in a few minutes.",
+        exc=exc, context=f"lender report: {what} query")
+    if progress_tracker:
+        progress_tracker.complete(success=False, error=text)
+    return {'success': False, 'error': text}
+
+
 def _market_key(alias):
     """SQL for a geography market key. Metro counties use their CBSA code.
     Non-metro counties all share CBSA code 99999, so they are keyed by state
@@ -105,7 +119,15 @@ def run_lender_analysis(
             progress_tracker.update_progress('initializing', 0, 'Initializing lender analysis...')
         
         # Parse parameters
-        lender_info, geography_scope, comparison_group, years, query_filters, counties = parse_lender_wizard_parameters(wizard_data)
+        try:
+            lender_info, geography_scope, comparison_group, years, query_filters, counties = parse_lender_wizard_parameters(wizard_data)
+        except FilterValueError as e:
+            # A filter value outside the known sets (it would reach SQL text). Rejected
+            # before any query is built; the message is written by us and safe to show.
+            logger.warning(f"Lender analysis rejected: {e}")
+            if progress_tracker:
+                progress_tracker.complete(success=False, error=str(e))
+            return {'success': False, 'error': str(e), 'error_type': 'invalid_filter', 'status': 400}
         
         if not lender_info.get('lei'):
             return {
@@ -846,10 +868,6 @@ def run_lender_analysis(
         years_int_str = ", ".join(map(str, validated_years))  # Unquoted for INT64 columns (de_hmda)
         # Batch counties into chunks to avoid very long IN clauses
         counties_escaped = [escape_sql_string(c) for c in target_counties]
-        # Use smaller batch size for volume query to avoid SQL string length issues
-        volume_batch_size = 100  # Process 100 counties at a time for volume query
-        # Use smaller batch size for detailed queries (more complex)
-        batch_size = 100  # Process 100 counties at a time for detailed data queries
         all_volumes = {}
         
         # Build filter clauses from query_filters
@@ -898,7 +916,6 @@ def run_lender_analysis(
         
         # Use GEOIDs directly instead of county_state to avoid matching issues
         geoids_escaped_for_query = [escape_sql_string(g) for g in target_county_geoids]
-        geoids_batch_size = 200  # Process 200 geoids at a time
         
         logger.info(f"Querying lender volumes for peer selection: {len(target_county_geoids)} GEOIDs, {len(validated_years)} years")
         logger.info(f"GEOIDs being used: {target_county_geoids[:10]}... (showing first 10)")
@@ -906,81 +923,73 @@ def run_lender_analysis(
         logger.debug(f"Years: {years_str}")
         logger.debug(f"Filter clauses: action_taken={action_taken_clause}, occupancy={occupancy_clause}")
         
-        total_batches = (len(geoids_escaped_for_query) + geoids_batch_size - 1) // geoids_batch_size
-        for i in range(0, len(geoids_escaped_for_query), geoids_batch_size):
-            batch_num = i // geoids_batch_size + 1
-            geoid_batch = geoids_escaped_for_query[i:i + geoids_batch_size]
-            geoids_array = ', '.join([f"'{g}'" for g in geoid_batch])
-            
-            # Update progress during volume query
-            if progress_tracker and total_batches > 1:
-                progress_pct = 25 + int((batch_num / total_batches) * 10)  # 25% to 35%
-                progress_tracker.update_progress('querying_data', progress_pct, 
-                    f'Querying lender volumes (batch {batch_num}/{total_batches})...')
-            
-            # Build lender type filter based on comparison_group
-            lender_type_filter = ""
-            if comparison_group == 'banks':
-                lender_type_filter = "AND (LOWER(l.type_name) LIKE '%bank%' OR LOWER(l.type_name) LIKE '%affiliate%')"
-            elif comparison_group == 'credit_unions':
-                lender_type_filter = "AND LOWER(l.type_name) LIKE '%credit union%'"
-            elif comparison_group == 'mortgage':
-                lender_type_filter = "AND LOWER(l.type_name) LIKE '%mortgage%'"
-            # For 'all' or 'peers', no type filter needed
-            
-            volume_query = f"""
-            SELECT 
-                h.lei,
-                SUM(h.loan_amount) as total_volume,
-                l.type_name
-            FROM `{PROJECT_ID}.shared.de_hmda` h
-            LEFT JOIN `{PROJECT_ID}.shared.census` ct_tract
-                ON CAST(h.county_code AS STRING) LIKE '09%'
-                AND CAST(h.county_code AS STRING) NOT LIKE '091%'
-                AND h.census_tract IS NOT NULL
-                AND SUBSTR(LPAD(CAST(h.census_tract AS STRING), 11, '0'), 6, 6) = SUBSTR(LPAD(CAST(ct_tract.geoid AS STRING), 11, '0'), 6, 6)
-            LEFT JOIN `{PROJECT_ID}.lendsight.lenders18` l
-                ON h.lei = l.lei
-            WHERE COALESCE(
-                    -- For 2022-2023: Use planning region from tract
-                    CASE 
-                        WHEN CAST(h.county_code AS STRING) LIKE '09%' 
-                             AND CAST(h.county_code AS STRING) NOT LIKE '091%'
-                             AND ct_tract.geoid IS NOT NULL THEN
-                            SUBSTR(LPAD(CAST(ct_tract.geoid AS STRING), 11, '0'), 1, 5)
-                        ELSE NULL
-                    END,
-                    -- For 2024: Use planning region code directly from county_code
-                    CAST(h.county_code AS STRING)
-                ) IN UNNEST([{geoids_array}])
-              AND h.activity_year IN ({years_int_str})
-              AND {action_taken_clause}
-              AND {occupancy_clause}
-              AND {total_units_clause}
-              AND {construction_clause}
-              AND {loan_type_clause}
-              AND {reverse_clause}
-              {lender_type_filter}
-            GROUP BY h.lei, l.type_name
-            """
-            
-            try:
-                logger.debug(f"Executing volume query for batch {batch_num} with {len(geoid_batch)} GEOIDs")
-                batch_result = execute_query(client, volume_query)
-                # Aggregate results across batches
-                for row in batch_result:
-                    lei = row.get('lei')
-                    volume = row.get('total_volume', 0)
-                    type_name = row.get('type_name', '')
-                    if lei:
-                        if lei not in all_volumes:
-                            all_volumes[lei] = {'total_volume': 0, 'type_name': type_name}
-                        all_volumes[lei]['total_volume'] += volume
-                logger.info(f"Batch {batch_num}: Found {len(batch_result)} lenders, total unique LEIs so far: {len(all_volumes)}")
-            except Exception as e:
-                logger.error(f"Error querying lender volumes for batch {batch_num}: {e}", exc_info=True)
-                # Continue with other batches rather than failing completely
-                continue
+        # One query for every county. The county list goes in as an array parameter
+        # (it was 14 batches of 200 counties, each rebuilt as an IN list).
+        if progress_tracker:
+            progress_tracker.update_progress('querying_data', 28, f'Querying lender volumes for {len(geoids_escaped_for_query)} counties...')
+
+        # Build lender type filter based on comparison_group
+        lender_type_filter = ""
+        if comparison_group == 'banks':
+            lender_type_filter = "AND (LOWER(l.type_name) LIKE '%bank%' OR LOWER(l.type_name) LIKE '%affiliate%')"
+        elif comparison_group == 'credit_unions':
+            lender_type_filter = "AND LOWER(l.type_name) LIKE '%credit union%'"
+        elif comparison_group == 'mortgage':
+            lender_type_filter = "AND LOWER(l.type_name) LIKE '%mortgage%'"
+        # For 'all' or 'peers', no type filter needed
+
+        volume_query = f"""
+        SELECT 
+            h.lei,
+            SUM(h.loan_amount) as total_volume,
+            l.type_name
+        FROM `{PROJECT_ID}.shared.de_hmda` h
+        LEFT JOIN `{PROJECT_ID}.shared.census` ct_tract
+            ON CAST(h.county_code AS STRING) LIKE '09%'
+            AND CAST(h.county_code AS STRING) NOT LIKE '091%'
+            AND h.census_tract IS NOT NULL
+            AND SUBSTR(LPAD(CAST(h.census_tract AS STRING), 11, '0'), 6, 6) = SUBSTR(LPAD(CAST(ct_tract.geoid AS STRING), 11, '0'), 6, 6)
+        LEFT JOIN `{PROJECT_ID}.lendsight.lenders18` l
+            ON h.lei = l.lei
+        WHERE COALESCE(
+                -- For 2022-2023: Use planning region from tract
+                CASE 
+                    WHEN CAST(h.county_code AS STRING) LIKE '09%' 
+                         AND CAST(h.county_code AS STRING) NOT LIKE '091%'
+                         AND ct_tract.geoid IS NOT NULL THEN
+                        SUBSTR(LPAD(CAST(ct_tract.geoid AS STRING), 11, '0'), 1, 5)
+                    ELSE NULL
+                END,
+                -- For 2024: Use planning region code directly from county_code
+                CAST(h.county_code AS STRING)
+            ) IN UNNEST(@geoids)
+          AND h.activity_year IN UNNEST(@years)
+          AND {action_taken_clause}
+          AND {occupancy_clause}
+          AND {total_units_clause}
+          AND {construction_clause}
+          AND {loan_type_clause}
+          AND {reverse_clause}
+          {lender_type_filter}
+        GROUP BY h.lei, l.type_name
+        """
+
+        try:
+            volume_rows, _ = pushdown.run_query(
+                client, volume_query,
+                pushdown.query_params(years=validated_years, loan_purpose='all', geoids=target_county_geoids),
+                label='peer selection volumes')
+            for row in volume_rows:
+                lei = row.get('lei')
+                volume = row.get('total_volume', 0)
+                type_name = row.get('type_name', '')
+                if lei:
+                    if lei not in all_volumes:
+                        all_volumes[lei] = {'total_volume': 0, 'type_name': type_name}
+                    all_volumes[lei]['total_volume'] += volume
+            logger.info(f"Volume query: Found {len(volume_rows)} rows, {len(all_volumes)} unique LEIs")
+        except Exception as e:
+            return _query_failure(progress_tracker, 'lender volume', e)
         
         # Convert aggregated results to list format
         lender_volumes_result = [
@@ -1088,75 +1097,54 @@ def run_lender_analysis(
         if progress_tracker:
             progress_tracker.update_progress('querying_data', 40, f'Querying data for subject lender and {len(peer_leis)} peers...')
         
-        # Query subject lender data - OPTIMIZED: Query all years at once
-        # Use GEOIDs directly instead of county_state to avoid matching issues
+        # The three data queries below wrap the shared LendSight query as a CTE and add
+        # the rows up inside BigQuery (see pushdown.py), one query each for all counties,
+        # so a few dozen rows come back instead of millions of tract rows. The county
+        # and lender lists are array parameters.
+        purpose_param = loan_purpose_param(query_filters.get('loan_purpose'))
+
+        # All metros: the subject lender's loans everywhere, by county, year and purpose.
+        # The report reads only geoid5, year, loan_purpose and total_originations; the
+        # CBSA is looked up from the county in Python.
+        if progress_tracker:
+            progress_tracker.update_progress('querying_data', 45, 'Querying all metros for subject lender...')
+
+        all_metros_results = []
+        try:
+            sql = pushdown.all_metros_query(sql_template, query_filters)
+            logger.info(f"All metros query: Querying ALL loans for {subject_lei} with filters applied")
+            all_metros_results, _ = pushdown.run_query(
+                client, sql,
+                pushdown.query_params(years=validated_years, loan_purpose=purpose_param, subject_lei=subject_lei),
+                label='all metros')
+            total_loans = sum(int(row.get('total_originations') or 0) for row in all_metros_results)
+            logger.info(f"All metros query returned {len(all_metros_results)} aggregated rows, total loans: {total_loans:,}")
+        except Exception as e:
+            return _query_failure(progress_tracker, 'all metros', e)
+        
+        logger.info(f"Found {len(all_metros_results)} aggregated rows for all metros (subject lender)")
+        # The report falls back to the selected geography when national data is missing.
+        # Flag it so the page says so instead of labeling the fallback as national.
+        national_data_unavailable = not all_metros_results
+        if national_data_unavailable:
+            logger.error("All metros (national) query returned no rows; report will use the selected geography only")
+
+        # Subject lender in the selected geography, by year, purpose and tract minority
+        # band. County is kept as a dimension only where the report reads it: the county
+        # view of a single-metro ("custom") report and the top metros fallback.
+        if progress_tracker:
+            progress_tracker.update_progress('querying_data', 55, f'Querying subject lender data for {len(geoids_escaped_for_query)} counties...')
         subject_results = []
         try:
-            total_subject_batches = (len(geoids_escaped_for_query) + batch_size - 1) // batch_size
-            # Process GEOIDs in batches
-            for i in range(0, len(geoids_escaped_for_query), batch_size):
-                batch_num = i // batch_size + 1
-                geoid_batch = geoids_escaped_for_query[i:i + batch_size]
-                geoids_array = ', '.join([f"'{g}'" for g in geoid_batch])
-                
-                # Update progress during subject lender query
-                if progress_tracker and total_subject_batches > 1:
-                    progress_pct = 40 + int((batch_num / total_subject_batches) * 15)  # 40% to 55%
-                    progress_tracker.update_progress('querying_data', progress_pct, 
-                        f'Querying subject lender data (batch {batch_num}/{total_subject_batches})...')
-                
-                # Replace WHERE clause to handle multiple GEOIDs
-                # Check if using de_hmda table (has geoid5 directly) or old hmda.hmda table
-                if 'justdata.de_hmda' in sql_template or 'de_hmda' in sql_template:
-                    # For de_hmda: use geoid5 directly (already normalized)
-                    sql = sql_template.replace(
-                        "WHERE h.county_state = @county",
-                        f"""WHERE h.geoid5 IN UNNEST([{geoids_array}])
-                    AND h.lei = '{escape_sql_string(subject_lei)}'"""
-                    )
-                    sql = sql.replace('@county', f"UNNEST([{geoids_array}])")
-                else:
-                    # For old hmda.hmda: use COALESCE with county_code normalization
-                    sql = sql_template.replace(
-                        "WHERE c.county_state = @county",
-                        f"""WHERE COALESCE(
-                        -- For 2022-2023: Use planning region from tract
-                        CASE 
-                            WHEN CAST(h.county_code AS STRING) LIKE '09%' 
-                                 AND CAST(h.county_code AS STRING) NOT LIKE '091%'
-                                 AND ct_tract.geoid IS NOT NULL THEN
-                                SUBSTR(LPAD(CAST(ct_tract.geoid AS STRING), 11, '0'), 1, 5)
-                            ELSE NULL
-                        END,
-                        -- For 2024: Use planning region code directly from county_code
-                        CAST(h.county_code AS STRING)
-                    ) IN UNNEST([{geoids_array}])
-                    AND h.lei = '{escape_sql_string(subject_lei)}'"""
-                    )
-                    sql = sql.replace('@county', f"UNNEST([{geoids_array}])")
-                # Replace single year with IN clause for all years (do this BEFORE the general @year replace)
-                # Check if using de_hmda table (activity_year is INT64, not STRING)
-                if 'justdata.de_hmda' in sql or 'de_hmda' in sql:
-                    # For de_hmda: activity_year is INT64, use unquoted integers
-                    years_int_str = ', '.join(map(str, validated_years))
-                    sql = sql.replace("AND h.activity_year = @year", f"AND h.activity_year IN ({years_int_str})")
-                    if '@year' in sql:
-                        sql = sql.replace('@year', years_int_str)
-                else:
-                    # For old hmda.hmda table: activity_year is STRING, use quoted strings
-                    sql = sql.replace("AND h.activity_year = @year", f"AND h.activity_year IN ({years_int_str})")
-                    if '@year' in sql:
-                        sql = sql.replace('@year', f"'{years_str}'")
-                sql = sql.replace('@loan_purpose', f"'{loan_purpose_param(query_filters.get('loan_purpose'))}'")
-                
-                # Apply filters to the SQL template
-                sql = apply_filters_to_sql_template(sql, query_filters)
-                
-                batch_results = execute_query(client, sql)
-                if batch_results:
-                    subject_results.extend(batch_results)
+            by_county = geography_scope == 'custom' or national_data_unavailable
+            sql = pushdown.subject_query(sql_template, query_filters, by_county=by_county)
+            subject_results, _ = pushdown.run_query(
+                client, sql,
+                pushdown.query_params(years=validated_years, loan_purpose=purpose_param,
+                                      geoids=target_county_geoids, subject_lei=subject_lei),
+                label='subject lender')
         except Exception as e:
-            logger.warning(f"Error querying subject lender: {e}")
+            return _query_failure(progress_tracker, 'subject lender', e)
         
         logger.info(f"Found {len(subject_results)} aggregated rows for subject lender")
         
@@ -1171,237 +1159,25 @@ def run_lender_analysis(
             for year, total in sorted(year_totals.items()):
                 logger.info(f"Subject lender Year {year}: {total:,} loans (from selected geography)")
         # Note: build_lender_report expects a list and will convert to DataFrame internally
-        
-        # Query ALL CBSAs for subject lender (for top metros table) - OPTIMIZED: Query all years at once
-        # This shows all metros where the lender operates, not just the selected geography
-        if progress_tracker:
-            progress_tracker.update_progress('querying_data', 75, 'Querying all metros for subject lender...')
-        
-        all_metros_results = []
-        try:
-            # Query ALL loans for subject lender nationally (no geography filter) - all years at once
-            # Build a direct query that doesn't rely on county_state join to ensure we get ALL loans
-            years_str = "', '".join(map(str, validated_years))
-            
-            # Build filter clauses
-            action_taken = query_filters.get('action_taken', ['1'])
-            if len(action_taken) == 1:
-                action_taken_clause = f"h.action_taken = '{action_taken[0]}'"
-            else:
-                action_taken_values = "', '".join(action_taken)
-                action_taken_clause = f"h.action_taken IN ('{action_taken_values}')"
-            
-            occupancy = query_filters.get('occupancy', ['1'])
-            if len(occupancy) == 1:
-                occupancy_clause = f"h.occupancy_type = '{occupancy[0]}'"
-            else:
-                occupancy_values = "', '".join(occupancy)
-                occupancy_clause = f"h.occupancy_type IN ('{occupancy_values}')"
-            
-            total_units = query_filters.get('total_units', ['1', '2', '3', '4'])
-            if total_units == ['5+']:
-                total_units_clause = "(h.total_units IS NOT NULL AND h.total_units NOT IN ('1','2','3','4'))"
-            elif len(total_units) == 1:
-                total_units_clause = f"h.total_units = '{total_units[0]}'"
-            else:
-                total_units_values = "', '".join(total_units)
-                total_units_clause = f"h.total_units IN ('{total_units_values}')"
-            
-            construction = query_filters.get('construction', ['1'])
-            if len(construction) == 1:
-                construction_clause = f"h.construction_method = '{construction[0]}'"
-            else:
-                construction_values = "', '".join(construction)
-                construction_clause = f"h.construction_method IN ('{construction_values}')"
-            
-            loan_type = query_filters.get('loan_type', ['1', '2', '3', '4'])
-            if len(loan_type) == 1:
-                loan_type_clause = f"h.loan_type = '{loan_type[0]}'"
-            else:
-                loan_type_values = "', '".join(loan_type)
-                loan_type_clause = f"h.loan_type IN ('{loan_type_values}')"
-            
-            exclude_reverse = query_filters.get('exclude_reverse_mortgages', True)
-            if exclude_reverse:
-                reverse_clause = "(h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')"
-            else:
-                reverse_clause = "1=1"
-            
-            # Use SQL template but ensure filtering matches Tableau's exact logic
-            # CONNECTICUT NORMALIZATION: The SQL template now normalizes 2024 planning region codes
-            # (09110-09190) to legacy county codes (09001-09015) for consistency across years.
-            # This ensures all Connecticut data uses the same county structure regardless of year.
-            
-            sql_template = load_sql_template()
-            
-            # Replace WHERE clause to query by LEI (matching Tableau's approach of filtering by lender)
-            # Tableau filters by respondent_name, we filter by LEI (which is equivalent)
-            # The LendSight template filters on h.county_state (it read c.county_state before
-            # the justdata-ncrc migration). Replace either form; if neither matched, the query
-            # kept "county_state = 'all'" and silently returned no rows, so the national
-            # totals, top metros and the Excel All Metros sheet fell back to the selected geography.
-            lei_where = f"WHERE h.lei = '{escape_sql_string(subject_lei)}'"
-            sql = sql_template.replace("WHERE h.county_state = @county", lei_where).replace("WHERE c.county_state = @county", lei_where)
-            if lei_where not in sql:
-                raise ValueError("All-metros query: county filter in the SQL template was not replaced")
-            sql = sql.replace('@county', "'all'")
-            # Check if using de_hmda table (activity_year is INT64, not STRING)
-            if 'justdata.de_hmda' in sql or 'de_hmda' in sql:
-                # For de_hmda: activity_year is INT64, use unquoted integers
-                years_int_str = ', '.join(map(str, validated_years))
-                sql = sql.replace("AND h.activity_year = @year", f"AND h.activity_year IN ({years_int_str})")
-                if '@year' in sql:
-                    sql = sql.replace('@year', years_int_str)
-            else:
-                # For old hmda.hmda table: activity_year is STRING, use quoted strings
-                sql = sql.replace("AND h.activity_year = @year", f"AND h.activity_year IN ({years_int_str})")
-                if '@year' in sql:
-                    sql = sql.replace('@year', f"'{years_str}'")
-            sql = sql.replace('@loan_purpose', f"'{loan_purpose_param(query_filters.get('loan_purpose'))}'")
-            
-            # Apply filters (this will replace the hardcoded filters in the template)
-            sql = apply_filters_to_sql_template(sql, query_filters)
-            
-            # CRITICAL: Match Tableau's approach - Tableau uses INNER JOIN, which means it only includes
-            # loans with county mappings. Since Tableau gets the correct totals, all loans have mappings.
-            # However, we use LEFT JOIN in the template, so we need to ensure we're not excluding loans.
-            # The key is: don't add any WHERE conditions that would exclude loans with NULL county_state.
-            # But since Tableau's INNER JOIN works, our LEFT JOIN should also work (all loans have mappings).
-            
-            # CONNECTICUT NORMALIZATION: The SQL template normalizes all Connecticut data to
-            # planning region codes (new standard) in both the SELECT (geoid5) and JOIN clauses.
-            # Strategy:
-            # - 2024 data: Already uses planning region codes (09110-09190) - keep as-is
-            # - 2022-2023 data: Uses legacy county codes (09001-09015) - map to planning regions via tract
-            # - Join to shared.census using tract portion (last 6 digits) to get planning region
-            # This ensures:
-            # 1. All Connecticut data uses consistent planning region codes across all years
-            # 2. The JOIN to cbsa_to_county works correctly (cbsa_to_county has both codes)
-            # 3. Planning region selections work for all years, including 2022-2023
-            # 4. CBSA assignments align with the planning region structure
-            
-            # Remove any county_state IS NOT NULL checks that might exclude loans
-            sql = sql.replace("AND c.county_state IS NOT NULL", "")
-            sql = sql.replace("WHERE c.county_state IS NOT NULL AND", "WHERE")
-            sql = sql.replace("WHERE c.county_state IS NOT NULL", "WHERE 1=1")
-            
-            # Remove any remaining county_state = ... clauses
-            import re
-            sql = re.sub(r'\s+AND\s+[ch]\.county_state\s*=\s*[^\s]+', '', sql, flags=re.IGNORECASE)
-            
-            logger.info(f"All metros query: Querying ALL loans for {subject_lei} with filters applied (matching Tableau's filtering logic)")
-            # Log the full SQL query for comparison with Tableau
-            logger.info(f"=== ALL METROS SQL QUERY (FULL) ===")
-            logger.info(sql)
-            logger.info(f"=== END SQL QUERY ===")
-            metros_results = execute_query(client, sql)
-            if metros_results:
-                all_metros_results.extend(metros_results)
-                total_loans = sum([int(row.get('total_originations', 0)) for row in metros_results if row.get('total_originations')])
-                logger.info(f"All metros query returned {len(metros_results)} aggregated rows, total loans: {total_loans:,}")
-                
-                # Log breakdown by year
-                if metros_results:
-                    year_totals = {}
-                    for row in metros_results:
-                        year = row.get('year')
-                        loans = int(row.get('total_originations', 0))
-                        if year:
-                            year_totals[year] = year_totals.get(year, 0) + loans
-                    for year, total in sorted(year_totals.items()):
-                        logger.info(f"  Year {year}: {total:,} loans")
-        except Exception as e:
-            logger.error(f"Error querying all metros for subject lender: {e}", exc_info=True)
-        
-        logger.info(f"Found {len(all_metros_results)} aggregated rows for all metros (subject lender)")
-        # The report falls back to the selected geography when national data is missing.
-        # Flag it so the page says so instead of labeling the fallback as national.
-        national_data_unavailable = not all_metros_results
-        if national_data_unavailable:
-            logger.error("All metros (national) query returned no rows; report will use the selected geography only")
-        
-        # Query peer lenders data - OPTIMIZED: Query all years at once, combine all peers in single query
+
+        # Peers: all peer lenders and all counties in one query.
         peer_results = []
-        # The peer query returns one row per lender, tract, year and purpose, millions of
-        # rows for a nationwide lender. Each batch is folded into year, purpose and tract
-        # minority band groups as it arrives (see peer_rows.py) so memory stays small.
-        peer_folder = PeerRowFolder()
         if peer_leis:
             logger.info(f"Querying data for {len(peer_leis)} peer lenders")
-            peer_leis_str = "', '".join([escape_sql_string(lei) for lei in peer_leis])
-            
+            if progress_tracker:
+                progress_tracker.update_progress('querying_data', 65, f'Querying peer lender data ({len(peer_leis)} peers)...')
             try:
-                total_peer_batches = (len(geoids_escaped_for_query) + batch_size - 1) // batch_size
-                # Process GEOIDs in batches to avoid very long IN clauses
-                # But query all years and all peers in a single query per batch
-                # Use UNNEST with ARRAY for better performance with large lists
-                for i in range(0, len(geoids_escaped_for_query), batch_size):
-                    batch_num = i // batch_size + 1
-                    geoid_batch = geoids_escaped_for_query[i:i + batch_size]
-                    geoids_array = ', '.join([f"'{g}'" for g in geoid_batch])
-                    
-                    # Update progress during peer queries
-                    if progress_tracker and total_peer_batches > 1:
-                        progress_pct = 55 + int((batch_num / total_peer_batches) * 20)  # 55% to 75%
-                        progress_tracker.update_progress('querying_data', progress_pct, 
-                            f'Querying peer lender data (batch {batch_num}/{total_peer_batches})...')
-                    
-                    # Replace WHERE clause to handle multiple GEOIDs
-                    # Check if using de_hmda table (has geoid5 directly) or old hmda.hmda table
-                    if 'justdata.de_hmda' in sql_template or 'de_hmda' in sql_template:
-                        # For de_hmda: use geoid5 directly (already normalized)
-                        sql = sql_template.replace(
-                            "WHERE h.county_state = @county",
-                            f"""WHERE h.geoid5 IN UNNEST([{geoids_array}])
-                        AND h.lei IN ('{peer_leis_str}')"""
-                        )
-                        sql = sql.replace('@county', f"UNNEST([{geoids_array}])")
-                    else:
-                        # For old hmda.hmda: use COALESCE with county_code normalization
-                        sql = sql_template.replace(
-                            "WHERE c.county_state = @county",
-                            f"""WHERE COALESCE(
-                            -- For 2022-2023: Use planning region from tract
-                            CASE 
-                                WHEN CAST(h.county_code AS STRING) LIKE '09%' 
-                                     AND CAST(h.county_code AS STRING) NOT LIKE '091%'
-                                     AND ct_tract.geoid IS NOT NULL THEN
-                                    SUBSTR(LPAD(CAST(ct_tract.geoid AS STRING), 11, '0'), 1, 5)
-                                ELSE NULL
-                            END,
-                            -- For 2024: Use planning region code directly from county_code
-                            CAST(h.county_code AS STRING)
-                        ) IN UNNEST([{geoids_array}])
-                        AND h.lei IN ('{peer_leis_str}')"""
-                        )
-                        sql = sql.replace('@county', f"UNNEST([{geoids_array}])")
-                    # Replace single year with IN clause for all years (do this BEFORE the general @year replace)
-                    # Check if using de_hmda table (activity_year is INT64, not STRING)
-                    if 'justdata.de_hmda' in sql or 'de_hmda' in sql:
-                        # For de_hmda: activity_year is INT64, use unquoted integers
-                        years_int_str = ', '.join(map(str, validated_years))
-                        sql = sql.replace("AND h.activity_year = @year", f"AND h.activity_year IN ({years_int_str})")
-                        if '@year' in sql:
-                            sql = sql.replace('@year', years_int_str)
-                    else:
-                        # For old hmda.hmda table: activity_year is STRING, use quoted strings
-                        sql = sql.replace("AND h.activity_year = @year", f"AND h.activity_year IN ({years_int_str})")
-                        if '@year' in sql:
-                            sql = sql.replace('@year', f"'{years_str}'")
-                    sql = sql.replace('@loan_purpose', f"'{loan_purpose_param(query_filters.get('loan_purpose'))}'")
-                    
-                    # Apply filters to the SQL template
-                    sql = apply_filters_to_sql_template(sql, query_filters)
-                    
-                    batch_results = execute_query(client, sql)
-                    if batch_results:
-                        peer_folder.add(batch_results)
-                    batch_results = None
+                sql = pushdown.peer_query(sql_template, query_filters)
+                peer_results, _ = pushdown.run_query(
+                    client, sql,
+                    pushdown.query_params(years=validated_years, loan_purpose=purpose_param,
+                                          geoids=target_county_geoids, leis=peer_leis),
+                    label='peers')
             except Exception as e:
-                logger.warning(f"Error querying peers: {e}")
-
-            peer_results = peer_folder.rows()
-            logger.info(f"Found {peer_folder.rows_in} aggregated rows for {len(peer_leis)} peer lenders, folded into {len(peer_results)} groups")
+                return _query_failure(progress_tracker, 'peer lender', e)
+            logger.info(f"Found {len(peer_results)} aggregated groups for {len(peer_leis)} peer lenders")
+            if not peer_results:
+                logger.warning("Peer query returned no rows for the selected peers; the report has no peer comparison")
         else:
             logger.warning(f"No peer lenders found for comparison. Analysis will proceed with subject lender data only.")
             if progress_tracker:
@@ -1538,7 +1314,8 @@ def run_lender_analysis(
         metadata = {
             'lender': lender_info,
             'years': validated_years,
-            'peer_count': len(peer_leis),
+            # Peers actually compared: none if the peer query came back empty.
+            'peer_count': len(peer_leis) if peer_results else 0,
             'report_type': 'lender',
             'peer_selection_method': peer_selection_method_text,
             'peer_selection_strategy': peer_selection_strategy,

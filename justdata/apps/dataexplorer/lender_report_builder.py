@@ -469,8 +469,10 @@ def create_lender_neighborhood_demographics_comparison_table(
     if subject_df.empty:
         return pd.DataFrame()
     
+    # tract_code is not read below. Subject rows folded by the database (pushdown.py)
+    # carry the minority band instead of a tract, so it is not required.
     required_cols = ['total_originations', 'mmct_originations',
-                     'tract_minority_population_percent', 'tract_code']
+                     'tract_minority_population_percent']
     
     if not all(col in subject_df.columns for col in required_cols):
         logger.warning("Missing required demographics columns")
