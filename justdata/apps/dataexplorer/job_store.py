@@ -55,9 +55,37 @@ class JobStoreUnavailable(Exception):
     """The shared job store cannot be reached or is not configured. Retryable."""
 
 
+LIVE_COLLECTION = "report_jobs"
+TESTING_COLLECTION = "report_jobs_testing"
+ALL_COLLECTIONS = (LIVE_COLLECTION, TESTING_COLLECTION)   # sign-in accounts are shared by every deploy
+OWNER_FIELD = "owner"                                     # Firebase uid on every job record
+DELETE_BATCH = 400                                        # under Firestore's 500 writes per batch
+
+
 def collection_name() -> str:
     """Testing and production keep separate collections (read at call time)."""
-    return "report_jobs_testing" if os.getenv("JUSTDATA_ENV") == "testing" else "report_jobs"
+    return TESTING_COLLECTION if os.getenv("JUSTDATA_ENV") == "testing" else LIVE_COLLECTION
+
+
+def delete_owner_jobs(db, collection: str, owner: str):
+    """Delete every job record `owner` holds in `collection`, with each job's result
+    chunks (a subcollection is not deleted with its parent). Chunks go first, in
+    batches, then the record, so a failure partway leaves a record that a rerun
+    finds again. Returns (jobs deleted, chunks deleted). Raises on any Firestore error."""
+    if not owner:
+        raise ValueError("owner is required")
+    jobs = chunks = 0
+    for snap in list(db.collection(collection).where(OWNER_FIELD, "==", owner).stream()):
+        refs = [d.reference for d in snap.reference.collection(CHUNKS).stream()]
+        for i in range(0, len(refs), DELETE_BATCH):
+            batch = db.batch()
+            for ref in refs[i:i + DELETE_BATCH]:
+                batch.delete(ref)
+            batch.commit()
+        chunks += len(refs)
+        snap.reference.delete()
+        jobs += 1
+    return jobs, chunks
 
 
 def utcnow() -> datetime:

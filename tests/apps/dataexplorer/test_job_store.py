@@ -636,17 +636,20 @@ LENDER_NO_DATA = ('No HMDA data found for Test Bank (LEI: X) in selected geograp
                   'The lender may not have originated loans matching the selected filters in this geography.')
 
 
+NO_LOANS = 'No loans found for this lender with the selected filters. Please try different filters.'
+
+
 @pytest.mark.parametrize('report_type,error,expected', [
-    ('area', AREA_NO_DATA, svc_mod.AREA_NO_DATA_MESSAGE),
-    ('lender', LENDER_NO_DATA, svc_mod.LENDER_NO_DATA_MESSAGE),
-    ('lender', 'No loans found for this lender with the selected filters. Please try different filters.',
-     svc_mod.LENDER_NO_DATA_MESSAGE),
+    ('area', AREA_NO_DATA, AREA_NO_DATA),
+    ('lender', LENDER_NO_DATA, LENDER_NO_DATA),
+    ('lender', NO_LOANS, NO_LOANS),
+    ('lender', 'No loans found: SELECT secret FROM t', svc_mod.LENDER_NO_DATA_MESSAGE),   # not allow-listed
 ])
 def test_no_data_runs_are_recorded_as_no_data_with_the_right_wording(monkeypatch, store, clock, report_type, error, expected):
     service = _use(monkeypatch, store, clock)
     rec = _create(service, report_type=report_type)
     final = _run(service, rec, lambda req, job_id, tracker: {'success': False, 'error': error})
-    assert final['status'] == js.NO_DATA and final['result'] is None and final['error'] is None
+    assert final['status'] == js.NO_DATA and final['result'] is None
     assert service.view(final)['no_data'] is True and service.view(final)['done'] is True
     _as(monkeypatch, 'u1')
     shown = {}
@@ -689,6 +692,44 @@ def test_failed_result_without_a_reference_is_not_shown_to_the_user(service):
     final = _run(service, rec, lambda req, job_id, tracker: {
         'success': False, 'error': 'An error occurred during analysis: table `x.y` not found'})
     assert 'table' not in final['error']['message'] and final['error']['ref'] in final['error']['message']
+
+
+@pytest.mark.parametrize('text', [
+    'No HMDA data found for Test Bank (LEI: X) in selected geography (3 counties).',
+    'No lenders found in selected geography (12 GEOIDs). This may indicate: 1) No HMDA data.',
+    'No counties selected for custom geography. Please select at least one county.',
+    'This lender has loans in 40 metros, but none holds 1% or more of its loans. Try the Nationwide option instead.',
+    'The occupancy filter has a value this report does not accept.',
+    'Lender LEI is required',
+])
+def test_allow_listed_plain_messages_are_shown_as_written(service, text):
+    assert svc_mod.safe_message(text) == text
+    rec = _create(service)
+    final = _run(service, rec, lambda req, job_id, tracker: {'success': False, 'error': text})
+    if final['status'] == js.FAILED:
+        assert final['error']['message'].startswith(text) and final['error']['ref'] in final['error']['message']
+
+
+@pytest.mark.parametrize('text', [
+    'An error occurred during analysis: table `x.y` not found',
+    'Query error: 403 Access Denied: Table hdma1-242116.x',
+    'Unknown geography_scope: foo',
+    'The occupancy filter has a value this report does not accept. SELECT 1',
+    'No HMDA data found for ' + 'x' * 700,
+    '', None,
+])
+def test_other_failure_text_is_not_on_the_allow_list(service, text):
+    assert svc_mod.safe_message(text) is None
+
+
+def test_plain_message_with_an_exception_is_still_generic(service):
+    rec = _create(service)
+
+    def boom(req, job_id, tracker):
+        raise ValueError('No counties selected, but this came from an exception')
+
+    final = _run(service, rec, boom)
+    assert 'exception' not in final['error']['message']
 
 
 def test_failed_result_with_a_reference_passes_through(service):

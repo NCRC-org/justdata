@@ -9,6 +9,9 @@ Deletion is immediate (no grace period; Jay, 2026-12-04). Rows are deleted, not
 anonymized. The sign-in account goes last, so a failure partway leaves the
 person able to sign in and the routine can be run again.
 
+DataExplorer stored reports (Firestore report_jobs and report_jobs_testing, with
+their result chunks) are deleted too, in both collections.
+
 Kept on purpose: the shared report cache (no person is attached to a cached
 report once their usage rows are gone), Cloud request logs (they expire on
 their own schedule) and HubSpot (Jay: the contact and the tester box are
@@ -172,13 +175,24 @@ def delete_account(uid: str, requested_by: str, *, email: Optional[str] = None,
                 logger.warning("Account deletion: %s failed for %s: %s", store, uid, e)
                 result.failed[store] = type(e).__name__
 
-    # 2. Firestore: activity, then the user record.
+    # 2. Firestore: activity, DataExplorer reports, then the user record.
     if db is not None:
         try:
             result.counts["activity"] = _firestore_activity(db, uid, email)
         except Exception as e:
             logger.warning("Account deletion: activity failed for %s: %s", uid, e)
             result.failed["activity"] = type(e).__name__
+
+        # DataExplorer reports: every job record and its stored result, in both collections.
+        from justdata.apps.dataexplorer.job_store import ALL_COLLECTIONS, delete_owner_jobs
+        for collection in ALL_COLLECTIONS:
+            try:
+                jobs, chunks = delete_owner_jobs(db, collection, uid)
+                result.counts[collection] = jobs
+                result.counts[f"{collection}/result_chunks"] = chunks
+            except Exception as e:
+                logger.warning("Account deletion: %s failed for %s: %s", collection, uid, e)
+                result.failed[collection] = type(e).__name__
 
     # Stop before the account itself if anything failed, so it can be retried.
     if result.failed:

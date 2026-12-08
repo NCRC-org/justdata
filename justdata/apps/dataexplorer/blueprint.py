@@ -704,8 +704,8 @@ def api_generate_lender_report():
             if data_check.get('has_data') is False and data_check.get('error') is None:
                 logger.info(f"No HMDA data found for {data_check.get('lender_name')} - returning no_data response")
                 no_data_id = str(uuid.uuid4())
+                _record_no_data_job('lender', data, caller, no_data_id)   # record first: the usage log adds its cost to it
                 log_report('lender', data, caller, no_data_id, started_at, error=NO_DATA)
-                _record_no_data_job('lender', data, caller, no_data_id)
                 return jsonify({
                     'success': True,
                     'no_data': True,
@@ -857,7 +857,8 @@ def show_report(job_id):
             # A stream from this page starts or follows the run (never this request).
             return render_template('area_report_progress.html', job_id=job_id, version=__version__)
         if status == NO_DATA_STATUS:
-            return render_template('error_template.html', error=no_data_message(rec.get('report_type')),
+            return render_template('error_template.html',
+                                   error=(rec.get('error') or {}).get('message') or no_data_message(rec.get('report_type')),
                                    job_id=job_id), 200
         if status == FAILED:
             return render_template('error_template.html',

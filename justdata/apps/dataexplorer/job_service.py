@@ -32,6 +32,7 @@ import gzip
 import hashlib
 import json
 import logging
+import re
 import threading
 import time
 import uuid
@@ -60,6 +61,38 @@ AREA_NO_DATA_MESSAGE = "No HMDA data was found for the selected counties and yea
 LENDER_NO_DATA_MESSAGE = "No lending activity was found for the selected lender and geography."
 NO_DATA_MESSAGE = LENDER_NO_DATA_MESSAGE      # kept for older imports
 NO_DATA_PREFIXES = ("No loans found", "No lending activity", "No HMDA data found")
+
+
+# Failure text the analysis cores write on purpose, in plain words with no exception text
+# in it. These are shown to the user as they are; any other failure text is replaced by
+# the generic message and a reference id (the real text stays in the log).
+SAFE_MESSAGE_PREFIXES = (
+    "No HMDA data found for",                  # lender with no loans, or an area with none
+    "No loans found for this lender",
+    "No lending activity",
+    "No lenders found in selected geography",  # nothing in the chosen comparison group and area
+    "No counties selected",
+    "No counties found for the selected geography",
+    "No branch data found for lender",
+    "No CBSAs found with",
+    "This lender has loans in",                # no metro holds 1% of its loans
+    "Could not find county names",
+    "Data access temporarily unavailable",
+    "Lender LEI is required",
+    "The filters are not in a form this report accepts",
+)
+_SAFE_MESSAGE_PATTERNS = (re.compile(r"^The \w+ filter has a value this report does not accept\.$"),)
+SAFE_MESSAGE_MAX_CHARS = 600
+
+
+def safe_message(text) -> Optional[str]:
+    """The text itself if it is on the allow-list of intended plain messages, else None."""
+    text = str(text or "").strip()
+    if not text or len(text) > SAFE_MESSAGE_MAX_CHARS:
+        return None
+    if text.startswith(SAFE_MESSAGE_PREFIXES) or any(p.match(text) for p in _SAFE_MESSAGE_PATTERNS):
+        return text
+    return None
 
 
 def no_data_message(report_type: str) -> str:
@@ -336,18 +369,22 @@ class JobService:
                 self._safe(lambda: self.store.delete_result(job_id, token))
             return ok
         if outcome == NO_DATA:
+            shown = safe_message((result or {}).get("error"))     # keeps the hint the core wrote
             return bool(self._safe(lambda: self.guarded_update(job_id, token, {
-                "status": NO_DATA, "step": "No data", "percent": 100, "error": None, "result": None,
+                "status": NO_DATA, "step": "No data", "percent": 100,
+                "error": {"message": shown} if shown else None, "result": None,
                 "updated_at": self.now()})))
         return self._fail(job_id, token, internal, exc)
 
     def _fail(self, job_id, token, internal, exc) -> bool:
         """Mark the run failed with a safe message and a reference id. A message
-        that already carries a reference was written to be shown; anything else is
-        only logged (internal), never shown."""
+        that already carries a reference, or is on the allow-list (safe_message),
+        was written to be shown; anything else is only logged (internal), never shown."""
         from justdata.shared.utils.error_ref import user_error
-        if internal and "Reference:" in internal:
+        if exc is None and internal and "Reference:" in internal:
             text, ref = internal, internal.rsplit("Reference:", 1)[-1].strip()
+        elif exc is None and safe_message(internal):
+            text, ref = user_error(internal, context=f"job={job_id} (plain message)")
         else:
             text, ref = user_error(None, exc=exc, context=f"job={job_id} detail={internal!r}")
         return bool(self._safe(lambda: self.guarded_update(job_id, token, {
