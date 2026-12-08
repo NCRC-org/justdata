@@ -11,6 +11,72 @@ _PURPOSE_CODES = {'purchase': "h.loan_purpose = '1'",
                   'equity': "h.loan_purpose IN ('2','4')"}
 
 
+class FilterValueError(ValueError):
+    """A request filter value is not one the report knows. The message is safe to show.
+
+    Filter values end up inside SQL text, so every value must come from a fixed set
+    of known names or HMDA codes. Anything else is rejected before a query is built
+    (a 400-style error).
+    """
+
+
+# What the report panel sends (static/js/de_panel_payload.js and the former wizard).
+# Names and the HMDA codes they map to are both accepted.
+_ALLOWED_WIZARD = {
+    'actionTaken': {'origination', 'application'},
+    'occupancy': {'owner-occupied', 'second-home', 'investor', '1', '2', '3'},
+    'loanPurpose': {'home-purchase', 'refinance', 'home-equity'},
+    'totalUnits': {'1-4', '5+'},
+    'construction': {'site-built', 'manufactured', '1', '2'},
+    'loanType': {'conventional', 'fha', 'va', 'rhs', '1', '2', '3', '4'},
+}
+# What apply_filters_to_sql_template and the other queries write into SQL.
+_ALLOWED_QUERY = {
+    'action_taken': {'1', '2', '3', '4', '5', '6', '7', '8'},
+    'occupancy': {'1', '2', '3'},
+    'total_units': {'1', '2', '3', '4', '5+'},
+    'construction': {'1', '2'},
+    'loan_type': {'1', '2', '3', '4'},
+    'loan_purpose': {'purchase', 'refinance', 'equity'},
+}
+
+
+def _as_list(value: Any) -> list:
+    if value is None:
+        return []
+    return list(value) if isinstance(value, (list, tuple)) else [value]
+
+
+def _check_values(field: str, values: list, allowed: set) -> None:
+    for v in values:
+        if not isinstance(v, str) or v not in allowed:
+            raise FilterValueError(f"The {field} filter has a value this report does not accept.")
+
+
+def validate_wizard_filters(filters: Dict[str, Any]) -> None:
+    """Reject any wizard/panel filter value outside the known sets (FilterValueError)."""
+    filters = filters or {}
+    if not isinstance(filters, dict):
+        raise FilterValueError("The filters are not in a form this report accepts.")
+    for field, allowed in _ALLOWED_WIZARD.items():
+        if field in ('actionTaken', 'totalUnits'):
+            value = filters.get(field)
+            if value is not None and value != '':
+                _check_values(field, [value], allowed)
+        else:
+            _check_values(field, _as_list(filters.get(field)), allowed)
+    if not isinstance(filters.get('reverseMortgage', True), bool):
+        raise FilterValueError("The reverseMortgage filter has a value this report does not accept.")
+
+
+def validate_query_filters(query_filters: Dict[str, Any]) -> None:
+    """Reject any query-format filter value outside the known codes (FilterValueError)."""
+    for field, allowed in _ALLOWED_QUERY.items():
+        _check_values(field, _as_list((query_filters or {}).get(field)), allowed)
+    if not isinstance((query_filters or {}).get('exclude_reverse_mortgages', True), bool):
+        raise FilterValueError("The reverse mortgage filter has a value this report does not accept.")
+
+
 def loan_purpose_clause(purposes: Optional[List[str]]) -> str:
     """SQL for the wizard's loan purposes ('purchase', 'refinance', 'equity');
     1=1 for none or all three. Same codes as mortgage_report.sql."""
@@ -31,6 +97,7 @@ def apply_filters_to_sql_template(sql_template: str, query_filters: Dict[str, An
     Returns:
         Modified SQL template with filters applied
     """
+    validate_query_filters(query_filters)
     sql = sql_template
     
     # Apply action_taken filter
@@ -143,6 +210,7 @@ def parse_lender_wizard_parameters(wizard_data: Dict[str, Any]) -> tuple:
     
     # Parse filters from wizard data (same format as area analysis)
     filters = wizard_data.get('filters', {})
+    validate_wizard_filters(filters)
     
     # Convert wizard filter format to query format
     query_filters = {}
@@ -205,6 +273,7 @@ def parse_lender_wizard_parameters(wizard_data: Dict[str, Any]) -> tuple:
     # Counties are already extracted above for custom scope
     # For other scopes, counties will be determined in run_lender_analysis
     
+    validate_query_filters(query_filters)
     return lender, geography_scope, comparison_group, years, query_filters, counties
 
 
