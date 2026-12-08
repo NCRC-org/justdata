@@ -147,16 +147,25 @@ jobs:
           # 16 gunicorn threads with concurrency 16, so Cloud Run starts another
           # instance instead of queueing on a busy one; session affinity, since
           # progress lives on the instance that ran the job; and a 1,920 s
-          # request timeout, just above the longest progress stream (1,860 s).
+          # request timeout, just above the longest progress stream (DataExplorer caps
+          # its stream at 1,800 s; STREAM_MAX_SECONDS in apps/dataexplorer/blueprint.py).
           # 4 GiB and concurrency 8 (Jad, 2026-11-17, QA record LS-052): large
           # LendSight runs were killed at 2 GiB on instances shared with other
           # runs. These come after the shared --memory 2Gi, and gcloud keeps
           # the last value of a repeated flag.
+          # Instance-based billing ("CPU always allocated", --no-cpu-throttling; Jay,
+          # 2026-12-08): a report keeps running after the browser closes, and a long
+          # DataExplorer run no longer stalls and restarts when its progress stream
+          # drops. Billed for each instance's whole life, idle time included (Google:
+          # an idle instance is shut down within 15 minutes; min instances stay 0).
+          # Tier 1 list price, 2026-12-08: $0.000018 per vCPU-second and $0.000002 per
+          # GiB-second, about $0.16 an hour for one 2 vCPU, 4 GiB instance. gcloud
+          # keeps this setting if the flag is later removed: revert with --cpu-throttling.
           # justdata-test and justdata keep their current flags.
           RUN_TIMEOUT=3600
           if [ "${{ env.DEPLOY_SERVICE_NAME }}" = "justdata-testing" ]; then
             RUN_TIMEOUT=1920
-            OPTIONAL_ARGS+=(--memory 4Gi --concurrency 8 --session-affinity --set-env-vars "GUNICORN_THREADS=16")
+            OPTIONAL_ARGS+=(--memory 4Gi --concurrency 8 --session-affinity --no-cpu-throttling --set-env-vars "GUNICORN_THREADS=16")
           fi
 
           # SECRET_KEY signs the session cookie, which carries the user's role.
