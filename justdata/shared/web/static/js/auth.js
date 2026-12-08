@@ -98,7 +98,11 @@ async function handleAuthStateChange(user) {
     } else {
         // User is signed out
         console.log('User signed out');
-        updateAuthUI(null);
+        // The server drew the header from its session. Firebase reporting no user
+        // (slow restore, or no Firebase user on this device) does not end that
+        // session, so only redraw signed out when the status check confirmed there
+        // is no session. If the check failed (null), leave the header as drawn.
+        if (serverRenderedSignedIn === false) updateAuthUI(null);
     }
 
     // Store for new callback registrations
@@ -690,6 +694,17 @@ async function authFetch(url, options = {}) {
 }
 
 /**
+ * Show or hide a header element. The server draws the header with the `hidden`
+ * attribute on the side that is off, so keep that attribute in step with the
+ * inline display this file has always set.
+ */
+function setHeaderShown(el, show, display) {
+    if (!el) return;
+    el.hidden = !show;
+    el.style.display = show ? display : 'none';
+}
+
+/**
  * Update UI based on auth state
  */
 function updateAuthUI(user) {
@@ -703,11 +718,11 @@ function updateAuthUI(user) {
 
     if (user) {
         // User is signed in
-        if (loginBtn) loginBtn.style.display = 'none';
+        setHeaderShown(loginBtn, false);
 
         // Show user menu dropdown (new) or legacy logout button
         if (userMenuContainer) {
-            userMenuContainer.style.display = 'flex';
+            setHeaderShown(userMenuContainer, true, 'flex');
             if (logoutBtn) logoutBtn.style.display = 'none';  // Hide legacy button
         } else if (logoutBtn) {
             logoutBtn.style.display = 'inline-flex';
@@ -720,9 +735,9 @@ function updateAuthUI(user) {
         if (userAvatar) {
             if (user.photoURL) {
                 userAvatar.src = user.photoURL;
-                userAvatar.style.display = 'block';
+                setHeaderShown(userAvatar, true, 'block');
             } else {
-                userAvatar.style.display = 'none';
+                setHeaderShown(userAvatar, false);
             }
         }
         // Show user type badge
@@ -734,6 +749,7 @@ function updateAuthUI(user) {
                 'member': 'Member',
                 'member_premium': 'Premium Member',
                 'non_member_org': 'Institutional',
+                'tester': 'Tester',
                 'public_registered': 'Registered',
                 'public_anonymous': 'Guest'
             };
@@ -746,12 +762,12 @@ function updateAuthUI(user) {
         }
     } else {
         // User is signed out
-        if (loginBtn) loginBtn.style.display = 'inline-flex';
+        setHeaderShown(loginBtn, true, 'inline-flex');
         if (logoutBtn) logoutBtn.style.display = 'none';
         if (userInfo) userInfo.style.display = 'none';
-        if (userMenuContainer) userMenuContainer.style.display = 'none';
+        setHeaderShown(userMenuContainer, false);
         if (userEmail) userEmail.textContent = '';
-        if (userAvatar) userAvatar.style.display = 'none';
+        setHeaderShown(userAvatar, false);
         if (userTypeBadge) userTypeBadge.textContent = '';
     }
 }
@@ -766,15 +782,15 @@ document.addEventListener('DOMContentLoaded', async function() {
         serverRenderedSignedIn = !!(data.authenticated && data.user);
         if (data.authenticated && data.user) {
             console.log('Backend session found:', data.user.email, '| User type:', data.user_type);
+            // Store user type first so updateAuthUI can fill the role text
+            window.justDataUserType = data.user_type;
+            window.justDataPermissions = data.permissions;
             // Update UI immediately from backend session
             updateAuthUI({
                 email: data.user.email,
                 displayName: data.user.name,
                 photoURL: data.user.picture
             });
-            // Store user type for UI updates
-            window.justDataUserType = data.user_type;
-            window.justDataPermissions = data.permissions;
 
             // Set lastKnownUser for callbacks registered later
             lastKnownUser = {
@@ -794,8 +810,13 @@ document.addEventListener('DOMContentLoaded', async function() {
                     console.error('Auth state callback error:', err);
                 }
             });
+        } else {
+            // The server drew this page signed in but the session is gone
+            // (expired between render and load): show signed out.
+            updateAuthUI(null);
         }
     } catch (error) {
+        // Status unknown: leave the header as the server drew it.
         console.log('Backend session check skipped:', error.message);
     }
 
