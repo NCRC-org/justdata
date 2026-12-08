@@ -16,6 +16,7 @@ from justdata.shared.utils.query_context import set_query_context
 from justdata.shared.utils.unified_env import ensure_unified_env_loaded, get_unified_config
 from .config import TEMPLATES_DIR, STATIC_DIR
 from .version import __version__
+from .job_service import current_report_version
 from .data_utils import validate_years, validate_geoids, lookup_lender
 from .cache_utils import clear_cache
 from .area_analysis_processor import (
@@ -445,15 +446,205 @@ def api_clear_cache():
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
+# ---------------------------------------------------------------------------
+# Shared job state (job_store.py, job_service.py): any instance can report a
+# job's status and serve its report; stored reports belong to their owner.
+#
+# CPU: Cloud Run gives an instance CPU only while a request is open on it, so a
+# job runs only on an instance holding an open progress stream. The stream
+# handler is the one place that starts a queued job or restarts a stale one.
+# The report POSTs, the status endpoint and the report page never start work.
+# ---------------------------------------------------------------------------
+
+STORE_DOWN_MESSAGE = "Reports are temporarily unavailable. Please try again in a moment."
+
+
+class StoreUnavailable(Exception):
+    """The shared job store could not be read. Retryable (HTTP 503), never "unknown job"."""
+
+
+def _service():
+    from .job_service import get_job_service
+    from .job_store import JobStoreUnavailable
+    try:
+        return get_job_service()
+    except JobStoreUnavailable as e:
+        raise StoreUnavailable(str(e)) from e
+
+
+def _viewer():
+    """(uid, is_admin) for this request."""
+    from justdata.backend.reports import identify_caller
+    from justdata.main.auth import get_user_type
+    caller = identify_caller()
+    return caller.user_id, get_user_type() == 'admin'
+
+
+def _read_record(svc, job_id):
+    try:
+        return svc.store.get(job_id)
+    except Exception as e:
+        logger.warning("Job store read failed for %s: %s", job_id, e)
+        raise StoreUnavailable(str(e)) from e
+
+
+def _visible_record(job_id):
+    """The job's record if this user may see it, else None (unknown and hidden look
+    alike). Raises StoreUnavailable if the store cannot be read."""
+    svc = _service()
+    rec = _read_record(svc, job_id)
+    uid, is_admin = _viewer()
+    return rec if svc.can_view(rec, uid, is_admin) else None
+
+
+def _store_down_json():
+    return jsonify({'success': False, 'status': 'unavailable', 'done': False, 'retry': True,
+                    'error': STORE_DOWN_MESSAGE}), 503
+
+
+def _runner_for(report_type):
+    """runner(request, job_id, tracker) -> result for a report type."""
+    if report_type == 'area':
+        def run(req, job_id, tracker):
+            from justdata.apps.dataexplorer.core import run_area_analysis
+            return run_area_analysis(wizard_data=req, job_id=job_id, progress_tracker=tracker)
+    else:
+        def run(req, job_id, tracker):
+            from justdata.apps.dataexplorer.lender_analysis import run_lender_analysis
+            result = run_lender_analysis(wizard_data=req, job_id=job_id, progress_tracker=tracker)
+            if result.get('success'):
+                # The analysis metadata omits the loan purpose; add it so the page and Excel state it.
+                from justdata.apps.dataexplorer.lender_analysis.filters import add_loan_purpose_to_metadata
+                add_loan_purpose_to_metadata(result, req.get('filters'))
+            return result
+    return run
+
+
+def _caller_for_record(rec):
+    """Who the run is logged under: whoever started or reopened it (run_by)."""
+    from justdata.backend.reports import Caller
+    who = rec.get('run_by') or {}
+    return Caller(user_type=who.get('type') or rec.get('owner_type') or 'staff',
+                  user_id=who.get('uid') or rec.get('owner'),
+                  user_email=who.get('email') or rec.get('owner_email'))
+
+
+def _start_worker(rec):
+    """Start the claimed run on a background thread of THIS instance. Only the
+    progress stream calls this, so the instance holds an open request."""
+    import threading
+    from .usage import NO_DATA, log_report
+    from .job_store import DONE, NO_DATA as NO_DATA_STATUS
+    job_id, report_type = rec['job_id'], rec.get('report_type')
+    request_data, token = rec.get('request') or {}, rec['run_token']
+    caller, runner, started_at = _caller_for_record(rec), _runner_for(report_type), time.time()
+
+    def finished(outcome, result, internal):
+        # Only a run whose outcome was recorded is logged. The exception text goes
+        # to this internal row, never to the user.
+        if outcome == DONE:
+            error = None
+        elif outcome == NO_DATA_STATUS:
+            error = NO_DATA
+        else:
+            error = str(internal or 'Failed')
+        log_report(report_type, request_data, caller, job_id, started_at, error=error)
+
+    def target():
+        # Label this run's BigQuery jobs with the app and job id so the run's cost is
+        # metered and logged with its usage row (Analytics > DataExplorer).
+        set_query_context(app='dataexplorer', job_id=job_id)
+        _service().run_job(job_id, runner, request_data, token, on_finished=finished)
+
+    threading.Thread(target=target, daemon=True).start()
+
+
+def _claim_and_start(svc, rec):
+    """Stream handler only: take a queued or stale job for this instance and start it.
+    Returns the record as it stands after the claim."""
+    if not svc.needs_claim(rec):
+        return rec
+    claimed, outcome = svc.claim(rec['job_id'])
+    if outcome == 'started' and claimed:
+        _start_worker(claimed)
+    return claimed if claimed is not None else rec
+
+
+def _submit_report(report_type, data, caller):
+    """Record a report request (queued; the progress stream starts it), or return
+    the owner's stored one for the same request."""
+    from .usage import log_report
+    from .job_service import identity
+    if not caller.user_id:
+        return jsonify({'success': False,
+                        'error': "We could not identify your account. Please sign out and sign in again."}), 401
+    try:
+        svc = _service()
+    except StoreUnavailable:
+        return jsonify({'success': False, 'error': STORE_DOWN_MESSAGE, 'retry': True}), 503
+    try:
+        reusable = svc.find_reusable(caller.user_id, report_type, data)
+    except Exception as e:
+        logger.warning("Job store lookup for reuse failed: %s", e)
+        reusable = None
+    if reusable:
+        logger.info("Reusing stored report %s for the same request", reusable['job_id'])
+        log_report(report_type, data, caller, reusable['job_id'], time.time(), cache_hit=True)
+        return jsonify({'success': True, 'report_id': reusable['job_id'], 'reused': True})
+    rec = svc.new_record(caller.user_id, caller.user_type, report_type, data, owner_email=caller.user_email)
+    try:
+        svc.store.create(rec)
+    except Exception as e:
+        logger.error("Could not create job record: %s", e, exc_info=True)
+        return jsonify({'success': False, 'error': STORE_DOWN_MESSAGE, 'retry': True}), 503
+    return jsonify({'success': True, 'report_id': rec['job_id']})
+
+
+def _record_no_data_job(report_type, data, caller, job_id):
+    """A run that found no data is recorded (status no_data)."""
+    from .job_store import NO_DATA as NO_DATA_STATUS
+    try:
+        svc = _service()
+        rec = svc.new_record(caller.user_id, caller.user_type, report_type, data,
+                             job_id=job_id, status=NO_DATA_STATUS, owner_email=caller.user_email)
+        rec.update({'step': 'No data', 'percent': 100})
+        svc.store.create(rec)
+    except Exception as e:
+        logger.warning("Could not record the no-data run %s: %s", job_id, e)
+
+
+def _stored_result(job_id):
+    """The stored result for a job this user may see, else None. Raises
+    StoreUnavailable when the store cannot be read (never mistaken for "not found")."""
+    rec = _visible_record(job_id)
+    if rec is None:
+        return None
+    try:
+        return _service().load_result(job_id, rec)
+    except StoreUnavailable:
+        raise
+    except Exception as e:
+        logger.warning("Could not load stored result %s: %s", job_id, e)
+        raise StoreUnavailable(str(e)) from e
+
+
+@dataexplorer_bp.route('/api/job/<job_id>', methods=['GET'])
+@login_required
+@require_access('dataexplorer', 'full')
+def api_job_status(job_id):
+    """JSON status for the page. Read-only: it never starts, restarts or reruns anything
+    (an open stream does that), so it is safe to call from any instance."""
+    try:
+        rec = _visible_record(job_id)
+    except StoreUnavailable:
+        return _store_down_json()
+    return jsonify(_service().view(rec)), (200 if rec else 404)
+
+
 @dataexplorer_bp.route('/api/generate-area-report', methods=['POST'])
 @require_access('dataexplorer', 'full')
 def api_generate_area_report():
     """Generate area analysis report from wizard data."""
-    import uuid
-    import threading
-    from justdata.shared.utils.progress_tracker import create_progress_tracker, store_analysis_result
-    from justdata.apps.dataexplorer.core import run_area_analysis
-
     try:
         data = request.get_json()
 
@@ -468,51 +659,8 @@ def api_generate_area_report():
 
         # Who asked, read now: the worker thread has no request (Analytics > DataExplorer).
         from justdata.backend.reports import identify_caller
-        from .usage import log_report
-        caller, started_at = identify_caller(), time.time()
-
-        # Create job ID
-        job_id = str(uuid.uuid4())
-        try:
-            progress_tracker = create_progress_tracker(job_id)
-            progress_tracker.update_progress('initializing', 0, 'Initializing area analysis...')
-        except Exception as e:
-            logger.error(f"Error creating progress tracker: {e}", exc_info=True)
-            return jsonify({
-                'success': False,
-                'error': f'Failed to create progress tracker: {str(e)}',
-                'error_type': type(e).__name__
-            }), 500
-
-        def run_job():
-            # Label this run's BigQuery jobs with the app and job id so the run's cost is
-            # metered and logged with its usage row (Analytics > DataExplorer).
-            set_query_context(app='dataexplorer', job_id=job_id)
-            try:
-                result = run_area_analysis(
-                    wizard_data=data,
-                    job_id=job_id,
-                    progress_tracker=progress_tracker
-                )
-
-                if result.get('success'):
-                    store_analysis_result(job_id, result)
-                    logger.info(f"Area analysis completed successfully for job {job_id}")
-                    log_report('area', data, caller, job_id, started_at)
-                else:
-                    logger.error(f"Area analysis failed for job {job_id}: {result.get('error')}")
-                    log_report('area', data, caller, job_id, started_at, error=str(result.get('error') or 'Failed'))
-                    if progress_tracker:
-                        progress_tracker.complete(success=False, error=result.get('error', 'Unknown error'))
-
-            except Exception as e:
-                logger.error(f"Error in area analysis job {job_id}: {e}", exc_info=True)
-                log_report('area', data, caller, job_id, started_at, error=str(e))
-                if progress_tracker:
-                    progress_tracker.complete(success=False, error=str(e))
-
-        threading.Thread(target=run_job, daemon=True).start()
-        return jsonify({'success': True, 'report_id': job_id})
+        caller = identify_caller()
+        return _submit_report('area', data, caller)
 
     except Exception as e:
         logger.error(f"Error in generate area report: {e}", exc_info=True)
@@ -528,9 +676,7 @@ def api_generate_area_report():
 def api_generate_lender_report():
     """Generate lender analysis report from wizard data."""
     import uuid
-    import threading
-    from justdata.shared.utils.progress_tracker import create_progress_tracker, store_analysis_result
-    from justdata.apps.dataexplorer.lender_analysis import run_lender_analysis, check_lender_has_data
+    from justdata.apps.dataexplorer.lender_analysis import check_lender_has_data
 
     try:
         data = request.get_json()
@@ -557,7 +703,9 @@ def api_generate_lender_report():
             # If we definitively know there's no data, return early with no_data response
             if data_check.get('has_data') is False and data_check.get('error') is None:
                 logger.info(f"No HMDA data found for {data_check.get('lender_name')} - returning no_data response")
-                log_report('lender', data, caller, str(uuid.uuid4()), started_at, error=NO_DATA)
+                no_data_id = str(uuid.uuid4())
+                log_report('lender', data, caller, no_data_id, started_at, error=NO_DATA)
+                _record_no_data_job('lender', data, caller, no_data_id)
                 return jsonify({
                     'success': True,
                     'no_data': True,
@@ -571,49 +719,7 @@ def api_generate_lender_report():
             # The detailed analysis might still work or provide a better error
             logger.warning(f"Early data check failed, proceeding with normal flow: {e}")
 
-        # Create job ID
-        job_id = str(uuid.uuid4())
-        try:
-            progress_tracker = create_progress_tracker(job_id)
-            progress_tracker.update_progress('initializing', 0, 'Initializing lender analysis...')
-        except Exception as e:
-            logger.error(f"Error creating progress tracker: {e}", exc_info=True)
-            return jsonify({
-                'success': False,
-                'error': f'Failed to create progress tracker: {str(e)}',
-                'error_type': type(e).__name__
-            }), 500
-
-        def run_job():
-            # Label this run's BigQuery jobs with the app and job id so the run's cost is
-            # metered and logged with its usage row (Analytics > DataExplorer).
-            set_query_context(app='dataexplorer', job_id=job_id)
-            try:
-                result = run_lender_analysis(
-                    wizard_data=data,
-                    job_id=job_id,
-                    progress_tracker=progress_tracker
-                )
-
-                if result.get('success'):
-                    # The analysis metadata omits the loan purpose; add it so the page and Excel state it.
-                    from justdata.apps.dataexplorer.lender_analysis.filters import add_loan_purpose_to_metadata
-                    add_loan_purpose_to_metadata(result, data.get('filters'))
-                    store_analysis_result(job_id, result)
-                    logger.info(f"Lender analysis completed successfully for job {job_id}")
-                    log_report('lender', data, caller, job_id, started_at)
-                else:
-                    logger.error(f"Lender analysis failed for job {job_id}: {result.get('error')}")
-                    log_report('lender', data, caller, job_id, started_at, error=str(result.get('error') or 'Failed'))
-
-            except Exception as e:
-                logger.error(f"Error in lender analysis job {job_id}: {e}", exc_info=True)
-                log_report('lender', data, caller, job_id, started_at, error=str(e))
-                if progress_tracker:
-                    progress_tracker.complete(success=False, error=str(e))
-
-        threading.Thread(target=run_job, daemon=True).start()
-        return jsonify({'success': True, 'report_id': job_id})
+        return _submit_report('lender', data, caller)
 
     except Exception as e:
         logger.error(f"Error in generate lender report: {e}", exc_info=True)
@@ -628,111 +734,63 @@ def api_generate_lender_report():
 @login_required
 @require_access('dataexplorer', 'full')
 def progress_handler(job_id):
-    """Progress tracking endpoint using Server-Sent Events."""
-    from justdata.shared.utils.progress_tracker import get_progress
-    import time
-    import sys
+    """Progress stream (Server-Sent Events) for a report, kept open for the life of the run.
+
+    It reads the shared job record, so any instance can serve it. It is also the
+    only place a job is started: a queued job, or a running one whose heartbeat has
+    gone stale, is claimed here and its worker started on THIS instance, which then
+    holds the open request (Cloud Run gives CPU only to an instance with an open
+    request). A reload opens a new stream: a live job is just followed.
+    An unknown or hidden job ends in one event. A store that cannot be read is a
+    503 (retry), never "no longer available".
+    """
+    from flask import stream_with_context
+    uid, is_admin = _viewer()
+    try:
+        svc = _service()
+        _read_record(svc, job_id)
+    except StoreUnavailable:
+        return _store_down_json()
+
+    def payload(view):
+        return {'percent': view.get('percent', 0), 'step': view.get('step'), 'done': bool(view.get('done')),
+                'error': view.get('error'), 'status': view.get('status'),
+                'report_url': view.get('report_url')}
 
     def event_stream():
-        last_percent = -1
-        last_step = ""
-        keepalive_counter = 0
-        max_keepalive = 4
-        max_iterations = 3600
-        iteration_count = 0
-        consecutive_errors = 0
-        max_consecutive_errors = 10
-
-        try:
-            # Send initial progress data
+        last, failures = None, 0
+        for _ in range(1200):                      # about an hour at 3 seconds
             try:
-                initial_progress = get_progress(job_id)
-                if not initial_progress:
-                    initial_progress = {'percent': 0, 'step': 'Processing...', 'done': False, 'error': None}
-
-                percent = initial_progress.get("percent", 0)
-                step = initial_progress.get("step", "Processing...")
-                done = initial_progress.get("done", False)
-                error = initial_progress.get("error", None)
-
-                try:
-                    step_escaped = step.replace('"', '\\"').replace('\n', '\\n').replace('\r', '')
-                except:
-                    step_escaped = "Processing..."
-
-                initial_message = f"data: {{\"percent\": {percent}, \"step\": \"{step_escaped}\", \"done\": {str(done).lower()}, \"error\": {json.dumps(error) if error else 'null'}}}\n\n"
-                yield initial_message
-                sys.stdout.flush()
-
-                last_percent = percent
-                last_step = step
+                rec = _read_record(svc, job_id)
+                rec = _claim_and_start(svc, rec) if svc.can_view(rec, uid, is_admin) else None
+                if rec is not None and not svc.can_view(rec, uid, is_admin):
+                    rec = None
+                view = svc.view(rec)
+                failures = 0
+            except GeneratorExit:
+                return
             except Exception as e:
-                logger.error(f"Error sending initial progress: {e}")
-                yield f"data: {{\"percent\": 0, \"step\": \"Processing...\", \"done\": false, \"error\": null}}\n\n"
-                sys.stdout.flush()
-
-            while iteration_count < max_iterations:
-                try:
-                    iteration_count += 1
-
-                    try:
-                        progress = get_progress(job_id)
-                        if not progress:
-                            progress = {'percent': max(0, last_percent), 'step': 'Processing...', 'done': False, 'error': None}
-                        consecutive_errors = 0
-                    except Exception as e:
-                        consecutive_errors += 1
-                        progress = {'percent': max(0, last_percent), 'step': 'Processing...', 'done': False, 'error': None}
-                        if consecutive_errors >= max_consecutive_errors:
-                            yield f"data: {{\"percent\": {max(0, last_percent)}, \"step\": \"Connection issue - please refresh\", \"done\": false, \"error\": null}}\n\n"
-                            break
-
-                    percent = progress.get("percent", 0)
-                    step = progress.get("step", "Processing...")
-                    done = progress.get("done", False)
-                    error = progress.get("error", None)
-
-                    if percent != last_percent or step != last_step or done:
-                        try:
-                            step_escaped = step.replace('"', '\\"').replace('\n', '\\n').replace('\r', '')
-                        except:
-                            step_escaped = "Processing..."
-
-                        message = f"data: {{\"percent\": {percent}, \"step\": \"{step_escaped}\", \"done\": {str(done).lower()}, \"error\": {json.dumps(error) if error else 'null'}}}\n\n"
-                        yield message
-                        sys.stdout.flush()
-
-                        last_percent = percent
-                        last_step = step
-
-                        if done:
-                            break
-                    else:
-                        keepalive_counter += 1
-                        if keepalive_counter >= max_keepalive:
-                            yield ": keepalive\n\n"
-                            sys.stdout.flush()
-                            keepalive_counter = 0
-
-                    time.sleep(0.5)
-
-                except GeneratorExit:
-                    break
-                except Exception as e:
-                    logger.error(f"Error in progress stream: {e}")
-                    time.sleep(1)
-
-        except GeneratorExit:
-            pass
+                failures += 1
+                logger.error("Error in progress stream: %s", e)
+                if failures >= 10:
+                    return                         # the page reconnects with backoff
+                yield ": store unavailable\n\n"
+                time.sleep(3)
+                continue
+            data = payload(view)
+            if data != last:
+                yield "data: " + json.dumps(data) + "\n\n"
+                last = data
+            else:
+                yield ": keepalive\n\n"
+            if view.get('done'):
+                return
+            time.sleep(3)
 
     return Response(
-        event_stream(),
+        stream_with_context(event_stream()),
         mimetype='text/event-stream',
-        headers={
-            'Cache-Control': 'no-cache',
-            'Connection': 'keep-alive',
-            'X-Accel-Buffering': 'no'
-        }
+        headers={'Cache-Control': 'no-cache', 'Connection': 'keep-alive', 'X-Accel-Buffering': 'no'}
     )
 
 
@@ -753,8 +811,10 @@ def _page_report_data(result):
 @require_access('dataexplorer', 'full')
 def report_all_lenders(job_id):
     """Section 3 tables for every lender in the area, by loan purpose (Excel download)."""
-    from justdata.shared.utils.progress_tracker import get_analysis_result
-    result = get_analysis_result(job_id)
+    try:
+        result = _stored_result(job_id)
+    except StoreUnavailable:
+        return _store_down_json()
     if not result:
         return jsonify({'success': False, 'error': 'Report not found. Run it again to download every lender.'}), 404
     tables = ((result.get('report_data') or {}).get(ALL_LENDERS_KEY)) or {}
@@ -765,26 +825,56 @@ def report_all_lenders(job_id):
 @require_access('dataexplorer', 'full')
 def show_report(job_id):
     """Display the analysis report (area or lender)."""
-    from justdata.shared.utils.progress_tracker import get_analysis_result, get_progress
+    from .job_store import ACTIVE, DONE, FAILED, NO_DATA as NO_DATA_STATUS
+    from .job_service import identity, no_data_message
 
-    try:
-        result = get_analysis_result(job_id)
-
-        if not result:
-            progress = get_progress(job_id)
-            if progress and not progress.get('done', False):
-                return render_template('area_report_progress.html',
-                                     job_id=job_id,
-                                     version=__version__)
-
-            return f"""
+    def not_found():
+        return f"""
             <html><body style="font-family: Arial; padding: 40px; text-align: center;">
                 <h2>Report Not Found</h2>
-                <p>Report not found. The analysis may still be running or may have expired.</p>
-                <p>Job ID: {job_id}</p>
+                <p>This report is no longer available.</p>
                 <a href="/">Return to Home</a>
             </body></html>
             """, 404
+
+    def store_down():
+        return f"""
+            <html><body style="font-family: Arial; padding: 40px; text-align: center;">
+                <h2>Reports are temporarily unavailable</h2>
+                <p>{STORE_DOWN_MESSAGE}</p>
+                <a href="">Try again</a>
+            </body></html>
+            """, 503
+
+    try:
+        svc = _service()
+        rec = _visible_record(job_id)
+        if rec is None:
+            return not_found()
+
+        status = rec.get('status')
+        if status in ACTIVE:
+            # A stream from this page starts or follows the run (never this request).
+            return render_template('area_report_progress.html', job_id=job_id, version=__version__)
+        if status == NO_DATA_STATUS:
+            return render_template('error_template.html', error=no_data_message(rec.get('report_type')),
+                                   job_id=job_id), 200
+        if status == FAILED:
+            return render_template('error_template.html',
+                                   error=(rec.get('error') or {}).get('message') or 'We could not complete this report.',
+                                   job_id=job_id), 500
+        if status == DONE and not (svc.result_is_unexpired(rec)
+                                   and rec.get('report_version', 0) >= current_report_version()):
+            # Built on an older report version (or its stored copy expired): queue it to run
+            # again on the current version, replacing the stored copy. It runs under the
+            # progress page's open stream, logged under whoever opened it.
+            from justdata.backend.reports import identify_caller
+            svc.begin_rerun(job_id, identity(identify_caller()))
+            return render_template('area_report_progress.html', job_id=job_id, version=__version__)
+
+        result = svc.load_result(job_id, rec)
+        if not result:
+            return not_found()
 
         if not result.get('success'):
             return render_template('error_template.html',
@@ -828,12 +918,15 @@ def show_report(job_id):
                                  version=__version__,
                                  app_name='DataExplorer')
 
+    except StoreUnavailable:
+        return store_down()
     except Exception as e:
-        logger.error(f"Error displaying report {job_id}: {e}", exc_info=True)
+        from justdata.shared.utils.error_ref import user_error
+        text, _ref = user_error("An error occurred displaying the report.", exc=e, context=f"report={job_id}")
         return f"""
         <html><body style="font-family: Arial; padding: 40px; text-align: center;">
             <h2>Error</h2>
-            <p>An error occurred displaying the report: {str(e)}</p>
+            <p>{text}</p>
             <a href="/">Return to Home</a>
         </body></html>
         """, 500
@@ -873,10 +966,10 @@ def export_area_report_excel():
         filters = data.get('filters', {})
 
         # Try to get cached data first
-        from justdata.shared.utils.progress_tracker import get_analysis_result
-        cached_result = None
-        if job_id:
-            cached_result = get_analysis_result(job_id)
+        try:
+            cached_result = _stored_result(job_id) if job_id else None
+        except StoreUnavailable:
+            return _store_down_json()
 
         # If we have cached data, use it
         if cached_result and cached_result.get('success'):
@@ -1000,10 +1093,10 @@ def export_lender_report_excel():
         wizard_data = data.get('wizard_data', {})
         
         # Try to get cached data first
-        from justdata.shared.utils.progress_tracker import get_analysis_result
-        cached_result = None
-        if job_id:
-            cached_result = get_analysis_result(job_id)
+        try:
+            cached_result = _stored_result(job_id) if job_id else None
+        except StoreUnavailable:
+            return _store_down_json()
         
         # If we have cached data, use it
         if cached_result and cached_result.get('success'):

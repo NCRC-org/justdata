@@ -151,6 +151,7 @@
         <a href="/" class="back-link" id="backLink" style="display: none;">Return to Home</a>
     </div>
     
+    <script src="{{ url_for('dataexplorer.static', filename='js/de_job_progress.js') }}"></script>
     <script>
         const jobId = '{{ job_id }}';
         const progressBar = document.getElementById('progressBar');
@@ -158,119 +159,34 @@
         const progressPercent = document.getElementById('progressPercent');
         const errorMessage = document.getElementById('errorMessage');
         const backLink = document.getElementById('backLink');
-        let eventSource = null;
-        let reconnectAttempts = 0;
-        const maxReconnectAttempts = 10;
-        let reconnectTimeout = null;
-        
         function updateProgress(percent, step) {
             progressBar.style.width = percent + '%';
             progressText.textContent = step || 'Processing...';
             progressPercent.textContent = percent + '%';
         }
-        
+
         function showError(error) {
             errorMessage.textContent = 'Error: ' + error;
             errorMessage.classList.add('show');
             backLink.style.display = 'inline-block';
-            if (eventSource) {
-                eventSource.close();
-            }
-            if (reconnectTimeout) {
-                clearTimeout(reconnectTimeout);
-            }
         }
-        
-        function connectProgressStream() {
-            if (eventSource) {
-                eventSource.close();
-            }
-            
-            eventSource = new EventSource(`/dataexplorer/progress/${jobId}`);
-            
-            eventSource.onmessage = function(event) {
-                try {
-                    const data = JSON.parse(event.data);
-                    updateProgress(data.percent || 0, data.step || 'Processing...');
-                    
-                    // Reset reconnect attempts on successful message
-                    reconnectAttempts = 0;
-                    
-                    if (data.done) {
-                        eventSource.close();
-                        if (reconnectTimeout) {
-                            clearTimeout(reconnectTimeout);
-                        }
-                        if (data.error) {
-                            showError(data.error);
-                        } else {
-                            // Success - redirect to report
-                            progressText.textContent = 'Report ready! Redirecting...';
-                            setTimeout(() => {
-                                window.location.href = `/dataexplorer/report/${jobId}`;
-                            }, 1000);
-                        }
-                    }
-                } catch (e) {
-                    console.error('Error parsing progress data:', e);
+
+        // The event stream stays open for the whole run (the server starts or restarts the
+        // job from that open request); the JSON status endpoint covers the gaps between
+        // reconnects. Logic and its tests: static/js/de_job_progress.js.
+        DeJobProgress.create({
+            jobId: jobId,
+            fetch: window.fetch.bind(window),
+            EventSource: window.EventSource,
+            ui: {
+                update: updateProgress,
+                error: showError,
+                redirect: function (url) {
+                    progressText.textContent = 'Report ready! Redirecting...';
+                    setTimeout(function () { window.location.href = url; }, 1000);
                 }
-            };
-            
-            eventSource.onerror = function(error) {
-                // Only handle if connection is actually closed
-                if (eventSource.readyState === EventSource.CLOSED) {
-                    console.warn('Progress stream closed, attempting to reconnect...');
-                    
-                    // Clear any existing reconnect timeout
-                    if (reconnectTimeout) {
-                        clearTimeout(reconnectTimeout);
-                    }
-                    
-                    // Try to reconnect if we haven't exceeded max attempts
-                    if (reconnectAttempts < maxReconnectAttempts) {
-                        reconnectAttempts++;
-                        const delay = Math.min(1000 * reconnectAttempts, 10000); // Exponential backoff, max 10s
-                        reconnectTimeout = setTimeout(function() {
-                            console.log(`Reconnecting to progress stream (attempt ${reconnectAttempts}/${maxReconnectAttempts})...`);
-                            connectProgressStream();
-                        }, delay);
-                    } else {
-                        // Max reconnection attempts reached, check if report is ready
-                        console.warn('Max reconnection attempts reached, checking if report is ready...');
-                        fetch(`/dataexplorer/report/${jobId}`)
-                            .then(response => {
-                                if (response.ok) {
-                                    // Report is ready, redirect
-                                    window.location.href = `/dataexplorer/report/${jobId}`;
-                                } else {
-                                    // Report not ready, show error
-                                    showError('Connection lost. The report may still be generating. Please check back in a moment.');
-                                    backLink.style.display = 'inline-block';
-                                }
-                            })
-                            .catch(() => {
-                                // Can't check, show error
-                                showError('Connection lost. The report may still be generating. Please check back in a moment.');
-                                backLink.style.display = 'inline-block';
-                            });
-                    }
-                }
-                // For other states (CONNECTING, OPEN), just wait - connection might recover
-            };
-        }
-        
-        // Start progress tracking
-        connectProgressStream();
-        
-        // Cleanup on page unload
-        window.addEventListener('beforeunload', function() {
-            if (eventSource) {
-                eventSource.close();
             }
-            if (reconnectTimeout) {
-                clearTimeout(reconnectTimeout);
-            }
-        });
+        }).start();
     </script>
 </body>
 </html>

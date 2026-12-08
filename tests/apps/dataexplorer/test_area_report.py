@@ -59,13 +59,27 @@ def test_area_report_renders_on_shared_framework(app):
 
 
 def _get(app, monkeypatch, url):
-    import justdata.shared.utils.progress_tracker as pt
-    monkeypatch.setattr(pt, 'get_analysis_result', lambda job_id: _result() if job_id == 'abc' else None)
+    """GET a report page as admin 'test', with report 'abc' stored in a fake shared job store."""
+    from justdata.apps.dataexplorer import job_service, job_store
+    store = job_store.InMemoryJobStore()
+    service = job_service.JobService(store)
+    rec = service.new_record('test', 'admin', 'area', {'geography': {'counties': ['01001']}}, job_id='abc')
+    chunks, meta = job_service.pack_result(_result())
+    expires = service.now() + job_service.timedelta(days=90)
+    store.put_result('abc', rec['run_token'], chunks, expires)
+    rec.update({'status': job_store.DONE,
+                'result': dict(meta, expires_at=expires, stored_at=service.now(), token=rec['run_token'])})
+    store.create(rec)
+    job_store.set_job_store(store)
+    monkeypatch.setattr(job_service, '_service', service)
     client = app.test_client()
     with client.session_transaction() as s:
         s['firebase_user'] = {'uid': 'test', 'email': 'test@example.org', 'email_verified': True}
         s['user_type'] = 'admin'
-    return client.get(url)
+    try:
+        return client.get(url)
+    finally:
+        job_store.set_job_store(None)
 
 
 def test_show_report_serves_area_page_and_ignores_legacy_flag(app, monkeypatch):

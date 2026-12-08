@@ -100,7 +100,11 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # LendSight 21, BizSight 20, BranchSight 13: Connecticut old counties and planning regions both
 # selectable; old counties placed by tract (HMDA, SOD, census), BizSight old counties on their
 # pre-2024 years with a Connecticut note, BranchSight regions get 2017-2023 branches (2026-12-07).
-REPORT_REVISIONS = {'bizsight': 20, 'lendsight': 21, 'branchsight': 13, 'mergermeter': 5}
+# DataExplorer 1: first revision, for the shared job store (stored reports are reused, and an
+# older one reruns when opened, only while this matches). Bump it when a change alters the
+# figures a Lender or Area Report holds (2026-12-08).
+REPORT_REVISIONS = {'bizsight': 20, 'lendsight': 21, 'branchsight': 13, 'mergermeter': 5,
+                    'dataexplorer': 1}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 
