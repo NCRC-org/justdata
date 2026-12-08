@@ -8,6 +8,7 @@ Used by BizSight and BranchSight for historical census data in reports.
 
 import os
 import requests
+from justdata.shared.utils.ct_census import census_get
 from requests.exceptions import HTTPError, Timeout, RequestException
 from typing import Dict, List, Optional, Any
 import logging
@@ -273,7 +274,7 @@ def get_census_data_for_county(
                     logger.info(f"[DEBUG] ACS API Call - Params: for=county:{county_fips}, in=state:{state_fips}, get={','.join(acs_variables[:5])}... (truncated)")
                     logger.info(f"[DEBUG] ACS API Call - Full params: {params}")
                     # Reduced timeout and better error handling
-                    response = requests.get(url, params=params, timeout=10)
+                    response = census_get(url, params=params, timeout=10)
                     logger.info(f"[DEBUG] ACS API Response - Status: {response.status_code}, URL: {response.url}")
                     if response.status_code != 200:
                         logger.error(f"[DEBUG] ACS API Response - Error: {response.text[:500]}")
@@ -365,7 +366,7 @@ def get_census_data_for_county(
                 'key': api_key
             }
             
-            response_age = requests.get(url_age, params=params_age, timeout=10)
+            response_age = census_get(url_age, params=params_age, timeout=10)
             if response_age.status_code == 503:
                 logger.warning(f"2020 Census age API returned 503 (Service Unavailable) for {display_name}")
                 raise HTTPError(f"2020 Census age API returned 503")
@@ -405,7 +406,7 @@ def get_census_data_for_county(
             # P2_009N = Native Hawaiian/Pacific Islander alone (not Hispanic)
             # P2_011N = Two or more races (not Hispanic)
             
-            response = requests.get(url, params=params, timeout=10)
+            response = census_get(url, params=params, timeout=10)
             if response.status_code == 503:
                 logger.warning(f"2020 Census race API returned 503 (Service Unavailable) for {display_name}")
                 raise HTTPError(f"2020 Census race API returned 503")
@@ -493,7 +494,7 @@ def get_census_data_for_county(
             
             adult_pop = None  # Default to None (will use total population)
             try:
-                response_age = requests.get(url_age, params=params_age, timeout=10)
+                response_age = census_get(url_age, params=params_age, timeout=10)
                 logger.info(f"[2010 Census] Age API response status: {response_age.status_code}")
                 
                 if response_age.status_code == 200:
@@ -549,7 +550,7 @@ def get_census_data_for_county(
             
             logger.info(f"[2010 Census] Fetching race/ethnicity data from: {url}")
             logger.info(f"[2010 Census] Race API params: for=county:{county_fips}, in=state:{state_fips}")
-            response = requests.get(url, params=params, timeout=10)
+            response = census_get(url, params=params, timeout=10)
             logger.info(f"[2010 Census] Race API response status: {response.status_code}")
             
             if response.status_code != 200:
@@ -612,7 +613,7 @@ def get_census_data_for_county(
                                 'in': f'state:{state_fips}',
                                 'key': api_key
                             }
-                            response_hispanic = requests.get(url_hispanic, params=params_hispanic, timeout=10)
+                            response_hispanic = census_get(url_hispanic, params=params_hispanic, timeout=10)
                             response_hispanic.raise_for_status()
                             data_hispanic = response_hispanic.json()
                             hispanic = _safe_int(data_hispanic[1][0]) if data_hispanic and len(data_hispanic) > 1 else 0

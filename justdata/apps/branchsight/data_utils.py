@@ -8,6 +8,7 @@ from justdata.shared.utils.bigquery_client import get_bigquery_client, escape_sq
 from functools import lru_cache
 from typing import List, Dict
 from .config import PROJECT_ID
+from justdata.shared.utils import ct_geography
 
 # App name for per-app credential support
 APP_NAME = 'BRANCHSIGHT'
@@ -28,45 +29,19 @@ def exact_county_matches(client, county_input: str) -> List[str]:
 def find_exact_county_match(county_input: str) -> list:
     """
     Find all possible county matches from the database.
-    Handles Connecticut planning regions and counties specially.
 
     Args:
         county_input: County input in format "County, State" or "County State"
-                     OR Connecticut planning region name
 
     Returns:
-        List of possible county names from database (empty if none found)
-        For Connecticut planning regions, returns all counties in that region
+        List of possible county names from database (empty if none found).
+        A Connecticut old county or planning region comes back as itself;
+        execute_branch_query places its branches by tract.
     """
     try:
-        # Check if this is a Connecticut planning region or county
-        from justdata.shared.utils.connecticut_county_mapper import (
-            is_planning_region,
-            normalize_connecticut_selection,
-            get_connecticut_county_name
-        )
-
-        is_ct_planning_region = is_planning_region(county_input)
-        is_ct_county = ', Connecticut' in county_input or county_input.endswith(', CT')
-
-        if is_ct_planning_region:
-            # Return all counties in this planning region
-            normalized_name, selection_type, county_fips_list = normalize_connecticut_selection(county_input)
-            county_names = [get_connecticut_county_name(fips) + ', Connecticut'
-                          for fips in county_fips_list if get_connecticut_county_name(fips)]
-            if county_names:
-                print(f"Connecticut planning region '{county_input}' maps to counties: {county_names}")
-                return county_names
-
-        if is_ct_county:
-            # For Connecticut counties, verify and return the county name
-            normalized_name, selection_type, county_fips_list = normalize_connecticut_selection(county_input)
-            if county_fips_list:
-                county_name = get_connecticut_county_name(county_fips_list[0])
-                if county_name:
-                    result = [f"{county_name}, Connecticut"]
-                    print(f"Connecticut county '{county_input}' normalized to: {result[0]}")
-                    return result
+        ct_geo = ct_geography.geoid5_for_county_state(county_input)
+        if ct_geo:
+            return [ct_geography.county_state(ct_geo)]
 
         # For non-Connecticut counties, use BigQuery lookup
         client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
@@ -379,12 +354,34 @@ def execute_branch_query(sql_template: str, county: str, years: List[int]) -> Li
     """
     from google.cloud.bigquery import ArrayQueryParameter, QueryJobConfig, ScalarQueryParameter
     client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
-    job_config = QueryJobConfig(query_parameters=[
+    params = [
         ScalarQueryParameter('county', 'STRING', county),
         ArrayQueryParameter('years', 'STRING', [str(y) for y in years]),
-    ])
+    ]
+    ct_geo = ct_geography.geoid5_for_county_state(county)
+    if ct_geo:
+        sql_template = ct_branch_sql(sql_template, ct_geo)
+        params.append(ScalarQueryParameter('ct_geoid5', 'STRING', ct_geo))
+    job_config = QueryJobConfig(query_parameters=params)
     rows = client.query(sql_template, job_config=job_config).result(timeout=120)
     return [dict(row.items()) for row in rows]
+
+
+def ct_branch_sql(sql_template: str, ct_geo: str) -> str:
+    """branch_report.sql for a Connecticut old county or planning region.
+
+    SOD codes Connecticut branches by old county through 2023 and by planning
+    region from 2024, so matching the county name would give an old county no
+    branches after 2023 and a region none before 2024 (JD-BS-301). Every branch
+    is placed by its census tract instead (ct_geography.sod_predicate), and the
+    rows carry the selected geography's geoid5 and name."""
+    body = sql_template.replace('WHERE c.county_state = @county',
+                                f'WHERE {ct_geography.sod_predicate([ct_geo], "s")}')
+    if body == sql_template:
+        raise ValueError('branch_report.sql no longer filters on c.county_state = @county')
+    head, sep, order = body.rpartition('ORDER BY')
+    return (f"SELECT * REPLACE(@ct_geoid5 AS geoid5, @county AS county_state) FROM (\n{head}\n)\n"
+            f"{sep}{order}")
 
 
 def get_available_years() -> List[int]:
@@ -430,9 +427,15 @@ def tract_context(geoid5: str) -> Dict:
     from google.cloud.bigquery import QueryJobConfig, ScalarQueryParameter
     client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
     job_config = QueryJobConfig(query_parameters=[ScalarQueryParameter('geoid5', 'STRING', geoid5)])
+    # shared.census codes Connecticut tracts by planning region only; an old
+    # county takes its tracts from the Connecticut tract lookup.
+    where = "CONCAT(state_code, county_code) = @geoid5 "
+    if ct_geography.is_old_county(geoid5):
+        tracts = ', '.join(f"'{t}'" for t in ct_geography.tracts_in(geoid5))
+        where = f"LPAD(CAST(geoid AS STRING), 11, '0') IN ({tracts}) "
     rows = list(client.query(
         "SELECT year, income_level, minority_population, total_persons FROM shared.census "
-        "WHERE CONCAT(state_code, county_code) = @geoid5 "
+        "WHERE " + where +
         "AND NOT ENDS_WITH(LPAD(CAST(geoid AS STRING), 11, '0'), '999999') "
         "AND year = (SELECT MAX(year) FROM shared.census)",
         job_config=job_config).result())

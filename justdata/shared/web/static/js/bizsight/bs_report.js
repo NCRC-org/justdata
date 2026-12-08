@@ -100,6 +100,12 @@
         'Low- and Moderate-Income (LMI) tracts are census tracts where the median family income is less than 80% of the area median income. ' +
         'Loans to businesses with revenues under $1 million are considered lending to small businesses.'
     ].map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('');
+    // Connecticut: old counties and planning regions cover different years.
+    var ct = $('bsCtNote');
+    if (ct) {
+      ct.innerHTML = md.ct_note ? '<strong>Connecticut.</strong> ' + esc(md.ct_note) : '';
+      ct.hidden = !md.ct_note;
+    }
   }
 
   // ---- Section 2: county summary -------------------------------------------

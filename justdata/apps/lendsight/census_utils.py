@@ -20,6 +20,7 @@ API Key:
 import os
 from typing import Dict, Optional, List
 import requests
+from justdata.shared.utils.ct_census import census_get, census_lib_get
 
 
 def get_most_recent_acs_year() -> str:
@@ -168,7 +169,8 @@ def get_census_demographics_for_county(
                 base_pct = 50 + int((county_index - 1) / total_counties * 10)
                 progress_tracker.update_progress('fetching_census_data', base_pct + 1, 
                     f'Fetching Census: {display_name} - ACS 5-year ({county_index}/{total_counties})...')
-            acs_data = c.acs5.get(
+            acs_data = census_lib_get(
+                api_key, 'acs/acs5',
                 acs_variables,
                 {
                     'for': f'county:{county_fips}',
@@ -263,7 +265,8 @@ def get_census_demographics_for_county(
                 try:
                     fallback_year = acs_year_int - 1
                     print(f"  [INFO] Trying ACS 5-year estimates for {fallback_year} as fallback...")
-                    acs_data = c.acs5.get(
+                    acs_data = census_lib_get(
+                        api_key, 'acs/acs5',
                         acs_variables,
                         {
                             'for': f'county:{county_fips}',
@@ -331,7 +334,7 @@ def get_census_demographics_for_county(
             
             print(f"  [DEBUG] 2020 Census API URL: {url}")
             print(f"  [DEBUG] 2020 Census API params: for=county:{county_fips}, in=state:{state_fips}")
-            response = requests.get(url, params=params, timeout=30)
+            response = census_get(url, params=params, timeout=30)
             print(f"  [DEBUG] 2020 Census API response status: {response.status_code}")
             response.raise_for_status()
             data = response.json()
@@ -408,7 +411,7 @@ def get_census_demographics_for_county(
             
             print(f"  [DEBUG] 2010 Census API URL: {url}")
             print(f"  [DEBUG] 2010 Census API params: for=county:{county_fips}, in=state:{state_fips}")
-            response = requests.get(url, params=params, timeout=30)
+            response = census_get(url, params=params, timeout=30)
             print(f"  [DEBUG] 2010 Census API response status: {response.status_code}")
             response.raise_for_status()
             data = response.json()
@@ -461,7 +464,7 @@ def get_census_demographics_for_county(
                                 'in': f'state:{state_fips}',
                                 'key': api_key
                             }
-                            response_hispanic = requests.get(url_hispanic, params=params_hispanic, timeout=30)
+                            response_hispanic = census_get(url_hispanic, params=params_hispanic, timeout=30)
                             response_hispanic.raise_for_status()
                             data_hispanic = response_hispanic.json()
                             hispanic = _safe_int(data_hispanic[1][0]) if data_hispanic and len(data_hispanic) > 1 else 0

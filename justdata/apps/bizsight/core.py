@@ -16,6 +16,7 @@ REPO_ROOT = Path(__file__).parent.parent.parent.absolute()
 sys.path.insert(0, str(REPO_ROOT))
 
 from justdata.apps.bizsight.config import BizSightConfig
+from justdata.shared.utils import ct_geography
 from justdata.apps.bizsight.utils.bigquery_client import BigQueryClient
 from justdata.shared.utils.progress_tracker import ProgressTracker
 from justdata.apps.bizsight.report_builder import apply_lender_names, create_top_lenders_table, create_county_summary_table, create_comparison_table, calculate_hhi_by_year, calculate_hhi_for_lenders, classified_totals, statewide_hhi_by_year, safe_int, safe_float
@@ -43,14 +44,19 @@ def parse_web_parameters(county_data: dict, years_str: str) -> tuple:
     
     # Parse years
     years = [int(y.strip()) for y in years_str.split(",") if y.strip().isdigit()]
-    
+    # A Connecticut old county has CRA data only before the planning-region
+    # switch and a region only from it (ct_geography.sb_years): each runs on
+    # its own years, with no minimum beyond one year.
+    is_ct = ct_geography.geo_type(geoid5) is not None
+    years = ct_geography.sb_years(geoid5, years)
+
     # Validate year range
-    # Allow 1 year for planning regions (planning-region years only), otherwise require MIN_YEARS
-    is_planning_region = county_data.get('is_planning_region', False)
-    min_required_years = 1 if is_planning_region else BizSightConfig.MIN_YEARS
+    min_required_years = 1 if is_ct else BizSightConfig.MIN_YEARS
     if len(years) < min_required_years:
-        if is_planning_region:
+        if ct_geography.is_planning_region(geoid5):
             raise ValueError(f"Planning region analysis requires {BizSightConfig.CT_PLANNING_REGION_FIRST_YEAR} or later data")
+        elif ct_geography.is_old_county(geoid5):
+            raise ValueError(f"Connecticut old county analysis requires data before {BizSightConfig.CT_PLANNING_REGION_FIRST_YEAR}")
         else:
             raise ValueError(f"Must select at least {BizSightConfig.MIN_YEARS} years")
     
@@ -92,7 +98,8 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
         # summary totals) uses the newest; "% change since" uses the first.
         latest_year, baseline_year = years[-1], years[0]
         county_name = county_data.get('name', 'Unknown County')
-        is_planning_region = county_data.get('is_planning_region', False)
+        is_planning_region = ct_geography.is_planning_region(geoid5)
+        is_ct_geo = ct_geography.geo_type(geoid5) is not None
         
         if progress_tracker:
             progress_tracker.update_progress('preparing_data', 5, 
@@ -911,6 +918,8 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             'county_minority_threshold': float(county_minority_pct),
             'total_tracts': len(tract_summary),
             'income_categories_exist': income_categories_exist,
+            # Connecticut: why an old county and a region cover different years.
+            'ct_note': ct_geography.ct_sb_note(BizSightConfig.SB_YEARS) if is_ct_geo else '',
             'generated_at': datetime.now(timezone.utc).isoformat()
         }
         

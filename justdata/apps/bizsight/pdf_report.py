@@ -751,6 +751,9 @@ def generate_bizsight_pdf(result_data, metadata):
         'This report does not include borrower demographics.',
     ):
         story.append(Paragraph(note, _COMPACT_BODY))
+    ct_note = (result_data.get('metadata') or {}).get('ct_note') or metadata.get('ct_note')
+    if ct_note:
+        story.append(Paragraph(f'<b>Connecticut.</b> {pdf_text(ct_note)}', _COMPACT_BODY))
 
     # The two term blocks sit under the Introduction, where they define what the
     # tables use and fill its page (2026-12-07; they followed Section 2 before).

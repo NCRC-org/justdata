@@ -99,7 +99,8 @@ def test_lendsight_key_carries_its_report_revision():
     # 18: no-loan statement for a last year with no loans (2026-12-07)
     # 19: two lenders' monthly 2025 incomes made annual (2026-12-07)
     # 20: legacy Connecticut loans on 2010 tracts placed in their planning region (2026-12-07)
-    assert normalize_parameters('lendsight', params)['revision'] == 20
+    # 21: Connecticut old counties by tract; census and HUD for both geographies (2026-12-07)
+    assert normalize_parameters('lendsight', params)['revision'] == 21
 
 
 MERGERMETER_FORM = {

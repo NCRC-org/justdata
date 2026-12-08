@@ -174,6 +174,16 @@ def analyze():
             years = list(range(start_year, end_year + 1))
             years_str = ','.join(map(str, years))
         
+        # Connecticut: an old county runs on its pre-planning-region years and
+        # a region on its own (ct_geography.sb_years); the data cannot be converted.
+        from justdata.shared.utils import ct_geography
+        if isinstance(county_data, dict) and ct_geography.geo_type(county_data.get('geoid5')):
+            years = ct_geography.sb_years(county_data['geoid5'], years)
+            if not years:
+                return jsonify({'success': False, 'error': 'No CRA small business data for this Connecticut geography in the selected years.'}), 400
+            start_year, end_year = years[0], years[-1]
+            years_str = ','.join(map(str, years))
+
         caller = identify_caller()
         user_type = caller.user_type
         if not caller.user_id and not caller.user_email:
@@ -451,7 +461,9 @@ def get_counties_by_state(state_code):
         else:
             print(f"[WARNING] No counties found for state_code: {state_code}")
 
-        return jsonify(counties)
+        # Connecticut: label old counties and planning regions by type.
+        from justdata.shared.utils.ct_geography import relabel_picker_counties
+        return jsonify(relabel_picker_counties(counties))
     except Exception as e:
         import traceback
         traceback.print_exc()

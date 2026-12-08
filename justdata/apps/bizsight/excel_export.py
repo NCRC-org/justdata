@@ -5,6 +5,7 @@ Creates Excel files with multiple sheets including Notes, all table tabs, and da
 Each tabbed table gets separate sheets (e.g., "County Summary - Number" and "County Summary - Amount").
 """
 
+from justdata.shared.utils.ct_geography import CT_METHODS_NOTE
 import pandas as pd
 import os
 from justdata.shared.utils.report_time import download_stamp
@@ -164,6 +165,13 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         notes_content.append(('', 'Important Note: In 2020 and 2021, the Paycheck Protection Program (PPP) significantly impacted small business lending patterns.'))
         notes_content.append(('', ''))
         
+        ct_note = (metadata or {}).get('ct_note') or (analysis_result.get('metadata') or {}).get('ct_note')
+        if ct_note:
+            notes_content.append(('Connecticut', ''))
+            notes_content.append(('', ct_note))
+            notes_content.append(('', CT_METHODS_NOTE))
+            notes_content.append(('', ''))
+
         notes_content.append(('Income Classifications', ''))
         notes_content.append(('', 'Low Income: ≤50% of Area Median Income (AMI)'))
         notes_content.append(('', 'Moderate Income: 50-80% of AMI'))
