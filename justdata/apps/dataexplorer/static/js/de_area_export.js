@@ -170,7 +170,7 @@
       ['Small numbers', 'The web page does not show a share based on fewer than 30 loans. This workbook keeps every figure so it can be checked. Use small counts with care.'],
       ['Loan costs', 'Averages weighted by loans, counting only loans that report each value. Down payment or equity is averaged over loans that report both property value and loan amount. A blank means no loans reported the value.'],
       ['HHI', 'The sum of each lender’s squared share of the area’s loan dollar volume, from 0 to 10,000. Below 1,500 is low concentration, 1,500 to 2,500 moderate and above 2,500 high.'],
-      ['Known data issue', 'NCRC’s working copy of HMDA repeats some Connecticut loans under counties in other states for 2018 to 2023. Counts for those years can run high in some counties. Figures for 2024 and later are not affected. A rebuild is planned.'],
+      ['Connecticut', 'This report uses Connecticut’s nine planning regions in place of its eight former counties. The Census Bureau has treated planning regions as the state’s county equivalents since 2022, and mortgage and branch data have reported them since 2024. Records from earlier years are placed in a planning region by census tract. About 0.1% of Connecticut loans from 2018 to 2023 have a census tract that cannot be placed in a planning region. Those loans are counted in nationwide totals only.'],
       [],
       ['HOW TO CITE'],
       ['Citation', 'National Community Reinvestment Coalition, JustData DataExplorer Area Report: ' + (geoLine || '') + ', ' + hmdaYears + '. Generated ' + (root.DETime ? root.DETime.etDate(md.generated_at) : '') + '.'],
