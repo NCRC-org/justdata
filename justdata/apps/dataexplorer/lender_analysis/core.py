@@ -874,15 +874,18 @@ def run_lender_analysis(
         if progress_tracker:
             progress_tracker.update_progress('querying_data', 28, f'Querying lender volumes for {len(geoids_escaped_for_query)} counties...')
 
-        # Build lender type filter based on comparison_group
-        lender_type_filter = ""
+        # Build lender type condition based on comparison_group. The condition applies to
+        # the peers only: the subject lender is always kept (matched by LEI parameter) so a
+        # group of a different type does not remove it from the query.
+        type_condition = ""
         if comparison_group == 'banks':
-            lender_type_filter = "AND (LOWER(l.type_name) LIKE '%bank%' OR LOWER(l.type_name) LIKE '%affiliate%')"
+            type_condition = "(LOWER(l.type_name) LIKE '%bank%' OR LOWER(l.type_name) LIKE '%affiliate%')"
         elif comparison_group == 'credit_unions':
-            lender_type_filter = "AND LOWER(l.type_name) LIKE '%credit union%'"
+            type_condition = "LOWER(l.type_name) LIKE '%credit union%'"
         elif comparison_group == 'mortgage':
-            lender_type_filter = "AND LOWER(l.type_name) LIKE '%mortgage%'"
+            type_condition = "LOWER(l.type_name) LIKE '%mortgage%'"
         # For 'all' or 'peers', no type filter needed
+        lender_type_filter = f"AND (UPPER(h.lei) = UPPER(@subject_lei) OR {type_condition})" if type_condition else ""
 
         volume_query = f"""
         SELECT 
@@ -907,7 +910,8 @@ def run_lender_analysis(
         try:
             volume_rows, _ = pushdown.run_query(
                 client, volume_query,
-                pushdown.query_params(years=validated_years, loan_purpose='all', geoids=target_county_geoids),
+                pushdown.query_params(years=validated_years, loan_purpose='all', geoids=target_county_geoids,
+                                      subject_lei=subject_lei),
                 label='peer selection volumes')
             for row in volume_rows:
                 lei = row.get('lei')

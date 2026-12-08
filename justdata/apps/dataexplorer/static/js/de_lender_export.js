@@ -51,9 +51,26 @@
   }
 
   // The workbook is collected first so the Contents sheet can list every sheet.
-  function add(wb, data, name, desc) {
-    if (data && data.length) wb.sheets.push({ name: name.substring(0, 30), data: data, desc: desc || '' });
+  // A sheet with its own layout passes aoa (rows of cell values and cell objects) and cols (widths).
+  function add(wb, data, name, desc, aoa, cols) {
+    if (data && data.length) wb.sheets.push({ name: name.substring(0, 30), data: data, desc: desc || '', aoa: aoa || null, cols: cols || null });
   }
+
+  // Only https links are opened, the same rule as the report page.
+  function isHttps(url) { return typeof url === 'string' && /^https:\/\//.test(url); }
+
+  // BG-CRA Ratings: plain headers, and the PDF column as a real Excel hyperlink that shows "Open PDF".
+  // Exam dates stay ISO text, as the server sends them.
+  var CRA_HEADERS = ['Exam date', 'Agency', 'Rating', 'Exam method', 'Institution', 'PDF'];
+  function craAoa(rows) {
+    var text = function (v) { return (v === null || v === undefined || v === '') ? DASH : String(v); };
+    return [CRA_HEADERS].concat((rows || []).map(function (r) {
+      var url = r.pdf_url ? String(r.pdf_url).trim() : '';
+      return [text(r.exam_date), text(r.agency_name), text(r.rating_name), text(r.exam_method_name), text(r.institution_name),
+        isHttps(url) ? { t: 's', v: 'Open PDF', l: { Target: url, Tooltip: 'Open the CRA performance evaluation' } } : DASH];
+    }));
+  }
+  var CRA_COLS = [{ wch: 12 }, { wch: 8 }, { wch: 26 }, { wch: 22 }, { wch: 44 }, { wch: 12 }];
 
   function backgroundSheets(wb, bg) {
     if (!bg) return;
@@ -65,7 +82,7 @@
     add(wb, bg.financials, 'BG-Financials', 'Lender Background. Financials from Call Reports.');
     add(wb, bg.branches, 'BG-Branches', 'Lender Background. Branches, deposits and branch shares in LMI and majority-minority tracts, by year (FDIC Summary of Deposits).');
     add(wb, bg.markets && bg.markets.rows, 'BG-Markets', 'Lender Background. The lender’s markets with the most deposits, with branches, deposit share and loan share.');
-    add(wb, bg.cra_ratings, 'BG-CRA Ratings', 'Lender Background. Federal CRA exam ratings.');
+    add(wb, bg.cra_ratings, 'BG-CRA Ratings', 'Lender Background. Federal CRA exam ratings, one row per exam, with a link to each exam’s PDF performance evaluation.', craAoa(bg.cra_ratings), CRA_COLS);
     var lf = bg.loan_features;
     if (lf && lf.available && lf.has_data) add(wb, (lf.features || []).concat(lf.outcomes || []), 'BG-Loan Features ' + lf.year, 'Lender Background. HMDA loan features and outcomes, ' + lf.year + '.');
   }
@@ -104,10 +121,10 @@
       ['Income Benchmarks:', 'HUD Low/Moderate Income data and FFIEC MSA/MD Median Family Income for borrower and neighborhood income classifications.'],
       ['Branch Data:', 'FDIC Summary of Deposits (SOD) data for branch location information used in geographic selection methods.'],
       ['Lender Information:', 'HMDA Lenders18 table and CFPB API for lender metadata including assets, type and location.'],
-      ['Lender Background:', 'FDIC BankFind (institution, structural history, Call Reports), FDIC Summary of Deposits, federal CRA exam ratings and HMDA loan features.'],
+      ['Lender Background:', 'FDIC BankFind (institution, structural history, Call Reports), FDIC Summary of Deposits, federal CRA exam ratings (with links to each exam’s PDF) and HMDA loan features.'],
       [], ['PEER SELECTION'],
       ['Volume-Based Peer Selection:', 'Peer lenders are selected based on loan volume within the selected geography. By default, peers are lenders with loan volumes between 50% and 200% of the subject lender\u2019s volume in the selected geographic area. If no lender falls in that range, the report widens it to 25% to 400% and keeps the 20 largest. If there are still none, it uses the 20 largest lenders in the geography. The report states which rule it used.'],
-      ['Comparison Group:', 'The analysis can be filtered by lender type (All Lenders, Banks Only or Mortgage Companies Only) to ensure appropriate peer comparisons.'],
+      ['Comparison Group:', 'The analysis can be filtered by lender type (all lenders, banks, credit unions or mortgage companies). The type applies to the peers only. The subject lender is always kept in the analysis, whatever its own type.'],
       ['Geographic Scope:', 'Peer volume is calculated using the same geographic area selected for the subject lender analysis.'],
       [], ['GEOGRAPHIC SELECTION METHODS'],
       ['One metro:', 'The counties of one metro area (CBSA). All of its counties are included unless some were unchecked. The report lists each selected county.'],
@@ -219,7 +236,11 @@
       var book = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(book, contentsSheet(wb.sheets, metadata.lender.name, metadata), 'Contents');
       XLSX.utils.book_append_sheet(book, notes(metadata, full), 'Notes & Methodology');
-      wb.sheets.forEach(function (s) { XLSX.utils.book_append_sheet(book, sheet(s.data), s.name); });
+      wb.sheets.forEach(function (s) {
+        var ws = s.aoa ? XLSX.utils.aoa_to_sheet(s.aoa) : sheet(s.data);
+        if (s.cols) ws['!cols'] = s.cols;
+        XLSX.utils.book_append_sheet(book, ws, s.name);
+      });
       wb = book;
       var name = (metadata.lender.name || 'Lender').replace(/[^a-z0-9]/gi, '_');
       var ys = full.years || reportData.years || [];
@@ -229,6 +250,6 @@
     }).catch(function (e) { status('The Excel file could not be created: ' + e.message, true); });
   }
 
-  root.DELenderExport = { exportExcel: exportExcel, cell: cell, toNumber: toNumber, notesRows: notesRows, contentsRows: contentsRows };
+  root.DELenderExport = { exportExcel: exportExcel, cell: cell, toNumber: toNumber, notesRows: notesRows, contentsRows: contentsRows, craAoa: craAoa };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.DELenderExport;
 })(typeof window !== 'undefined' ? window : this);
