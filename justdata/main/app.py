@@ -36,6 +36,21 @@ EXEMPT_PATHS = [
 CONTACT_REF_RE = re.compile(r'[A-Za-z0-9_-]{1,64}')
 
 
+# Role text in the header account menu. Keep in step with typeLabels in
+# shared/web/static/js/auth.js (updateAuthUI), which fills the same element.
+HEADER_ROLE_LABELS = {
+    'admin': 'Administrator',
+    'senior_executive': 'Executive',
+    'staff': 'Staff',
+    'member': 'Member',
+    'member_premium': 'Premium Member',
+    'non_member_org': 'Institutional',
+    'tester': 'Tester',
+    'public_registered': 'Registered',
+    'public_anonymous': 'Guest',
+}
+
+
 def create_app():
     """Create and configure the main Flask application."""
     
@@ -137,7 +152,19 @@ def create_app():
                 'access': shell_access,
             })
 
+        # Header account state, drawn on the server so a signed-in user never sees
+        # "Sign in" while the page scripts load. Same labels as auth.js updateAuthUI().
+        shell_header_user = None
+        shell_current_user = get_current_user()
+        if shell_current_user:
+            shell_header_user = {
+                'email': shell_current_user.get('email') or '',
+                'role_label': HEADER_ROLE_LABELS.get(shell_user_type, shell_user_type or ''),
+                'picture': shell_current_user.get('picture') or '',
+            }
+
         return {
+            'shell_header_user': shell_header_user,
             'visible_apps': visible_apps,
             'nav_groups': resolve_registry(get_access_row, shell_user_type,
                                            is_staff=is_privileged_user(shell_user_type)),

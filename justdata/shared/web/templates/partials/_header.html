@@ -1,4 +1,7 @@
-<!-- Shell header. Variables: app_name (optional), breadcrumb_items (optional list of {name, url}). -->
+<!-- Shell header. Variables: app_name (optional), breadcrumb_items (optional list of {name, url}),
+     shell_header_user (from inject_shell: None when signed out, else {email, role_label, picture}).
+     The server draws the signed-in or signed-out state, so the header is right before any
+     script runs. auth.js keeps updating it after load (sign-in, sign-out, session expiry). -->
 <header class="shell-header" data-shell="header">
     <div class="shell-header-inner">
         <div class="shell-header-left">
@@ -16,12 +19,12 @@
 
         <div class="shell-header-right">
             <!-- User menu (shown when logged in) -->
-            <div id="userMenuContainer" class="user-menu-container" style="display: none;">
+            <div id="userMenuContainer" class="user-menu-container"{% if not shell_header_user %} hidden{% endif %}>
                 <button type="button" id="userMenuToggle" class="user-menu-toggle" onclick="toggleUserMenu()">
-                    <img id="userAvatar" src="" alt="" class="user-avatar" style="display: none;">
+                    <img id="userAvatar" src="{{ shell_header_user.picture if shell_header_user and shell_header_user.picture else '' }}" alt="" class="user-avatar"{% if not (shell_header_user and shell_header_user.picture) %} hidden{% endif %}>
                     <span class="user-details">
-                        <span id="userEmail" class="user-email"></span>
-                        <span id="userTypeBadge" class="user-role"></span>
+                        <span id="userEmail" class="user-email">{{ shell_header_user.email if shell_header_user else '' }}</span>
+                        <span id="userTypeBadge" class="user-role">{{ shell_header_user.role_label if shell_header_user else '' }}</span>
                     </span>
                     <i data-lucide="chevron-down" class="user-menu-arrow" aria-hidden="true"></i>
                 </button>
@@ -43,7 +46,7 @@
             </div>
 
             <!-- Sign in (shown when logged out) -->
-            <button type="button" id="loginBtn" class="btn btn-accent btn-sm" onclick="openLoginModal()">
+            <button type="button" id="loginBtn" class="btn btn-accent btn-sm" onclick="openLoginModal()"{% if shell_header_user %} hidden{% endif %}>
                 <span>Sign in</span>
             </button>
 

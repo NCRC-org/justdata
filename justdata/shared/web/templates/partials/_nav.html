@@ -44,9 +44,9 @@
         <p id="navLockedHelp" class="visually-hidden">Locked. Request access from the apps page.</p>
     </div>
 
-    <div class="nav-sidebar-user" id="navSidebarUser" hidden>
-        <span class="nav-sidebar-user-email" id="navUserEmail"></span>
-        <span class="nav-sidebar-user-role" id="navUserRole"></span>
+    <div class="nav-sidebar-user" id="navSidebarUser"{% if not shell_header_user %} hidden{% endif %}>
+        <span class="nav-sidebar-user-email" id="navUserEmail">{{ shell_header_user.email if shell_header_user else '' }}</span>
+        <span class="nav-sidebar-user-role" id="navUserRole">{{ shell_header_user.role_label if shell_header_user else '' }}</span>
         <a href="/account" class="nav-sidebar-user-link">Your account</a>
         <button type="button" class="btn btn-ghost btn-sm" onclick="JustDataAuth.signOut()">Sign out</button>
     </div>

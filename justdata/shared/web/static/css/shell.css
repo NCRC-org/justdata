@@ -99,6 +99,12 @@
     color: var(--color-fg-on-dark);
 }
 
+/* The server draws the signed-in or signed-out side with `hidden`; a class
+   display rule (.btn, .user-menu-container) must not override it */
+.shell-header [hidden] {
+    display: none;
+}
+
 /* -----------------------------------------------------
    User menu
    ----------------------------------------------------- */
