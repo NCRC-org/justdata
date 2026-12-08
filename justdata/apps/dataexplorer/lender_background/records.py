@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 
 from google.cloud import bigquery
 
+from justdata.apps.dataexplorer.ct_branch_geo import sod_region_geoid5_sql
 from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 
 logger = logging.getLogger(__name__)
@@ -102,12 +103,20 @@ def deposits_vs_lending(client, rssd: str, lei: str, sod_year: int, hmda_year: i
       SELECT geoid5, ANY_VALUE(cbsa_code) AS cbsa_code, ANY_VALUE(cbsa) AS cbsa, ANY_VALUE(state) AS state
       FROM `{CBSA_XWALK}` GROUP BY geoid5
     ),
+    -- Connecticut branches are placed in a planning region by tract (ct_branch_geo);
+    -- a Connecticut branch with no usable tract has no region or metro: it is left
+    -- out of every market row and kept in the deposit total.
+    br AS (
+      SELECT s.*, {sod_region_geoid5_sql('s')} AS place_geoid5
+      FROM `{sod_table}` s
+      WHERE s.rssd = @rssd AND CAST(s.year AS INT64) = @sod_year
+    ),
     dep AS (
       SELECT COALESCE(NULLIF(xw.cbsa_code, '99999'), CONCAT('NM-', COALESCE(xw.state, s.state))) AS market_id,
              COALESCE(IF(xw.cbsa_code = '99999', NULL, xw.cbsa), CONCAT(s.state_abbrv, ' non-metro')) AS market,
              COUNT(*) AS branches, SUM(s.deposits_000s) AS deposits_000s
-      FROM `{sod_table}` s LEFT JOIN xw ON xw.geoid5 = s.geoid5
-      WHERE s.rssd = @rssd AND CAST(s.year AS INT64) = @sod_year
+      FROM br s LEFT JOIN xw ON xw.geoid5 = s.place_geoid5
+      WHERE NOT (s.place_geoid5 IS NULL AND STARTS_WITH(CAST(s.geoid5 AS STRING), '09'))
       GROUP BY 1, 2
     ),
     lend AS (
@@ -118,7 +127,7 @@ def deposits_vs_lending(client, rssd: str, lei: str, sod_year: int, hmda_year: i
       GROUP BY 1
     ),
     tot AS (
-      SELECT (SELECT SUM(deposits_000s) FROM dep) AS dep_total,
+      SELECT (SELECT SUM(deposits_000s) FROM br) AS dep_total,
              (SELECT SUM(originations) FROM lend) AS orig_total
     )
     SELECT dep.market, dep.branches, dep.deposits_000s,
