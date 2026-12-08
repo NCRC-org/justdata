@@ -12,15 +12,11 @@
 
   var CFG = window.DE_PANEL || { baseUrl: '/dataexplorer' };
   var API = CFG.baseUrl + '/api';
+  var U = window.DEPanelUtil;   // de_panel_util.js; boot() shows the load error if it is missing
   var P = null;          // window.DEPanelPayload, read in boot() once the scripts it needs are present
   var form = document.getElementById('dePanelForm');
   var $ = function (id) { return document.getElementById(id); };
-  var esc = function (s) {
-    return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  };
-  var num = function (n) { return Number(n || 0).toLocaleString('en-US'); };
+  var F = U ? U.formHelpers(form) : null;
 
   var S = {
     type: 'lender',
@@ -34,26 +30,9 @@
     areaFill: null         // promise: area metro list filled and the URL's metro applied
   };
 
-  function getJSON(url) {
-    return fetch(url, { credentials: 'same-origin' }).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (b) {
-        if (!r.ok || b.success === false) throw new Error(b.error || ('HTTP ' + r.status));
-        return b;
-      });
-    });
-  }
-
   function hint(text) { if (window.AppStates) window.AppStates.hint(text || ''); }
 
   // ---- Lender type and card --------------------------------------------------
-
-  function typeLabel(t) {
-    var s = String(t || '').toLowerCase();
-    if (s.indexOf('credit union') !== -1) return 'Credit union';
-    if (s.indexOf('mortgage') !== -1) return 'Mortgage company';
-    if (s.indexOf('bank') !== -1 || s.indexOf('affiliate') !== -1) return 'Bank';
-    return t || '';
-  }
 
   function showCard() {
     var l = S.lender;
@@ -61,12 +40,12 @@
     $('dePLenderCard').hidden = !l;
     if (!l) return;
     $('dePCardName').textContent = l.name;
-    $('dePCardMeta').textContent = [typeLabel(l.type), [l.city, l.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+    $('dePCardMeta').textContent = [U.typeLabel(l.type), [l.city, l.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
     $('dePCardLoans').textContent = S.markets
-      ? num(S.markets.total_loans) + ' loans in ' + S.markets.year + (S.markets.markets.length ? ', in ' + num(S.markets.markets.length) + ' markets' : '')
+      ? U.num(S.markets.total_loans) + ' loans in ' + S.markets.year + (S.markets.markets.length ? ', in ' + U.num(S.markets.markets.length) + ' markets' : '')
       : 'Loading lending…';
     $('dePBranchOpt').hidden = !l.rssd;
-    if (!l.rssd && radio('geo') === 'branch_cbsas') setRadio('geo', 'loan_cbsas');
+    if (!l.rssd && F.radio('geo') === 'branch_cbsas') F.setRadio('geo', 'loan_cbsas');
   }
 
   // ---- Lender search -------------------------------------------------------------
@@ -77,7 +56,7 @@
   function loadLenders() {
     if (S.lenders) return Promise.resolve(S.lenders);
     if (!S.lendersLoading) {
-      S.lendersLoading = getJSON(API + '/lenders').then(function (b) { S.lenders = b.lenders || []; return S.lenders; })
+      S.lendersLoading = U.getJSON(API + '/lenders').then(function (b) { S.lenders = b.lenders || []; return S.lenders; })
         .catch(function (e) { S.lendersLoading = null; throw e; });
     }
     return S.lendersLoading;
@@ -87,10 +66,7 @@
     var ul = $('dePLenderResults');
     shown = list;
     activeIndex = -1;
-    ul.innerHTML = note ? '<li class="de-p-results-note">' + esc(note) + '</li>' : list.map(function (l, i) {
-      return '<li role="option" id="dePOpt' + i + '" data-i="' + i + '"><span class="de-p-opt-name">' + esc(l.name) + '</span>' +
-        '<span class="de-p-opt-meta">' + esc([typeLabel(l.type), [l.city, l.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ')) + '</span></li>';
-    }).join('');
+    ul.innerHTML = U.resultsHtml(list, note);
     ul.hidden = !note && !list.length;
     $('dePLenderSearch').setAttribute('aria-expanded', ul.hidden ? 'false' : 'true');
   }
@@ -144,7 +120,7 @@
       showCard();
     }).catch(function () {});
     var lei = S.lender.lei;
-    var marketsDone = getJSON(API + '/lender-markets?lei=' + encodeURIComponent(lei)).then(function (b) {
+    var marketsDone = U.getJSON(API + '/lender-markets?lei=' + encodeURIComponent(lei)).then(function (b) {
       if (!S.lender || S.lender.lei !== lei) return null;
       S.markets = b;
       showCard();
@@ -162,39 +138,19 @@
 
   function loadAllMetros() {
     if (S.allMetros) return Promise.resolve(S.allMetros);
-    return getJSON(API + '/metros').then(function (b) {
+    return U.getJSON(API + '/metros').then(function (b) {
       S.allMetros = (b.metros || []).map(function (m) { return { code: String(m.code), name: m.name }; })
         .sort(function (a, b2) { return a.name.localeCompare(b2.name); });
       return S.allMetros;
     });
   }
 
-  function option(value, text) { var o = document.createElement('option'); o.value = value; o.textContent = text; return o; }
-
   /** The lender's metros first (ranked by loans), then every other metro. */
   function fillLenderMetros() {
     var sel = $('dePLMetro');
-    if (!S.lender) { sel.replaceChildren(option('', 'Choose a lender first')); return Promise.resolve(); }
+    if (!S.lender) { sel.replaceChildren(U.option('', 'Choose a lender first')); return Promise.resolve(); }
     return loadAllMetros().catch(function () { return []; }).then(function (all) {
-      var mine = (S.markets && S.markets.markets) || [];
-      var seen = {};
-      sel.replaceChildren(option('', 'Choose a metro'));
-      if (mine.length) {
-        var g1 = document.createElement('optgroup');
-        g1.label = 'Where the lender lends, ' + S.markets.year;
-        mine.forEach(function (m) {
-          seen[m.code] = true;
-          g1.appendChild(option(m.code, m.name + ' · ' + num(m.loans) + ' loans · ' + (m.share_pct === null ? '' : m.share_pct.toFixed(1) + '%')));
-        });
-        sel.appendChild(g1);
-      }
-      var rest = all.filter(function (m) { return !seen[m.code]; });
-      if (rest.length) {
-        var g2 = document.createElement('optgroup');
-        g2.label = 'Other metros';
-        rest.forEach(function (m) { g2.appendChild(option(m.code, m.name)); });
-        sel.appendChild(g2);
-      }
+      U.fillLenderMetroSelect(sel, all, S.markets);
       $('dePLMetroHint').textContent = S.markets ? 'Loan counts are all of the lender’s ' + S.markets.year + ' originations.' : '';
       var counties = null;
       if (S.lenderMetro) { sel.value = S.lenderMetro; if (sel.value) counties = loadLenderCounties(); }
@@ -211,30 +167,21 @@
   function fillAreaMetros() {
     var sel = $('dePAMetro');
     S.areaFill = loadAllMetros().then(function (all) {
-      sel.replaceChildren(option('', 'Choose a metro'));
-      all.forEach(function (m) { sel.appendChild(option(m.code, m.name)); });
+      sel.replaceChildren(U.option('', 'Choose a metro'));
+      all.forEach(function (m) { sel.appendChild(U.option(m.code, m.name)); });
       var counties = null;
       if (S.areaMetro) { sel.value = S.areaMetro; if (sel.value) counties = loadAreaCounties(); }
       refreshPickers();
       return counties;
-    }).catch(function () { sel.replaceChildren(option('', 'Metros could not be loaded')); refreshPickers(); });
+    }).catch(function () { sel.replaceChildren(U.option('', 'Metros could not be loaded')); refreshPickers(); });
     return S.areaFill;
-  }
-
-  function metroName(sel) {
-    var o = sel.options[sel.selectedIndex];
-    return o && o.value ? String(o.textContent).split(' · ')[0] : null;
   }
 
   // ---- County checklists -------------------------------------------------------
 
   function renderCounties(boxId, listId, counties, withLoans) {
     var excluded = S.pendingExcluded || [];
-    $(listId).innerHTML = counties.map(function (c) {
-      var off = excluded.indexOf(c.geoid) !== -1;
-      return '<label class="app-check"><input type="checkbox" value="' + esc(c.geoid) + '"' + (off ? '' : ' checked') + '>' +
-        '<span>' + esc(c.name) + (withLoans ? '<span class="app-check-hint">' + num(c.loans) + ' loans</span>' : '') + '</span></label>';
-    }).join('');
+    $(listId).innerHTML = U.countiesHtml(counties, withLoans, excluded);
     S.pendingExcluded = [];
     var box = $(boxId);
     box.hidden = !counties.length;
@@ -245,12 +192,12 @@
   function loadLenderCounties() {
     var sel = $('dePLMetro');
     S.lenderMetro = sel.value || null;
-    S.lenderMetroName = metroName(sel);
+    S.lenderMetroName = U.metroName(sel);
     $('dePLCountiesBox').hidden = true;
     if (!S.lenderMetro || !S.lender) { sync(); return Promise.resolve(); }
     var code = S.lenderMetro;
     $('dePLCounties').innerHTML = '';
-    var done = getJSON(API + '/lender-markets/' + encodeURIComponent(code) + '/counties?lei=' + encodeURIComponent(S.lender.lei)).then(function (b) {
+    var done = U.getJSON(API + '/lender-markets/' + encodeURIComponent(code) + '/counties?lei=' + encodeURIComponent(S.lender.lei)).then(function (b) {
       if (S.lenderMetro !== code) return;
       renderCounties('dePLCountiesBox', 'dePLCounties', b.counties || [], true);
     }).catch(function () { hint('The counties for this metro could not be loaded.'); });
@@ -261,11 +208,11 @@
   function loadAreaCounties() {
     var sel = $('dePAMetro');
     S.areaMetro = sel.value || null;
-    S.areaMetroName = metroName(sel);
+    S.areaMetroName = U.metroName(sel);
     $('dePACountiesBox').hidden = true;
     if (!S.areaMetro) { sync(); return Promise.resolve(); }
     var code = S.areaMetro;
-    var done = getJSON(API + '/metros/' + encodeURIComponent(code) + '/counties').then(function (b) {
+    var done = U.getJSON(API + '/metros/' + encodeURIComponent(code) + '/counties').then(function (b) {
       if (S.areaMetro !== code) return;
       var list = (b.counties || []).map(function (c) {
         var name = String(c.name || '');
@@ -284,38 +231,19 @@
 
   // ---- Form state -------------------------------------------------------------------
 
-  function radio(name) { var r = form.querySelector('input[name="' + name + '"]:checked'); return r ? r.value : null; }
-  function setRadio(name, value) { var r = form.querySelector('input[name="' + name + '"][value="' + value + '"]'); if (r) r.checked = true; }
-  function checks(name) { return Array.prototype.map.call(form.querySelectorAll('input[name="' + name + '"]:checked'), function (b) { return b.value; }); }
-  function setChecks(name, values) {
-    Array.prototype.forEach.call(form.querySelectorAll('input[name="' + name + '"]'), function (b) { b.checked = values.indexOf(b.value) !== -1; });
-  }
-
-  function filters() {
-    return {
-      actionTaken: radio('act') || 'origination',
-      occupancy: checks('occ'),
-      totalUnits: radio('units') || '1-4',
-      construction: checks('cons'),
-      loanPurpose: checks('purp'),
-      loanType: checks('ltype'),
-      reverseMortgage: form.querySelector('input[name="rev"]').checked
-    };
-  }
-
   function state() {
     var area = S.type === 'area';
-    var geo = radio('geo');
+    var geo = F.radio('geo');
     return {
       type: S.type,
       lender: S.lender,
       geo: geo,
-      cmp: radio('cmp'),
+      cmp: F.radio('cmp'),
       metro: area ? S.areaMetro : (geo === 'custom' ? S.lenderMetro : null),
       metroName: area ? S.areaMetroName : S.lenderMetroName,
       counties: area ? ticked('dePACounties') : ticked('dePLCounties'),
       excluded: area ? unticked('dePACounties') : (geo === 'custom' ? unticked('dePLCounties') : []),
-      filters: filters()
+      filters: F.filters()
     };
   }
 
@@ -327,7 +255,7 @@
   }
 
   function showType() {
-    S.type = radio('type') === 'area' ? 'area' : 'lender';
+    S.type = F.radio('type') === 'area' ? 'area' : 'lender';
     $('dePLender').hidden = S.type !== 'lender';
     $('dePArea').hidden = S.type !== 'area';
     $('dePCmpGroup').hidden = S.type !== 'lender';
@@ -337,8 +265,8 @@
   }
 
   function showGeo() {
-    $('dePLenderMetro').hidden = radio('geo') !== 'custom';
-    if (radio('geo') === 'custom' && S.lender && $('dePLMetro').options.length <= 1) fillLenderMetros();
+    $('dePLenderMetro').hidden = F.radio('geo') !== 'custom';
+    if (F.radio('geo') === 'custom' && S.lender && $('dePLMetro').options.length <= 1) fillLenderMetros();
     sync();
   }
 
@@ -383,15 +311,7 @@
         return;
       }
       if (!res.success || !res.report_id) throw new Error(res.error || '');
-      if (window.JustDataAnalytics) {
-        try {
-          if (lender && window.JustDataAnalytics.logDataExplorerLenderReport) {
-            window.JustDataAnalytics.logDataExplorerLenderReport({ lenderName: st.lender.name || '', lei: st.lender.lei || '', year: '', dataTypes: '', reportType: 'lender_exploration' });
-          } else if (!lender && window.JustDataAnalytics.logDataExplorerAreaReport) {
-            window.JustDataAnalytics.logDataExplorerAreaReport({ countyFips: st.counties.join(','), countyName: st.metroName || '', state: '', year: '', dataTypes: '', reportType: 'area_exploration' });
-          }
-        } catch (e) { /* analytics never blocks a report */ }
-      }
+      U.logReport(lender, st);
       // The panel URL (with the choices) stays in history, so Back returns here.
       sync();
       location.assign(CFG.baseUrl + '/report/' + encodeURIComponent(res.report_id));
@@ -406,15 +326,15 @@
 
   function restore() {
     var q = P.fromQuery(location.search);
-    setRadio('type', q.type);
-    setRadio('geo', q.geo);
-    setRadio('cmp', q.cmp);
-    setRadio('act', q.filters.actionTaken);
-    setRadio('units', q.filters.totalUnits);
-    setChecks('occ', q.filters.occupancy);
-    setChecks('cons', q.filters.construction);
-    setChecks('purp', q.filters.loanPurpose);
-    setChecks('ltype', q.filters.loanType);
+    F.setRadio('type', q.type);
+    F.setRadio('geo', q.geo);
+    F.setRadio('cmp', q.cmp);
+    F.setRadio('act', q.filters.actionTaken);
+    F.setRadio('units', q.filters.totalUnits);
+    F.setChecks('occ', q.filters.occupancy);
+    F.setChecks('cons', q.filters.construction);
+    F.setChecks('purp', q.filters.loanPurpose);
+    F.setChecks('ltype', q.filters.loanType);
     form.querySelector('input[name="rev"]').checked = q.filters.reverseMortgage;
     S.pendingExcluded = q.excluded;
     if (q.type === 'area') S.areaMetro = q.metro; else if (q.geo === 'custom') S.lenderMetro = q.metro;
@@ -456,7 +376,7 @@
     input.addEventListener('blur', function () { setTimeout(closeResults, 150); });
     $('dePLenderChange').addEventListener('click', function () {
       S.lender = null; S.markets = null; S.lenderMetro = null; S.lenderMetroName = null;
-      $('dePLMetro').replaceChildren(option('', 'Choose a lender first'));
+      $('dePLMetro').replaceChildren(U.option('', 'Choose a lender first'));
       $('dePLCountiesBox').hidden = true;
       $('dePLCounties').innerHTML = '';
       refreshPickers();
@@ -490,7 +410,7 @@
         S.lender = null; S.markets = null; S.lenderMetro = S.lenderMetroName = S.areaMetro = S.areaMetroName = null;
         $('dePLCountiesBox').hidden = true; $('dePACountiesBox').hidden = true;
         $('dePLCounties').innerHTML = ''; $('dePACounties').innerHTML = '';
-        $('dePLMetro').replaceChildren(option('', 'Choose a lender first'));
+        $('dePLMetro').replaceChildren(U.option('', 'Choose a lender first'));
         $('dePAMetro').value = '';
         // form.reset() has already restored the default ticks
         setTimeout(function () { refreshPickers(); showCard(); showType(); showGeo(); history.replaceState(null, '', CFG.baseUrl + '/'); }, 0);
@@ -521,36 +441,6 @@
     ['DEPanelPayload', 'payload', ['fromQuery', 'toQuery', 'lenderPayload', 'areaPayload']]
   ];
 
-  function depReady(dep) {
-    var obj = window[dep[0]];
-    return !!obj && dep[2].every(function (fn) { return typeof obj[fn] === 'function'; });
-  }
-
-  /** Load a script again once, for a request that failed under load. Resolves either way. */
-  function reloadScript(url) {
-    return new Promise(function (resolve) {
-      var done = false;
-      var finish = function () { if (!done) { done = true; resolve(); } };
-      var el = document.createElement('script');
-      el.src = url + (url.indexOf('?') === -1 ? '?' : '&') + 'retry=' + Date.now();
-      el.onload = finish;
-      el.onerror = finish;
-      document.head.appendChild(el);
-      setTimeout(finish, 10000);
-    });
-  }
-
-  /** Resolves true when every dependency is usable, after one retry of any that are missing. */
-  function ensureDeps() {
-    var urls = CFG.scripts || {};
-    return DEPS.reduce(function (chain, dep) {
-      return chain.then(function () {
-        if (depReady(dep) || !urls[dep[1]]) return null;
-        return reloadScript(urls[dep[1]]);
-      });
-    }, Promise.resolve()).then(function () { return DEPS.every(depReady); });
-  }
-
   function showLoadError() {
     var box = $('dePLoadError');
     if (box) box.hidden = false;
@@ -561,7 +451,8 @@
   function boot() {
     // Disabled from the first moment: it is enabled only after the URL's choices are applied.
     $('runBtn').disabled = true;
-    ensureDeps().then(function (ok) {
+    // If de_panel_util.js itself did not load there is no loader and no helpers: no retry, show the error.
+    (U ? U.ensureDeps(DEPS, CFG.scripts || {}) : Promise.resolve(false)).then(function (ok) {
       if (!ok) { showLoadError(); return; }
       P = window.DEPanelPayload;
       init();

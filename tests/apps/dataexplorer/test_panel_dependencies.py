@@ -85,6 +85,7 @@ function makeEnv(opts) {
   win.window = win; ctx.globalThis = win;
   vm.createContext(ctx);
   if (opts.payload !== false) vm.runInContext(read('de_panel_payload.js'), ctx);
+  if (opts.util !== false) vm.runInContext(read('de_panel_util.js'), ctx);
   if (opts.picker !== false) win.DEPicker = { attach() { return { refresh() {}, input: {} }; }, rank() { return []; }, spellOut(t) { return t; } };
   return { ctx, win, el, radios, fetched, gates, handlers, scriptsAdded, run: () => vm.runInContext(read('de_panel.js'), ctx) };
 }
@@ -134,6 +135,20 @@ def test_missing_script_that_loads_on_retry_lets_the_panel_start():
     """)
     assert out['errorHidden'] is True
     assert out['runDisabled'] is False and out['runText'] == 'Run report'
+
+
+def test_missing_util_script_shows_message_without_retry_or_throwing():
+    out = _node("""
+      const e = makeEnv({ search: '?type=area&metro=12060', util: false });
+      let threw = null;
+      try { e.run(); } catch (x) { threw = String(x); }
+      await tick();
+      console.log(JSON.stringify({ threw, runDisabled: e.el('runBtn').disabled, errorHidden: e.el('dePLoadError').hidden,
+        retried: e.scriptsAdded.length, fetched: e.fetched.length }));
+    """)
+    assert out['threw'] is None
+    assert out['runDisabled'] is True and out['errorHidden'] is False
+    assert out['retried'] == 0 and out['fetched'] == 0
 
 
 def test_run_stays_disabled_until_area_metro_and_counties_are_applied():
@@ -190,6 +205,6 @@ def test_template_loads_scripts_in_order_and_has_the_message():
     html = (DE / 'templates' / 'report_panel.html').read_text(encoding='utf-8')
     tags = [t for t in html.split('<script src=')[1:]]
     order = [t.split('filename=', 1)[1].split(')', 1)[0] for t in tags]
-    assert order == ["'js/de_picker.js'", "'js/de_panel_payload.js'", "'js/de_panel.js'"]
+    assert order == ["'js/de_picker.js'", "'js/de_panel_util.js'", "'js/de_panel_payload.js'", "'js/de_panel.js'"]
     assert 'id="dePLoadError"' in html and 'Part of this page did not load. Please reload.' in html
     assert 'scripts: {' in html
