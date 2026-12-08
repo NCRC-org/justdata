@@ -63,8 +63,33 @@ def test_a_run_with_no_metered_queries_is_logged_as_not_measured(monkeypatch):
 
 
 def test_each_worker_thread_labels_its_queries_with_the_job(monkeypatch):
-    """The area and lender jobs set the query context first, or their queries are not metered."""
-    import inspect
-    from justdata.apps.dataexplorer import blueprint
-    source = inspect.getsource(blueprint)
-    assert source.count("set_query_context(app='dataexplorer', job_id=job_id)") == 2
+    """A worker started for a claimed job sets the query context first (or its queries are not
+    metered) and logs one usage row under the person the run belongs to, once it is recorded."""
+    import threading
+    from justdata.apps.dataexplorer import blueprint, job_service, job_store, usage
+
+    store = job_store.InMemoryJobStore()
+    job_store.set_job_store(store)
+    job_service._service = None
+    try:
+        svc = job_service.get_job_service()
+        rec = svc.new_record('u1', 'staff', 'area', {'geography': {'counties': ['55079']}},
+                             owner_email='u1@example.org')
+        rec['status'] = job_store.RUNNING
+        store.create(rec)
+
+        labelled, logged, done = [], [], threading.Event()
+        monkeypatch.setattr(blueprint, 'set_query_context', lambda **k: labelled.append(k))
+        monkeypatch.setattr(usage, 'log_report_now', lambda *a, **k: (logged.append((a, k)), done.set()))
+        monkeypatch.setattr(blueprint, '_runner_for',
+                            lambda kind: (lambda req, job_id, tracker: {'success': False, 'error': 'boom detail'}))
+        blueprint._start_worker(rec)
+        assert done.wait(10)
+    finally:
+        job_store.set_job_store(None)
+        job_service._service = None
+
+    assert labelled == [{'app': 'dataexplorer', 'job_id': rec['job_id']}]
+    args, kwargs = logged[0]
+    assert args[0] == 'area' and args[2].user_email == 'u1@example.org' and args[3] == rec['job_id']
+    assert kwargs['error'] == 'boom detail'          # the real text is in the internal row only

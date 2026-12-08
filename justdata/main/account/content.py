@@ -86,7 +86,8 @@ def provider_names(provider_ids: Iterable[str]) -> List[str]:
 RECORDED = (
     "Your account details: name, email address, organization, role and when you sign in.",
     "The reports you run: the app, the geography or lender, the filters, when, and for "
-    "the LendSight, BizSight and BranchSight apps the IP address and browser the request came from.",
+    "the LendSight, BizSight and BranchSight apps the IP address and browser the request came from. "
+    "DataExplorer also keeps each finished report for 90 days so you can open it again.",
     "Feedback you send us.",
 )
 NOT_RECORDED = (

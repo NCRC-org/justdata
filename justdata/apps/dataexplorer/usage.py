@@ -62,7 +62,7 @@ def report_params(kind: str, payload: Dict[str, Any], organization: Optional[str
     return params
 
 
-def _write(kind, payload, caller, job_id, started_at, error) -> None:
+def _write(kind, payload, caller, job_id, started_at, error, cache_hit=False) -> None:
     try:
         from justdata.shared.utils.analysis_cache import log_usage
         from justdata.shared.utils.query_context import take_run_cost
@@ -72,13 +72,18 @@ def _write(kind, payload, caller, job_id, started_at, error) -> None:
         # money, so it is read for both. None means nothing was metered; the row then
         # has no "measured" entry and Analytics shows the cost as not measured.
         costs = take_run_cost(job_id)
+        try:   # the measured cost also goes on the shared job record (job_service.record_cost)
+            from justdata.apps.dataexplorer.job_service import get_job_service
+            get_job_service().record_cost(job_id, costs)
+        except Exception as e:
+            logger.warning("DataExplorer usage: could not record cost on job %s: %s", job_id, e)
         if costs:
             params["measured"] = {"bytes_billed": costs.get("bytes_billed", 0),
                                   "queries": costs.get("queries", 0)}
         log_usage(
             user_type=caller.user_type, app_name=APP,
             params=params, costs=costs,
-            cache_key="", cache_hit=False, job_id=job_id,
+            cache_key="", cache_hit=bool(cache_hit), job_id=job_id,
             response_time_ms=int((time.time() - started_at) * 1000),
             error_message=error, user_id=caller.user_id, user_email=caller.user_email,
             ip_address=None, user_agent=None,
@@ -91,7 +96,17 @@ def _write(kind, payload, caller, job_id, started_at, error) -> None:
 
 
 def log_report(kind: str, payload: Dict[str, Any], caller, job_id: str, started_at: float,
-               error: Optional[str] = None) -> None:
-    """Record one report request in the background. kind is 'lender' or 'area'."""
-    threading.Thread(target=_write, args=(kind, payload, caller, job_id, started_at, error),
+               error: Optional[str] = None, cache_hit: bool = False) -> None:
+    """Record one report request in the background. kind is 'lender' or 'area'.
+    cache_hit marks a request answered by a stored report (as the Sight apps do)."""
+    threading.Thread(target=_write, args=(kind, payload, caller, job_id, started_at, error, cache_hit),
                      daemon=True).start()
+
+
+def log_report_now(kind: str, payload: Dict[str, Any], caller, job_id: str, started_at: float,
+                   error: Optional[str] = None, cache_hit: bool = False) -> None:
+    """Same row, written before this returns. For a job worker, which must not leave the
+    write to a background thread: once its stream closes the instance may get no CPU.
+    Never raises (a usage failure must not fail a report)."""
+    _write(kind, payload, caller, job_id, started_at, error, cache_hit)
+
