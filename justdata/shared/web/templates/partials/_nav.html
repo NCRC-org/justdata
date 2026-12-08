@@ -48,6 +48,7 @@
         <span class="nav-sidebar-user-email" id="navUserEmail">{{ shell_header_user.email if shell_header_user else '' }}</span>
         <span class="nav-sidebar-user-role" id="navUserRole">{{ shell_header_user.role_label if shell_header_user else '' }}</span>
         <a href="/account" class="nav-sidebar-user-link">Your account</a>
+        <a href="/account#reports" class="nav-sidebar-user-link">Your reports</a>
         <button type="button" class="btn btn-ghost btn-sm" onclick="JustDataAuth.signOut()">Sign out</button>
     </div>
 

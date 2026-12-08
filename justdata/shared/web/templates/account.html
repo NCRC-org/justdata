@@ -90,7 +90,7 @@
                         <tr>
                             <td>{{ r.app_name }}</td>
                             <td>{{ r.geography }}</td>
-                            <td>{{ r.ran_on }}</td>
+                            <td>{{ r.ran_on }}{% if r.available_until %}<br><span class="account-muted">{{ r.available_until }}</span>{% endif %}</td>
                             <td><a href="{{ r.url }}">Open</a></td>
                         </tr>
                         {% endfor %}

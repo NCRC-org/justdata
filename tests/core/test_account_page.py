@@ -173,6 +173,132 @@ def test_history_failure_shows_the_empty_line(unified_client, monkeypatch):
     assert "Reports you run will be listed here." in body
 
 
+# ------------------------------------------------- DataExplorer in "Your reports"
+
+@pytest.fixture
+def de_store(monkeypatch):
+    """A fake DataExplorer job store; the helper adds records to it."""
+    from datetime import timedelta
+    from justdata.apps.dataexplorer import job_service as svc_mod
+    from justdata.apps.dataexplorer import job_store as js
+    store = js.InMemoryJobStore()
+    monkeypatch.setattr(js, "_store", store)
+    monkeypatch.setattr(svc_mod, "_service", None)
+    svc = svc_mod.JobService(store)
+    now = datetime.now(timezone.utc)
+
+    def add(job_id, owner="acct-uid", report_type="lender", request=None, status="done", age_days=1,
+            expires_in_days=89, version=None, result=True):
+        rec = svc.new_record(owner, "staff", report_type, request or {}, job_id=job_id)
+        rec.update(status=status, created_at=now - timedelta(days=age_days),
+                   report_version=svc_mod.current_report_version() if version is None else version,
+                   result={"expires_at": now + timedelta(days=expires_in_days)} if result else None)
+        store.create(rec)
+        return rec
+
+    store.add, store.now = add, now
+    yield store
+    js.set_job_store(None)
+    svc_mod._service = None
+
+
+LENDER = {"lender": {"name": "Webster Bank"}, "geography_scope": "loan_cbsas"}
+AREA = {"geography": {"counties": ["01001", "01003"], "cbsa_name": "Daphne-Fairhope-Foley, AL"}}
+
+
+def test_dataexplorer_reports_are_listed_for_their_owner(unified_client, monkeypatch, de_store):
+    de_store.add("de-1", report_type="lender", request=LENDER, age_days=2)
+    de_store.add("de-2", report_type="area", request=AREA, age_days=1)
+    body = _page(unified_client, "staff", monkeypatch=monkeypatch).get_data(as_text=True)
+    assert 'href="/dataexplorer/report/de-1"' in body and 'href="/dataexplorer/report/de-2"' in body
+    assert "Webster Bank, metros with at least 1% of its loans" in body
+    assert "Daphne-Fairhope-Foley, AL, 2 counties" in body
+    assert body.count("Available until ") == 2
+    until = history.ap_date(de_store.now + __import__("datetime").timedelta(days=89))
+    assert f"Available until {until}" in body
+    assert body.index("de-2") < body.index("de-1")            # newest first
+
+
+def test_dataexplorer_leaves_out_what_cannot_be_opened(unified_client, monkeypatch, de_store):
+    de_store.add("de-ok", request=LENDER)
+    de_store.add("de-other-user", owner="someone-else", request=LENDER)
+    de_store.add("de-failed", status="failed", request=LENDER)
+    de_store.add("de-queued", status="queued", request=LENDER, result=False)
+    de_store.add("de-expired", expires_in_days=-1, request=LENDER)
+    de_store.add("de-old-version", version=0, request=LENDER)
+    de_store.add("de-no-result", result=False, request=LENDER)
+    body = _page(unified_client, "staff", monkeypatch=monkeypatch).get_data(as_text=True)
+    assert "/dataexplorer/report/de-ok" in body
+    for gone in ("de-other-user", "de-failed", "de-queued", "de-expired", "de-old-version", "de-no-result"):
+        assert gone not in body
+
+
+def test_an_admin_sees_only_their_own_dataexplorer_reports(unified_client, monkeypatch, de_store):
+    de_store.add("de-mine", request=LENDER)
+    de_store.add("de-theirs", owner="someone-else", request=LENDER)
+    body = _page(unified_client, "admin", monkeypatch=monkeypatch).get_data(as_text=True)
+    assert "de-mine" in body and "de-theirs" not in body
+
+
+def test_dataexplorer_rows_mix_with_sight_rows_newest_first_and_cap_at_25(unified_client, monkeypatch, de_store, fakes):
+    fakes.rows = [{"job_id": "ls-new", "app_name": "lendsight", "ran_at": de_store.now, "parameters_json": "{}"},
+                  {"job_id": "ls-old", "app_name": "lendsight",
+                   "ran_at": de_store.now.replace(year=de_store.now.year - 1), "parameters_json": "{}"}]
+    de_store.add("de-mid", request=LENDER, age_days=3)
+    body = _page(unified_client, "staff", monkeypatch=monkeypatch).get_data(as_text=True)
+    assert body.index("ls-new") < body.index("de-mid") < body.index("ls-old")
+    for i in range(30):
+        de_store.add(f"bulk-{i}", request=LENDER, age_days=10 + i)
+    rows = history.report_history("acct-uid", {"dataexplorer", "lendsight"})
+    assert len(rows) == history.LIMIT
+
+
+def test_dataexplorer_rows_are_left_out_when_the_person_cannot_open_it(unified_client, monkeypatch, de_store):
+    de_store.add("de-1", request=LENDER)
+    assert history.report_history("acct-uid", {"lendsight"}) == []
+    assert len(history.report_history("acct-uid", {"dataexplorer"})) == 1
+
+
+def test_a_job_store_error_leaves_the_sight_rows(unified_client, monkeypatch, fakes):
+    from justdata.apps.dataexplorer import job_store as js
+    fakes.rows = [{"job_id": "ls-1", "app_name": "lendsight", "ran_at": datetime(2026, 11, 19, tzinfo=timezone.utc),
+                   "parameters_json": "{}"}]
+
+    class Broken(js.InMemoryJobStore):
+        def list_by_owner(self, owner, limit=200):
+            raise RuntimeError("firestore down")
+
+    monkeypatch.setattr(js, "_store", Broken())
+    from justdata.apps.dataexplorer import job_service as svc_mod
+    monkeypatch.setattr(svc_mod, "_service", None)
+    try:
+        resp = _page(unified_client, "staff", monkeypatch=monkeypatch)
+        assert resp.status_code == 200 and "/lendsight/report?job_id=ls-1" in resp.get_data(as_text=True)
+    finally:
+        js.set_job_store(None)
+        svc_mod._service = None
+
+
+def test_dataexplorer_geography_wording():
+    g = history.dataexplorer_geography
+    assert g("lender", {"lender": {"name": "X"}, "geography_scope": "all_cbsas"}) == "X, nationwide"
+    assert g("lender", {"lender": {"name": "X"}, "geography_scope": "custom",
+                        "custom_cbsa_name": "Boston, MA"}) == "X, Boston, MA"
+    assert g("area", {"geography": {"counties": ["1"], "cbsa_name": "Boston, MA"}}) == "Boston, MA, 1 county"
+    assert g("area", None) == history.NO_DATA
+
+
+def test_profile_menu_links_to_your_reports(unified_client, monkeypatch):
+    body = _page(unified_client, "tester", monkeypatch=monkeypatch).get_data(as_text=True)
+    assert body.count('href="/account#reports"') >= 2          # header dropdown and mobile drawer
+    assert 'id="reports"' in body
+
+
+def test_privacy_text_says_dataexplorer_keeps_reports_90_days(unified_client, monkeypatch):
+    body = _page(unified_client, "tester", monkeypatch=monkeypatch).get_data(as_text=True)
+    assert "DataExplorer also keeps each finished report for 90 days" in body
+
+
 # ----------------------------------------------------------------- escaping
 
 def test_display_name_is_escaped_everywhere_it_is_shown(unified_client, monkeypatch, fakes):
