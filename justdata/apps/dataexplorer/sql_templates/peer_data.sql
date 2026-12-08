@@ -6,25 +6,11 @@
             h.lei,
             COUNT(*) as applications
         FROM `{PROJECT_ID}.shared.de_hmda` h
-        -- For 2022-2023 Connecticut data, join to shared.census to get planning region from tract
-        LEFT JOIN `{PROJECT_ID}.shared.census` ct_tract
-            ON CAST(h.county_code AS STRING) LIKE '09%'
-            AND CAST(h.county_code AS STRING) NOT LIKE '091%'
-            AND h.census_tract IS NOT NULL
-            AND SUBSTR(LPAD(CAST(h.census_tract AS STRING), 11, '0'), 6, 6) = SUBSTR(LPAD(CAST(ct_tract.geoid AS STRING), 11, '0'), 6, 6)
+        -- geoid5 already holds the Connecticut planning region. Old county rows
+        -- (09001 to 09015) in cbsa_to_county are excluded so they never match.
         LEFT JOIN `{PROJECT_ID}.shared.cbsa_to_county` c
-            ON COALESCE(
-                -- For 2022-2023: Use planning region from tract
-                CASE 
-                    WHEN CAST(h.county_code AS STRING) LIKE '09%' 
-                         AND CAST(h.county_code AS STRING) NOT LIKE '091%'
-                         AND ct_tract.geoid IS NOT NULL THEN
-                        SUBSTR(LPAD(CAST(ct_tract.geoid AS STRING), 11, '0'), 1, 5)
-                    ELSE NULL
-                END,
-                -- For 2024: Use planning region code directly from county_code
-                CAST(h.county_code AS STRING)
-            ) = CAST(c.geoid5 AS STRING)
+            ON h.geoid5 = CAST(c.geoid5 AS STRING)
+            AND NOT (c.geoid5 BETWEEN '09001' AND '09015')
         LEFT JOIN `{PROJECT_ID}.lendsight.lenders18` l
             ON h.lei = l.lei
         WHERE CAST(c.geoid5 AS STRING) IN ('{counties_list}')
