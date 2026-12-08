@@ -497,9 +497,9 @@ def run_area_analysis(
                 progress_tracker.update_progress('querying_data', 30, 'Querying HMDA mortgage data from BigQuery...')
             
             # Query HMDA data using LendSight's proven SQL template
-            # We'll query each county separately and combine results (like LendSight does)
+            # All selected counties and years go in one query
             from justdata.apps.lendsight.core import load_sql_template
-            from justdata.apps.dataexplorer.data_utils import get_county_names_from_geoids, execute_mortgage_query_with_filters
+            from justdata.apps.dataexplorer.data_utils import get_county_names_from_geoids, execute_area_mortgage_query
             from justdata.shared.utils.bigquery_client import get_bigquery_client, execute_query
             from justdata.apps.lendsight.data_utils import find_exact_county_match, escape_sql_string
             from justdata.shared.utils.unified_env import get_unified_config
@@ -525,57 +525,36 @@ def run_area_analysis(
             # Get action_taken filter from wizard
             action_taken_filter = filters.get('action_taken', ['1'])  # Default to originations
             
-            # Query each county/year combination
+            # One query for every selected county and year (rows come back in the
+            # order the old per-county, per-year loop produced them).
             all_results = []
             query_errors = []  # Track errors to surface meaningful messages
-            total_queries = len(county_names_list) * len(validated_years)
-            query_index = 0
             
-            from justdata.apps.dataexplorer.config import PROJECT_ID
-            client = get_bigquery_client(PROJECT_ID, app_name='dataexplorer')
+            if progress_tracker:
+                progress_tracker.update_progress(
+                    'querying_data', 32,
+                    f'Querying HMDA data for {len(county_names_list)} '
+                    f'{"county" if len(county_names_list) == 1 else "counties"} and '
+                    f'{len(validated_years)} {"year" if len(validated_years) == 1 else "years"}...')
             
-            for county_name in county_names_list:
-                for year in validated_years:
-                    try:
-                        if progress_tracker:
-                            progress_pct = 30 + int((query_index / total_queries) * 20)
-                            progress_tracker.update_progress('querying_data', progress_pct, 
-                                f'Querying {county_name} ({year})...')
-                        
-                        logger.info(f"[DEBUG] Querying: county={county_name}, year={year}, loan_purpose={loan_purpose}, action_taken={action_taken_filter}")
-                        
-                        # Use custom query function that applies all filters
-                        results = execute_mortgage_query_with_filters(
-                            sql_template, county_name, year, loan_purpose, 
-                            action_taken=action_taken_filter,
-                            occupancy=filters.get('occupancy'),
-                            total_units=filters.get('total_units'),
-                            construction=filters.get('construction'),
-                            loan_type=filters.get('loan_type'),
-                            exclude_reverse_mortgages=filters.get('exclude_reverse_mortgages', True)
-                        )
-                        
-                        logger.info(f"[DEBUG] Query returned {len(results)} rows for {county_name} {year}")
-                        if len(results) > 0:
-                            logger.info(f"[DEBUG] Sample result columns: {list(results[0].keys()) if results else 'N/A'}")
-                            if 'total_originations' in results[0]:
-                                total = sum(r.get('total_originations', 0) for r in results)
-                                logger.info(f"[DEBUG] Total originations in this batch: {total:,}")
-                        all_results.extend(results)
-                        # Memory optimization: Clear results after extending to free memory immediately
-                        results = None
-                        query_index += 1
-                        
-                        # Periodic memory cleanup for large analyses
-                        if query_index % 5 == 0:
-                            import gc
-                            gc.collect()
-                        
-                    except Exception as e:
-                        logger.error(f"Error querying {county_name} {year}: {e}", exc_info=True)
-                        query_errors.append(str(e))
-                        query_index += 1
-                        continue
+            logger.info(f"[DEBUG] Querying: {len(county_names_list)} counties, years={validated_years}, loan_purpose={loan_purpose}, action_taken={action_taken_filter}")
+            try:
+                all_results = execute_area_mortgage_query(
+                    sql_template, county_names_list, validated_years, loan_purpose,
+                    action_taken=action_taken_filter,
+                    occupancy=filters.get('occupancy'),
+                    total_units=filters.get('total_units'),
+                    construction=filters.get('construction'),
+                    exclude_reverse_mortgages=filters.get('exclude_reverse_mortgages', True)
+                )
+                logger.info(f"[DEBUG] Query returned {len(all_results)} rows")
+                if progress_tracker:
+                    progress_tracker.update_progress(
+                        'querying_data', 48, f'Received {len(all_results):,} lender and tract rows from BigQuery...')
+            except Exception as e:
+                logger.error(f"Error querying HMDA data: {e}", exc_info=True)
+                query_errors.append(str(e))
+                all_results = []
 
             if not all_results:
                 # Surface actual errors instead of generic "no data found"

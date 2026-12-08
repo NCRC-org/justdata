@@ -1089,6 +1089,74 @@ def get_county_names_from_geoids(geoids: List[str]) -> List[str]:
         return []
 
 
+def _apply_mortgage_filters(
+    sql: str,
+    action_taken: list = None,
+    occupancy: list = None,
+    total_units: list = None,
+    construction: list = None,
+    exclude_reverse_mortgages: bool = True
+) -> str:
+    """Swap the wizard filters into the hardcoded clauses of the LendSight SQL template."""
+    # Apply action_taken filter (replace hardcoded '1' with filter)
+    if action_taken:
+        if len(action_taken) == 1:
+            action_taken_clause = f"h.action_taken = '{action_taken[0]}'"
+        else:
+            action_taken_values = "', '".join(action_taken)
+            action_taken_clause = f"h.action_taken IN ('{action_taken_values}')"
+    else:
+        # Default to originations only
+        action_taken_clause = "h.action_taken = '1'"
+
+    # Replace hardcoded action_taken filter
+    sql = sql.replace("h.action_taken = '1'  -- Originated loans only", f"{action_taken_clause}  -- Action taken filter")
+
+    # Apply occupancy filter
+    if occupancy:
+        if len(occupancy) == 1:
+            occupancy_clause = f"h.occupancy_type = '{occupancy[0]}'"
+        else:
+            occupancy_values = "', '".join(occupancy)
+            occupancy_clause = f"h.occupancy_type IN ('{occupancy_values}')"
+        sql = sql.replace("h.occupancy_type = '1'  -- Owner-occupied", f"{occupancy_clause}  -- Occupancy filter")
+
+    # Apply total_units filter
+    if total_units:
+        # Check if this is the special "5+" marker
+        if total_units == ['5+']:
+            # Handle 5+ units: anything that's not '1', '2', '3', or '4' (as strings)
+            # Since total_units is stored as STRING in HMDA data:
+            # - '1', '2', '3', '4' are 1-4 units
+            # - Anything else ('5', '6', '7', '8', '9', '10', etc.) is 5+ units
+            # Exclude NULL values to avoid including missing data
+            total_units_clause = "(h.total_units IS NOT NULL AND h.total_units NOT IN ('1','2','3','4'))  -- 5+ units (anything other than 1-4)"
+        elif len(total_units) == 1:
+            total_units_clause = f"h.total_units = '{total_units[0]}'"
+        else:
+            total_units_values = "', '".join(total_units)
+            total_units_clause = f"h.total_units IN ('{total_units_values}')"
+        # Replace hardcoded 1-4 units filter
+        sql = sql.replace("h.total_units IN ('1','2','3','4')  -- 1-4 units", f"{total_units_clause}  -- Total units filter")
+
+    # Apply construction filter
+    if construction:
+        if len(construction) == 1:
+            construction_clause = f"h.construction_method = '{construction[0]}'"
+        else:
+            construction_values = "', '".join(construction)
+            construction_clause = f"h.construction_method IN ('{construction_values}')"
+        sql = sql.replace("h.construction_method = '1'  -- Site-built", f"{construction_clause}  -- Construction filter")
+
+    # Apply reverse mortgage filter
+    if exclude_reverse_mortgages:
+        reverse_clause = "(h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')  -- Not reverse mortgages"
+    else:
+        reverse_clause = "1=1  -- Include reverse mortgages"
+    sql = sql.replace("(h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')  -- Not reverse mortgages", reverse_clause)
+    return sql
+
+
 def execute_mortgage_query_with_filters(
     sql_template: str,
     county: str,
@@ -1163,68 +1231,136 @@ def execute_mortgage_query_with_filters(
         sql = sql.replace('@year', str(year))
         sql = sql.replace('@loan_purpose', f"'{loan_purpose_str}'")
         
-        # Apply action_taken filter (replace hardcoded '1' with filter)
-        if action_taken:
-            if len(action_taken) == 1:
-                action_taken_clause = f"h.action_taken = '{action_taken[0]}'"
-            else:
-                action_taken_values = "', '".join(action_taken)
-                action_taken_clause = f"h.action_taken IN ('{action_taken_values}')"
-        else:
-            # Default to originations only
-            action_taken_clause = "h.action_taken = '1'"
-        
-        # Replace hardcoded action_taken filter
-        sql = sql.replace("h.action_taken = '1'  -- Originated loans only", f"{action_taken_clause}  -- Action taken filter")
-        
-        # Apply occupancy filter
-        if occupancy:
-            if len(occupancy) == 1:
-                occupancy_clause = f"h.occupancy_type = '{occupancy[0]}'"
-            else:
-                occupancy_values = "', '".join(occupancy)
-                occupancy_clause = f"h.occupancy_type IN ('{occupancy_values}')"
-            sql = sql.replace("h.occupancy_type = '1'  -- Owner-occupied", f"{occupancy_clause}  -- Occupancy filter")
-        
-        # Apply total_units filter
-        if total_units:
-            # Check if this is the special "5+" marker
-            if total_units == ['5+']:
-                # Handle 5+ units: anything that's not '1', '2', '3', or '4' (as strings)
-                # Since total_units is stored as STRING in HMDA data:
-                # - '1', '2', '3', '4' are 1-4 units
-                # - Anything else ('5', '6', '7', '8', '9', '10', etc.) is 5+ units
-                # Exclude NULL values to avoid including missing data
-                total_units_clause = "(h.total_units IS NOT NULL AND h.total_units NOT IN ('1','2','3','4'))  -- 5+ units (anything other than 1-4)"
-            elif len(total_units) == 1:
-                total_units_clause = f"h.total_units = '{total_units[0]}'"
-            else:
-                total_units_values = "', '".join(total_units)
-                total_units_clause = f"h.total_units IN ('{total_units_values}')"
-            # Replace hardcoded 1-4 units filter
-            sql = sql.replace("h.total_units IN ('1','2','3','4')  -- 1-4 units", f"{total_units_clause}  -- Total units filter")
-        
-        # Apply construction filter
-        if construction:
-            if len(construction) == 1:
-                construction_clause = f"h.construction_method = '{construction[0]}'"
-            else:
-                construction_values = "', '".join(construction)
-                construction_clause = f"h.construction_method IN ('{construction_values}')"
-            sql = sql.replace("h.construction_method = '1'  -- Site-built", f"{construction_clause}  -- Construction filter")
-        
-        # Apply reverse mortgage filter
-        if exclude_reverse_mortgages:
-            reverse_clause = "(h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')  -- Not reverse mortgages"
-        else:
-            reverse_clause = "1=1  -- Include reverse mortgages"
-        sql = sql.replace("(h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')  -- Not reverse mortgages", reverse_clause)
+        sql = _apply_mortgage_filters(
+            sql, action_taken, occupancy, total_units, construction, exclude_reverse_mortgages)
         
         # Execute query
         return execute_query(client, sql)
         
     except Exception as e:
         raise Exception(f"Error executing BigQuery query for {county} {year}: {e}")
+
+
+def resolve_county_states(county_names: List[str]) -> List[str]:
+    """Resolve "County, State" names to shared.cbsa_to_county.county_state in ONE query.
+
+    Same outcome as calling find_exact_county_match once per name: an exact match
+    wins, then a case-insensitive match (lowest geoid5), then the name as given.
+    A failed lookup also falls back to the names as given.
+    """
+    names = list(county_names)
+    if not names:
+        return []
+    try:
+        from google.cloud import bigquery
+        from justdata.shared.utils.bigquery_client import get_bigquery_client, run_query
+        from justdata.apps.dataexplorer.config import PROJECT_ID
+
+        client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
+        sql = f"""
+            SELECT DISTINCT county_state, geoid5
+            FROM `{PROJECT_ID}.shared.cbsa_to_county`
+            WHERE county_state IN UNNEST(@names) OR LOWER(county_state) IN UNNEST(@lowered)
+            ORDER BY geoid5
+        """
+        rows = run_query(client, sql, params=[
+            bigquery.ArrayQueryParameter('names', 'STRING', names),
+            bigquery.ArrayQueryParameter('lowered', 'STRING', [n.lower() for n in names]),
+        ], timeout=60)
+    except Exception as e:
+        logger.warning(f"County name lookup failed, using names as given: {e}")
+        return names
+
+    known = [r['county_state'] for r in rows]  # already in geoid5 order
+    known_set = set(known)
+    resolved = []
+    for name in names:
+        if name in known_set:
+            resolved.append(name)
+            continue
+        ci = next((k for k in known if k.lower() == name.lower()), None)
+        resolved.append(ci if ci is not None else name)
+    return resolved
+
+
+def build_area_mortgage_query(
+    sql_template: str,
+    county_states: List[str],
+    years: List[int],
+    loan_purpose: list = None,
+    action_taken: list = None,
+    occupancy: list = None,
+    total_units: list = None,
+    construction: list = None,
+    exclude_reverse_mortgages: bool = True
+):
+    """The LendSight mortgage template for ALL counties and years in one statement.
+
+    Returns (sql, params). Counties and years go in as BigQuery array parameters
+    (@counties, @years), so apostrophes and commas in county names need no escaping.
+    The rest is built exactly as execute_mortgage_query_with_filters builds it.
+    """
+    from google.cloud import bigquery
+
+    county_clause = "h.county_state = @county"
+    year_clause = "h.activity_year = @year"
+    if county_clause not in sql_template or year_clause not in sql_template:
+        raise ValueError("SQL template no longer has the per-county and per-year filters")
+    if not county_states or not years:
+        raise ValueError("At least one county and one year are required")
+
+    if loan_purpose is None or len(loan_purpose) == 0 or set(loan_purpose) == {'purchase', 'refinance', 'equity'}:
+        loan_purpose_str = 'all'
+    else:
+        loan_purpose_str = ','.join(sorted(loan_purpose))
+
+    sql = sql_template.replace(county_clause, "h.county_state IN UNNEST(@counties)")
+    sql = sql.replace(year_clause, "h.activity_year IN UNNEST(@years)")
+    sql = sql.replace('@loan_purpose', f"'{loan_purpose_str}'")
+    sql = _apply_mortgage_filters(
+        sql, action_taken, occupancy, total_units, construction, exclude_reverse_mortgages)
+    params = [
+        bigquery.ArrayQueryParameter('counties', 'STRING', list(county_states)),
+        bigquery.ArrayQueryParameter('years', 'INT64', [int(y) for y in years]),
+    ]
+    return sql, params
+
+
+def execute_area_mortgage_query(
+    sql_template: str,
+    county_names: List[str],
+    years: List[int],
+    loan_purpose: list = None,
+    action_taken: list = None,
+    occupancy: list = None,
+    total_units: list = None,
+    construction: list = None,
+    exclude_reverse_mortgages: bool = True,
+    timeout: int = 300
+) -> List[dict]:
+    """Run the Area Report's HMDA query once for all counties and years.
+
+    Returns the rows the old per-county, per-year loop returned, concatenated
+    in the same order: by county (as listed in county_names), then by year (as
+    listed in years), then the template's ORDER BY.
+    """
+    from justdata.shared.utils.bigquery_client import get_bigquery_client, run_query
+    from justdata.apps.dataexplorer.config import PROJECT_ID
+
+    county_states = resolve_county_states(county_names)
+    sql, params = build_area_mortgage_query(
+        sql_template, county_states, years, loan_purpose, action_taken, occupancy,
+        total_units, construction, exclude_reverse_mortgages)
+    client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
+    rows = run_query(client, sql, params=params, timeout=timeout)
+
+    county_rank = {}
+    for i, c in enumerate(county_states):
+        county_rank.setdefault(c, i)
+    year_rank = {int(y): i for i, y in reversed(list(enumerate(years)))}
+    rows.sort(key=lambda r: (county_rank.get(r.get('county_state'), len(county_rank)),
+                             year_rank.get(int(r['year']), len(year_rank))))
+    return rows
 
 
 def get_states() -> List[Dict[str, Any]]:
