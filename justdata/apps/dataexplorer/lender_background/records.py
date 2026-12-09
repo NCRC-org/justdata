@@ -9,6 +9,7 @@ All tables live in justdata-ncrc, the project the deployed app reads:
   dataexplorer.lender_loan_features          HMDA loan features (built by Jad,
                                              see scripts/dataexplorer/build_lender_loan_features.sql)
 """
+from justdata.shared.utils.geo_data import place_label
 import logging
 from typing import Any, Dict, List, Optional
 
@@ -109,7 +110,7 @@ def market_label(market):
     """'WI non-metro' -> 'Wisconsin non-metro'. Metro names pass through unchanged."""
     m = str(market or '')
     code = m[:-len(' non-metro')] if m.endswith(' non-metro') else None
-    return f'{STATE_NAMES[code]} non-metro' if code in STATE_NAMES else market
+    return f'{STATE_NAMES[code]} non-metro' if code in STATE_NAMES else place_label(market) if market else market
 
 
 def deposits_vs_lending(client, rssd: str, lei: str, sod_year: int, hmda_year: int,

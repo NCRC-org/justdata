@@ -237,7 +237,7 @@
       if (S.areaMetro !== code) return;
       var list = (b.counties || []).map(function (c) {
         var name = String(c.name || '');
-        if (c.state_name && name.indexOf(',') === -1) name += ', ' + c.state_name;
+        if (c.state_name && name.indexOf(',') === -1 && c.state_name !== name) name += ', ' + c.state_name;  // DC: not repeated
         return { geoid: String(c.geoid), name: name };
       });
       renderCounties('dePACountiesBox', 'dePACounties', list, false);

@@ -1386,6 +1386,18 @@ def execute_area_mortgage_query(
     return rows
 
 
+
+def _display_names(rows):
+    """Picker rows with place names as people should read them: Mac Roman mojibake
+    undone ("Bayam—n" -> "Bayamón"). Codes and GEOIDs, which the page sends back, are
+    unchanged."""
+    from justdata.shared.utils.geo_data import place_label
+    for r in rows or []:
+        for k in ('name', 'cbsa_name', 'state_name'):
+            if isinstance(r, dict) and isinstance(r.get(k), str):
+                r[k] = place_label(r[k])
+    return rows
+
 def get_states() -> List[Dict[str, Any]]:
     """
     Get list of all US states from BigQuery.
@@ -1407,7 +1419,7 @@ def get_states() -> List[Dict[str, Any]]:
         """
 
         results = execute_query(client, query)
-        return results
+        return _display_names(results)
 
     except Exception as e:
         logger.error(f"Error fetching states: {e}", exc_info=True)
@@ -1471,7 +1483,7 @@ def get_metros() -> List[Dict[str, Any]]:
         """
 
         results = execute_query(client, query)
-        return results
+        return _display_names(results)
 
     except Exception as e:
         logger.error(f"Error fetching metros: {e}", exc_info=True)
@@ -1516,7 +1528,7 @@ def get_counties_for_state(state_fips: str) -> List[Dict[str, Any]]:
         """
 
         results = execute_query(client, query)
-        return results
+        return _display_names(results)
 
     except Exception as e:
         logger.error(f"Error fetching counties for state {state_fips}: {e}", exc_info=True)
@@ -1563,7 +1575,7 @@ def get_counties_for_metro(cbsa_code: str) -> List[Dict[str, Any]]:
         """
 
         results = execute_query(client, query)
-        return results
+        return _display_names(results)
 
     except Exception as e:
         logger.error(f"Error fetching counties for metro {cbsa_code}: {e}", exc_info=True)

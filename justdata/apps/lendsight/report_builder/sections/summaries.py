@@ -7,6 +7,7 @@ import numpy as np
 from justdata.shared.utils.no_data import fmt_share
 from justdata.apps.lendsight.report_builder.formatting import lender_key
 from justdata.apps.lendsight.report_builder.income_base import income_base
+from justdata.shared.utils.geo_data import place_label
 
 def create_mortgage_summary_table(df: pd.DataFrame, counties: List[str], years: List[int]) -> pd.DataFrame:
     """
@@ -177,7 +178,7 @@ def create_mortgage_county_summary(df: pd.DataFrame, counties: List[str] = None,
         both_pct = round((both / total_originations * 100), 1) if total_originations > 0 else None
         
         county_data.append({
-            'County': county,
+            'County': place_label(county),  # display name; county_state stays the grouping key
             'Total Originations': total_originations,
             'LMI Borrower Only Originations': f"{lmib} ({fmt_share(lmib_pct)})",
             'MMCT Only Originations': f"{mmct} ({fmt_share(mmct_pct)})",

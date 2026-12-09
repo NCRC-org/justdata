@@ -13,6 +13,7 @@ from .config import SOD_YEARS
 from .data_utils import find_exact_county_match, execute_branch_query
 from justdata.shared.reporting.report_builder import build_report
 from justdata.shared.utils.error_ref import GENERIC_ERROR
+from justdata.shared.utils.geo_data import place_label
 from justdata.shared.analysis.narrative.deferred import attach_deferred, json_inputs, narratives_now_or_later
 from justdata.shared.utils.perf import perf_stages, start_perf, timed
 
@@ -149,7 +150,7 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
             # No branch in any year: the only county BranchSight does not run
             # for (Jay, 2026-12-07).
             from justdata.shared.core.minimum_data import no_branches
-            place = clarified_counties[0] if len(clarified_counties) == 1 else 'the selected counties'
+            place = place_label(clarified_counties[0]) if len(clarified_counties) == 1 else 'the selected counties'
             return {'success': False, 'error': no_branches(place, min(years), max(years)),
                     'too_little_data': True}
 
@@ -208,7 +209,7 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
             'report_data': report_data,
             'ai_insights': ai_insights,
             'metadata': {
-                'counties': clarified_counties,
+                'counties': [place_label(c) for c in clarified_counties],  # display names; queries used the stored keys
                 'years': years,
                 'total_records': len(all_results),
                 'generated_at': datetime.now(timezone.utc).isoformat(),

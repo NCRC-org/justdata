@@ -1,4 +1,5 @@
 """Excel export formatters for lender analysis."""
+from justdata.shared.utils.geo_data import place_label
 import logging
 from datetime import datetime
 from typing import Any, Dict, List
@@ -59,7 +60,7 @@ def _format_all_metros_for_excel(metros_df: pd.DataFrame, years: List[int], PROJ
                     for row in cbsa_results:
                         geoid5 = str(row.get('geoid5', ''))
                         cbsa_code = str(row.get('cbsa_code', ''))
-                        cbsa_name = str(row.get('cbsa_name', ''))
+                        cbsa_name = place_label(row.get('cbsa_name', ''))
                         if geoid5 and cbsa_code:
                             if geoid5 not in cbsa_lookup:
                                 cbsa_lookup[geoid5] = []

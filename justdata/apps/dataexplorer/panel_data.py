@@ -10,6 +10,7 @@ filters. 2025 is clear of the 2018-2023 Connecticut duplication in de_hmda.
 Non-metro counties (CBSA 99999) are grouped by state under the code
 '99999-<state FIPS>', the same convention as the Lender Report.
 """
+from justdata.shared.utils.geo_data import place_label
 import re
 from typing import Any, Dict, List, Optional
 
@@ -107,7 +108,7 @@ def lender_markets(lei: str, year: Optional[int] = None, client=None) -> Dict[st
         rows = _run(client, COUNTY_MARKETS_SQL.format(project=PROJECT_ID), [
             bigquery.ArrayQueryParameter('geoids', 'STRING', sorted(counts))])
         for r in rows:
-            m = by_market.setdefault(r['code'], {'code': r['code'], 'name': r['name'], 'loans': 0})
+            m = by_market.setdefault(r['code'], {'code': r['code'], 'name': place_label(r['name']), 'loans': 0})
             m['loans'] += counts.get(str(r['geoid5']), 0)
     markets = sorted(by_market.values(), key=lambda m: (-m['loans'], m['name'] or ''))
     for m in markets:
@@ -127,7 +128,7 @@ def lender_market_counties(lei: str, code: str, year: Optional[int] = None, clie
     counts = _county_loans(client, lei, year)
     rows = _run(client, MARKET_COUNTIES_SQL.format(project=PROJECT_ID), [
         bigquery.ScalarQueryParameter('code', 'STRING', code)])
-    counties = [{'geoid': r['geoid'], 'name': r['name'], 'loans': counts.get(str(r['geoid']), 0)} for r in rows]
+    counties = [{'geoid': r['geoid'], 'name': place_label(r['name']), 'loans': counts.get(str(r['geoid']), 0)} for r in rows]
     counties.sort(key=lambda c: (-c['loans'], c['name'] or ''))
     return {'year': year, 'code': code, 'counties': counties}
 

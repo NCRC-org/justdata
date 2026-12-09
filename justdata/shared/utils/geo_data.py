@@ -93,12 +93,38 @@ def place_with_state_abbr(place) -> str:
     """"Hinds County, Mississippi" -> "Hinds County, MS". Only a full state name after the
     last comma is changed; "Ocala, FL" and "Philadelphia-Camden-Wilmington, PA-NJ-DE-MD"
     stay as they are."""
-    text = str(place or "").strip()
+    text = place_label(place)
     head, sep, tail = text.rpartition(",")
     if not sep:
         return text
     abbr = state_abbr(tail)
     return f"{head.strip()}, {abbr}" if abbr != tail.strip() else text
+
+
+def place_label(place) -> str:
+    """A stored place name as people should read it.
+
+    Undoes the Mac Roman mojibake in shared.cbsa_to_county ("Bayam—n" -> "Bayamón")
+    and drops a state that only repeats the place: the District of Columbia is its own
+    county and state, so "District of Columbia, District of Columbia" (and ", DC") reads
+    "District of Columbia". Display only: the stored county_state is the query key and
+    must be sent back unchanged."""
+    from justdata.shared.utils.mojibake import repair_place_name
+    text = repair_place_name(str(place or "").strip()) or ""
+    head, sep, tail = text.rpartition(",")
+    # Only DC: "New York, New York" is a city in a state and keeps both.
+    if sep and state_abbr(head) == "DC" and state_abbr(tail) == "DC":
+        return "District of Columbia"
+    return text
+
+
+def county_label(county, state=None) -> str:
+    """County and state joined for display, with place_label's repairs:
+    ("Cook County", "Illinois") -> "Cook County, Illinois";
+    ("District of Columbia", "District of Columbia") -> "District of Columbia"."""
+    county = str(county or "").strip()
+    state = str(state or "").strip()
+    return place_label(f"{county}, {state}" if county and state else county or state)
 
 
 def get_fallback_counties() -> List[str]:

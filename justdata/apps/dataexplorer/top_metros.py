@@ -13,6 +13,7 @@ padded the table with metros holding a handful of loans. Rule (Jay, 2026-12-02):
 
 The Excel "All Metros" sheet still lists every metro.
 """
+from justdata.shared.utils.geo_data import place_label
 from typing import Any, Dict, List
 
 import pandas as pd
@@ -67,7 +68,7 @@ def build_top_metros(metros_df: pd.DataFrame, min_share: float = MIN_SHARE,
             r.update(extra)
         return r
 
-    rows = [row('metro', str(names.get(code) or code), str(code), lambda d, c=code: d['_bucket'] == c) for code in shown]
+    rows = [row('metro', place_label(names.get(code) or code), str(code), lambda d, c=code: d['_bucket'] == c) for code in shown]
     other_codes = [c for c in totals.index if c not in shown]
     if other_codes:
         rows.append(row('other', f'All other metros ({len(other_codes)})', None,

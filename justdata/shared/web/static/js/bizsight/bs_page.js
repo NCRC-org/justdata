@@ -16,7 +16,8 @@
     countiesUrl: function (code) { return BASE + '/api/counties-by-state/' + encodeURIComponent(code); },
     stateValue: function (s) { return s.fips || s.code; },
     countyValue: function (c) { return c.geoid5 || c.name; },
-    countyLabel: function (c) { return (c.county_name || c.name) + (c.state_name ? ', ' + c.state_name : ''); }
+    // DC is its own county and state: "District of Columbia", not repeated.
+    countyLabel: function (c) { return (c.county_name || c.name) + (c.state_name && c.state_name !== c.county_name ? ', ' + c.state_name : ''); }
   };
   var picker = root.AppRun.geoPicker(geo);
 
