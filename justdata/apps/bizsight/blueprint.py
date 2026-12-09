@@ -536,7 +536,7 @@ def report_data():
 
         # Retrieve from BigQuery cache, with in-memory fallback
         analysis_result = get_analysis_result_by_job_id(job_id)
-        # A run whose narratives lost their writer gets them written again here (once).
+        # A run whose narratives lost their writer gets them written again here (up to 3 restarts).
         restart_if_orphaned('bizsight', job_id, analysis_result)
         if not analysis_result and job_id in _result_fallback:
             # Not popped: the page may reload it, and /download reads the

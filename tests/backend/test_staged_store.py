@@ -126,12 +126,20 @@ ORPHAN = {"narratives_pending": True, "narratives_orphaned": True}
 
 @pytest.fixture
 def restart(monkeypatch):
-    calls = {"claims": 0, "rebuilt": [], "completed": []}
+    calls = {"claims": 0, "claimed_at": [], "rebuilt": [], "completed": [], "beats": [], "won": set()}
 
-    def claim(app, job):
+    def claim(app, job, restarts):
         calls["claims"] += 1
-        return calls["claims"] == 1                  # only the first claim moves the row
+        calls["claimed_at"].append(restarts)
+        if (job, restarts) in calls["won"]:
+            return False                             # only the first claim at a count moves the row
+        calls["won"].add((job, restarts))
+        return True
     monkeypatch.setattr(staged.staged_results, "claim_restart", claim)
+    monkeypatch.setattr(staged.staged_results, "heartbeat",
+                        lambda app, job: calls["beats"].append((job, calls["claims"])))
+    staged._restarting.clear()
+    staged._exhausted_logged.clear()
     monkeypatch.setattr(staged.staged_results, "load_narrative_job", lambda app, job: {
         "app": app, "params": {"counties": "x"}, "user_type": "staff", "inputs": {"years": [2024]}})
     monkeypatch.setattr(staged.staged_results, "complete_restarted",
@@ -166,7 +174,82 @@ def test_a_run_still_being_written_is_not_restarted(restart):
     assert not staged.restart_if_orphaned("branchsight", "job-9", {"narratives_pending": True,
                                                                   "narratives_orphaned": False})
     assert not staged.restart_if_orphaned("branchsight", "job-9", None)
+    # A completed run is never pending, so never orphaned.
+    assert not staged.restart_if_orphaned("branchsight", "job-9", {"narratives_pending": False,
+                                                                  "narratives_orphaned": False,
+                                                                  "narrative_restarts": 0})
     assert restart["claims"] == 0
+
+
+@pytest.mark.parametrize("restarts", [1, 2])
+def test_a_restart_whose_writer_also_went_away_is_restarted_again(restart, restarts):
+    """Second and third restarts: the claim carries the count the reader saw."""
+    orphan = dict(ORPHAN, narrative_restarts=restarts)
+    assert staged.restart_if_orphaned("lendsight", "job-9", orphan, start=lambda work: work())
+    assert restart["claimed_at"] == [restarts]
+    assert restart["completed"] == [("lendsight", "job-9", {"overview": "Woven overview."})]
+
+
+def test_three_restarts_in_a_row_then_a_fourth_is_refused(restart, capsys):
+    for restarts in range(3):
+        assert staged.restart_if_orphaned("bizsight", "job-9", dict(ORPHAN, narrative_restarts=restarts),
+                                          start=lambda work: None)          # each writer "dies"
+        staged._restarting.discard("job-9")       # its instance went away
+    assert restart["claimed_at"] == [0, 1, 2]
+    capsys.readouterr()
+    exhausted = dict(ORPHAN, narrative_restarts=3)
+    assert not staged.restart_if_orphaned("bizsight", "job-9", exhausted, start=lambda work: work())
+    assert not staged.restart_if_orphaned("bizsight", "job-9", exhausted, start=lambda work: work())
+    assert restart["claims"] == 3 and restart["rebuilt"] == []
+    # One structured ERROR line per run per instance, findable in Cloud Logging.
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
+    assert len(lines) == 1
+    assert lines[0]["severity"] == "ERROR" and lines[0]["event"] == "narrative_restarts_exhausted"
+    assert (lines[0]["app"], lines[0]["job_id"], lines[0]["restart_count"]) == ("bizsight", "job-9", 3)
+
+
+def test_concurrent_restarts_at_each_level_start_one_writer(restart):
+    started = []
+    for restarts in range(3):
+        orphan = dict(ORPHAN, narrative_restarts=restarts)
+        assert staged.restart_if_orphaned("branchsight", "job-9", orphan, start=started.append)
+        staged._restarting.discard("job-9")       # another instance, same stale read
+        assert not staged.restart_if_orphaned("branchsight", "job-9", orphan, start=started.append)
+    assert len(started) == 3
+
+
+def test_a_heartbeat_is_written_before_the_claim(restart):
+    assert staged.restart_if_orphaned("lendsight", "job-9", dict(ORPHAN), start=lambda work: None)
+    # The beat landed while no claim had been made yet.
+    assert restart["beats"] == [("job-9", 0)]
+
+
+def test_no_claim_when_the_first_heartbeat_cannot_be_written(restart, monkeypatch):
+    def fail(app, job):
+        raise RuntimeError("BigQuery down")
+    monkeypatch.setattr(staged.staged_results, "heartbeat", fail)
+    assert not staged.restart_if_orphaned("lendsight", "job-9", dict(ORPHAN), start=lambda work: work())
+    assert restart["claims"] == 0 and "job-9" not in staged._restarting
+
+
+def test_a_restarted_writer_heartbeats_while_it_writes(restart, monkeypatch):
+    """A live restart keeps beating, so readers never take it for orphaned."""
+    beats = []
+    monkeypatch.setattr(staged.staged_results, "heartbeat", lambda app, job: beats.append(job))
+    real = staged._Heartbeat
+    monkeypatch.setattr(staged, "_Heartbeat", lambda app, job: real(app, job, every=0.01))
+
+    class SlowCore:
+        @staticmethod
+        def rebuild_narratives(inputs):
+            time.sleep(0.2)
+            return {"overview": "Woven overview."}
+    monkeypatch.setattr(staged.importlib, "import_module", lambda name: SlowCore)
+    assert staged.restart_if_orphaned("lendsight", "job-9", dict(ORPHAN, narrative_restarts=1),
+                                      start=lambda work: work())
+    # One beat before the claim, then the writer's own beats while it wrote.
+    assert len(beats) >= 3
+    assert restart["completed"] == [("lendsight", "job-9", {"overview": "Woven overview."})]
 
 
 @pytest.mark.parametrize("app_name", ["lendsight", "branchsight", "bizsight"])

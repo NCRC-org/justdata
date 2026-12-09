@@ -298,7 +298,7 @@ def report_data():
 
         # Try BigQuery cache first (works across Cloud Run instances)
         analysis_result = get_analysis_result_by_job_id(job_id)
-        # A run whose narratives lost their writer gets them written again here (once).
+        # A run whose narratives lost their writer gets them written again here (up to 3 restarts).
         restart_if_orphaned('branchsight', job_id, analysis_result)
 
         # Fall back to in-memory if BigQuery doesn't have it

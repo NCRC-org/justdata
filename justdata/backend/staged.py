@@ -17,12 +17,16 @@ their background job once run_analysis returns a successful result.
 
 If this instance goes away while it writes, the heartbeats stop and the next
 /report-data request for the run calls restart_if_orphaned, which writes the
-narratives again on that instance, once (staged_results.claim_restart).
+narratives again on that instance, with heartbeats of its own
+(staged_results.claim_restart). A restarted writer that also goes away is
+restarted again, up to MAX_NARRATIVE_RESTARTS restarts in all; after that the
+page keeps its "being written" placeholders and an error is logged.
 
 `fallback` is the blueprint's in-memory store for a result BigQuery would not
 take; it keeps the last `fallback_limit` results on this instance.
 """
 import importlib
+import json
 import threading
 import time
 import traceback
@@ -30,7 +34,8 @@ from typing import Any, Callable, Dict
 
 from justdata.shared.analysis.narrative.deferred import finish_result, take_deferred
 from justdata.shared.utils import staged_results
-from justdata.shared.utils.analysis_cache import NARRATIVE_HEARTBEAT_SECONDS, store_cached_result
+from justdata.shared.utils.analysis_cache import (MAX_NARRATIVE_RESTARTS, NARRATIVE_HEARTBEAT_SECONDS,
+                                                  store_cached_result)
 from justdata.shared.utils.progress_tracker import update_progress
 from justdata.shared.utils.staged_results import complete_partial_result, store_partial_result
 
@@ -135,20 +140,42 @@ def store_report(app_name: str, params: Dict[str, Any], job_id: str, result: Dic
 
 _restarting = set()
 _restarting_lock = threading.Lock()
+# Runs whose restarts ran out, already logged by this instance (the page reads
+# /report-data every few seconds; one error line per run per instance is enough).
+_exhausted_logged = set()
+
+
+def _log_exhausted(app_name: str, job_id: str, restarts: int) -> None:
+    """One structured ERROR line (a JSON line on stdout is a structured entry
+    in Cloud Logging): jsonPayload.event = "narrative_restarts_exhausted"."""
+    with _restarting_lock:
+        if job_id in _exhausted_logged:
+            return
+        _exhausted_logged.add(job_id)
+    print(json.dumps({
+        'severity': 'ERROR',
+        'event': 'narrative_restarts_exhausted',
+        'message': (f"[narrative-restart] {app_name} {job_id}: the narratives' writer went away after "
+                    f"{restarts} restarts; not restarting again, the report keeps its placeholders"),
+        'app': app_name, 'job_id': job_id, 'restart_count': restarts,
+        'max_restarts': MAX_NARRATIVE_RESTARTS,
+    }), flush=True)
 
 
 def _rewrite(app_name: str, job_id: str) -> None:
-    """Write a claimed run's narratives again from its stored inputs."""
+    """Write a claimed run's narratives again from its stored inputs, with a
+    heartbeat like the first writer's, so a live restart is never claimed again."""
     try:
-        job = staged_results.load_narrative_job(app_name, job_id)
-        if not job or job.get('inputs') is None:
-            print(f"[narrative-restart] {job_id}: no stored inputs; cannot write its narratives", flush=True)
-            return
-        update_progress(job_id, {'step': 'Writing the summaries', 'percent': 100, 'done': True,
-                                 'error': None, 'narratives': 'writing'})
-        rebuild = importlib.import_module(REBUILDERS[app_name]).rebuild_narratives
-        ai_insights = rebuild(job['inputs'])
-        staged_results.complete_restarted(app_name, job_id, job, ai_insights)
+        with _Heartbeat(app_name, job_id):
+            job = staged_results.load_narrative_job(app_name, job_id)
+            if not job or job.get('inputs') is None:
+                print(f"[narrative-restart] {job_id}: no stored inputs; cannot write its narratives", flush=True)
+                return
+            update_progress(job_id, {'step': 'Writing the summaries', 'percent': 100, 'done': True,
+                                     'error': None, 'narratives': 'writing'})
+            rebuild = importlib.import_module(REBUILDERS[app_name]).rebuild_narratives
+            ai_insights = rebuild(job['inputs'])
+            staged_results.complete_restarted(app_name, job_id, job, ai_insights)
         update_progress(job_id, {'step': 'Analysis completed!', 'percent': 100, 'done': True,
                                  'error': None, 'narratives': 'done'})
     except Exception as exc:
@@ -164,20 +191,37 @@ def restart_if_orphaned(app_name: str, job_id: str, analysis_result: Dict[str, A
     """For a run whose narratives lost their writer (narratives_orphaned from
     get_analysis_result_by_job_id): claim it and write its narratives again in
     the background. True when this call started the restart. Only the caller
-    whose claim moves the row from tables_ready wins, across all instances."""
+    whose claim moves the row from the restart count it read
+    (narrative_restarts) to the next wins, across all instances. After
+    MAX_NARRATIVE_RESTARTS restarts nothing is claimed and an error is logged;
+    the page keeps its placeholders."""
     if not (isinstance(analysis_result, dict) and analysis_result.get('narratives_orphaned')):
         return False
     if app_name not in REBUILDERS:
+        return False
+    restarts = int(analysis_result.get('narrative_restarts') or 0)
+    if restarts >= MAX_NARRATIVE_RESTARTS:
+        _log_exhausted(app_name, job_id, restarts)
         return False
     with _restarting_lock:
         if job_id in _restarting:
             return False
         _restarting.add(job_id)
-    if not staged_results.claim_restart(app_name, job_id):
+    try:
+        # A heartbeat before the claim: once the row shows the new restart
+        # status, a reader also sees a fresh sign of its writer, so the restart
+        # is not taken for orphaned before its own heartbeats begin.
+        staged_results.heartbeat(app_name, job_id)
+        claimed = staged_results.claim_restart(app_name, job_id, restarts)
+    except Exception as exc:
+        print(f"[narrative-restart] {job_id}: could not claim restart {restarts + 1}: {exc!r}", flush=True)
+        claimed = False
+    if not claimed:
         with _restarting_lock:
             _restarting.discard(job_id)
         return False
-    print(f"[narrative-restart] {app_name} {job_id}: writer gone, writing its narratives again", flush=True)
+    print(f"[narrative-restart] {app_name} {job_id}: writer gone, writing its narratives again "
+          f"(restart {restarts + 1} of {MAX_NARRATIVE_RESTARTS})", flush=True)
     (start or (lambda work: threading.Thread(target=work, daemon=True).start()))(lambda: _rewrite(app_name, job_id))
     return True
 

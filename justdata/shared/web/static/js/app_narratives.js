@@ -14,8 +14,10 @@
  * stream also keeps the instance that writes the text running. After any
  * event, or a dropped stream, it reads /report-data, the shared record, until
  * the narratives are in: every POLL_MS at first, then every SLOW_POLL_MS. It
- * never gives up, because the text always arrives: if the instance writing it
- * goes away, a /report-data read starts it again on another (backend/staged.py).
+ * never gives up and never shows a failure: if the instance writing the text
+ * goes away, a /report-data read starts it again on another, up to 3 times
+ * (backend/staged.py); after that the placeholders stay and the server logs
+ * an error.
  */
 (function (root) {
   'use strict';

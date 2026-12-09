@@ -111,23 +111,49 @@ REPORT_REVISIONS = {'bizsight': 20, 'lendsight': 21, 'branchsight': 13, 'mergerm
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 # analysis_results.status. A run whose tables are stored while its narratives
-# are still being written is STATUS_TABLES_READY (staged_results.py), or
-# STATUS_NARRATIVES_RESTARTED once another instance has taken over its
-# narratives. /report-data serves both with narratives_pending; neither is ever
-# a cache hit. Only STATUS_COMPLETED rows have a cache entry.
+# are still being written is STATUS_TABLES_READY (staged_results.py), or a
+# restart status (RESTART_STATUSES) once another instance has taken over its
+# narratives. /report-data serves every pending status with
+# narratives_pending; none is ever a cache hit. Only STATUS_COMPLETED rows
+# have a cache entry.
 STATUS_COMPLETED = 'completed'
 STATUS_TABLES_READY = 'tables_ready'
 STATUS_NARRATIVES_RESTARTED = 'narratives_restarted'
-PENDING_STATUSES = (STATUS_TABLES_READY, STATUS_NARRATIVES_RESTARTED)
+# A run's narratives are restarted at most this many times (Jay, 2026-12-08).
+# The count lives in the status value itself, so a claim stays one conditional
+# UPDATE on one column and needs no schema change. Restart 1 keeps the value
+# used before the count existed ('narratives_restarted'), so rows already in
+# flight keep their meaning; restart n >= 2 is 'narratives_restarted_<n>'.
+MAX_NARRATIVE_RESTARTS = 3
+
+
+def restart_status(restarts: int) -> str:
+    """The status of a pending run whose narratives were restarted `restarts` times."""
+    if restarts <= 0:
+        return STATUS_TABLES_READY
+    return STATUS_NARRATIVES_RESTARTED if restarts == 1 else f'{STATUS_NARRATIVES_RESTARTED}_{restarts}'
+
+
+RESTART_STATUSES = tuple(restart_status(n) for n in range(1, MAX_NARRATIVE_RESTARTS + 1))
+PENDING_STATUSES = (STATUS_TABLES_READY,) + RESTART_STATUSES
+
+
+def restart_count(status: Optional[str]) -> Optional[int]:
+    """How many restarts a pending status records; None for any other status."""
+    return PENDING_STATUSES.index(status) if status in PENDING_STATUSES else None
+
+
 # Sections a staged run stores for itself, never shown: the inputs its
 # narratives are written from (read only to restart them) and the writer's
-# heartbeat, a row added every NARRATIVE_HEARTBEAT_SECONDS while it writes.
+# heartbeat, a row added every NARRATIVE_HEARTBEAT_SECONDS while it writes
+# (by the first writer and by every restarted one).
 NARRATIVE_JOB_SECTION = 'narrative_job'
 NARRATIVE_HEARTBEAT_SECTION = 'narrative_heartbeat'
 NARRATIVE_HEARTBEAT_SECONDS = 60
-# A STATUS_TABLES_READY run with no heartbeat for this long lost its writer
-# (the instance went away). The next /report-data request restarts its
-# narratives from the stored inputs, once (backend/staged.restart_if_orphaned).
+# A pending run (first writer or a restarted one) with no heartbeat for this
+# long lost its writer (the instance went away). The next /report-data request
+# restarts its narratives from the stored inputs, up to MAX_NARRATIVE_RESTARTS
+# times in all (backend/staged.restart_if_orphaned).
 NARRATIVE_ORPHAN_SECONDS = 10 * 60
 
 
@@ -814,13 +840,17 @@ def latest_sections(rows: List[Any]) -> List[Any]:
     return [row for i, row in enumerate(rows) if getattr(row, 'section_name', None) is None or i in kept]
 
 
-def narrative_state(rows: List[Any], now: Optional[datetime] = None) -> Dict[str, bool]:
-    """{narratives_pending, narratives_orphaned} for a run's rows (all share
-    the result row's status). Pending while the narratives are being written;
-    orphaned when a STATUS_TABLES_READY run has had no sign of its writer (the
-    row itself, or a heartbeat section) for NARRATIVE_ORPHAN_SECONDS."""
-    if not rows or getattr(rows[0], 'status', STATUS_COMPLETED) not in PENDING_STATUSES:
-        return {'narratives_pending': False, 'narratives_orphaned': False}
+def narrative_state(rows: List[Any], now: Optional[datetime] = None) -> Dict[str, Any]:
+    """{narratives_pending, narratives_orphaned, narrative_restarts} for a
+    run's rows (all share the result row's status). Pending while the
+    narratives are being written; orphaned when a pending run (its first
+    writer or a restarted one) has had no sign of its writer (the row itself,
+    or a heartbeat section) for NARRATIVE_ORPHAN_SECONDS. narrative_restarts
+    is the restart count the status records (0 when not pending); the claim
+    for the next restart must match it exactly."""
+    restarts = restart_count(getattr(rows[0], 'status', STATUS_COMPLETED)) if rows else None
+    if restarts is None:
+        return {'narratives_pending': False, 'narratives_orphaned': False, 'narrative_restarts': 0}
     now = now or datetime.now(timezone.utc)
 
     def utc(value):
@@ -831,9 +861,8 @@ def narrative_state(rows: List[Any], now: Optional[datetime] = None) -> Dict[str
         utc(getattr(r, 'created_at', None)) for r in rows
         if getattr(r, 'section_name', None) == NARRATIVE_HEARTBEAT_SECTION]
     signs = [t for t in signs if t is not None]
-    orphaned = (rows[0].status == STATUS_TABLES_READY and bool(signs)
-                and (now - max(signs)).total_seconds() > NARRATIVE_ORPHAN_SECONDS)
-    return {'narratives_pending': True, 'narratives_orphaned': orphaned}
+    orphaned = bool(signs) and (now - max(signs)).total_seconds() > NARRATIVE_ORPHAN_SECONDS
+    return {'narratives_pending': True, 'narratives_orphaned': orphaned, 'narrative_restarts': restarts}
 
 
 def get_cached_result(app_name: str, params: Dict[str, Any], 
@@ -1007,7 +1036,7 @@ def get_analysis_result_by_job_id(job_id: str) -> Optional[Dict[str, Any]]:
     LEFT JOIN `{SECTIONS_TABLE}` s ON r.job_id = s.job_id
         AND s.section_type != 'narrative_job'
     WHERE r.job_id = @job_id
-        AND r.status IN ('completed', 'tables_ready', 'narratives_restarted')
+        AND r.status IN ({', '.join(repr(s) for s in (STATUS_COMPLETED,) + PENDING_STATUSES)})
     ORDER BY s.display_order ASC
     """
     

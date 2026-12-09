@@ -19,12 +19,14 @@ serve it:
    cache entry is written. Only from that point is the run a cache hit, and
    only with its narratives.
 
-If the instance writing the narratives goes away, its row stays
-STATUS_TABLES_READY and its heartbeats stop. After NARRATIVE_ORPHAN_SECONDS the
-next /report-data request claims the run (claim_restart moves the row to
-STATUS_NARRATIVES_RESTARTED; only one request can) and writes the narratives
-again from the stored inputs (backend/staged.restart_if_orphaned), finishing
-with complete_restarted.
+If the instance writing the narratives goes away, its row stays pending and
+its heartbeats stop. After NARRATIVE_ORPHAN_SECONDS the next /report-data
+request claims the run (claim_restart moves the row from the status it read
+to the next restart status, ac.restart_status; only one request can) and
+writes the narratives again from the stored inputs, with heartbeats
+(backend/staged.restart_if_orphaned), finishing with complete_restarted. A
+restarted writer that also goes away is claimed again the same way, up to
+ac.MAX_NARRATIVE_RESTARTS restarts in all.
 
 Rows are only ever added to analysis_result_sections; a section written again
 is a newer row with the same name, and readers keep the newest
@@ -148,17 +150,22 @@ WHERE job_id = @job_id AND status = @from_status
 """
 
 
-def claim_restart(app_name: str, job_id: str) -> bool:
-    """True for exactly one caller: the one whose update moved the row from
-    STATUS_TABLES_READY to STATUS_NARRATIVES_RESTARTED. BigQuery applies the
-    two statements one after the other (or fails one of them), so a second
-    caller changes no row."""
+def claim_restart(app_name: str, job_id: str, restarts: int) -> bool:
+    """Claim restart number restarts + 1 of a run whose status records
+    `restarts` restarts (as the caller read it). True for exactly one caller:
+    the one whose update moved the row from ac.restart_status(restarts) to
+    ac.restart_status(restarts + 1). BigQuery applies concurrent statements
+    one after the other (or fails one of them), so a second caller at the same
+    count changes no row, and a caller holding a stale count matches nothing.
+    Always False once MAX_NARRATIVE_RESTARTS restarts have been claimed."""
+    if not 0 <= restarts < ac.MAX_NARRATIVE_RESTARTS:
+        return False
     client = ac.get_bigquery_client(ac.PROJECT_ID, app_name=app_name)
     try:
         job = client.query(CLAIM_UPDATE, job_config=bigquery.QueryJobConfig(query_parameters=[
             bigquery.ScalarQueryParameter("job_id", "STRING", job_id),
-            bigquery.ScalarQueryParameter("from_status", "STRING", ac.STATUS_TABLES_READY),
-            bigquery.ScalarQueryParameter("to_status", "STRING", ac.STATUS_NARRATIVES_RESTARTED),
+            bigquery.ScalarQueryParameter("from_status", "STRING", ac.restart_status(restarts)),
+            bigquery.ScalarQueryParameter("to_status", "STRING", ac.restart_status(restarts + 1)),
         ]))
         job.result()
     except Exception as exc:  # a concurrent claim can fail the statement: not ours
