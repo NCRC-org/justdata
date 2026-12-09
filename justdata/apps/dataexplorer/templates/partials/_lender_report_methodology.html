@@ -1,3 +1,10 @@
+    {# Branch data differs by lender type: banks use FDIC Summary of Deposits, credit unions NCUA call report branch data. #}
+    {% set branch_kind = metadata.branch_data_kind if metadata and metadata.branch_data_kind else 'bank' %}
+    {% if branch_kind == 'credit_union' %}
+      {% set branch_source = metadata.branch_source or 'NCUA call report branch data (latest cycle)' %}
+    {% else %}
+      {% set branch_source = metadata.branch_source if metadata and metadata.branch_source else 'FDIC Summary of Deposits, as of June 30 of the latest year' %}
+    {% endif %}
     <!-- Methods and Definitions Section -->
     <div class="methods-card">
         <h2>Methods and Definitions</h2>
@@ -9,7 +16,13 @@
 
         <p><strong>Income Benchmarks:</strong> HUD Low/Moderate Income data and FFIEC MSA/MD Median Family Income for borrower and neighborhood income classifications.</p>
 
-        <p><strong>Branch Data:</strong> FDIC Summary of Deposits (SOD) data for branch location information used in geographic selection methods.</p>
+        {% if branch_kind == 'credit_union' %}
+        <p><strong>Branch Data:</strong> NCUA call report branch data (the latest cycle) for office location information used in geographic selection methods.</p>
+        {% elif branch_kind == 'mortgage' %}
+        <p><strong>Branch Data:</strong> Not used. Mortgage companies don’t report branch offices.</p>
+        {% else %}
+        <p><strong>Branch Data:</strong> FDIC Summary of Deposits (SOD) data, as of June 30 of the latest year, for branch location information used in geographic selection methods.</p>
+        {% endif %}
 
         <p><strong>Lender Information:</strong> HMDA Lenders18 table and CFPB API for lender metadata including assets, type, and location.</p>
 
@@ -25,7 +38,7 @@
 
         <p><strong>Nationwide:</strong> Every county where the lender made loans in the selected years.</p>
 
-        <p><strong>Metros with more than 1% of the lender’s branches:</strong> Includes counties within metros where the lender has more than 1% of its total branches (based on FDIC Summary of Deposits data). All counties within those CBSAs are included.</p>
+        <p><strong>Metros with more than 1% of the lender’s branches:</strong> {% if branch_kind == 'mortgage' %}Not available for this lender. Mortgage companies don’t report branch offices.{% else %}Includes counties within metros where the lender has more than 1% of its total {{ 'offices' if branch_kind == 'credit_union' else 'branches' }} (based on {{ branch_source }}). All counties within those CBSAs are included.{% endif %}</p>
 
         <p><strong>Metros with at least 1% of the lender’s loans:</strong> Includes every county in each metro area (CBSA) that holds at least 1% of the lender's loans nationwide, counting the selected years and filters. In applications mode the count is applications. Non-metro counties are grouped by state and treated the same way.</p>
 

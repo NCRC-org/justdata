@@ -75,7 +75,9 @@ SAFE_MESSAGE_PREFIXES = (
     "No lenders found in selected geography",  # nothing in the chosen comparison group and area
     "No counties selected",
     "No counties found for the selected geography",
-    "No branch data found for lender",
+    "Mortgage companies don't report branch offices",   # branch option, ncua_branches.REASON_*
+    "No NCUA branch record was found for this lender",
+    "No FDIC branch record was found for this lender",
     "No CBSAs found with",
     "This lender has loans in",                # no metro holds 1% of its loans
     "Could not find county names",

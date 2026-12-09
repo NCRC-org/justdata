@@ -130,3 +130,25 @@ def lender_market_counties(lei: str, code: str, year: Optional[int] = None, clie
     counties = [{'geoid': r['geoid'], 'name': r['name'], 'loans': counts.get(str(r['geoid']), 0)} for r in rows]
     counties.sort(key=lambda c: (-c['loans'], c['name'] or ''))
     return {'year': year, 'code': code, 'counties': counties}
+
+
+# Type and RSSD come from lenders18 by LEI, not from the browser.
+LENDER_TYPE_SQL = """
+SELECT ANY_VALUE(type_name) AS type_name, ANY_VALUE(respondent_rssd) AS rssd
+FROM `{project}.lendsight.lenders18`
+WHERE lei = @lei
+"""
+
+
+def lender_branch_option(lei: str, client=None) -> Dict[str, Any]:
+    """Whether the 'branches' geography can be used for this lender, with a plain reason if not.
+    {'available', 'kind', 'reason', 'source'}"""
+    from google.cloud import bigquery
+    from justdata.apps.dataexplorer.lender_analysis import ncua_branches
+    if not LEI_RE.match(lei or ''):
+        raise ValueError('A 20-character LEI is required')
+    client = _client(client)
+    rows = _run(client, LENDER_TYPE_SQL.format(project=PROJECT_ID), [
+        bigquery.ScalarQueryParameter('lei', 'STRING', lei)])
+    row = rows[0] if rows else {}
+    return ncua_branches.branch_option(client, row.get('type_name'), row.get('rssd'))

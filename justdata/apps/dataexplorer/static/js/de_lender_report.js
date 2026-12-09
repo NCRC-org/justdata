@@ -65,7 +65,7 @@
       return { title: ' in ' + m.name, line: m.name + ', ' + cs, tile: nonMetro ? 'In ' + m.name + ' counties' : 'In the ' + short + ' metro' };
     }
     if (scope === 'loan_cbsas') return { title: ' in ' + n + ' ' + plural, line: U.t(APPS, 'Metros with at least 1% of the lender’s loans, ' + n + ' ' + plural), tile: 'In the ' + n + ' ' + plural + ' analyzed' };
-    if (scope === 'branch_cbsas') return { title: ' in ' + n + ' ' + plural, line: 'Metros with more than 1% of the lender’s branches, ' + n + ' ' + plural, tile: 'In the ' + n + ' ' + plural + ' analyzed' };
+    if (scope === 'branch_cbsas') return { title: ' in ' + n + ' ' + plural, line: 'Metros with more than 1% of the lender’s branches, ' + n + ' ' + plural + (md.branch_source ? ' (' + md.branch_source + ')' : ''), tile: 'In the ' + n + ' ' + plural + ' analyzed' };
     if (scope === 'all_cbsas') return { title: ', nationwide', line: 'Nationwide, every county where the lender made loans', tile: 'Nationwide' };
     return { title: '', line: (md.geographic_selection_method || DASH) + (md.geography ? ', ' + md.geography : ''), tile: 'In the analysis geography' };
   }

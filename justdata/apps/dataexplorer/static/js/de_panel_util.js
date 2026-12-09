@@ -38,9 +38,29 @@
   }
 
   /** Readers and setters for the named radios and checkboxes inside a form. */
+  /**
+   * Branch option state. b is the /lender-branch-option answer: null while the check runs,
+   * {available: false, reason} when the lender has no usable branch records. The option is
+   * disabled only once the server says it cannot be used; while the check runs it stays
+   * selectable (so a shared link's choice survives) and Run waits (de_panel.js validate).
+   * Returns the reason when a checked option was just blocked (the caller moves the choice), else null.
+   */
+  function branchOptionState(input, label, reasonEl, b) {
+    var reason = '';
+    if (b === null) reason = 'Checking branch records…';
+    else if (b && b.available === false) reason = b.reason || '';
+    var blocked = !!(b && b.available === false);
+    input.disabled = blocked;
+    label.classList.toggle('is-disabled', blocked);
+    reasonEl.textContent = reason;  // always in the page so the change is announced (aria-live)
+    if (reason) input.setAttribute('aria-describedby', 'dePBranchReason'); else input.removeAttribute('aria-describedby');
+    return blocked && input.checked ? reason : null;
+  }
+
   function formHelpers(form) {
     var h = {
-      radio: function (name) { var r = form.querySelector('input[name="' + name + '"]:checked'); return r ? r.value : null; },
+      // A disabled radio is never a selection, so a choice the lender cannot use is never submitted.
+      radio: function (name) { var r = form.querySelector('input[name="' + name + '"]:checked:not(:disabled)'); return r ? r.value : null; },
       setRadio: function (name, value) { var r = form.querySelector('input[name="' + name + '"][value="' + value + '"]'); if (r) r.checked = true; },
       checks: function (name) { return Array.prototype.map.call(form.querySelectorAll('input[name="' + name + '"]:checked'), function (b) { return b.value; }); },
       setChecks: function (name, values) {
@@ -154,7 +174,7 @@
 
   window.DEPanelUtil = {
     esc: esc, num: num, getJSON: getJSON, typeLabel: typeLabel, option: option, metroName: metroName,
-    formHelpers: formHelpers, resultsHtml: resultsHtml, countiesHtml: countiesHtml,
+    formHelpers: formHelpers, branchOptionState: branchOptionState, resultsHtml: resultsHtml, countiesHtml: countiesHtml,
     fillLenderMetroSelect: fillLenderMetroSelect, logReport: logReport,
     depReady: depReady, reloadScript: reloadScript, ensureDeps: ensureDeps
   };

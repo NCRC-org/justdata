@@ -21,6 +21,7 @@
   var S = {
     type: 'lender',
     lender: null,          // selected lender record
+    branch: undefined,     // {available, reason, ...} for the selected lender; null while loading
     markets: null,         // {year, total_loans, markets: [...]} for the selected lender
     allMetros: null,       // [{code, name}]
     lenders: null,         // all lenders, for search
@@ -38,14 +39,23 @@
     var l = S.lender;
     $('dePLenderField').hidden = !!l;
     $('dePLenderCard').hidden = !l;
-    if (!l) return;
+    if (!l) { showBranchOption(); return; }
     $('dePCardName').textContent = l.name;
     $('dePCardMeta').textContent = [U.typeLabel(l.type), [l.city, l.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
     $('dePCardLoans').textContent = S.markets
       ? U.num(S.markets.total_loans) + ' loans in ' + S.markets.year + (S.markets.markets.length ? ', in ' + U.num(S.markets.markets.length) + ' markets' : '')
       : 'Loading lending…';
-    $('dePBranchOpt').hidden = !l.rssd;
-    if (!l.rssd && F.radio('geo') === 'branch_cbsas') F.setRadio('geo', 'loan_cbsas');
+    showBranchOption();
+  }
+
+  // The branches option is never hidden: grayed out with a short reason when this lender has no
+  // usable branch records (S.branch comes from /lender-branch-option; U.branchOptionState).
+  function showBranchOption() {
+    var reason = U.branchOptionState($('dePBranchInput'), $('dePBranchOpt'), $('dePBranchReason'), S.lender ? S.branch : { available: true });
+    if (reason === null) return;
+    F.setRadio('geo', 'loan_cbsas');
+    showGeo();
+    hint('The geography was changed to metros with at least 1% of the lender’s loans. ' + reason);
   }
 
   // ---- Lender search -------------------------------------------------------------
@@ -105,6 +115,7 @@
       sb_resid: l.sb_resid || null, type: l.type || l.type_name, city: l.city || l.respondent_city, state: l.state || l.respondent_state
     };
     S.markets = null;
+    S.branch = null;
     if (!restoring) { S.lenderMetro = null; S.lenderMetroName = null; }
     closeResults();
     $('dePLenderSearch').value = '';
@@ -120,6 +131,16 @@
       showCard();
     }).catch(function () {});
     var lei = S.lender.lei;
+    U.getJSON(API + '/lender-branch-option?lei=' + encodeURIComponent(lei)).then(function (b) {
+      if (!S.lender || S.lender.lei !== lei) return;
+      S.branch = b;
+      showBranchOption();
+      sync();
+    }).catch(function () {
+      if (!S.lender || S.lender.lei !== lei) return;
+      S.branch = { available: true };
+      showBranchOption();
+    });
     var marketsDone = U.getJSON(API + '/lender-markets?lei=' + encodeURIComponent(lei)).then(function (b) {
       if (!S.lender || S.lender.lei !== lei) return null;
       S.markets = b;
@@ -273,6 +294,7 @@
   // ---- Validation and run ---------------------------------------------------------
 
   function validate() {
+    if (S.type === 'lender' && S.lender && S.branch === null) return 'Checking branch records…';
     var st = state();
     var f = st.filters;
     if (S.type === 'lender' && !S.lender) return 'Choose a lender.';
@@ -385,7 +407,7 @@
     });
     input.addEventListener('blur', function () { setTimeout(closeResults, 150); });
     $('dePLenderChange').addEventListener('click', function () {
-      S.lender = null; S.markets = null; S.lenderMetro = null; S.lenderMetroName = null;
+      S.lender = null; S.markets = null; S.branch = undefined; S.lenderMetro = null; S.lenderMetroName = null;
       $('dePLMetro').replaceChildren(U.option('', 'Choose a lender first'));
       $('dePLCountiesBox').hidden = true;
       $('dePLCounties').innerHTML = '';
@@ -418,7 +440,7 @@
     form.addEventListener('submit', function (e) { e.preventDefault(); run(); });
     if (window.AppStates) {
       window.AppStates.on('reset', function () {
-        S.lender = null; S.markets = null; S.lenderMetro = S.lenderMetroName = S.areaMetro = S.areaMetroName = null;
+        S.lender = null; S.markets = null; S.branch = undefined; S.lenderMetro = S.lenderMetroName = S.areaMetro = S.areaMetroName = null;
         $('dePLCountiesBox').hidden = true; $('dePACountiesBox').hidden = true;
         $('dePLCounties').innerHTML = ''; $('dePACounties').innerHTML = '';
         $('dePLMetro').replaceChildren(U.option('', 'Choose a lender first'));
