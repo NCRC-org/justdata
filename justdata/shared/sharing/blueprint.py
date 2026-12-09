@@ -85,7 +85,7 @@ def create_share():
     url = _share_url(rec["token"])
     expires = rec.get("expires_at")
     return jsonify({"success": True, "token": rec["token"], "url": url, "reused": reused,
-                    "title": rec["title"], "links": service.channel_links(url, rec["token"], rec["title"]),
+                    "title": rec["title"], "links": service.channel_links(url, rec["token"], service.share_text(rec)),
                     "expires_at": expires.isoformat() if hasattr(expires, "isoformat") else None})
 
 
@@ -163,7 +163,9 @@ def public_view(token):
         return _unavailable(token)
     rec, payload = found
     g.public_share = {
-        "token": token, "app": rec["app"], "title": rec["title"], "description": rec["description"],
+        "token": token, "app": rec["app"], "title": rec["title"],
+        # The share's sentence; a share made before it was stored keeps its old description.
+        "description": rec.get("share_text") or rec["description"],
         "url": _share_url(token),
     }
     if service.preview_current(rec, payload):

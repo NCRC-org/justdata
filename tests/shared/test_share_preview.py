@@ -137,7 +137,7 @@ def test_footer_explains_only_the_marks_drawn():
     assert _png_size(with_legend) == (1200, 630) and with_legend != without
 
 
-def test_area_first_table():
+def test_area_population_table_used_when_no_lending_table():
     from justdata.shared.sharing.preview import first_table
 
     t = first_table("dataexplorer", _area_result())

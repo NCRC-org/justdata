@@ -79,7 +79,10 @@ def create_or_reuse(app: str, job_id: str, admin_uid: str) -> Tuple[Dict, bool]:
     record = {
         "token": token, "app": app, "job_id": job_id, "job_key": job_key(app, job_id),
         "report_kind": info.get("report_kind"), "title": info["title"],
-        "description": info["description"], "created_by": admin_uid, "created_at": now,
+        "description": info["description"],
+        # One short sentence (stored metadata only) for og/twitter:description, the X and
+        # Bluesky text and the preview's subtitle; kept so it never changes.
+        "share_text": info.get("share_text") or "", "created_by": admin_uid, "created_at": now,
         "expires_at": expires, "revoked": False, "revoked_at": None, "revoked_by": None,
         "report_owner": info.get("report_owner"), "snapshot": None, "preview": None,
         # DataExplorer: the stored result the preview was drawn from (see preview_current).
@@ -97,7 +100,7 @@ def create_or_reuse(app: str, job_id: str, admin_uid: str) -> Tuple[Dict, bool]:
 def _store_preview(store, token, app, info, expires) -> Optional[Dict]:
     """Draw and keep the social preview image. A failure is logged and the share uses the
     logo; it never fails the share."""
-    png = preview.build_preview(app, info.get("payload") or {}, info["title"])
+    png = preview.build_preview(app, info.get("payload") or {}, info["title"], info.get("share_text"))
     if not png:
         return None
     try:
@@ -217,16 +220,23 @@ def tracked_url(share_url: str, token: str, source: str) -> str:
     return f"{share_url}?{query}"
 
 
-def channel_links(share_url: str, token: str, title: str) -> Dict[str, str]:
+def share_text(rec: Dict) -> str:
+    """The share's sentence; a share made before it was stored uses its title."""
+    return rec.get("share_text") or rec.get("title") or ""
+
+
+def channel_links(share_url: str, token: str, text: str) -> Dict[str, str]:
     """The URL each menu item uses: copy is the link itself, the rest are each
-    platform's standard web share address."""
+    platform's standard web share address. X and Bluesky are prefilled with the share's
+    sentence (Bluesky's text ends with the link); LinkedIn and Facebook take only the URL
+    and read the page's og tags."""
     t = {c: tracked_url(share_url, token, c) for c in CHANNELS}
     return {
         "copy": t["copy"],
         "linkedin": "https://www.linkedin.com/sharing/share-offsite/?url=" + quote(t["linkedin"], safe=""),
-        "bluesky": "https://bsky.app/intent/compose?text=" + quote(f"{title} {t['bluesky']}", safe=""),
+        "bluesky": "https://bsky.app/intent/compose?text=" + quote(f"{text} {t['bluesky']}", safe=""),
         "facebook": "https://www.facebook.com/sharer/sharer.php?u=" + quote(t["facebook"], safe=""),
-        "x": "https://x.com/intent/post?url=" + quote(t["x"], safe="") + "&text=" + quote(title, safe=""),
+        "x": "https://x.com/intent/post?url=" + quote(t["x"], safe="") + "&text=" + quote(text, safe=""),
     }
 
 

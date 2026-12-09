@@ -13,6 +13,7 @@ import inspect
 import logging
 from typing import Dict, Optional
 
+from justdata.shared.utils.geo_data import place_with_state_abbr
 from justdata.shared.utils.lender_names import proper_case
 
 logger = logging.getLogger(__name__)
@@ -94,6 +95,78 @@ def describe_dataexplorer(result: Dict) -> Dict[str, str]:
                                        "from public HMDA and Census data", years)}
 
 
+# ---- share text: one short plain sentence for og:description, X and Bluesky ----
+# Built from the stored report metadata only (never AI text), at share creation, and kept
+# on the share record so it never changes. No period at the end, by design.
+
+def _places(names) -> str:
+    """County names as the share text says them, states as postal abbreviations:
+    one, two joined with "and", or the first and how many others."""
+    names = [place_with_state_abbr(n) for n in names if n]
+    if len(names) > 2:
+        return f"{names[0]} and {len(names) - 1} other counties"
+    return " and ".join(names) or "the selected area"
+
+
+def _sight_place(md: Dict) -> str:
+    names = []
+    for c in md.get("counties") or []:
+        if isinstance(c, dict):
+            c = c.get("name") or c.get("county_name") or ""
+        if c:
+            names.append(str(c))
+    if not names and md.get("county_name"):
+        name, state = str(md["county_name"]), str(md.get("state_name") or "")
+        # BizSight keeps the county and its state apart.
+        names.append(name if "," in name or not state else f"{name}, {state}")
+    return _places(names)
+
+
+def share_text_sight(app: str, payload: Dict) -> str:
+    place = _sight_place(payload.get("metadata") or {})
+    if app == "lendsight":
+        return f"See mortgage lending in {place}"
+    if app == "bizsight":
+        return f"See small business lending in {place}"
+    return f"See bank branches and the neighborhoods they serve in {place}"
+
+
+def _possessive(name: str) -> str:
+    return f"{name}'" if name.endswith("s") else f"{name}'s"
+
+
+def de_is_applications(result: Dict) -> bool:
+    """de_units.js isApplications: the report counts applications, not originations."""
+    rd, md = result.get("report_data") or {}, result.get("metadata") or {}
+    f = md.get("filters") or {}
+    return rd.get("data_type") == "applications" or md.get("data_type") == "applications" \
+        or f.get("actionTaken") == "application"
+
+
+def de_area_place(md: Dict) -> str:
+    """The Area Report's geography as its title line says it (de_area_report.js geoLine):
+    the metro name, with "3 of 11 counties" when only some of its counties were chosen;
+    otherwise the county names. States as postal abbreviations."""
+    n = len(md.get("counties") or [])
+    total = md.get("cbsa_total_counties")
+    if md.get("cbsa_name"):
+        name = place_with_state_abbr(md["cbsa_name"])
+        return f"{name}, {n} of {total} counties" if total and n and n < total else name
+    return _places([str(c) for c in md.get("county_names") or []])
+
+
+def share_text_dataexplorer(result: Dict) -> str:
+    md = result.get("metadata") or {}
+    apps = de_is_applications(result)
+    if md.get("lender"):
+        name = proper_case(str((md.get("lender") or {}).get("name") or "").strip())
+        whose = _possessive(name) if name else "this lender's"
+        what = "mortgage applications compare" if apps else "mortgage lending compares"
+        return f"See how {whose} {what} with its peers"
+    what = "mortgage applications" if apps else "mortgage lending activity"
+    return f"See {what} in {de_area_place(md)}"
+
+
 # ---- DataExplorer: the Firestore job store ------------------------------------
 
 def _de_service():
@@ -164,12 +237,13 @@ def branchsight_extras(payload: Dict) -> Dict:
 
 
 def prepare(app: str, job_id: str) -> Dict:
-    """What a new share needs: title, description, expires_at, report_owner, the snapshot
+    """What a new share needs: title, description, share_text, expires_at, report_owner, the snapshot
     for a Sight app, and the report data (payload) the preview image is drawn from.
     Called in the admin's request only. Raises ReportUnavailable."""
     if app == DATAEXPLORER:
         rec, result = dataexplorer_stored(job_id)
         info = describe_dataexplorer(result)
+        info["share_text"] = share_text_dataexplorer(result)
         info.update(expires_at=(rec.get("result") or {}).get("expires_at"), snapshot=None,
                     report_owner=rec.get("owner"), payload=result,
                     result_sha256=(rec.get("result") or {}).get("sha256"),
@@ -184,6 +258,7 @@ def prepare(app: str, job_id: str) -> Dict:
     if app == "branchsight":
         snapshot.update(branchsight_extras(payload))
     info = describe_sight(app, payload)
+    info["share_text"] = share_text_sight(app, payload)
     # Sight results in BigQuery carry no expiry; the share's copy lasts SIGHT_SHARE_DAYS
     # from creation, as long as a DataExplorer stored report (Jay, 2026-12-08).
     from datetime import timedelta
