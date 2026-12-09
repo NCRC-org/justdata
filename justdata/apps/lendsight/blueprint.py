@@ -388,7 +388,7 @@ def analyze():
                 # once its tables are stored; the narratives follow.
                 def metadata_for(res):
                     return {
-                        'counties': counties_list,
+                        'counties': [place_label(c) for c in counties_list],  # display names; the cache key keeps the stored ones
                         'years': years_list,
                         'duration_seconds': time.time() - start_time,
                         'total_records': res.get('metadata', {}).get('total_records', 0),
