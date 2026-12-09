@@ -184,7 +184,10 @@ def test_area_costs_applications_wording():
     html = _area_costs({'2023': 31, '2025': 33}, True)['html']
     assert '31 applications' in html and '31,171 applications' in html
     assert 'Based on fewer than 50 applications in at least one year' in html
-    assert not re.search(r'\bloans\b|\d loan\b', html)
+    # The loan costs note deliberately says costs come from loans that were made.
+    note = 'HMDA reports loan costs only for loans that were made, so this table describes originations, not all applications.'
+    assert note in html
+    assert not re.search(r'\bloans\b|\d loan\b', html.replace(note, ''))
 
 
 def test_area_costs_text_has_no_em_dash_or_semicolon_in_new_wording():
