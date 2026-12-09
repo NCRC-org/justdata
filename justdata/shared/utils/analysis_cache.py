@@ -109,7 +109,7 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # DataExplorer 4: the Excel downloads cover the latest 5 HMDA years (2021 to 2025) while the
 # pages keep the latest 3. Stored reports are rebuilt so their downloads get the extra years.
 REPORT_REVISIONS = {'bizsight': 21, 'lendsight': 21, 'branchsight': 13, 'mergermeter': 5,
-                    'dataexplorer': 4}
+                    'dataexplorer': 5}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 # analysis_results.status. A run whose tables are stored while its narratives
