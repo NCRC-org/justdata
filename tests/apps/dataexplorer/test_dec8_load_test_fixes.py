@@ -90,7 +90,8 @@ def test_cra_sheet_has_plain_headers_and_real_hyperlinks():
         {{ exam_date: '2021-01-02', agency_name: 'FDIC', rating_name: 'Outstanding', exam_method_name: 'Small Bank', institution_name: 'X', pdf_url: 'http://example.org/b.pdf' }},
         {{ exam_date: '2020-01-02', agency_name: 'FRS', rating_name: 'Satisfactory', exam_method_name: 'Small Bank', institution_name: 'Y', pdf_url: null }}])));
     """)
-    assert out[0] == ['Exam date', 'Agency', 'Rating', 'Exam method', 'Institution', 'PDF']
-    assert out[1][0] == '2024-03-04'
-    assert out[1][5] == {'t': 's', 'v': 'Open PDF', 'l': {'Target': 'https://example.org/a.pdf', 'Tooltip': 'Open the CRA performance evaluation'}}
-    assert out[2][5] == '—' and out[3][5] == '—'
+    # Same columns as page Table F; exam dates are real Excel dates (serial numbers); no link is an empty cell.
+    assert out[0] == ['Exam date', 'Regulator', 'Overall rating', 'Exam type', 'Performance evaluation']
+    assert out[1][0] == {'t': 'n', 'v': 45355, 'z': 'mmm d, yyyy'}
+    assert out[1][4] == {'t': 's', 'v': 'Open PDF', 'l': {'Target': 'https://example.org/a.pdf', 'Tooltip': 'Open the CRA performance evaluation'}}
+    assert out[2][4] is None and out[3][4] is None

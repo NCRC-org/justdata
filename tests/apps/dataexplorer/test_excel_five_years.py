@@ -223,7 +223,8 @@ def test_lender_workbook_writes_five_year_columns_and_names_the_peer_rule():
     """
     book = {s['name']: s['aoa'] for s in _node(script)}
     race = [n for n in book if n.startswith('S2-') and n.endswith('-Race')][0]
-    assert sorted({h[:4] for h in book[race][0] if re.match(r'^\d{4}_', str(h))}) == ['2021', '2022', '2023', '2024', '2025']
+    assert book[race][0][0] == 'Metric'
+    assert sorted({h[:4] for h in book[race][0] if re.match(r'^\d{4} ', str(h))}) == ['2021', '2022', '2023', '2024', '2025']
     notes = json.dumps(book['Notes & Methodology'])
     assert 'This workbook covers 2021 to 2025. The web page shows the latest 3 years, 2023 to 2025.' in notes
     assert 'the earlier years in this workbook add columns for that same peer group' in notes
