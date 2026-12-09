@@ -362,16 +362,8 @@ def create_lender_race_ethnicity_comparison_table(
         logger.warning("No race/ethnicity columns found in subject data")
         return pd.DataFrame()
     
-    # Build metric configs - include races that are >= 1% of total loans, but always include Native American, HoPI, and Multi-Racial
-    recent_years = sorted(years)
-    
-    # Calculate total loans across all years to determine which races are >= 1%
-    total_all_loans = int(subject_df['total_originations'].sum()) if 'total_originations' in subject_df.columns else 0
-    total_all_loans_with_demo = int(subject_df['loans_with_demographic_data'].sum()) if 'loans_with_demographic_data' in subject_df.columns else total_all_loans
-    denominator_all = total_all_loans_with_demo if total_all_loans_with_demo > 0 else total_all_loans
-    
-    # Determine which races to include (>= 1% of total, but always include Native American, HoPI, and Multi-Racial)
-    included_races = []
+    # Every race and ethnicity group is always shown, in a fixed order, even at 0%: a lender
+    # with almost no Black or Hispanic borrowers is itself the finding, so no row is dropped.
     race_names = {
         'hispanic_originations': 'Hispanic (%)',
         'black_originations': 'Black (%)',
@@ -381,17 +373,8 @@ def create_lender_race_ethnicity_comparison_table(
         'hopi_originations': 'Hawaiian/Pacific Islander (%)',
         'multi_racial_originations': 'Multi-Racial (non-Hispanic and two or more races) (%)'
     }
-    
-    # Always include Native American, HoPI, and Multi-Racial regardless of percentage
-    always_include = ['native_american_originations', 'hopi_originations', 'multi_racial_originations']
-    
-    for race_col in available_races:
-        total_race = int(subject_df[race_col].sum())
-        race_pct = (total_race / denominator_all * 100) if denominator_all > 0 else 0
-        # Include if >= 1% OR if it's Native American, HoPI, or Multi-Racial
-        if race_pct >= 1.0 or race_col in always_include:
-            included_races.append((race_names[race_col], race_col, 'percentage'))
-    
+    included_races = [(race_names[c], c, 'percentage') for c in race_columns if c in available_races]
+
     # Add Total Loans row
     metric_configs = [('Total Loans', 'total_originations', 'count')] + included_races
     
@@ -789,10 +772,32 @@ def create_lender_neighborhood_demographics_comparison_table(
         low_row[f'{year}_Diff_IsNegative'] = difference < 0
     rows.append(low_row)
 
+    _blank_years_without_lender(rows, subject_df_copy, recent_years)
     _blank_years_without_peers(rows, peer_df_copy, recent_years)
     
     result_df = pd.DataFrame(rows)
     return result_df
+
+
+def _blank_years_without_lender(rows: List[Dict], subject_df: pd.DataFrame, years: List[int]) -> None:
+    """Years in which the lender made no loans have no lender share to show. Show N/A (a dash on
+    the page) in the lender and difference cells, the same as the other Section 2 tables, instead
+    of a 0.0% lender value and a gap. The peer cells keep their values."""
+    for year in years:
+        if subject_df.empty or 'year' not in subject_df.columns or 'total_originations' not in subject_df.columns:
+            total = 0
+        else:
+            total = subject_df.loc[subject_df['year'] == year, 'total_originations'].sum()
+        if total and not pd.isna(total):
+            continue
+        for row in rows:
+            row[f'{year}_Subject'] = 'N/A'
+            if row.get('Metric') == 'Total Loans':
+                continue
+            row[f'{year}_Diff'] = 'N/A'
+            row[f'{year}_Diff_Significant'] = None
+            row[f'{year}_Diff_Tested'] = False
+            row[f'{year}_Diff_IsNegative'] = False
 
 
 def _blank_years_without_peers(rows: List[Dict], peer_df: pd.DataFrame, years: List[int]) -> None:

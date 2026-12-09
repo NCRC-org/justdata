@@ -8,7 +8,8 @@
       <p class="app-purpose">{{ app.purpose }}</p>
     </div>
     <div class="app-header-meta">
-      {% for s in app.sources %}<span class="app-chip">{{ s }}</span>{% endfor %}
+      {# A report page can pass header_sources: the sources that report really draws on. #}
+      {% for s in (header_sources if header_sources is defined and header_sources else app.sources) %}<span class="app-chip">{{ s }}</span>{% endfor %}
       {% if data_vintage %}<span class="app-vintage">{{ data_vintage }}</span>{% endif %}
       {% if help_url %}<a href="{{ help_url }}" class="app-header-link">How to use {{ app.name }} →</a>{% endif %}
     </div>
