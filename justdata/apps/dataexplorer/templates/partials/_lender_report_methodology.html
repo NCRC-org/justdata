@@ -26,6 +26,10 @@
 
         <p><strong>Lender Information:</strong> HMDA Lenders18 table and CFPB API for lender metadata including assets, type, and location.</p>
 
+        {% if metadata and metadata.branch_data_kind == 'credit_union' %}
+        <p><strong>Lender Background:</strong> NCUA call report data (year-end cycles for each year analyzed plus the latest quarter loaded) in place of the FDIC and CRA sources used for banks, plus HMDA loan features. Credit union financials are in whole dollars, offices are counted rather than deposits, and census tract income and minority status come from the FFIEC census tract file for the same year as each cycle.</p>
+        {% endif %}
+
         <h3>Peer Selection Method</h3>
         <p><strong>Volume-Based Peer Selection:</strong> Peer lenders are selected based on loan volume within the selected geography. By default, peers are lenders with loan volumes between 50% and 200% of the subject lender's volume in the selected geographic area. If no lender falls in that range, the report widens it to 25% to 400% and keeps the 20 largest. If there are still none, it uses the 20 largest lenders in the geography. The report states which rule it used.</p>
 
