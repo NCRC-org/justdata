@@ -10,7 +10,9 @@ anonymized. The sign-in account goes last, so a failure partway leaves the
 person able to sign in and the routine can be run again.
 
 DataExplorer stored reports (Firestore report_jobs and report_jobs_testing, with
-their result chunks) are deleted too, in both collections.
+their result chunks) are deleted too, in both collections. So are share links
+(report_shares_<env>): every share the person made and every share of their
+DataExplorer reports, with the stored copies and preview images.
 
 Kept on purpose: the shared report cache (no person is attached to a cached
 report once their usage rows are gone), Cloud request logs (they expire on
@@ -182,6 +184,18 @@ def delete_account(uid: str, requested_by: str, *, email: Optional[str] = None,
         except Exception as e:
             logger.warning("Account deletion: activity failed for %s: %s", uid, e)
             result.failed["activity"] = type(e).__name__
+
+        # Share links: every share this person made (a former admin), and every share of
+        # their DataExplorer reports, with the stored copies and preview images.
+        try:
+            from justdata.shared.sharing.store import delete_account_shares
+            for collection, n in delete_account_shares(db, uid).items():
+                result.counts[collection] = n
+            from justdata.shared.sharing.service import clear_cache
+            clear_cache()
+        except Exception as e:
+            logger.warning("Account deletion: share links failed for %s: %s", uid, e)
+            result.failed["report_shares"] = type(e).__name__
 
         # DataExplorer reports: every job record and its stored result, in both collections.
         from justdata.apps.dataexplorer.job_store import ALL_COLLECTIONS, delete_owner_jobs

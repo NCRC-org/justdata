@@ -1,0 +1,13 @@
+{# A share link that is unknown, revoked or expired, or whose stored report is gone
+   (shared/sharing/blueprint.py). Rendered with public_share set, so no account UI. #}
+{% extends "base_app.html" %}
+
+{% block title %}Report not available - JustData{% endblock %}
+
+{% block content %}
+<section class="app-container share-unavailable">
+    <h1 class="share-unavailable-title">Link not available</h1>
+    <p>{{ message }}</p>
+    <p><a href="{{ url_for('landing') }}">Visit the JustData home page</a></p>
+</section>
+{% endblock %}

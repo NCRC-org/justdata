@@ -824,6 +824,48 @@ def report_all_lenders(job_id):
     return jsonify({'success': True, 'by_purpose': tables})
 
 
+def render_report_page(job_id, result):
+    """The finished Lender or Area Report page for a stored result. Also used by the public
+    share view (shared/sharing), which passes the share token as job_id so the page never
+    names the stored job."""
+    metadata = result.get('metadata', {})
+    report_data = _page_report_data(result)
+
+    if metadata.get('lender'):
+        # Lender Report on the shared JustData framework (lender_report.html).
+        from justdata.shared.web.app_page import find_app
+        group_label, app_entry = find_app('dataexplorer')
+        years = report_data.get('years') or metadata.get('years') or []
+        vintage = f"HMDA {min(years)} to {max(years)}" if years else None
+        return render_template('lender_report.html',
+                             report_data=report_data,
+                             metadata=metadata,
+                             job_id=job_id,
+                             app=app_entry,
+                             group_label=group_label,
+                             data_vintage=vintage,
+                             help_url=None,
+                             version=__version__,
+                             app_name='DataExplorer')
+    else:
+        # Area Report on the shared JustData framework (area_report.html).
+        from justdata.shared.web.app_page import find_app
+        group_label, app_entry = find_app('dataexplorer')
+        years = (report_data.get('section2') or {}).get('years') or metadata.get('years') or []
+        vintage = f"HMDA {min(years)} to {max(years)}" if years else None
+        return render_template('area_report.html',
+                             report_data=report_data,
+                             metadata=metadata,
+                             historical_census_data=result.get('historical_census_data', {}),
+                             job_id=job_id,
+                             app=app_entry,
+                             group_label=group_label,
+                             data_vintage=vintage,
+                             help_url=None,
+                             version=__version__,
+                             app_name='DataExplorer')
+
+
 @dataexplorer_bp.route('/report/<job_id>', methods=['GET'])
 @require_access('dataexplorer', 'full')
 def show_report(job_id):
@@ -885,42 +927,7 @@ def show_report(job_id):
                                  error=result.get('error', 'Unknown error'),
                                  job_id=job_id), 500
 
-        metadata = result.get('metadata', {})
-        report_data = _page_report_data(result)
-
-        if metadata.get('lender'):
-            # Lender Report on the shared JustData framework (lender_report.html).
-            from justdata.shared.web.app_page import find_app
-            group_label, app_entry = find_app('dataexplorer')
-            years = report_data.get('years') or metadata.get('years') or []
-            vintage = f"HMDA {min(years)} to {max(years)}" if years else None
-            return render_template('lender_report.html',
-                                 report_data=report_data,
-                                 metadata=metadata,
-                                 job_id=job_id,
-                                 app=app_entry,
-                                 group_label=group_label,
-                                 data_vintage=vintage,
-                                 help_url=None,
-                                 version=__version__,
-                                 app_name='DataExplorer')
-        else:
-            # Area Report on the shared JustData framework (area_report.html).
-            from justdata.shared.web.app_page import find_app
-            group_label, app_entry = find_app('dataexplorer')
-            years = (report_data.get('section2') or {}).get('years') or metadata.get('years') or []
-            vintage = f"HMDA {min(years)} to {max(years)}" if years else None
-            return render_template('area_report.html',
-                                 report_data=report_data,
-                                 metadata=metadata,
-                                 historical_census_data=result.get('historical_census_data', {}),
-                                 job_id=job_id,
-                                 app=app_entry,
-                                 group_label=group_label,
-                                 data_vintage=vintage,
-                                 help_url=None,
-                                 version=__version__,
-                                 app_name='DataExplorer')
+        return render_report_page(job_id, result)
 
     except StoreUnavailable:
         return store_down()

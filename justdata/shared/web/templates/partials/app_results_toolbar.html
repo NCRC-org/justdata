@@ -15,5 +15,6 @@
     <button type="button" class="btn btn-ghost btn-sm" data-action="copy-citation">Copy citation</button>
     {% if methods_anchor %}<a class="btn btn-ghost btn-sm" href="#{{ methods_anchor }}">Methods →</a>{% endif %}
     {% if results_link %}<a class="btn btn-ghost btn-sm" id="{{ results_link.id }}" href="{{ results_link.href }}">{{ results_link.label }}</a>{% endif %}
+    {% with share_app=(app.key if app is defined else None), share_job_id=None %}{% include "partials/share_menu.html" %}{% endwith %}
   </div>
 </div>

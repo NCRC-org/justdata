@@ -28,6 +28,7 @@ EXEMPT_PATHS = [
     '/api/platform-stats',  # Public homepage stats (no auth; avoids 127.0.0.1 vs localhost cookie mismatch)
     '/mergermeter/api/generate',  # API key auth, not Firebase — used by codebot
     '/mergermeter/api/search-banks-ext',  # API key auth — used by codebot for entity resolution
+    '/s/',  # Public share links: read-only stored reports (shared/sharing/blueprint.py), no sign-in
 ]
 
 
@@ -96,6 +97,9 @@ def create_app():
     app.register_blueprint(auth_bp)
     from justdata.main.account import account_bp
     app.register_blueprint(account_bp)
+    # Admin share links and the public /s/<token> view (shared/sharing)
+    from justdata.shared.sharing.blueprint import share_bp
+    app.register_blueprint(share_bp)
     print("[INFO] Auth blueprint registered at /api/auth")
 
     # NCRC report links for templates, from the one shared list
@@ -183,7 +187,8 @@ def create_app():
         once per day and doesn't affect the user's request.
         """
         # Only check on HTML page requests (not API, static files, etc.)
-        if request.endpoint and not request.path.startswith(('/api/', '/static/', '/favicon')):
+        # Public share links (/s/) never start it: a visitor must not cause a BigQuery job.
+        if request.endpoint and not request.path.startswith(('/api/', '/static/', '/favicon', '/s/')):
             try:
                 from justdata.shared.services.analytics_aggregator import check_and_trigger_aggregation
                 check_and_trigger_aggregation()

@@ -88,9 +88,11 @@ def configure_template_loader(state):
     ])
 
 
-def _page(job_id=None):
+def _page(job_id=None, public_base=None):
     """The BranchSight page (spec 04 standard). /report?job_id= renders the same
     page; its script then loads that job's results into the results column."""
+    # public_base: the public share view (shared/sharing) renders this page read-only,
+    # with its data from /s/<token>; no exports, no staff-only controls.
     user_permissions = get_user_permissions()
     years = list(SOD_YEARS)
     ctx = app_page_context(
@@ -108,7 +110,7 @@ def _page(job_id=None):
         # No help link before a run; after one, the toolbar links to Methods.
         help_url=None,
         methods_anchor='methodsSection',
-        exports=('xlsx', 'pdf') if user_permissions.get('can_export', False) else (),
+        exports=('xlsx', 'pdf') if user_permissions.get('can_export', False) and not public_base else (),
         # No exclusion_note: BranchSight has no "matched with confidence"
         # exclusion (spec 04 decision 2; outcome recorded in the matrix).
         shows_juxtaposition=True,
@@ -116,9 +118,9 @@ def _page(job_id=None):
     response = make_response(render_template(
         'branchsight_analysis.html',
         **ctx,
-        is_staff=is_privileged_user(get_user_type()),
+        is_staff=is_privileged_user(get_user_type()) and not public_base,
         analysis_years=years,
-        app_base_url=url_for('branchsight.index').rstrip('/'),
+        app_base_url=public_base or url_for('branchsight.index').rstrip('/'),
         job_id=job_id,
         breadcrumb_items=[{'name': 'BranchSight', 'url': '/branchsight'}],
     ))
