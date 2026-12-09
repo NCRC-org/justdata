@@ -15,6 +15,7 @@ from typing import Dict, List
 from urllib.parse import quote
 
 from justdata.main.account.content import ap_date
+from justdata.shared.utils.lender_names import proper_case
 from justdata.shared.utils.no_data import NO_DATA
 
 logger = logging.getLogger(__name__)
@@ -84,7 +85,7 @@ def dataexplorer_geography(report_type: str, request) -> str:
     req = request if isinstance(request, dict) else {}
     if report_type == "lender":
         lender = req.get("lender") if isinstance(req.get("lender"), dict) else {}
-        name = str(lender.get("name") or "").strip() or "Lender Report"
+        name = proper_case(str(lender.get("name") or "").strip()) or "Lender Report"
         scope = req.get("geography_scope")
         if scope == "custom":
             place = str(req.get("custom_cbsa_name") or "").strip() or "one metro"
@@ -103,6 +104,72 @@ def dataexplorer_geography(report_type: str, request) -> str:
     if counties:
         return _counties(len(counties))
     return NO_DATA
+
+
+# Defaults of the report panel (de_panel_payload.js DEFAULT_FILTERS). Only a choice that
+# differs from these is described, so an ordinary row stays short.
+_DEFAULT_LISTS = {
+    "occupancy": ["owner-occupied"],
+    "construction": ["site-built", "manufactured"],
+    "loanPurpose": ["home-purchase", "refinance", "home-equity"],
+    "loanType": ["conventional", "fha", "va", "rhs"],
+}
+# Wording follows the panel's own labels (report_panel.html).
+_COMPARISON = {"peers": "peers", "all": "all lenders", "banks": "banks",
+               "mortgage": "mortgage companies", "credit_unions": "credit unions"}
+_LABELS = {
+    "occupancy": {"owner-occupied": "owner occupied", "second-home": "second home",
+                  "investor": "investment property"},
+    "construction": {"site-built": "site built", "manufactured": "manufactured"},
+    "loanPurpose": {"home-purchase": "home purchase", "refinance": "refinance",
+                    "home-equity": "home equity"},
+    "loanType": {"conventional": "conventional", "fha": "FHA", "va": "VA", "rhs": "USDA"},
+}
+
+
+def _join(items: List[str]) -> str:
+    """"a", "a and b", "a, b and c" (no Oxford comma)."""
+    if len(items) <= 2:
+        return " and ".join(items)
+    return ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _list_phrase(key: str, chosen) -> str:
+    """Words for a multiple-choice filter that differs from its default, else ''."""
+    if not isinstance(chosen, list):
+        return ""
+    known = [v for v in _LABELS[key] if v in chosen]   # panel order, known values only
+    if not known or sorted(known) == sorted(_DEFAULT_LISTS[key]):
+        return ""
+    if key == "occupancy" and len(known) == len(_LABELS[key]):
+        return "all occupancy types"
+    words = _join([_LABELS[key][v] for v in known])
+    if key == "loanType":
+        return f"{words} loans only"
+    return f"{words} only"
+
+
+def dataexplorer_detail(report_type: str, request) -> str:
+    """What sets one DataExplorer request apart: the Lender Report's comparison group
+    and any filter that differs from the panel defaults. '' when nothing does."""
+    req = request if isinstance(request, dict) else {}
+    parts = []
+    if report_type == "lender":
+        group = _COMPARISON.get(req.get("comparison_group") or "peers", "peers")
+        parts.append(f"compared with {group}")
+    f = req.get("filters") if isinstance(req.get("filters"), dict) else {}
+    if f.get("actionTaken") == "application":
+        parts.append("applications")
+    for key in ("loanPurpose", "occupancy", "construction", "loanType"):
+        phrase = _list_phrase(key, f.get(key))
+        if phrase:
+            parts.append(phrase)
+    if f.get("totalUnits") == "5+":
+        parts.append("5 or more units")
+    if f.get("reverseMortgage") is False:
+        parts.append("reverse mortgages included")
+    text = ", ".join(parts)
+    return text[:1].upper() + text[1:]
 
 
 def dataexplorer_rows(uid: str) -> List[Dict]:
@@ -124,6 +191,7 @@ def dataexplorer_rows(uid: str) -> List[Dict]:
                 "app": DATAEXPLORER,
                 "app_name": "DataExplorer",
                 "geography": dataexplorer_geography(rec.get("report_type"), rec.get("request")),
+                "detail": dataexplorer_detail(rec.get("report_type"), rec.get("request")),
                 "ran_at": ran_at,
                 "ran_on": ap_date(ran_at) or NO_DATA,
                 "available_until": f"Available until {until}" if until else None,
@@ -163,7 +231,7 @@ def _sight_rows(uid: str, openable_apps) -> List[Dict]:
 
 
 def report_history(uid: str, openable_apps) -> List[Dict]:
-    """[{app, app_name, geography, ran_at, ran_on, available_until, url}], newest first,
+    """[{app, app_name, geography, detail (DataExplorer only), ran_at, ran_on, available_until, url}], newest first,
     at most LIMIT. A source that can't be read leaves its rows out and the rest show.
     `openable_apps` is the set of app keys the user can open now; a run in an
     app they can no longer open is left out, since its link would not work."""
