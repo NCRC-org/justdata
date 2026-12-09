@@ -30,7 +30,7 @@ def test_state_abbreviation_helper():
     assert state_abbr("District of Columbia") == "DC" and state_abbr("Washington, D.C.") == "DC"
     assert state_abbr("Atlantis") == "Atlantis"
     assert place_with_state_abbr("Hinds County, Mississippi") == "Hinds County, MS"
-    assert place_with_state_abbr("District of Columbia, District of Columbia") == "District of Columbia, DC"
+    assert place_with_state_abbr("District of Columbia, District of Columbia") == "District of Columbia"
     assert place_with_state_abbr("Ocala, FL") == "Ocala, FL"
     assert place_with_state_abbr("Philadelphia-Camden-Wilmington, PA-NJ-DE-MD") == \
         "Philadelphia-Camden-Wilmington, PA-NJ-DE-MD"
@@ -81,7 +81,7 @@ def test_share_text_sight_apps():
     two = {"metadata": {"counties": ["Hinds County, Mississippi", "Rankin County, Mississippi"]}}
     assert text("lendsight", two) == "See mortgage lending in Hinds County, MS and Rankin County, MS"
     dc = {"metadata": {"counties": ["District of Columbia, District of Columbia"]}}
-    assert text("lendsight", dc) == "See mortgage lending in District of Columbia, DC"
+    assert text("lendsight", dc) == "See mortgage lending in District of Columbia"
 
 
 def test_share_text_is_plain():

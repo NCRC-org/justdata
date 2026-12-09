@@ -17,6 +17,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from justdata.apps.bizsight.config import BizSightConfig
 from justdata.shared.utils import ct_geography
+from justdata.shared.utils.geo_data import place_label
 from justdata.apps.bizsight.utils.bigquery_client import BigQueryClient
 from justdata.shared.utils.progress_tracker import ProgressTracker
 from justdata.apps.bizsight.report_builder import apply_lender_names, create_top_lenders_table, create_county_summary_table, create_comparison_table, calculate_hhi_by_year, calculate_hhi_for_lenders, classified_totals, statewide_hhi_by_year, safe_int, safe_float
@@ -109,7 +110,8 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
         # Every "latest year" figure (comparison, benchmarks, top lenders, HHI,
         # summary totals) uses the newest; "% change since" uses the first.
         latest_year, baseline_year = years[-1], years[0]
-        county_name = county_data.get('name', 'Unknown County')
+        # Display name only (repaired, DC not repeated); queries use geoid5.
+        county_name = place_label(county_data.get('name')) or 'Unknown County'
         is_planning_region = ct_geography.is_planning_region(geoid5)
         is_ct_geo = ct_geography.geo_type(geoid5) is not None
         

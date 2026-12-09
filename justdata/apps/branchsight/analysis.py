@@ -16,6 +16,7 @@ list, through justdata.shared.analysis.narrative.generate: validated,
 retried once, then replaced by the template overview if it still fails.
 """
 
+from justdata.shared.utils.geo_data import place_label
 import re
 from typing import Any, Dict, List, Optional
 
@@ -81,7 +82,7 @@ def _rows(value) -> List[Dict[str, Any]]:
 def _place(counties: List[str]) -> str:
     # The Census Bureau writes independent cities "Richmond city"; readers
     # know them as "Richmond City" (Jay, 2026-12-07).
-    counties = [re.sub(r"\b city(?=,|$)", " City", str(c)) for c in counties or []]
+    counties = [re.sub(r"\b city(?=,|$)", " City", place_label(c)) for c in counties or []]
     return counties[0] if len(counties) == 1 else T.join(counties) if len(counties) <= 3 else \
         f"the {len(counties)} selected counties"
 

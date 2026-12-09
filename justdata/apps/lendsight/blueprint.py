@@ -12,6 +12,7 @@ from pathlib import Path
 
 from justdata.shared.utils.report_time import download_stamp
 from justdata.shared.utils.mojibake import repair_place_name
+from justdata.shared.utils.geo_data import place_label
 from justdata.main.auth import require_access, get_user_permissions, get_user_type, login_required, is_privileged_user
 from justdata.main.auth.export_gate import export_refusal
 from justdata.backend import (
@@ -864,7 +865,7 @@ def counties_by_state(state_code):
                 'geoid5': geoid5,
                 'name': row.county_state,
                 'county_name': repair_place_name(county_name),  # label only; 'name' stays as stored
-                'state_name': state_name,
+                'state_name': '' if place_label(row.county_state) == repair_place_name(county_name) else state_name,  # DC is its own state
                 'state_fips': state_fips,
                 'county_fips': county_fips
             })

@@ -22,6 +22,7 @@ from justdata.apps.lendsight.version import __version__
 from justdata.shared.analysis.narrative.deferred import attach_deferred, json_inputs, narratives_now_or_later
 from justdata.shared.utils.perf import perf_stages, start_perf, timed
 from justdata.shared.utils.error_ref import GENERIC_ERROR
+from justdata.shared.utils.geo_data import place_label
 
 
 # Number of years in LendSight's analysis window.
@@ -286,7 +287,7 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
         last_year = max(int(y) for y in years)
         last_loans = sum(int(r.get('total_originations') or 0) for r in all_results
                          if str(r.get('year')) == str(last_year))
-        place = clarified_counties[0] if len(clarified_counties) == 1 else 'the selected counties'
+        place = place_label(clarified_counties[0]) if len(clarified_counties) == 1 else 'the selected counties'
         too_few = too_few_loans(place, last_year, last_loans, ('home loan', 'home loans'), 'LendSight report')
         if too_few:
             print(f"[INFO] {too_few}", flush=True)
@@ -603,7 +604,7 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
             'report_data': report_data,
             'ai_insights': ai_insights,
             'metadata': {
-                'counties': clarified_counties,
+                'counties': [place_label(c) for c in clarified_counties],  # display names; queries used the stored keys
                 'years': years,
                 'total_records': len(all_results),
                 'generated_at': datetime.now(timezone.utc).isoformat(),

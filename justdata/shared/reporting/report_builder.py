@@ -13,6 +13,7 @@ import re
 from justdata.shared.utils.report_time import analysis_date, analysis_stamp
 from justdata.shared.utils.no_data import NO_DATA, dash_missing, is_missing
 from justdata.shared.utils import fdic_institutions
+from justdata.shared.utils.geo_data import place_label
 
 
 def _share_text(pct) -> str:
@@ -578,7 +579,7 @@ def create_county_summary(df: pd.DataFrame, counties: List[str] = None, years: L
         both_pct = round((both / total_unique * 100), 1) if total_unique > 0 else None
         
         county_data.append({
-            'County': county,
+            'County': place_label(county),  # display name; county_state stays the grouping key
             'Total Branches': total_unique,
             'LMI Only Branches': f"{lmi_only} ({_share_text(lmi_only_pct)})",
             'MMCT Only Branches': f"{mmct_only} ({_share_text(mmct_only_pct)})",

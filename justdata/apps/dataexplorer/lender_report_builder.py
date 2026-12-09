@@ -5,6 +5,7 @@ Builds report data structures for lender analysis reports.
 Shows last 3 years with Subject/Peer/Difference columns for each year.
 """
 
+from justdata.shared.utils.geo_data import place_label
 import pandas as pd
 import numpy as np
 import logging
@@ -1251,7 +1252,7 @@ def build_lender_report(
                         for row in cbsa_results:
                             geoid5 = str(row.get('geoid5', ''))
                             cbsa_code = str(row.get('cbsa_code', ''))
-                            cbsa_name = str(row.get('cbsa_name', ''))
+                            cbsa_name = place_label(row.get('cbsa_name', ''))
                             if geoid5 and cbsa_code:
                                 if geoid5 not in cbsa_lookup:
                                     cbsa_lookup[geoid5] = []

@@ -16,7 +16,10 @@
 (function (root) {
   'use strict';
 
-  function norm(s) { return String(s === null || s === undefined ? '' : s).toLowerCase(); }
+  /* Lowercase with accents removed, so "bayamon" finds "Bayamón" and "dona ana" finds "Doña Ana". */
+  function norm(s) {
+    return String(s === null || s === undefined ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  }
 
   /** 0 starts the text, 1 starts a word in it, 2 inside a word, -1 no match. */
   function wordScore(word, text) {

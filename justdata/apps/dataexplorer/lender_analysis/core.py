@@ -5,6 +5,7 @@ running peer queries, building section data, generating Excel exports).
 It is preserved as a single function — only the surrounding helpers
 have been extracted to filters / formatters / data_check / queries.
 """
+from justdata.shared.utils.geo_data import place_label
 import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -71,7 +72,7 @@ def _county_names(client, geoids):
                   WHERE CAST(geoid5 AS STRING) IN UNNEST(@codes) GROUP BY 1"""
         job = client.query(sql, job_config=_bq.QueryJobConfig(
             query_parameters=[_bq.ArrayQueryParameter('codes', 'STRING', codes)]))
-        names = {str(r['geoid5']).zfill(5): r['name'] for r in job.result()}
+        names = {str(r['geoid5']).zfill(5): place_label(r['name']) for r in job.result()}
     except Exception as e:
         logger.warning(f"Could not look up county names: {e}")
     return [{'geoid5': g, 'name': names.get(g, g)} for g in codes]
@@ -1294,7 +1295,7 @@ def run_lender_analysis(
             """
             job = client.query(markets_sql, job_config=_bq.QueryJobConfig(query_parameters=[
                 _bq.ArrayQueryParameter('counties', 'STRING', list(target_counties))]))
-            markets_analyzed = [{'name': r['market'], 'counties': int(r['counties']),
+            markets_analyzed = [{'name': place_label(r['market']), 'counties': int(r['counties']),
                                  'total_counties': int(r['total_counties']) if r.get('total_counties') is not None else None}
                                 for r in job.result()]
         except Exception as e:

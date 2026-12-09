@@ -4,6 +4,7 @@ DataExplorer Area Analysis Core Logic
 Handles area-based analysis for HMDA mortgage lending data.
 """
 
+from justdata.shared.utils.geo_data import place_label
 import os
 import pandas as pd
 from typing import Dict, List, Any, Optional
@@ -508,7 +509,7 @@ def run_area_analysis(
                 }
             
             # Save for metadata
-            county_names_list_for_metadata = county_names_list.copy()
+            county_names_list_for_metadata = [place_label(n) for n in county_names_list]  # display copy; the list itself is the query key
             
             # Convert loan purpose from wizard format to LendSight format
             # Use loan_purpose from query_filters (already converted from wizard format)
@@ -772,7 +773,7 @@ def run_area_analysis(
             'county_names': county_names_list_for_metadata if 'county_names_list_for_metadata' in locals() else [],
             'years': validated_years,
             'cbsa': geography.get('cbsa'),
-            'cbsa_name': geography.get('cbsa_name'),
+            'cbsa_name': place_label(geography.get('cbsa_name')) or None,
             'filters': original_filters,  # Use original wizard format, not query format
             'generated_at': datetime.now().isoformat(),
             'job_id': job_id,
