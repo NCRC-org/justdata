@@ -78,6 +78,41 @@
   }
   var CRA_COLS = [{ wch: 12 }, { wch: 8 }, { wch: 26 }, { wch: 22 }, { wch: 44 }, { wch: 12 }];
 
+  // Notes under the BG-Financials rows, the same context as the page's Table C caption.
+  var CRE_NOTE = 'cre_to_capital_pct follows the 2006 interagency guidance on commercial real estate concentrations (OCC, Federal Reserve, FDIC): ' +
+    'construction and land, multifamily and non-owner-occupied nonfarm nonresidential loans, plus commercial real estate loans not secured by real estate, divided by total risk-based capital ' +
+    '(Tier 1 capital plus the allowance for loan losses where cre_capital_basis is tier1_plus_allowance). Regulators look more closely at 300% or more with 50% or more growth over the prior 36 months ' +
+    '(cre_growth_36m_pct), or at construction and land loans of 100% or more (construction_to_capital_pct). It is a screen for closer supervisory review, not a limit.';
+  var CRE_OLD_NOTE = 'cre_to_capital_pct in this stored report is construction, multifamily and all nonfarm nonresidential loans divided by Tier 1 capital plus the allowance for loan losses. ' +
+    'It is broader than the 2006 interagency guidance measure and not directly comparable with its 300% screen.';
+  function financialRows(fin) {
+    if (!fin || !fin.length) return fin;
+    var guidance = fin.every(function (f) { return f.cre_definition === 'interagency_2006'; });
+    return fin.concat([{ report_date: '' }, { report_date: 'Note: ' + (guidance ? CRE_NOTE : CRE_OLD_NOTE) }]);
+  }
+
+  // Lender report loan costs: the lender's loan count for each year (from the race table's
+  // Total Loans row) and a caution when a year rests on fewer than COST_CAUTION_BASE loans.
+  var COST_CAUTION_BASE = 50;
+  function costRows(rows, raceRows) {
+    if (!rows || !rows.length) return rows;
+    var total = (raceRows || []).filter(function (r) { return /^Total Loans/.test(r.Metric || ''); })[0] || {};
+    var counts = { Metric: unitText('Lender loans counted') }, small = [];
+    Object.keys(rows[0]).forEach(function (k) {
+      var m = k.match(/^(\d{4})_Subject$/);
+      if (!m || total[k] === undefined) return;
+      var n = parseFloat(String(total[k]).replace(/,/g, ''));
+      counts[k] = isNaN(n) ? null : n;
+      if (!isNaN(n) && n < COST_CAUTION_BASE) small.push(m[1]);
+    });
+    var out = rows.concat([counts]);
+    if (small.length) {
+      out.push({ Metric: '' }, { Metric: unitText('Note: The lender’s average rests on fewer than ' + COST_CAUTION_BASE + ' loans in ' + small.join(', ') +
+        '. A few large loans can move these averages a lot, so treat them with caution.') });
+    }
+    return out;
+  }
+
   function backgroundSheets(wb, bg) {
     if (!bg) return;
     if (bg.institution) {
@@ -85,7 +120,7 @@
       add(wb, Object.keys(inst).map(function (k) { return { Field: k, Value: inst[k] }; }), 'BG-Institution', 'Lender Background. Institution facts from FDIC BankFind.');
     }
     add(wb, (bg.history || []).map(function (e) { return { Date: e.date, Event: e.event, 'Other institution': e.other_institution || '', 'Other cert': e.other_cert || '', Detail: e.detail || '' }; }), 'BG-History', 'Lender Background. Structural history: mergers, name changes and other events.');
-    add(wb, bg.financials, 'BG-Financials', 'Lender Background. Financials from Call Reports.');
+    add(wb, financialRows(bg.financials), 'BG-Financials', 'Lender Background. Financials from Call Reports.');
     add(wb, bg.branches, 'BG-Branches', 'Lender Background. Branches, deposits and branch shares in LMI and majority-minority tracts, by year (FDIC Summary of Deposits).');
     add(wb, bg.markets && bg.markets.rows, 'BG-Markets', 'Lender Background. The lender’s markets with the most deposits, with branches, deposit share and loan share.');
     add(wb, bg.cra_ratings, 'BG-CRA Ratings', 'Lender Background. Federal CRA exam ratings, one row per exam, with a link to each exam’s PDF performance evaluation.', craAoa(bg.cra_ratings), CRA_COLS);
@@ -250,7 +285,7 @@
       pv.views.forEach(function (v) {
         var p = v.key;
         if (!bp[p]) return;
-        tables.forEach(function (t) { add(wb, bp[p][t[0]], 'S2-' + viewLabel(p) + '-' + t[1], 'Section 2, ' + viewWords(p) + ': lender compared with peers, ' + t[2] + ', by year.'); });
+        tables.forEach(function (t) { add(wb, t[0] === 'loans_by_loan_costs' ? costRows(bp[p][t[0]], bp[p].loans_by_race_ethnicity) : bp[p][t[0]],'S2-' + viewLabel(p) + '-' + t[1], 'Section 2, ' + viewWords(p) + ': lender compared with peers, ' + t[2] + ', by year.'); });
       });
       add(wb, d.peer_data, 'Peers by CBSA & Year', 'Every peer lender with loan counts by metro and year. LEIs are text.');
       backgroundSheets(wb, full.lender_background || reportData.lender_background);
@@ -272,6 +307,6 @@
     }).catch(function (e) { status('The Excel file could not be created: ' + e.message, true); });
   }
 
-  root.DELenderExport = { exportExcel: exportExcel, cell: cell, toNumber: toNumber, notesRows: notesRows, contentsRows: contentsRows, craAoa: craAoa };
+  root.DELenderExport = { exportExcel: exportExcel, cell: cell, toNumber: toNumber, notesRows: notesRows, contentsRows: contentsRows, craAoa: craAoa, financialRows: financialRows, costRows: costRows };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.DELenderExport;
 })(typeof window !== 'undefined' ? window : this);

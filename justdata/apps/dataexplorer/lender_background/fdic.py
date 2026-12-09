@@ -174,19 +174,92 @@ def structural_history(cert: Any) -> List[Dict[str, Any]]:
     return events
 
 
+# 2006 interagency guidance on concentrations in commercial real estate lending
+# (OCC, Federal Reserve, FDIC; 71 FR 74580). Supervisors look more closely when
+# total CRE is 300% or more of total risk-based capital and the CRE portfolio
+# grew 50% or more over the prior 36 months, or when construction and land
+# loans are 100% or more of total risk-based capital. A screen, not a limit.
+CRE_SCREEN_PCT = 300.0
+CRE_GROWTH_SCREEN_PCT = 50.0
+CONSTRUCTION_SCREEN_PCT = 100.0
+CRE_DEFINITION = 'interagency_2006'
+
+# Call Report fields (FDIC BankFind financials) for the guidance's CRE total:
+#   LNRECONS construction, land development and other land loans
+#   LNREMULT multifamily (5 or more) residential
+#   LNRENROT nonfarm nonresidential, NOT owner-occupied
+#   LNCOMRE  loans to finance commercial real estate not secured by real estate
+# Owner-occupied nonfarm nonresidential (LNRENROW) is left out, as the guidance does.
+CRE_FIELDS = ('LNRECONS', 'LNREMULT', 'LNRENROT', 'LNCOMRE')
+
+
+def _cre_total(r: Dict[str, Any]) -> float:
+    return float(sum((r.get(k) or 0) for k in CRE_FIELDS))
+
+
+def _risk_based_capital(r: Dict[str, Any]):
+    """(capital, basis). Total risk-based capital (RBC) when reported. Banks that use the
+    community bank leverage ratio do not report it, so Tier 1 capital plus the allowance
+    for loan and lease losses stands in for them."""
+    rbc = r.get('RBC') or 0
+    if rbc > 0:
+        return float(rbc), 'total_risk_based_capital'
+    alt = (r.get('RBCT1') or 0) + (r.get('LNATRES') or 0)
+    return (float(alt), 'tier1_plus_allowance') if alt > 0 else (None, None)
+
+
+_QUARTER_END_DAY = {3: '31', 6: '30', 9: '30', 12: '31'}
+
+
+def _quarters_back(repdte: str, quarters: int) -> str:
+    """'20260930', 12 -> '20230930'. Quarter-end dates only."""
+    year, month = int(repdte[:4]), int(repdte[4:6]) - 3 * quarters
+    while month <= 0:
+        month += 12
+        year -= 1
+    return f'{year}{month:02d}{_QUARTER_END_DAY.get(month, repdte[6:])}'
+
+
+def cre_measures(r: Dict[str, Any], earlier: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """CRE concentration on the 2006 guidance definition, with the two supervisory screens."""
+    capital, basis = _risk_based_capital(r)
+    cre = _cre_total(r)
+    cre_pct = round(cre / capital * 100, 1) if capital else None
+    cons_pct = round((r.get('LNRECONS') or 0) / capital * 100, 1) if capital else None
+    growth = None
+    if earlier is not None:
+        before = _cre_total(earlier)
+        growth = round((cre - before) / before * 100, 1) if before > 0 else None
+    return {
+        'cre_definition': CRE_DEFINITION,
+        'cre_capital_basis': basis,
+        'cre_to_capital_pct': cre_pct,
+        'construction_to_capital_pct': cons_pct,
+        'cre_growth_36m_pct': growth,
+        # At or above 300% of capital, whatever the growth. The page marks these cells.
+        'cre_at_or_above_300': cre_pct is not None and cre_pct >= CRE_SCREEN_PCT,
+        # Both parts of the CRE screen: 300% or more AND 50% or more growth over 36 months.
+        'cre_screen_met': (cre_pct is not None and cre_pct >= CRE_SCREEN_PCT
+                           and growth is not None and growth >= CRE_GROWTH_SCREEN_PCT),
+        'construction_screen_met': cons_pct is not None and cons_pct >= CONSTRUCTION_SCREEN_PCT,
+    }
+
+
 def year_end_financials(cert: Any, years: List[int]) -> List[Dict[str, Any]]:
     """Year-end Call Report figures for each analysis year, plus the latest quarter.
 
     Dollar amounts are in thousands, as FDIC reports them.
     """
     fields = ('REPDTE,ASSET,DEP,LNLSGR,LNLSNET,LNRE,LNRERES,LNRECONS,LNREMULT,'
-              'LNRENRES,RBCT1,LNATRES')
+              'LNRENRES,LNRENROT,LNCOMRE,RBC,RBCT1,LNATRES')
+    # 80 quarters: every analysis year plus the 12 quarters before it for CRE growth.
     rows = _get('financials', {
-        'filters': f'CERT:{cert}', 'fields': fields, 'limit': 60,
+        'filters': f'CERT:{cert}', 'fields': fields, 'limit': 80,
         'sort_by': 'REPDTE', 'sort_order': 'DESC',
     })
     if not rows:
         return []
+    by_date = {str(r.get('REPDTE')): r for r in rows}
     wanted = {f'{y}1231' for y in years}
     picked = [r for r in rows if str(r.get('REPDTE')) in wanted]
     latest = rows[0]
@@ -196,9 +269,9 @@ def year_end_financials(cert: Any, years: List[int]) -> List[Dict[str, Any]]:
     for r in sorted(picked, key=lambda x: str(x.get('REPDTE'))):
         dep = r.get('DEP') or 0
         loans = r.get('LNLSGR') or 0
-        cre = sum((r.get(k) or 0) for k in ('LNRECONS', 'LNREMULT', 'LNRENRES'))
-        capital = (r.get('RBCT1') or 0) + (r.get('LNATRES') or 0)
-        out.append({
+        repdte = str(r.get('REPDTE'))
+        earlier = by_date.get(_quarters_back(repdte, 12)) if len(repdte) == 8 and repdte.isdigit() else None
+        row = {
             'report_date': _date(r.get('REPDTE')),
             'total_assets_000s': r.get('ASSET'),
             'total_deposits_000s': r.get('DEP'),
@@ -206,6 +279,7 @@ def year_end_financials(cert: Any, years: List[int]) -> List[Dict[str, Any]]:
             'residential_1_4_loans_000s': r.get('LNRERES'),
             'loans_to_deposits_pct': round(loans / dep * 100, 1) if dep else None,
             'residential_share_of_loans_pct': round((r.get('LNRERES') or 0) / loans * 100, 1) if loans else None,
-            'cre_to_capital_pct': round(cre / capital * 100, 1) if capital else None,
-        })
+        }
+        row.update(cre_measures(r, earlier))
+        out.append(row)
     return out

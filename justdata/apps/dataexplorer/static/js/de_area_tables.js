@@ -16,6 +16,8 @@
   var U = root.DEUnits || (typeof require === 'function' ? require('./de_units.js') : null);
   var DASH = '—';
   var MIN_BASE = 30;
+  // Loan cost averages resting on fewer loans than this in either end year get a caution (Jay, 2026-12-08).
+  var CAUTION_BASE = 50;
 
   /** "1,935" -> 1935, "85.1%" -> 85.1, "$554,232" -> 554232, "+0.8pp" -> 0.8. Blank or N/A -> null. */
   function num(v) {
@@ -89,7 +91,23 @@
       note: 'Averages weighted by loans, counting only loans that report each value. Partially exempt lenders do not report some of these fields.' }
   ];
 
-  function s2Table(def, rows, years, bases, apps, n) {
+  /** True when a change from years[0] to the latest year rests on fewer than CAUTION_BASE loans at either end. */
+  function cautionChange(bases, years) {
+    return [years[0], years[years.length - 1]].some(function (y) {
+      var b = bases[y];
+      return b !== null && b !== undefined && b < CAUTION_BASE;
+    });
+  }
+
+  function countLine(apps, n) {
+    return (n === null || n === undefined) ? '' : '<br><span class="de-muted de-n">' + esc(Number(n).toLocaleString('en-US') + ' ' + (apps ? (n === 1 ? 'application' : 'applications') : (n === 1 ? 'loan' : 'loans'))) + '</span>';
+  }
+
+  /**
+   * national (loan costs only): {year, loans, values: {Metric: '$X'}} for the whole nation with the
+   * report's filters, from section2.national_costs. Shown as a muted reference column.
+   */
+  function s2Table(def, rows, years, bases, apps, n, national) {
     var title = U.t(apps, def.title);
     if (!rows || !rows.length) {
       return '<h4 class="app-table-title">Table ' + n + ': ' + esc(title) + '</h4><p class="app-empty">No data for this loan purpose.</p>';
@@ -97,10 +115,15 @@
     var latest = years[years.length - 1];
     var ck = changeKey(rows[0]);
     var hidden = 0;
+    // Loan costs: each year's average says how many loans it rests on, and a change resting on
+    // fewer than CAUTION_BASE loans at either end is muted and marked.
+    var caution = def.costs && ck && cautionChange(bases, years);
+    var nat = def.costs && national && national.values ? national : null;
     var head = '<tr><th scope="col">' + (def.costs ? 'Measure' : 'Group') + '</th>' + years.map(function (y) {
-      return '<th scope="col" class="num' + (y === latest ? '' : ' de-y-old') + '">' + y + '</th>';
+      return '<th scope="col" class="num' + (y === latest ? '' : ' de-y-old') + '">' + y + (def.costs ? countLine(apps, bases[y]) : '') + '</th>';
     }).join('') + (def.pop ? '<th scope="col" class="num">' + esc(def.pop) + '</th>' : '') +
-      (ck ? '<th scope="col" class="num de-y-old">Change, ' + years[0] + ' to ' + latest + '</th>' : '') + '</tr>';
+      (ck ? '<th scope="col" class="num de-y-old">Change, ' + years[0] + ' to ' + latest + '</th>' : '') +
+      (nat ? '<th scope="col" class="num de-nat">Nationally, ' + esc(String(nat.year)) + countLine(apps, nat.loans) + '</th>' : '') + '</tr>';
     var body = rows.map(function (r) {
       var isTotal = r.Metric === 'Total Loans';
       var cells = years.map(function (y) {
@@ -112,14 +135,27 @@
       }).join('');
       var pop = def.pop ? '<td class="num">' + esc(isTotal || !r['Population Share (%)'] ? '' : r['Population Share (%)']) + '</td>' : '';
       var chSmall = !isTotal && [years[0], latest].some(function (y) { return bases[y] !== null && bases[y] !== undefined && bases[y] < MIN_BASE; });
-      var ch = ck ? '<td class="num de-y-old">' + esc(chSmall ? DASH : (r[ck] && r[ck] !== 'N/A' ? r[ck] : DASH)) + '</td>' : '';
+      var chv = chSmall ? DASH : (r[ck] && r[ck] !== 'N/A' ? r[ck] : DASH);
+      var ch = !ck ? '' : (caution && chv !== DASH)
+        ? '<td class="num de-y-old de-caution"><span class="de-muted">' + esc(chv) + '</span><span class="de-nt" title="' + esc(U.t(apps, 'Fewer than ' + CAUTION_BASE + ' loans in at least one year')) + '">&dagger;</span></td>'
+        : '<td class="num de-y-old">' + esc(chv) + '</td>';
+      if (nat) ch += '<td class="num de-nat de-muted">' + esc(nat.values[r.Metric] || DASH) + '</td>';
       var name = isTotal ? U.t(apps, 'Total loans') : label(r.Metric);
       return '<tr' + (isTotal ? ' class="de-total"' : '') + '><th scope="row">' + esc(name) + '</th>' + cells + pop + ch + '</tr>';
     }).join('');
     var smallNote = hidden ? U.t(apps, ' A dash marks a year with fewer than ' + MIN_BASE + ' loans for this loan purpose, too few to report shares.') : '';
     return '<h4 class="app-table-title">Table ' + n + ': ' + esc(title) + '</h4>' +
       '<div class="app-table-wrap"><table class="app-table de-area-table"><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>' +
-      '<p class="app-caption"><strong>Source:</strong> HMDA, ' + esc(yearsLabel(years)) + '. ' + esc(U.t(apps, def.note)) + esc(smallNote) + (apps && def.costs ? ' ' + esc(COSTS_APPS_NOTE) : '') + '</p>';
+      '<p class="app-caption"><strong>Source:</strong> HMDA, ' + esc(yearsLabel(years)) + '. ' + esc(U.t(apps, def.note)) + esc(smallNote) +
+      (def.costs ? esc(costNotes(apps, caution, nat)) : '') + (apps && def.costs ? ' ' + esc(COSTS_APPS_NOTE) : '') + '</p>';
+  }
+
+  /** Caption sentences for the loan costs table: the small-sample caution and the national reference. */
+  function costNotes(apps, caution, nat) {
+    var out = '';
+    if (caution) out += ' † Based on fewer than ' + CAUTION_BASE + ' loans in at least one year. A few large loans can move these averages a lot, so treat the change with caution.';
+    if (nat) out += ' The Nationally column is the same average for all loans nationwide in ' + nat.year + ' with this report’s filters and loan purpose, as a reference for what is typical.';
+    return U.t(apps, out);
   }
 
   // ---- Section 3 ------------------------------------------------------------
@@ -236,6 +272,12 @@
     return pv.chosen.map(function (k) { return PURPOSE_LABELS[k]; }).join(' and ');
   }
 
+  /** The national loan cost reference for one purpose view, or null (older reports have none). */
+  function nationalFor(nc, purpose) {
+    var v = nc && nc.by_purpose && nc.by_purpose[purpose];
+    return v && v.values ? { year: nc.year, loans: v.loans, values: v.values } : null;
+  }
+
   function init(rd, md, apps) {
     var s2 = rd.section2 || {}, s3 = rd.section3 || {};
     var y2 = (s2.years || md.years || []).map(Number).sort();
@@ -247,7 +289,7 @@
       var p = (s2.by_purpose || {})[purpose] || {};
       var bases = basesFrom(p.loans_by_race_ethnicity, y2);
       document.getElementById('deSection2Tables').innerHTML = S2_TABLES.map(function (def, i) {
-        return s2Table(def, p[def.key], y2, bases, apps, i + 1);
+        return s2Table(def, p[def.key], y2, bases, apps, i + 1, nationalFor(s2.national_costs, purpose));
       }).join('');
     }
     function drawS3(purpose) {
@@ -283,5 +325,5 @@
     drawS3('all');
   }
 
-  root.DEAreaTables = { init: init, s2Table: s2Table, purposeText: purposeText, num: num, label: label, orderRank: orderRank, basesFrom: basesFrom, MIN_BASE: MIN_BASE, yearsLabel: yearsLabel };
+  root.DEAreaTables = { init: init, s2Table: s2Table, purposeText: purposeText, num: num, label: label, orderRank: orderRank, basesFrom: basesFrom, MIN_BASE: MIN_BASE, CAUTION_BASE: CAUTION_BASE, cautionChange: cautionChange, nationalFor: nationalFor, yearsLabel: yearsLabel };
 })(window);

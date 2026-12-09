@@ -121,21 +121,62 @@
     }
   }
 
+  // 2006 interagency guidance on commercial real estate concentrations: a screen for
+  // closer supervisory review, not a limit. fdic.py computes the measure on the
+  // guidance's definition (cre_definition 'interagency_2006'). Reports stored before
+  // that used a broader measure and keep their old label and caption.
+  var CRE_GUIDANCE_URL = 'https://www.fdic.gov/bank-examinations/managing-commercial-real-estate-concentrations';
+  var CRE_SCREEN = 300, CONSTRUCTION_SCREEN = 100;
+  var FLAG = '&#9650;';
+
+  /** A percentage cell, with the marker when the value is at or above the screen. */
+  function screenCell(v, screen) {
+    var text = fmt.pct(v);
+    if (v === null || v === undefined || Number(v) < screen) return text;
+    return text + '<span class="de-flag" title="At or above the ' + screen + '% supervisory screen">' + FLAG + '</span>';
+  }
+
+  function financialsCaption(fin, guidance) {
+    var base = '<strong>Source:</strong> FDIC Call Report data, year-end for each year analyzed plus the latest quarter. Dollar figures in millions. ';
+    if (!guidance) {
+      return base + 'Commercial real estate concentration is construction, multifamily and nonfarm nonresidential loans divided by Tier 1 capital plus the allowance for loan losses. ' +
+        'It includes owner-occupied nonfarm nonresidential loans, so it runs higher than the measure in the 2006 interagency guidance and is not directly comparable with its 300% screen.';
+    }
+    var proxy = fin.some(function (f) { return f.cre_capital_basis === 'tier1_plus_allowance'; });
+    var met = fin.filter(function (f) { return f.cre_screen_met; }).map(function (f) { return fmt.date(f.report_date); });
+    return base + 'Commercial real estate follows the <a href="' + CRE_GUIDANCE_URL + '" target="_blank" rel="noopener">2006 interagency guidance on concentrations</a>: ' +
+      'construction and land, multifamily and non-owner-occupied nonfarm nonresidential loans, plus commercial real estate loans not secured by real estate, divided by total risk-based capital. ' +
+      FLAG + ' marks 300% or more of capital for commercial real estate, or 100% or more for construction and land loans. ' +
+      'Under that guidance, regulators look more closely when commercial real estate is 300% or more of capital and grew 50% or more over the prior 36 months, or when construction and land loans are 100% or more of capital. ' +
+      'It is a screen for closer supervisory review, not a limit, and a bank above it has not broken any rule. ' +
+      (met.length ? 'Both parts of the commercial real estate screen were met on ' + met.join(', ') + '. ' : '') +
+      'Growth compares each date with the same quarter three years earlier and includes loans gained through mergers.' +
+      (proxy ? ' For dates when the bank did not report total risk-based capital (banks using the community bank leverage ratio), Tier 1 capital plus the allowance for loan losses stands in.' : '');
+  }
+
   function financials(bg) {
-    var fin = bg.financials || [], table = $('bgFinancialsTable');
+    var fin = bg.financials || [], table = $('bgFinancialsTable'), cap = $('bgFinancialsCaption');
     if (!fin.length) { emptyRow(table.tBodies[0], 2, 'No FDIC Call Report data is available for this lender.'); return; }
+    var guidance = fin.every(function (f) { return f.cre_definition === 'interagency_2006'; });
     table.tHead.innerHTML = '<tr><th scope="col">Measure</th>' + fin.map(function (f) { return '<th scope="col" class="num">' + fmt.date(f.report_date) + '</th>'; }).join('') + '</tr>';
     var metrics = [
       ['Total assets ($M)', function (f) { return fmt.millions(f.total_assets_000s); }],
       ['Total deposits ($M)', function (f) { return fmt.millions(f.total_deposits_000s); }],
       ['Gross loans ($M)', function (f) { return fmt.millions(f.gross_loans_000s); }],
       ['Loans to deposits', function (f) { return fmt.pct(f.loans_to_deposits_pct); }],
-      ['1-4 family residential share of loans', function (f) { return fmt.pct(f.residential_share_of_loans_pct); }],
-      ['Commercial real estate to capital', function (f) { return fmt.pct(f.cre_to_capital_pct); }]
+      ['1-4 family residential share of loans', function (f) { return fmt.pct(f.residential_share_of_loans_pct); }]
     ];
+    if (guidance) {
+      metrics.push(['Commercial real estate to total risk-based capital', function (f) { return screenCell(f.cre_to_capital_pct, CRE_SCREEN); }]);
+      metrics.push(['Commercial real estate growth, prior 36 months', function (f) { return fmt.pct(f.cre_growth_36m_pct); }]);
+      metrics.push(['Construction and land loans to total risk-based capital', function (f) { return screenCell(f.construction_to_capital_pct, CONSTRUCTION_SCREEN); }]);
+    } else {
+      metrics.push(['Commercial real estate to capital', function (f) { return fmt.pct(f.cre_to_capital_pct); }]);
+    }
     table.tBodies[0].innerHTML = metrics.map(function (m) {
       return '<tr><th scope="row">' + m[0] + '</th>' + fin.map(function (f) { return '<td class="num">' + m[1](f) + '</td>'; }).join('') + '</tr>';
     }).join('');
+    if (cap) cap.innerHTML = financialsCaption(fin, guidance);
   }
 
   function branches(bg) {
@@ -234,5 +275,5 @@
     features(bg);
   }
 
-  root.DELenderBackground = { render: render, fmt: fmt };
+  root.DELenderBackground = { render: render, fmt: fmt, screenCell: screenCell, financialsCaption: financialsCaption, financials: financials };
 })(window);
