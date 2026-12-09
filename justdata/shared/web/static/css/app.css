@@ -63,6 +63,9 @@
 .app-step:last-of-type { border-bottom: 0; }
 /* A legend straddles the fieldset's top edge; floating it puts it inside the padding */
 .app-step > legend { float: left; width: 100%; }
+/* A screen-reader-only legend keeps the 1px hidden box. Without this the full-width rule above
+   wins over .visually-hidden and the hidden legend overflows the controls column (scroll bar). */
+.app-step > legend.visually-hidden { float: none; width: 1px; margin: -1px; }
 .app-step > legend + * { clear: both; }
 .app-step legend, .app-step-label { font-family: var(--font-display); font-size: var(--fs-eyebrow); letter-spacing: var(--ls-wider); text-transform: uppercase; color: var(--color-fg-muted); margin: 0 0 var(--s-3); padding: 0; display: flex; gap: var(--s-2); align-items: center; }
 .app-step-n { display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center; background: var(--color-bg-dark); color: var(--color-fg-on-dark); font-weight: var(--fw-bold); font-size: 11px; }
