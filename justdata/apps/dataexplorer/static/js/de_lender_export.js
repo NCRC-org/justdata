@@ -126,6 +126,11 @@
     add(wb, bg.branches, 'BG-Branches', 'Lender Background. Branches, deposits and branch shares in LMI and majority-minority tracts, by year (FDIC Summary of Deposits).');
     add(wb, bg.markets && bg.markets.rows, 'BG-Markets', 'Lender Background. The lender’s markets with the most deposits, with branches, deposit share and loan share.');
     add(wb, bg.cra_ratings, 'BG-CRA Ratings', 'Lender Background. Federal CRA exam ratings, one row per exam, with a link to each exam’s PDF performance evaluation.', craAoa(bg.cra_ratings), CRA_COLS);
+    // Credit unions: NCUA tables built by de_lender_background.js with the same labels as the page.
+    if (bg.lender_kind === 'credit_union' && root.DELenderBackground && root.DELenderBackground.cuSheets) {
+      root.DELenderBackground.cuSheets(bg).forEach(function (s) { add(wb, s.data, s.name, s.desc); });
+    }
+    if (bg.kind_note) add(wb, [{ Note: bg.kind_note }], 'BG-Note', 'Lender Background. Why the institution tables are not shown for this lender.');
     var lf = bg.loan_features;
     if (lf && lf.available && lf.has_data) add(wb, (lf.features || []).concat(lf.outcomes || []), 'BG-Loan Features ' + lf.year, 'Lender Background. HMDA loan features and outcomes, ' + lf.year + '.');
   }
@@ -201,7 +206,7 @@
       ['Income Benchmarks:', 'HUD Low/Moderate Income data and FFIEC MSA/MD Median Family Income for borrower and neighborhood income classifications.'],
       ['Branch Data:', branchInfo(metadata).data],
       ['Lender Information:', 'HMDA Lenders18 table and CFPB API for lender metadata including assets, type and location.'],
-      ['Lender Background:', 'FDIC BankFind (institution, structural history, Call Reports), FDIC Summary of Deposits, federal CRA exam ratings (with links to each exam’s PDF) and HMDA loan features.'],
+      ['Lender Background:', 'FDIC BankFind (institution, structural history, Call Reports), FDIC Summary of Deposits, federal CRA exam ratings (with links to each exam’s PDF) and HMDA loan features. For credit unions: NCUA call report data (year-end cycles for each year analyzed plus the latest quarter loaded) in place of the FDIC and CRA sources.'],
       [], ['PEER SELECTION'],
       ['Volume-Based Peer Selection:', 'Peer lenders are selected based on loan volume within the selected geography. By default, peers are lenders with loan volumes between 50% and 200% of the subject lender\u2019s volume in the selected geographic area. If no lender falls in that range, the report widens it to 25% to 400% and keeps the 20 largest. If there are still none, it uses the 20 largest lenders in the geography. The report states which rule it used.'],
       ['Comparison Group:', 'The analysis can be filtered by lender type (all lenders, banks, credit unions or mortgage companies). The type applies to the peers only. The subject lender is always kept in the analysis, whatever its own type.'],
@@ -251,6 +256,7 @@
       ['All Metros Sheet:', 'Every metro (CBSA) and each state\u2019s non-metro area where the subject lender made loans, not limited to the selected geography'],
       ['Peer Sheet:', 'All peer lenders with loan counts by CBSA and year. LEIs are written as text.'],
       ['BG sheets:', 'Lender Background tables. Small-number rules: shares hidden under 30 loans, no peer comparison under 100, no percentile under 10 loans with the feature'],
+      ['BG-CU sheets:', 'Credit union tables from NCUA call reports. Dollar amounts are whole dollars. LMI shares are among offices in tracts with a known income class and majority-minority shares are among offices with a known tract; both are shown only when 10 or more offices are in the base. Tracts come from the FFIEC census file for the cycle year, while bank branch shares use flags stored on the Summary of Deposits table. Offices versus lending compares offices, not deposits, because NCUA does not report deposits by office.'],
       [], ['CONTACT'], ['Questions:', 'NCRC Research, ' + CONTACT_EMAIL]);
     // Every label and note says applications when applications were chosen.
     rows = rows.map(function (r) { return r.map(function (c) { return typeof c === 'string' ? unitText(c) : c; }); });
@@ -365,6 +371,6 @@
   }
 
   root.DELenderExport = { exportExcel: exportExcel, cell: cell, toNumber: toNumber, notesRows: notesRows, contentsRows: contentsRows, craAoa: craAoa, financialRows: financialRows, costRows: costRows,
-    section1Scope: section1Scope, scopeLine: scopeLine, branchInfo: branchInfo, NATIONWIDE_NOTE: NATIONWIDE_NOTE, SELECTED_NOTE: SELECTED_NOTE };
+    section1Scope: section1Scope, scopeLine: scopeLine, branchInfo: branchInfo, NATIONWIDE_NOTE: NATIONWIDE_NOTE, SELECTED_NOTE: SELECTED_NOTE, backgroundSheets: backgroundSheets };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.DELenderExport;
 })(typeof window !== 'undefined' ? window : this);
