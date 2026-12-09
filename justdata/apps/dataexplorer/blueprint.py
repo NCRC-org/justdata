@@ -115,6 +115,21 @@ def api_lender_markets():
         return jsonify({'success': False, 'error': "The lender's metros could not be loaded."}), 500
 
 
+@dataexplorer_bp.route('/api/lender-branch-option', methods=['GET'])
+@require_access('dataexplorer', 'full')
+def api_lender_branch_option():
+    """Can the branch geography be used for this lender, and why not if not (report panel)."""
+    from .panel_data import lender_branch_option
+    lei = (request.args.get('lei') or '').strip().upper()
+    try:
+        return jsonify({'success': True, **lender_branch_option(lei)})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        logger.error(f"Error checking branch option for {lei}: {e}", exc_info=True)
+        return jsonify({'success': False, 'error': "The lender's branch records could not be checked."}), 500
+
+
 @dataexplorer_bp.route('/api/lender-markets/<code>/counties', methods=['GET'])
 @require_access('dataexplorer', 'full')
 def api_lender_market_counties(code):

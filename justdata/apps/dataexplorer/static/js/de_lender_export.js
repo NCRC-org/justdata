@@ -46,11 +46,12 @@
     return toNumber(value);
   }
 
-  function sheet(data) {
+  function sheet(data, note) {
     if (!data || !data.length) return XLSX.utils.aoa_to_sheet([['No data available']]);
     var headers = Object.keys(data[0]);
     // Headers and the Metric column's total row say applications when applications were chosen.
-    var rows = [headers.map(unitText)].concat(data.map(function (r) {
+    // A sheet with a note gets the note on its first row and a blank row before the table.
+    var rows = (note ? [[unitText(note)], []] : []).concat([headers.map(unitText)]).concat(data.map(function (r) {
       return headers.map(function (h) { var v = cell(h, r[h]); return h === 'Metric' && v === 'Total Loans' ? unitText(v) : v; });
     }));
     return XLSX.utils.aoa_to_sheet(rows);
@@ -58,8 +59,9 @@
 
   // The workbook is collected first so the Contents sheet can list every sheet.
   // A sheet with its own layout passes aoa (rows of cell values and cell objects) and cols (widths).
-  function add(wb, data, name, desc, aoa, cols) {
-    if (data && data.length) wb.sheets.push({ name: name.substring(0, 30), data: data, desc: unitText(desc || ''), aoa: aoa || null, cols: cols || null });
+  // note is a line printed above the table (Section 1 scope).
+  function add(wb, data, name, desc, aoa, cols, note) {
+    if (data && data.length) wb.sheets.push({ name: name.substring(0, 30), data: data, desc: unitText(desc || ''), aoa: aoa || null, cols: cols || null, note: note || '' });
   }
 
   // Only https links are opened, the same rule as the report page.
@@ -135,6 +137,39 @@
 
   // Notes & Methodology sheet. Same facts and wording as the "Methods and definitions" section of the
   // report page (partials/_lender_report_methodology.html). Change both together.
+  // Branch data behind the "branches" option, by lender type. The server records the kind and,
+  // when the option was used, the source and date; older runs fall back to the lender type.
+  function branchInfo(metadata) {
+    var l = metadata.lender || {};
+    var t = String(l.type_name || l.type || '').toLowerCase();
+    var kind = metadata.branch_data_kind || (t.indexOf('credit union') !== -1 ? 'credit_union' : t.indexOf('mortgage') !== -1 ? 'mortgage' : 'bank');
+    if (kind === 'credit_union') {
+      return { kind: kind, units: 'offices', source: metadata.branch_source || 'NCUA call report branch data (latest cycle)',
+        data: 'NCUA call report branch data (the latest cycle) for office location information used in geographic selection methods.' };
+    }
+    if (kind === 'mortgage') {
+      return { kind: kind, units: 'branches', source: '', data: 'Not used. Mortgage companies don’t report branch offices.',
+        method: 'Not available for this lender. Mortgage companies don’t report branch offices.' };
+    }
+    return { kind: kind, units: 'branches', source: metadata.branch_source || 'FDIC Summary of Deposits, as of June 30 of the latest year',
+      data: 'FDIC Summary of Deposits (SOD) data, as of June 30 of the latest year, for branch location information used in geographic selection methods.' };
+  }
+
+  // Section 1 scope, from the server's section1_scope flags. Table 1 is nationwide only when
+  // nationwide rows exist. Loan amounts always cover the selected geography.
+  var NATIONWIDE_NOTE = 'Nationwide: this lender’s loans across the US under the report’s filters, not limited to the selected geography.';
+  var SELECTED_NOTE = 'Selected geography: this sheet covers only the geography chosen for the report.';
+  function section1Scope(reportData, metadata) {
+    var sc = (reportData && reportData.section1_scope) || null;
+    var nat = sc ? sc.loan_purpose === 'nationwide' : !(metadata && metadata.national_data_unavailable);
+    return { purpose: nat, amounts: sc ? sc.loan_amounts === 'nationwide' : false, metros: sc ? sc.all_metros === 'nationwide' : nat };
+  }
+
+  function scopeLine(sc) {
+    return sc.purpose ? 'Section 1 sheets marked nationwide cover this lender’s loans across the US under the report’s filters. Section 2 and peer sheets cover the selected geography only. BG sheets describe the lender as a whole.'
+      : 'National totals could not be loaded. Section 1, Section 2 and peer sheets cover the selected geography only.';
+  }
+
   function notesRows(metadata, reportData, now) {
     var l = metadata.lender || {}, f = metadata.hmda_filters || {}, years = (reportData.years || []).slice().sort();
     APPS = U.isApplications(reportData, metadata);
@@ -164,7 +199,7 @@
       ['HMDA Data:', 'Home Mortgage Disclosure Act (HMDA) data, compiled and maintained in NCRC\u2019s curated databases. Data includes loan-level information on mortgage applications and originations.'],
       ['Census Data:', 'U.S. Census Bureau American Community Survey (ACS) 5-year estimates for the most recent available year, the 2020 Decennial Census and the 2010 Decennial Census for historical comparisons.'],
       ['Income Benchmarks:', 'HUD Low/Moderate Income data and FFIEC MSA/MD Median Family Income for borrower and neighborhood income classifications.'],
-      ['Branch Data:', 'FDIC Summary of Deposits (SOD) data for branch location information used in geographic selection methods.'],
+      ['Branch Data:', branchInfo(metadata).data],
       ['Lender Information:', 'HMDA Lenders18 table and CFPB API for lender metadata including assets, type and location.'],
       ['Lender Background:', 'FDIC BankFind (institution, structural history, Call Reports), FDIC Summary of Deposits, federal CRA exam ratings (with links to each exam’s PDF) and HMDA loan features.'],
       [], ['PEER SELECTION'],
@@ -174,7 +209,7 @@
       [], ['GEOGRAPHIC SELECTION METHODS'],
       ['One metro:', 'The counties of one metro area (CBSA). All of its counties are included unless some were unchecked. The report lists each selected county.'],
       ['Nationwide:', 'Every county where the lender had loans in the selected years.'],
-      ['Metros with more than 1% of the lender\u2019s branches:', 'Includes counties within metros where the lender has more than 1% of its total branches (based on FDIC Summary of Deposits data). All counties within those CBSAs are included.'],
+      ['Metros with more than 1% of the lender\u2019s branches:', branchInfo(metadata).method || ('Includes counties within metros where the lender has more than 1% of its total ' + branchInfo(metadata).units + ' (based on ' + branchInfo(metadata).source + '). All counties within those CBSAs are included.')],
       ['Metros with at least 1% of the lender\u2019s loans:', 'Includes every county in each metro area (CBSA) that holds at least 1% of the lender\u2019s loans nationwide, counting the selected years and filters. In applications mode the count is applications. Non-metro counties are grouped by state and treated the same way.'],
       [], ['DEFINITIONS'],
       ['Low Income Borrowers:', 'Income \u226450% of Area Median Family Income (AMFI)'], ['Moderate Income Borrowers:', 'Income >50% and \u226480% of AMFI'],
@@ -200,6 +235,15 @@
       [], ['DATA NOTES'],
       ['Data Aggregation:', 'Source data is aggregated at the census tract and loan purpose level (lender, year, county, tract and loan purpose).'],
       ['Connecticut:', 'This report uses Connecticut’s nine planning regions in place of its eight former counties. The Census Bureau has treated planning regions as the state’s county equivalents since 2022, and mortgage and branch data have reported them since 2024. Records from earlier years are placed in a planning region by census tract. About 0.1% of Connecticut loans from 2018 to 2023 have a census tract that cannot be placed in a planning region. Those loans are counted in nationwide totals only.'],
+      ['Section 1 Scope:', (function () {
+        var sc = section1Scope(reportData, metadata);
+        var parts = [];
+        if (sc.purpose) parts.push('S1-Loan Purpose' + (sc.metros ? ' and S1-All Metros' : '') + ' are nationwide: this lender’s loans across the US under the report’s filters, not limited to the selected geography.');
+        else parts.push('National totals could not be loaded, so S1-Loan Purpose covers the selected geography only.');
+        parts.push('S1-Loan Amounts' + (sc.amounts ? ' is nationwide.' : ' covers the selected geography only.'));
+        parts.push('Section 2 and peer sheets cover the selected geography only. BG sheets (Lender Background) describe the lender as a whole.');
+        return parts.join(' ');
+      })()],
       ['Years:', 'Section 1 tables show all selected years. Section 2 tables show the most recent 3 years of data.'],
       ['Loan Purpose Sheets:', 'Section 2 sheets follow the loan purposes chosen. With all three chosen there is a sheet set for all purposes and one for each purpose. With two chosen there is a combined set and one for each. With one chosen there is a single set.'],
       ['Rounding:', 'Dollar amounts are rounded to the nearest dollar. Percentages are rounded to one decimal place, except interest rates, which are shown to two decimal places.'],
@@ -236,16 +280,16 @@
 
   // Rows of the Contents sheet: the Notes sheet first, then every data sheet in workbook order.
   // Entries are plain {text, target} link descriptors so the list can be checked without a workbook.
-  function contentsRows(sheets, lenderName, now) {
-    var rows = [['CONTENTS'], [lenderName || ''], ['Generated ' + (now || '')], [], ['Sheet', 'What it holds'],
-      [{ text: 'Notes & Methodology', target: 'Notes & Methodology' }, 'Sources, filters, peer selection, definitions, calculations and contact.']];
+  function contentsRows(sheets, lenderName, now, scopeLine) {
+    var rows = [['CONTENTS'], [lenderName || ''], ['Generated ' + (now || '')]].concat(scopeLine ? [[scopeLine]] : []).concat([[], ['Sheet', 'What it holds'],
+      [{ text: 'Notes & Methodology', target: 'Notes & Methodology' }, 'Sources, filters, peer selection, definitions, calculations and contact.']]);
     sheets.forEach(function (s) { rows.push([{ text: s.name, target: s.name }, s.desc]); });
     rows.push([], ['Questions: ' + CONTACT_EMAIL]);
     return rows;
   }
 
-  function contentsSheet(sheets, lenderName, metadata) {
-    var aoa = contentsRows(sheets, lenderName, stamp(metadata)).map(function (r) {
+  function contentsSheet(sheets, lenderName, metadata, scopeLine) {
+    var aoa = contentsRows(sheets, lenderName, stamp(metadata), scopeLine).map(function (r) {
       return r.map(function (c) { return (c && c.target) ? linkCell(c.text, c.target) : c; });
     });
     var ws = XLSX.utils.aoa_to_sheet(aoa);
@@ -287,9 +331,11 @@
       var keep = function (rows) {
         return (rows || []).map(function (r) { var o = { year: r.year }; pv.chosen.forEach(function (c) { o[keys[c]] = r[keys[c]]; }); return o; });
       };
-      add(wb, keep(full.loan_purpose_over_time), 'S1-Loan Purpose', 'Section 1. Loans by loan purpose and year.');
-      add(wb, keep(full.loan_amount_purpose_over_time), 'S1-Loan Amounts', 'Section 1. Loan dollars by loan purpose and year.');
-      add(wb, d.all_metros_data, 'S1-All Metros', 'Every metro and each state’s non-metro area where the lender had loans.');
+      var s1 = section1Scope(full, metadata);
+      var SCOPE_LINE = unitText(scopeLine(s1));
+      add(wb, keep(full.loan_purpose_over_time), 'S1-Loan Purpose', 'Section 1. Loans by loan purpose and year. ' + (s1.purpose ? 'Nationwide, under the report’s filters.' : 'Selected geography only.'), null, null, s1.purpose ? NATIONWIDE_NOTE : SELECTED_NOTE);
+      add(wb, keep(full.loan_amount_purpose_over_time), 'S1-Loan Amounts', 'Section 1. Loan dollars by loan purpose and year. ' + (s1.amounts ? 'Nationwide, under the report’s filters.' : 'Selected geography only.'), null, null, s1.amounts ? NATIONWIDE_NOTE : SELECTED_NOTE);
+      add(wb, d.all_metros_data, 'S1-All Metros', 'Every metro and each state’s non-metro area where the lender had loans. Nationwide.', null, null, NATIONWIDE_NOTE);
       var tables = [['loans_by_race_ethnicity', 'Race', 'by borrower race and ethnicity'], ['loans_by_borrower_income', 'Borrower', 'by borrower income'],
         ['loans_by_neighborhood_income', 'Tract Inc', 'by neighborhood (tract) income'], ['loans_by_neighborhood_demographics', 'Tract Demo', 'by neighborhood demographics'],
         ['loans_by_loan_costs', 'Loan Costs', 'average loan costs']];
@@ -302,10 +348,10 @@
       backgroundSheets(wb, full.lender_background || reportData.lender_background);
 
       var book = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(book, contentsSheet(wb.sheets, metadata.lender.name, metadata), 'Contents');
+      XLSX.utils.book_append_sheet(book, contentsSheet(wb.sheets, metadata.lender.name, metadata, SCOPE_LINE), 'Contents');
       XLSX.utils.book_append_sheet(book, notes(metadata, full), 'Notes & Methodology');
       wb.sheets.forEach(function (s) {
-        var ws = s.aoa ? XLSX.utils.aoa_to_sheet(s.aoa) : sheet(s.data);
+        var ws = s.aoa ? XLSX.utils.aoa_to_sheet(s.aoa) : sheet(s.data, s.note);
         if (s.cols) ws['!cols'] = s.cols;
         XLSX.utils.book_append_sheet(book, ws, s.name);
       });
@@ -318,6 +364,7 @@
     }).catch(function (e) { status('The Excel file could not be created: ' + e.message, true); });
   }
 
-  root.DELenderExport = { exportExcel: exportExcel, cell: cell, toNumber: toNumber, notesRows: notesRows, contentsRows: contentsRows, craAoa: craAoa, financialRows: financialRows, costRows: costRows };
+  root.DELenderExport = { exportExcel: exportExcel, cell: cell, toNumber: toNumber, notesRows: notesRows, contentsRows: contentsRows, craAoa: craAoa, financialRows: financialRows, costRows: costRows,
+    section1Scope: section1Scope, scopeLine: scopeLine, branchInfo: branchInfo, NATIONWIDE_NOTE: NATIONWIDE_NOTE, SELECTED_NOTE: SELECTED_NOTE };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.DELenderExport;
 })(typeof window !== 'undefined' ? window : this);

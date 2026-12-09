@@ -16,7 +16,7 @@ from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 from justdata.apps.dataexplorer.ct_branch_geo import sod_region_geoid5_sql
 from justdata.apps.dataexplorer.data_utils import get_peer_lenders, validate_years
 from justdata.apps.dataexplorer.excel_years import EXCEL_KEY, export_years_for, rows_for_years
-from justdata.apps.dataexplorer.lender_analysis import pushdown
+from justdata.apps.dataexplorer.lender_analysis import ncua_branches, pushdown
 from justdata.apps.dataexplorer.lender_report_builder import build_lender_report
 from justdata.apps.lendsight.core import load_sql_template
 # The wizard's loan purposes reach the subject-lender queries (QA follow-up F4,
@@ -213,6 +213,12 @@ def run_lender_analysis(
         
         # Determine target counties based on geography_scope
         target_county_geoids = []
+        # Describes the branch data behind the 'branch_cbsas' option (shown in the report).
+        branch_source_text = None
+        # Re-read after the lenders18 lookup: a request without an RSSD gets it from there.
+        # A supplied RSSD is never replaced, so bank results do not change.
+        subject_rssd = lender_info.get('rssd')
+        branch_kind = ncua_branches.lender_kind(lender_info.get('type_name') or lender_info.get('type'))
         
         if geography_scope == 'custom':
             # Use counties provided from wizard (custom selection)
@@ -328,14 +334,42 @@ def run_lender_analysis(
             
             logger.info(f"Found {len(target_county_geoids)} counties with loans matching filters for {geography_scope}")
             
+        elif geography_scope == 'branch_cbsas' and branch_kind != ncua_branches.KIND_BANK:
+            # Credit unions use NCUA offices (latest cycle only). Mortgage companies report
+            # no branch offices. Either way a lender with no usable branch data gets a plain reason.
+            if branch_kind == ncua_branches.KIND_MORTGAGE:
+                cu_geo = {'available': False, 'reason': ncua_branches.REASON_MORTGAGE}
+            elif not ncua_branches.rssd_int(subject_rssd):
+                cu_geo = {'available': False, 'reason': ncua_branches.REASON_CREDIT_UNION}
+            else:
+                try:
+                    cu_geo = ncua_branches.credit_union_branch_geography(client, subject_rssd)
+                except Exception as e:
+                    return _query_failure(progress_tracker, 'credit union branch', e)
+            if not cu_geo.get('available'):
+                if progress_tracker:
+                    progress_tracker.complete(success=False, error=cu_geo['reason'])
+                return {'success': False, 'error': cu_geo['reason']}
+            if not cu_geo['cbsa_codes']:
+                if progress_tracker:
+                    progress_tracker.complete(success=False, error='No CBSAs found with >1% of lender branches')
+                return {
+                    'success': False,
+                    'error': 'No CBSAs found with >1% of lender branches'
+                }
+            target_county_geoids = cu_geo['county_geoids']
+            branch_source_text = cu_geo['source']
+            logger.info(f"Credit union branch geography: {cu_geo['total_offices']} NCUA offices ({cu_geo['cycle_date']}), "
+                        f"{len(cu_geo['cbsa_codes'])} CBSAs, {len(target_county_geoids)} counties")
+
         elif geography_scope == 'branch_cbsas':
             # Query CBSAs where lender has >1% of branches, then get all counties in those CBSAs
             if not subject_rssd:
                 if progress_tracker:
-                    progress_tracker.complete(success=False, error='RSSD is required for branch-based geography')
+                    progress_tracker.complete(success=False, error=ncua_branches.REASON_BANK)
                 return {
                     'success': False,
-                    'error': 'RSSD is required for branch-based geography selection'
+                    'error': ncua_branches.REASON_BANK
                 }
             
             # SOD25 branch data is separate from HMDA years - get the most recent year available in SOD25
@@ -473,13 +507,15 @@ def run_lender_analysis(
                 except Exception as e:
                     error_details.append(f"Could not check for branches: {str(e)}")
                 
-                error_msg = "No branch data found for lender. " + " | ".join(error_details)
+                # The detail goes to the log; the user gets the plain reason.
+                debug_msg = "No branch data found for lender. " + " | ".join(error_details)
+                error_msg = ncua_branches.REASON_BANK
                 
                 logger.error(f"=== NO BRANCHES FOUND ===")
                 logger.error(f"RSSD tried: original='{rssd_original}', unpadded='{rssd_unpadded}', padded='{rssd_padded}'")
                 logger.error(f"Years tried: {validated_years}")
                 logger.error(f"Branch year checked: {branch_year}")
-                logger.error(f"Error message: {error_msg}")
+                logger.error(f"Error message: {debug_msg}")
                 
                 if progress_tracker:
                     progress_tracker.complete(success=False, error=error_msg)
@@ -528,6 +564,7 @@ def run_lender_analysis(
             target_county_geoids = [row['geoid5'] for row in counties_result if row.get('geoid5')]
             
             logger.info(f"Found {len(target_cbsa_codes)} CBSAs with >1% branches, {len(target_county_geoids)} total counties for {geography_scope}")
+            branch_source_text = ncua_branches.bank_source_text(branch_year)
                 
         elif geography_scope == 'loan_cbsas':
             # Query counties where the lender has >1% of loans
@@ -1295,6 +1332,10 @@ def run_lender_analysis(
             # Format geographic selection method: replace underscores, title case, then fix CBSAs capitalization
             'geographic_selection_method': geography_scope.replace('_', ' ').title().replace('Cbsas', 'CBSAs').replace('Cbsa', 'CBSA'),  # e.g., "All CBSAs", "Branch CBSAs", "Loan CBSAs"
             'geography_scope': geography_scope,
+            # Which branch data the 'branch_cbsas' option rests on (bank, credit_union or
+            # mortgage) and, when that option was used, the source and date.
+            'branch_data_kind': branch_kind,
+            'branch_source': branch_source_text,
             'comparison_group': comparison_group,
             'hmda_filters': {
                 'action_taken': query_filters.get('action_taken', ['1']),

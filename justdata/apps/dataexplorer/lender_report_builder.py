@@ -1036,6 +1036,16 @@ def build_lender_report(
     # Aggregate loan counts by year and loan purpose
     table1_df = subject_df  # Default to subject_df
     logger.info(f"[Section 1 Table 1] all_metros_data provided: {all_metros_data is not None}, length: {len(all_metros_data) if all_metros_data else 0}")
+    # Which Section 1 tables cover the lender nationwide and which cover the selected
+    # geography. Table 1 (loan purpose) is nationwide only when nationwide rows exist.
+    # Table 2 (loan amounts) always reads the selected geography. The Excel export labels
+    # each sheet from this.
+    has_national = bool(all_metros_data and len(all_metros_data) > 0)
+    report_data['section1_scope'] = {
+        'loan_purpose': 'nationwide' if has_national else 'selected_geography',
+        'loan_amounts': 'selected_geography',
+        'all_metros': 'nationwide' if has_national else None,
+    }
     if all_metros_data and len(all_metros_data) > 0:
         # Use all metros data for national totals
         table1_df = pd.DataFrame(all_metros_data)

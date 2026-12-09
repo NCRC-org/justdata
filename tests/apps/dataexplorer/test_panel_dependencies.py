@@ -32,7 +32,7 @@ function makeEnv(opts) {
       id, hidden: id === 'dePLoadError', disabled: false, textContent: '', innerHTML: '', checked: false, dataset: {},
       options: [], selectedIndex: 0, open: false, _v: '',
       classList: { toggle() {}, add() {}, remove() {} }, style: {},
-      addEventListener() {}, setAttribute() {}, appendChild(c) { this.options.push(c); },
+      addEventListener() {}, setAttribute() {}, removeAttribute() {}, appendChild(c) { this.options.push(c); },
       replaceChildren(...c) { this.options = c; }, querySelector() { return el(id + '?'); },
       querySelectorAll() { return []; }, closest() { return null; }, focus() {}, scrollIntoView() {}
     };

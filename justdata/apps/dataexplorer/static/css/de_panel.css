@@ -30,6 +30,9 @@
 .de-p-card .btn { flex-shrink: 0; }
 
 #dePGeoStep .app-check { margin-bottom: var(--s-1); }
+/* An option that cannot be used for the chosen lender: grayed out, with its reason under it. */
+#dePGeoStep .app-check.is-disabled { color: var(--color-fg-muted); cursor: not-allowed; }
+#dePGeoStep .app-check.is-disabled input { cursor: not-allowed; }
 #dePLenderMetro { margin-top: var(--s-3); }
 #dePLenderMetro select, #dePAMetro { width: 100%; }
 .de-p-bulk { display: flex; gap: var(--s-2); margin: 0 0 var(--s-2); }
