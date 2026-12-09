@@ -183,10 +183,13 @@ def dataexplorer_rows(uid: str) -> List[Dict]:
         for rec in records:
             if not rec or rec.get("owner") != uid or rec.get("status") != js_mod.DONE:
                 continue
-            if not svc.result_is_current(rec):
+            # Unexpired reports stay listed after a report version change: opening one
+            # rebuilds it on the current version under the same link (blueprint.show_report).
+            if not svc.result_is_unexpired(rec):
                 continue
             ran_at = _aware(rec.get("created_at"))
             until = ap_date(_aware((rec.get("result") or {}).get("expires_at")))
+            outdated = not svc.result_is_current(rec)
             out.append({
                 "app": DATAEXPLORER,
                 "app_name": "DataExplorer",
@@ -194,7 +197,8 @@ def dataexplorer_rows(uid: str) -> List[Dict]:
                 "detail": dataexplorer_detail(rec.get("report_type"), rec.get("request")),
                 "ran_at": ran_at,
                 "ran_on": ap_date(ran_at) or NO_DATA,
-                "available_until": f"Available until {until}" if until else None,
+                "available_until": ((f"Available until {until}" if until else "")
+                                    + (". Updates to the latest version when opened" if outdated else "")) or None,
                 "url": f"/dataexplorer/report/{quote(str(rec['job_id']), safe='')}",
             })
         return out
