@@ -229,8 +229,10 @@ def test_dataexplorer_leaves_out_what_cannot_be_opened(unified_client, monkeypat
     de_store.add("de-no-result", result=False, request=LENDER)
     body = _page(unified_client, "staff", monkeypatch=monkeypatch).get_data(as_text=True)
     assert "/dataexplorer/report/de-ok" in body
-    for gone in ("de-other-user", "de-failed", "de-queued", "de-expired", "de-old-version", "de-no-result"):
+    for gone in ("de-other-user", "de-failed", "de-queued", "de-expired", "de-no-result"):
         assert gone not in body
+    # An older report version stays listed: opening it rebuilds it on the current version.
+    assert "/dataexplorer/report/de-old-version" in body
 
 
 def test_an_admin_sees_only_their_own_dataexplorer_reports(unified_client, monkeypatch, de_store):
@@ -521,3 +523,14 @@ def test_header_menu_and_drawer_link_to_the_account_page():
     root = PKG / "shared/web/templates/partials"
     assert 'href="/account"' in (root / "_header.html").read_text()
     assert 'href="/account"' in (root / "_nav.html").read_text()
+
+
+def test_older_version_dataexplorer_reports_stay_listed_and_say_they_update(unified_client, monkeypatch, de_store):
+    from justdata.apps.dataexplorer import job_service as svc_mod
+    de_store.add("de-old", request=LENDER, version=svc_mod.current_report_version() - 1)
+    de_store.add("de-new", request=LENDER, age_days=2)
+    de_store.add("de-expired", request=LENDER, version=svc_mod.current_report_version() - 1, expires_in_days=-1)
+    rows = {r["url"].rsplit("/", 1)[-1]: r for r in history.report_history("acct-uid", {"dataexplorer"})}
+    assert set(rows) == {"de-old", "de-new"}
+    assert rows["de-old"]["available_until"].endswith("Updates to the latest version when opened")
+    assert "Updates" not in rows["de-new"]["available_until"]
