@@ -89,6 +89,29 @@ def branch_trend(client, rssd: str, years: List[int]) -> List[Dict[str, Any]]:
     return rows
 
 
+# Postal codes to names for the non-metro rows of the market tables ("WI non-metro" reads as a code).
+STATE_NAMES = {
+    'AL': 'Alabama', 'AK': 'Alaska', 'AZ': 'Arizona', 'AR': 'Arkansas', 'CA': 'California', 'CO': 'Colorado',
+    'CT': 'Connecticut', 'DE': 'Delaware', 'DC': 'District of Columbia', 'FL': 'Florida', 'GA': 'Georgia',
+    'HI': 'Hawaii', 'ID': 'Idaho', 'IL': 'Illinois', 'IN': 'Indiana', 'IA': 'Iowa', 'KS': 'Kansas', 'KY': 'Kentucky',
+    'LA': 'Louisiana', 'ME': 'Maine', 'MD': 'Maryland', 'MA': 'Massachusetts', 'MI': 'Michigan', 'MN': 'Minnesota',
+    'MS': 'Mississippi', 'MO': 'Missouri', 'MT': 'Montana', 'NE': 'Nebraska', 'NV': 'Nevada', 'NH': 'New Hampshire',
+    'NJ': 'New Jersey', 'NM': 'New Mexico', 'NY': 'New York', 'NC': 'North Carolina', 'ND': 'North Dakota', 'OH': 'Ohio',
+    'OK': 'Oklahoma', 'OR': 'Oregon', 'PA': 'Pennsylvania', 'RI': 'Rhode Island', 'SC': 'South Carolina',
+    'SD': 'South Dakota', 'TN': 'Tennessee', 'TX': 'Texas', 'UT': 'Utah', 'VT': 'Vermont', 'VA': 'Virginia',
+    'WA': 'Washington', 'WV': 'West Virginia', 'WI': 'Wisconsin', 'WY': 'Wyoming', 'PR': 'Puerto Rico', 'GU': 'Guam',
+    'VI': 'U.S. Virgin Islands', 'AS': 'American Samoa', 'MP': 'Northern Mariana Islands', 'PW': 'Palau',
+    'FM': 'Micronesia', 'MH': 'Marshall Islands',
+}
+
+
+def market_label(market):
+    """'WI non-metro' -> 'Wisconsin non-metro'. Metro names pass through unchanged."""
+    m = str(market or '')
+    code = m[:-len(' non-metro')] if m.endswith(' non-metro') else None
+    return f'{STATE_NAMES[code]} non-metro' if code in STATE_NAMES else market
+
+
 def deposits_vs_lending(client, rssd: str, lei: str, sod_year: int, hmda_year: int,
                         limit: int = 15) -> List[Dict[str, Any]]:
     """Each metro's share of the bank's deposits next to its share of the bank's HMDA originations.
@@ -147,6 +170,7 @@ def deposits_vs_lending(client, rssd: str, lei: str, sod_year: int, hmda_year: i
         bigquery.ScalarQueryParameter('hmda_year', 'INT64', hmda_year),
     ])
     for r in rows:
+        r['market'] = market_label(r.get('market'))
         if (r.get('total_originations') or 0) < MIN_ORIGINATIONS_FOR_MARKET_SHARE:
             r['origination_share_pct'] = None
     return rows

@@ -16,6 +16,7 @@ from justdata.apps.dataexplorer.lender_background import ncua, records
 
 DE = Path(__file__).resolve().parents[3] / 'justdata' / 'apps' / 'dataexplorer'
 BG_JS = (DE / 'static' / 'js' / 'de_lender_background.js').as_posix()
+PROFILE_JS = (DE / 'static' / 'js' / 'de_lender_profile.js').as_posix()  # Table A, loaded first on the page
 EXPORT_JS = (DE / 'static' / 'js' / 'de_lender_export.js').as_posix()
 
 LEI = '5493003GQDUH26DNNH17'
@@ -103,6 +104,9 @@ CU_INFO = {'lei': LEI, 'rssd': '0000617677', 'type_name': 'Credit Union', 'name'
 def _no_loan_feature_queries(monkeypatch):
     monkeypatch.setattr(records, 'loan_features', lambda client, lei, year: {'available': True, 'has_data': True, 'year': year})
     monkeypatch.setattr(records, 'purpose_mix', lambda client, lei, year: [{'label': 'Home purchase'}])
+    # The shared Lender profile's HMDA volume and rank (lender_background/profile.py) is tested on its own.
+    from justdata.apps.dataexplorer.lender_background import profile as _profile
+    monkeypatch.setattr(_profile, 'hmda_activity', lambda client, lei, year: None)
 
 
 # ---- 1. Profile --------------------------------------------------------------------------------------
@@ -117,7 +121,7 @@ def test_profile_for_each_charter_type_says_who_charters_and_insures():
     assert 'chartered and supervised by' not in state_ins['regulation_text'].lower()
     assert 'Not federally insured' in state_not['regulation_text'] and 'not insured by NCUA' in state_not['regulation_text']
     assert fed['cu_number'] == 5536 and fed['rssd'] == 617677 and fed['year_opened'] == 1947
-    assert fed['city'] == 'VIENNA' and fed['state'] == 'VA' and fed['members'] == 15517448
+    assert fed['city'] == 'Vienna' and fed['state'] == 'VA' and fed['members'] == 15517448
     assert fed['total_assets_dollars'] == 204364276193 and fed['as_of'] == '2026-06-30'
 
 
@@ -242,7 +246,7 @@ def test_credit_union_output_carries_not_available_notes_instead_of_bank_tables(
     assert out['institution'] is None and out['history'] == [] and out['cra_ratings'] == [] and out['branches'] == []
     assert 'not_fdic_insured' not in out
     assert out['loan_features']['available'] is True and out['purpose_mix']
-    assert out['credit_union']['name'] == 'NAVY FEDERAL CREDIT UNION'
+    assert out['credit_union']['name'] == 'Navy Federal Credit Union'
 
 
 def test_each_credit_union_part_fails_on_its_own():
@@ -322,7 +326,7 @@ def test_bank_path_is_unchanged(monkeypatch, type_name):
     assert out['institution'] is inst and out['financials'] == [{'report_date': '2025-12-31'}]
     assert out['branches'] == [{'year': 2025, 'branches': 12}] and out['markets']['rows'] == [{'market': 'X'}]
     assert out['cra_ratings'] == [{'rating_name': 'Outstanding'}] and out['loan_features']['available'] is True
-    assert set(out) == {'years', 'years_label', 'notes', 'institution', 'history', 'acquisitions_in_window', 'financials',
+    assert set(out) == {'years', 'years_label', 'notes', 'profile', 'institution', 'history', 'acquisitions_in_window', 'financials',
                         'branches', 'markets', 'cra_ratings', 'loan_features', 'purpose_mix'}
 
 
@@ -337,7 +341,7 @@ def test_bank_without_fdic_record_keeps_its_note(monkeypatch):
 BG_FIXTURE = {
     'lender_kind': 'credit_union', 'years': [2025], 'years_label': '2025', 'notes': [], 'units': 'dollars',
     'credit_union': {'name': 'TEST CU', 'cu_number': 5536, 'rssd': 617677, 'charter_label': 'Federal credit union (federally insured)',
-                     'regulation_text': 'Federal charter.', 'year_opened': 1947, 'city': 'VIENNA', 'state': 'VA',
+                     'regulation_text': 'Federal charter.', 'year_opened': 1947, 'city': 'Vienna', 'state': 'VA',
                      'low_income_designation': False, 'minority_depository_institution': None, 'members': 1500,
                      'total_assets_dollars': 48378024, 'as_of': '2026-06-30'},
     'cu_financials': [{'report_date': '2025-12-31', 'total_assets_dollars': 197166186107, 'total_shares_deposits_dollars': 166562741221,
@@ -360,6 +364,7 @@ BG_FIXTURE = {
 def test_credit_union_excel_sheets_carry_the_page_labels():
     out = _node(f"""
       global.window = global;
+      require('{PROFILE_JS}');
       global.DELenderBackground = require('{BG_JS}');
       const E = require('{EXPORT_JS}');
       const wb = {{ sheets: [] }};
@@ -384,6 +389,7 @@ def test_credit_union_page_renders_credit_union_labels_and_known_tract_base():
       function el(id) {{ return els[id] || (els[id] = {{ id: id, innerHTML: '', textContent: '', hidden: true, dataset: {{}},
         tHead: {{ innerHTML: '' }}, tBodies: [{{ innerHTML: '' }}] }}); }}
       global.document = {{ getElementById: el, querySelector: function (sel) {{ return el(sel.replace(/^#/, '').split(' ')[0]).tbody || (el(sel.replace(/^#/, '').split(' ')[0]).tbody = {{ innerHTML: '' }}); }} }};
+      require('{PROFILE_JS}');
       const B = require('{BG_JS}');
       B.render({json.dumps(BG_FIXTURE)}, {{}});
       console.log(JSON.stringify({{
@@ -398,7 +404,7 @@ def test_credit_union_page_renders_credit_union_labels_and_known_tract_base():
       }}));
     """)
     assert out['hidden'] == [True, True] and out['shown'] == [False] * 4
-    assert out['titles'][:4] == ['Table A: Credit union profile', 'Table B: Financial condition', 'Table C: Offices',
+    assert out['titles'][:4] == ['Table A: Lender profile', 'Table B: Financial condition', 'Table C: Offices',
                                  'Table D: Offices and lending by market']
     assert out['titles'][4].startswith('Table E: Loan features')
     assert 'Shares and deposits ($M)' in out['fin'] and 'Net worth ratio' in out['fin'] and '$197,166' in out['fin']
@@ -427,13 +433,15 @@ def test_no_table_lenders_hide_every_bank_block_and_show_the_note():
       const els = {{}};
       function el(id) {{ return els[id] || (els[id] = {{ innerHTML: '', textContent: '', hidden: true, dataset: {{}}, tHead: {{ innerHTML: '' }}, tBodies: [{{ innerHTML: '' }}] }}); }}
       global.document = {{ getElementById: el, querySelector: function () {{ return {{ innerHTML: '' }}; }} }};
+      require('{PROFILE_JS}');
       require('{BG_JS}').render({json.dumps(bg)}, {{}});
       console.log(JSON.stringify({{ blocks: ['bgBlockProfile','bgBlockHistory','bgBlockFinancials','bgBlockBranches','bgBlockMarkets','bgBlockCra'].map(i => els[i].hidden),
         notices: els.bgNotices.innerHTML, header: els.bgFeaturesHeader.textContent }}));
     """)
-    assert out['blocks'] == [True] * 6
+    # The shared Lender profile is shown for every type; every bank block stays hidden.
+    assert out['blocks'] == [False] + [True] * 5
     assert 'This lender is a mortgage company.' in out['notices']
-    assert out['header'].startswith('Table A: Loan features')
+    assert out['header'].startswith('Table B: Loan features')
 
 
 # ---- 9. Review follow-ups ----------------------------------------------------------------------------------
@@ -533,13 +541,14 @@ def test_bank_page_keeps_dom_ids_table_order_titles_and_sheet_names():
     positions = [html.index(f'id="{i}"') for i in ids]
     assert positions == sorted(positions)                                    # same ids, same order
     titles = re.findall(r'<h4 class="app-table-title"[^>]*>([^<]*)</h4>', html)
-    assert titles == ['Table A: Institution profile', 'Table B: Corporate history', 'Table C: Financial condition',
+    assert titles == ['Table A: Lender profile', 'Table B: Corporate history', 'Table C: Financial condition',
                       'Table D: Branch network', 'Table E: Deposits and lending by market', 'Table F: CRA exam ratings',
                       'Table G: Loan features and application outcomes']
     assert 'style=' not in html.replace('<col style="width:16%"><col style="width:34%"><col style="width:50%">', '')
     out = _node(f"""
       global.window = global;
       {_STUB}
+      require('{PROFILE_JS}');
       global.DELenderBackground = require('{BG_JS}');
       const E = require('{EXPORT_JS}');
       DELenderBackground.render({json.dumps(BANK_FIXTURE)}, {{}});
@@ -552,6 +561,6 @@ def test_bank_page_keeps_dom_ids_table_order_titles_and_sheet_names():
         sheets: wb.sheets.map(s => s.name) }}));
     """)
     assert out['hidden'] == [False] * 6 and out['header'].startswith('Table G: Loan features')
-    assert 'FDIC legal name' in out['profile'] and '3 (25.0%)' in out['branches'] and out['cu'] == ''
+    assert 'Legal name' in out['profile'] and 'Primary federal regulator' in out['profile'] and '3 (25.0%)' in out['branches'] and out['cu'] == ''
     assert out['sheets'] == ['BG-Institution', 'BG-History', 'BG-Financials', 'BG-Branches', 'BG-Markets', 'BG-CRA Ratings',
                              'BG-Loan Features 2025']

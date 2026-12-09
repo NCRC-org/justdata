@@ -11,7 +11,7 @@ Every figure comes from a public, structured federal record:
 import logging
 from typing import Any, Dict, List, Optional
 
-from justdata.apps.dataexplorer.lender_background import fdic, ncua, records
+from justdata.apps.dataexplorer.lender_background import fdic, ncua, profile, records
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +127,12 @@ def build_lender_background(client, lender_info: Dict[str, Any], years: List[int
     years = sorted(int(y) for y in years)
     latest_year = years[-1]
     out: Dict[str, Any] = {'years': years, 'years_label': _years_label(years), 'notes': []}
+
+    # Shared top of Table A for every lender type: GLEIF legal entity facts and HMDA volume.
+    activity, err = _safe('HMDA lender volume and rank', profile.hmda_activity, client, lei, latest_year) if lei else (None, None)
+    if err:
+        out['notes'].append(err)
+    out['profile'] = profile.shared_profile(lender_info, activity)
 
     # Credit unions and mortgage companies are not in FDIC records. Credit unions get the NCUA
     # version when their RSSD matches an NCUA record; otherwise an honest note replaces the tables.

@@ -163,7 +163,7 @@
   // Which blocks and wording apply to this lender: bank (default), credit union, or no tables.
   function layout(bg) {
     var kind = bg.lender_kind || 'bank', cu = kind === 'credit_union', none = !!NO_TABLE_KINDS[kind];
-    show('bgBlockProfile', !none);
+    show('bgBlockProfile', true);   // the shared Lender profile (de_lender_profile.js) is shown for every type
     show('bgBlockHistory', !cu && !none);
     show('bgBlockFinancials', !none);
     show('bgBlockBranches', !none);
@@ -171,39 +171,18 @@
     show('bgBlockCra', !cu && !none);
     setText('bgIntro', cu ? 'These tables describe the whole credit union, not only the geography selected for this report. Facts drawn from federal records: NCUA call report data and HMDA. Credit unions are not covered by the Community Reinvestment Act, so there is no CRA table. The source for each table is listed beneath it.'
       : (none ? 'This section describes the whole institution, not only the geography selected for this report. Facts are drawn from federal records. The source for each table is listed beneath it.' : null));
-    setText('bgTitleProfile', cu ? 'Table A: Credit union profile' : null);
+    setText('bgTitleProfile', 'Table A: Lender profile');
     setText('bgTitleFinancials', cu ? 'Table B: Financial condition' : null);
     setText('bgTitleBranches', cu ? 'Table C: Offices' : null);
     setText('bgTitleMarkets', cu ? 'Table D: Offices and lending by market' : null);
     setHead('bgBranchesHead', cu ? ['Cycle date', 'US offices', 'Offices with no tract', 'In LMI tracts', 'In majority-minority tracts'] : null);
     setHead('bgMarketsHead', cu ? ['Market', 'Offices', 'Share of offices', 'HMDA originations', 'Share of originations'] : null);
-    return { cu: cu, none: none, featuresLetter: cu ? 'E' : (none ? 'A' : 'G') };
+    return { cu: cu, none: none, featuresLetter: cu ? 'E' : (none ? 'B' : 'G') };
   }
 
+  // Table A for every lender type: shared rows, then the FDIC or NCUA rows (de_lender_profile.js).
   function profile(bg, lender) {
-    var inst = bg.institution, body = tbody('bgProfileTable');
-    if (!inst) {
-      emptyRow(body, 2, lender.rssd ? 'No FDIC institution record was found for this lender\'s RSSD ID.'
-        : 'No RSSD ID is on file for this lender, so FDIC records could not be matched.');
-      return;
-    }
-    var rows = [
-      ['FDIC legal name', esc(inst.name)],
-      ['Headquarters', esc([inst.city, inst.state].filter(Boolean).join(', '))],
-      ['Established', fmt.date(inst.established)],
-      ['FDIC insured since', fmt.date(inst.insured_since)],
-      ['Charter', esc(inst.bank_class_label)],
-      ['Primary federal regulator', esc(inst.regulator_label)],
-      ['Holding company', esc(inst.holding_company || 'None reported')],
-      ['Total assets', inst.total_assets_000s ? fmt.millions(inst.total_assets_000s) + ' million' : DASH],
-      ['Total deposits', inst.total_deposits_000s ? fmt.millions(inst.total_deposits_000s) + ' million' : DASH],
-      ['Domestic offices', fmt.num(inst.domestic_offices)],
-      ['FDIC certificate', esc(inst.cert)],
-      ['RSSD ID', esc(inst.rssd)],
-      ['Status', inst.active ? 'Active' : 'Inactive']
-    ];
-    body.innerHTML = rows.map(function (r) { return '<tr><th scope="row">' + esc(r[0]) + '</th><td>' + r[1] + '</td></tr>'; }).join('');
-    $('bgProfileAsOf').textContent = inst.as_of ? 'Financial figures as of ' + fmt.date(inst.as_of) + '.' : '';
+    if (root.DELenderProfile) root.DELenderProfile.render(bg, lender || {}, { esc: esc, fmt: fmt, DASH: DASH, $: $, tbody: tbody });
   }
 
   // Newest first. Collapsed view: three most recent events, any merger inside
@@ -386,20 +365,6 @@
       fmt.num(lf.min_count_for_percentile) + ' loans with that feature.' + (lf.exempt_originations ? ' ' + fmt.num(lf.exempt_originations) + ' of this lender\'s originations were reported under a partial exemption.' : '');
   }
 
-  function cuProfile(bg) {
-    var body = tbody('bgProfileTable'), cu = bg.credit_union || {};
-    var fmtValue = { 'Members': fmt.num, 'Year opened': function (v) { return v ? esc(v) : DASH; },
-      'Total assets ($)': function (v) { return v === null || v === undefined ? DASH : fmt.dollarsM(v) + ' million'; },
-      'Data as of': fmt.date };
-    body.innerHTML = cuProfileRows(bg).map(function (r) {
-      var f = fmtValue[r[0]];
-      var value = f ? f(r[1]) : (r[1] === null || r[1] === undefined || r[1] === '' ? DASH : esc(r[1]));
-      return '<tr><th scope="row">' + esc(r[0] === 'Total assets ($)' ? 'Total assets' : r[0]) + '</th><td>' + value + '</td></tr>';
-    }).join('');
-    setText('bgProfileCaption', '<strong>Source:</strong> NCUA call report data, most recent cycle loaded for this credit union (' + fmt.date(cu.as_of) +
-      '). Members and total assets are as of that date. Minority depository institution status appears in NCUA records from 2022.', true);
-  }
-
   function cuFinancials(bg) {
     var fin = bg.cu_financials || [], table = $('bgFinancialsTable');
     if (!fin.length) { table.tHead.innerHTML = ''; emptyRow(table.tBodies[0], 2, 'No NCUA call report financials are available for this credit union.'); return; }
@@ -465,11 +430,13 @@
     var mode = layout(bg);
     notices(bg);
     if (mode.cu) {
-      cuProfile(bg);
+      profile(bg, lender);
       cuFinancials(bg);
       cuOffices(bg);
       cuMarkets(bg);
-    } else if (!mode.none) {
+    } else if (mode.none) {
+      profile(bg, lender);
+    } else {
       profile(bg, lender || {});
       history(bg);
       financials(bg);
