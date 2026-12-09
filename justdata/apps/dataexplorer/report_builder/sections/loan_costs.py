@@ -20,7 +20,7 @@ def _wmean(values: pd.Series, weights: pd.Series) -> float:
     return float((v[mask] * w[mask]).sum() / total) if total > 0 else np.nan
 
 
-def create_loan_costs_table(df: pd.DataFrame, years: List[int]) -> pd.DataFrame:
+def create_loan_costs_table(df: pd.DataFrame, years: List[int], exempt_basis_years: List[int] = None) -> pd.DataFrame:
     """
     Create Section 2 Loan Costs table with years as columns.
     
@@ -35,6 +35,9 @@ def create_loan_costs_table(df: pd.DataFrame, years: List[int]) -> pd.DataFrame:
     Args:
         df: DataFrame with loan data
         years: List of years to include
+        exempt_basis_years: Years whose loans decide which lenders count as exempt (default:
+            years). The Excel download passes the web page's years so its extra years do not
+            change the page years' averages.
         
     Returns:
         DataFrame with Metric column and year columns + Change column
@@ -61,13 +64,15 @@ def create_loan_costs_table(df: pd.DataFrame, years: List[int]) -> pd.DataFrame:
     exempt_lenders = set()
     if 'lei' in df_years.columns and 'total_originations' in df_years.columns:
         # Calculate total loans per lender across all years
-        lender_totals = df_years.groupby('lei')['total_originations'].sum()
+        basis = df_years if not exempt_basis_years else df[df['year'].isin(exempt_basis_years)]
+        lender_totals = basis.groupby('lei')['total_originations'].sum()
         # Lenders with <1,000 total loans are exempt
         exempt_lenders = set(lender_totals[lender_totals < 1000].index)
         logger.info(f"[DEBUG] Identified {len(exempt_lenders)} exempt lenders (total loans < 1,000)")
     elif 'lender_name' in df_years.columns and 'total_originations' in df_years.columns:
         # Fallback to lender_name if lei not available
-        lender_totals = df_years.groupby('lender_name')['total_originations'].sum()
+        basis = df_years if not exempt_basis_years else df[df['year'].isin(exempt_basis_years)]
+        lender_totals = basis.groupby('lender_name')['total_originations'].sum()
         exempt_lenders = set(lender_totals[lender_totals < 1000].index)
         logger.info(f"[DEBUG] Identified {len(exempt_lenders)} exempt lenders by name (total loans < 1,000)")
     

@@ -801,13 +801,33 @@ def progress_handler(job_id):
 # the Excel download) can run to megabytes, so report pages and report-data
 # responses leave them out; the Excel button fetches them from the route below.
 ALL_LENDERS_KEY = 'section3_all_lenders'
+# The Excel download's longer run of years (excel_years.py): stored with the result,
+# never embedded in the page, read by the Excel buttons.
+from .excel_years import EXCEL_KEY
+EXPORT_ONLY_KEYS = (ALL_LENDERS_KEY, EXCEL_KEY)
 
 
 def _page_report_data(result):
     report_data = (result or {}).get('report_data', {}) or {}
-    if ALL_LENDERS_KEY in report_data:
-        report_data = {k: v for k, v in report_data.items() if k != ALL_LENDERS_KEY}
+    if any(k in report_data for k in EXPORT_ONLY_KEYS):
+        report_data = {k: v for k, v in report_data.items() if k not in EXPORT_ONLY_KEYS}
     return report_data
+
+
+def _excel_report_data(result):
+    """The Lender Report data for the Excel download: the page's data with the Section 1
+    year charts and Section 2 tables replaced by their 5-year versions when the report
+    has them. page_years says which years the web page shows."""
+    report_data = _page_report_data(result)
+    excel = ((result or {}).get('report_data') or {}).get(EXCEL_KEY) or {}
+    if not excel.get('years'):
+        return report_data
+    merged = dict(report_data)
+    for key in ('years', 'loan_purpose_over_time', 'loan_amount_purpose_over_time', 'section2'):
+        if key in excel:
+            merged[key] = excel[key]
+    merged['page_years'] = excel.get('page_years') or report_data.get('years') or []
+    return merged
 
 
 @dataexplorer_bp.route('/api/report/<job_id>/all-lenders', methods=['GET'])
@@ -821,7 +841,9 @@ def report_all_lenders(job_id):
     if not result:
         return jsonify({'success': False, 'error': 'Report not found. Run it again to download every lender.'}), 404
     tables = ((result.get('report_data') or {}).get(ALL_LENDERS_KEY)) or {}
-    return jsonify({'success': True, 'by_purpose': tables})
+    # The longer run of years for the workbook's year sheets (empty for older reports).
+    excel = ((result.get('report_data') or {}).get(EXCEL_KEY)) or {}
+    return jsonify({'success': True, 'by_purpose': tables, 'excel_years': excel})
 
 
 def render_report_page(job_id, result):
@@ -1112,7 +1134,7 @@ def export_lender_report_excel():
         # If we have cached data, use it
         if cached_result and cached_result.get('success'):
             logger.info(f"Using cached data for Excel export (job_id: {job_id})")
-            report_data = _page_report_data(cached_result)
+            report_data = _excel_report_data(cached_result)
             metadata = cached_result.get('metadata', {})
             all_metros_data = cached_result.get('all_metros_data', [])
             peer_data = cached_result.get('peer_data', [])
@@ -1130,7 +1152,7 @@ def export_lender_report_excel():
                     'error': result.get('error', 'Failed to generate report data')
                 }), 500
             
-            report_data = _page_report_data(result)
+            report_data = _excel_report_data(result)
             metadata = result.get('metadata', {})
             all_metros_data = result.get('all_metros_data', [])
             peer_data = result.get('peer_data', [])

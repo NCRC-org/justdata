@@ -167,6 +167,11 @@
 
   // ---- Notes & Methods ----------------------------------------------------
 
+  function yearRange(ys) {
+    ys = (ys || []).slice().sort();
+    return ys.length ? ys[0] + (ys.length > 1 ? ' to ' + ys[ys.length - 1] : '') : '';
+  }
+
   function notesAoa(md, geoLine, census, s3Scope) {
     var ys = (md.years || []).slice().sort();
     var f = md.filters || {};
@@ -174,7 +179,11 @@
     var R = root.DEAreaReport || {};
     var acsY = latestAcsYear(census);
     var acs = acsY ? (acsY - 4) + ' to ' + acsY : 'the latest release';
-    var hmdaYears = ys.length ? ys[0] + (ys.length > 1 ? ' to ' + ys[ys.length - 1] : '') : '';
+    var hmdaYears = yearRange(ys);
+    // The workbook can cover more years than the page (md.page_years, set in build()).
+    var pageYs = (md.page_years || ys).slice().sort();
+    var pageYears = yearRange(pageYs);
+    var longer = pageYs.length < ys.length;
     var rows = [
       ['AREA REPORT: NOTES AND METHODS'], [],
       ['Report', 'DataExplorer Area Report, JustData, National Community Reinvestment Coalition (NCRC)'],
@@ -213,7 +222,7 @@
       [],
       ['METHODS'],
       ['Section 2', 'Every lender in the selected counties, by year. Race and ethnicity shares are of loans with race and ethnicity data. Groups under 1% of loans are not shown.'],
-      ['Section 3', s3Scope + ' Lenders are identified by LEI, so a lender that changed its name is counted under its latest name for every year. Loans and shares add up all years shown. Loan costs use the latest year.'],
+      ['Section 3', s3Scope + ' Lenders are identified by LEI, so a lender that changed its name is counted under its latest name for every year. Loans and shares add up ' + (longer ? 'the years on the web page, ' + pageYears : 'all years shown') + '. Loan costs use the latest year.'],
       ['Small numbers', 'The web page does not show a share based on fewer than 30 loans. This workbook keeps every figure so it can be checked. Use small counts with care.'],
       ['Loan costs', 'Averages weighted by loans, counting only loans that report each value. Down payment or equity is averaged over loans that report both property value and loan amount. A blank means no loans reported the value. When either end year of the change rests on fewer than 50 loans, the Costs sheet says so, because a few large loans can move these averages a lot. The Nationally column is the same average for the whole nation with the same filters in the latest year.'],
       ['HHI', 'The sum of each lender’s squared share of the area’s loan dollar volume, from 0 to 10,000. Below 1,500 is low concentration, 1,500 to 2,500 moderate and above 2,500 high.'],
@@ -235,6 +244,17 @@
       ['Loan purpose 5', 'Loans with no applicable loan purpose (HMDA code 5) are not included. There were about 1,100 such originations nationwide in 2025, under 0.02% of the total.']);
     var m = rows.map(function (r) { return r[0]; }).indexOf('Section 2');
     rows.splice(m + 1, 0, [unitText('Loan purpose sheets'), 'Sheets for loan purposes follow the purposes chosen for the report. A report for one purpose has no separate sheet for each purpose.']);
+    if (longer) {
+      var y = rows.map(function (r) { return r[0]; }).indexOf('Years') + 1;
+      rows.splice(y, 0, ['Web page years', 'This workbook covers ' + hmdaYears + '. The web page shows the latest ' + pageYs.length + ' years, ' + pageYears + '.']);
+      m = rows.map(function (r) { return r[0]; }).indexOf('Section 2');
+      rows.splice(m + 1, 0, ['Workbook years', 'The Section 1 lending charts and the Section 2 and Section 4 sheets cover every year from ' + hmdaYears +
+        ', so their Change columns run from ' + ys[0] + ' to ' + ys[ys.length - 1] + '. Population shares and the minority quartile cutoffs are the same as on the web page, ' +
+        'so the tract groups do not change by year. Section 3 sheets add up the web page years, ' + pageYears + '.']);
+      m = rows.map(function (r) { return r[0]; }).indexOf('Workbook years');
+      rows.splice(m + 1, 0, ['Loan costs by year', unitText('Loan cost averages leave out zero values from lenders that are not required to report them, meaning lenders with fewer than 1,000 loans. In this workbook that list of lenders is set by their loans in ' +
+        pageYears + ', the web page years, and the same list is used for ' + ys[0] + ' to ' + (pageYs[0] - 1) + ', so the web page years match the page exactly.')]);
+    }
     return rows;
   }
 
@@ -255,9 +275,27 @@
     ws['!ref'] = X.utils.encode_range(range);
   }
 
-  function build(rd, md, census, geoLine, allLenders) {
+  /**
+   * The workbook covers more years than the page when the report stored them (excel_years.py):
+   * the Section 1 lending charts, Section 2 tables and Section 4 HHI come from `excel`, Section 3
+   * and the national loan costs reference stay as on the page.
+   */
+  function withExcelYears(rd, md, excel) {
+    if (!excel || !excel.years || !excel.years.length) return { rd: rd, md: md };
+    var s2 = Object.assign({}, excel.section2 || {}, { national_costs: (rd.section2 || {}).national_costs });
+    return {
+      rd: Object.assign({}, rd, { loan_purpose_over_time: excel.loan_purpose_over_time, loan_amount_purpose_over_time: excel.loan_amount_purpose_over_time,
+        section2: s2, section4: excel.section4 || rd.section4 }),
+      md: Object.assign({}, md, { years: excel.years, page_years: excel.page_years || md.years })
+    };
+  }
+
+  function build(rd, md, census, geoLine, allLenders, excel) {
     var X = root.XLSX;
     md = md || {};
+    var wx = withExcelYears(rd, md, excel);
+    rd = wx.rd;
+    md = wx.md;
     APPS = U.isApplications(rd, md);
     var s2all = (rd.section2 || {}).by_purpose || {}, s3all = (rd.section3 || {}).by_purpose || {};
     var pv = U.purposeViews(APPS, (md.filters || {}).loanPurpose, Object.keys(s2all).length ? Object.keys(s2all) : Object.keys(s3all));
@@ -384,18 +422,19 @@
     var cfg = root.DE_AREA || {};
     var btn = root.document && root.document.getElementById('deExportXlsx');
     var label = btn ? btn.textContent : '';
-    function done(all) {
+    function done(all, excel) {
       if (btn) { btn.disabled = false; btn.textContent = label; }
-      build(rd, md, census, geoLine, all);
+      build(rd, md, census, geoLine, all, excel);
     }
     if (!cfg.jobId || !root.fetch) { done(null); return; }
     if (btn) { btn.disabled = true; btn.textContent = 'Preparing Excel…'; }
     var base = (cfg.baseUrl || '/dataexplorer');
+    // Every lender for Section 3, and the workbook's longer run of years.
     root.fetch(base + '/api/report/' + encodeURIComponent(cfg.jobId) + '/all-lenders', { credentials: 'same-origin' })
       .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (b) { done(b && b.success ? b.by_purpose : null); })
+      .then(function (b) { done(b && b.success ? b.by_purpose : null, b && b.success ? b.excel_years : null); })
       .catch(function () { done(null); });
   }
 
-  root.DEAreaExport = { exportExcel: exportExcel, build: build, cell: cell, notesAoa: notesAoa, acsPeriod: acsPeriod, populationPeriod: populationPeriod };
+  root.DEAreaExport = { exportExcel: exportExcel, build: build, withExcelYears: withExcelYears, cell: cell, notesAoa: notesAoa, acsPeriod: acsPeriod, populationPeriod: populationPeriod };
 })(window);

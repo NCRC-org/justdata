@@ -187,6 +187,14 @@ def run_area_analysis(
                 'success': False,
                 'error': str(e)
             }
+
+        # The page shows validated_years; the Excel download covers the latest 5 HMDA
+        # years as well (excel_years.py). One query reads them all.
+        from justdata.apps.dataexplorer.excel_years import export_years_for, rows_for_years
+        try:
+            query_years = validate_years(export_years_for(validated_years))
+        except ValueError:
+            query_years = validated_years
         
         if progress_tracker:
             progress_tracker.update_progress('connecting_db', 10, 'Connecting to database...')
@@ -454,7 +462,7 @@ def run_area_analysis(
         # Check if cache should be bypassed (from wizard_data)
         bypass_cache = wizard_data.get('bypass_cache', False) or wizard_data.get('filters', {}).get('bypass_cache', False)
         
-        cache_key = _get_cache_key(validated_geoids, validated_years, filters)
+        cache_key = _get_cache_key(validated_geoids, query_years, filters)
         cache_file = CACHE_DIR / f"{cache_key}_{HMDA_RAW_CACHE_TYPE}.pkl"
         
         all_results = None
@@ -520,12 +528,12 @@ def run_area_analysis(
                     'querying_data', 32,
                     f'Querying HMDA data for {len(county_names_list)} '
                     f'{"county" if len(county_names_list) == 1 else "counties"} and '
-                    f'{len(validated_years)} {"year" if len(validated_years) == 1 else "years"}...')
+                    f'{len(query_years)} {"year" if len(query_years) == 1 else "years"}...')
             
-            logger.info(f"[DEBUG] Querying: {len(county_names_list)} counties, years={validated_years}, loan_purpose={loan_purpose}, action_taken={action_taken_filter}")
+            logger.info(f"[DEBUG] Querying: {len(county_names_list)} counties, years={query_years}, loan_purpose={loan_purpose}, action_taken={action_taken_filter}")
             try:
                 all_results = execute_area_mortgage_query(
-                    sql_template, county_names_list, validated_years, loan_purpose,
+                    sql_template, county_names_list, query_years, loan_purpose,
                     action_taken=action_taken_filter,
                     occupancy=filters.get('occupancy'),
                     total_units=filters.get('total_units'),
@@ -600,7 +608,7 @@ def run_area_analysis(
             else:
                 logger.error(f"[DEBUG] No query results returned! No data from queries.")
                 logger.error(f"[DEBUG] Counties queried: {county_names_list}")
-                logger.error(f"[DEBUG] Years queried: {validated_years}")
+                logger.error(f"[DEBUG] Years queried: {query_years}")
                 logger.error(f"[DEBUG] Loan purposes: {loan_purpose}")
             logger.info(f"[DEBUG] =========================================")
             
@@ -610,7 +618,7 @@ def run_area_analysis(
             from pathlib import Path
             from justdata.apps.dataexplorer.cache_utils import CACHE_DIR, HMDA_RAW_CACHE_TYPE
             
-            cache_key = _get_cache_key(validated_geoids, validated_years, filters)
+            cache_key = _get_cache_key(validated_geoids, query_years, filters)
             cache_file = CACHE_DIR / f"{cache_key}_{HMDA_RAW_CACHE_TYPE}.pkl"
             with open(cache_file, 'wb') as f:
                 pickle.dump(all_results, f)
@@ -629,6 +637,14 @@ def run_area_analysis(
         from justdata.apps.dataexplorer.report_builder import build_area_report
         import pandas as pd
         import numpy as np
+
+        # The page's rows: the query also holds the Excel download's earlier years.
+        page_results = rows_for_years(all_results, validated_years)
+        if not page_results:
+            return {
+                'success': False,
+                'error': 'No HMDA data found for the selected counties and years.'
+            }
         
         # Pass raw results (list of dicts) to report builder, just like LendSight does
         # The report builder will convert to DataFrame internally
@@ -642,7 +658,8 @@ def run_area_analysis(
             historical_census_data=historical_census_data,
             progress_tracker=progress_tracker,
             action_taken=action_taken_filter,  # Pass action_taken to track data type
-            loan_purposes=filters.get('loan_purpose')  # Build only the purpose views that will be shown
+            loan_purposes=filters.get('loan_purpose'),  # Build only the purpose views that will be shown
+            export_years=query_years if query_years != validated_years else None  # Excel download years
         )
         
         # Convert all DataFrames to JSON-serializable format for template rendering
@@ -730,9 +747,9 @@ def run_area_analysis(
         # Get AMFI from HMDA query results (if available)
         # AMFI is stored in ffiec_msa_md_median_family_income column in HMDA data
         amfi = None
-        if all_results:
-            # Extract AMFI from the first record that has it
-            for result in all_results:
+        if page_results:
+            # Extract AMFI from the first record that has it (page years only)
+            for result in page_results:
                 if 'ffiec_msa_md_median_family_income' in result and result['ffiec_msa_md_median_family_income']:
                     try:
                         amfi_value = result['ffiec_msa_md_median_family_income']

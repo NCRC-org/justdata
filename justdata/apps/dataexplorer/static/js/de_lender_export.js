@@ -139,6 +139,9 @@
     var l = metadata.lender || {}, f = metadata.hmda_filters || {}, years = (reportData.years || []).slice().sort();
     APPS = U.isApplications(reportData, metadata);
     var units = APPS ? 'applications' : 'originations';
+    // The workbook can cover more years than the page (report_data.page_years, from the server).
+    var span = function (ys) { return ys.length ? ys[0] + (ys.length > 1 ? ' to ' + ys[ys.length - 1] : '') : ''; };
+    var pageYs = (reportData.page_years || years).slice().sort(), longer = pageYs.length < years.length;
     var rows = [
       ['LENDER ANALYSIS REPORT: NOTES AND METHODOLOGY'], [],
       ['LENDER INFORMATION'],
@@ -210,6 +213,14 @@
     // Written after the unit wording is applied: the code 5 figure counts originations.
     var at = rows.map(function (r) { return r[0]; }).indexOf('Home Equity:') + 1;
     rows.splice(at, 0, ['Loan Purpose 5:', 'Loans with no applicable loan purpose (HMDA code 5) are not included. There were about 1,100 such originations nationwide in 2025, under 0.02% of the total.']);
+    if (longer) {
+      var put = function (after, row) { rows.splice(rows.map(function (r) { return r[0]; }).indexOf(after) + 1, 0, row); };
+      put('Years Analyzed:', ['Web Page Years:', 'This workbook covers ' + span(years) + '. The web page shows the latest ' + pageYs.length + ' years, ' + span(pageYs) + '.']);
+      put('Geographic Scope:', ['Peers in Earlier Years:', 'Peers and the geography are chosen on the ' + pageYs.length + ' years the web page shows (' + span(pageYs) +
+        '), and the earlier years in this workbook add columns for that same peer group.']);
+      rows[rows.map(function (r) { return r[0]; }).indexOf('Years:')] = ['Years:', 'The Section 1 lending sheets, the Section 2 sheets and the peer sheet cover ' + span(years) +
+        '. The All Metros sheet adds up the web page years, ' + span(pageYs) + ', like the Top Metros table on the page.'];
+    }
     return rows;
   }
 

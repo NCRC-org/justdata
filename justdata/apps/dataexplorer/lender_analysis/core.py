@@ -15,6 +15,7 @@ from justdata.apps.dataexplorer.config import PROJECT_ID
 from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 from justdata.apps.dataexplorer.ct_branch_geo import sod_region_geoid5_sql
 from justdata.apps.dataexplorer.data_utils import get_peer_lenders, validate_years
+from justdata.apps.dataexplorer.excel_years import EXCEL_KEY, export_years_for, rows_for_years
 from justdata.apps.dataexplorer.lender_analysis import pushdown
 from justdata.apps.dataexplorer.lender_report_builder import build_lender_report
 from justdata.apps.lendsight.core import load_sql_template
@@ -148,6 +149,15 @@ def run_lender_analysis(
                 'success': False,
                 'error': str(e)
             }
+
+        # The page shows validated_years. The Excel download also covers the latest 5
+        # HMDA years (excel_years.py): the subject, peer and all metros queries read
+        # those years in the same pass. Geography and peers are still chosen on
+        # validated_years, so the extra years only add columns for the same peer group.
+        try:
+            export_years = validate_years(export_years_for(validated_years))
+        except ValueError:
+            export_years = validated_years
         
         if progress_tracker:
             progress_tracker.update_progress('connecting_db', 10, 'Connecting to database...')
@@ -1041,12 +1051,15 @@ def run_lender_analysis(
             logger.info(f"All metros query: Querying ALL loans for {subject_lei} with filters applied")
             all_metros_results, _ = pushdown.run_query(
                 client, sql,
-                pushdown.query_params(years=validated_years, loan_purpose=purpose_param, subject_lei=subject_lei),
+                pushdown.query_params(years=export_years, loan_purpose=purpose_param, subject_lei=subject_lei),
                 label='all metros')
             total_loans = sum(int(row.get('total_originations') or 0) for row in all_metros_results)
             logger.info(f"All metros query returned {len(all_metros_results)} aggregated rows, total loans: {total_loans:,}")
         except Exception as e:
             return _query_failure(progress_tracker, 'all metros', e)
+        # The Excel download keeps every year; the page reads the page years.
+        all_metros_export = all_metros_results
+        all_metros_results = rows_for_years(all_metros_export, validated_years)
         
         logger.info(f"Found {len(all_metros_results)} aggregated rows for all metros (subject lender)")
         # The report falls back to the selected geography when national data is missing.
@@ -1066,11 +1079,13 @@ def run_lender_analysis(
             sql = pushdown.subject_query(sql_template, query_filters, by_county=by_county)
             subject_results, _ = pushdown.run_query(
                 client, sql,
-                pushdown.query_params(years=validated_years, loan_purpose=purpose_param,
+                pushdown.query_params(years=export_years, loan_purpose=purpose_param,
                                       geoids=target_county_geoids, subject_lei=subject_lei),
                 label='subject lender')
         except Exception as e:
             return _query_failure(progress_tracker, 'subject lender', e)
+        subject_export = subject_results
+        subject_results = rows_for_years(subject_export, validated_years)
         
         logger.info(f"Found {len(subject_results)} aggregated rows for subject lender")
         
@@ -1088,6 +1103,7 @@ def run_lender_analysis(
 
         # Peers: all peer lenders and all counties in one query.
         peer_results = []
+        peer_export = []
         if peer_leis:
             logger.info(f"Querying data for {len(peer_leis)} peer lenders")
             if progress_tracker:
@@ -1096,11 +1112,13 @@ def run_lender_analysis(
                 sql = pushdown.peer_query(sql_template, query_filters)
                 peer_results, _ = pushdown.run_query(
                     client, sql,
-                    pushdown.query_params(years=validated_years, loan_purpose=purpose_param,
+                    pushdown.query_params(years=export_years, loan_purpose=purpose_param,
                                           geoids=target_county_geoids, leis=peer_leis),
                     label='peers')
             except Exception as e:
                 return _query_failure(progress_tracker, 'peer lender', e)
+            peer_export = peer_results
+            peer_results = rows_for_years(peer_export, validated_years)
             logger.info(f"Found {len(peer_results)} aggregated groups for {len(peer_leis)} peer lenders")
             if not peer_results:
                 logger.warning("Peer query returned no rows for the selected peers; the report has no peer comparison")
@@ -1175,6 +1193,27 @@ def run_lender_analysis(
             selected_counties=_county_names(client, target_county_geoids) if geography_scope == 'custom' else None,
             loan_purposes=query_filters.get('loan_purpose')
         )
+
+        # The Excel download's years: the same tables over the longer run, for the same
+        # peer group. A failure here leaves the download on the page years.
+        if export_years != validated_years and subject_export:
+            try:
+                excel = build_lender_report(
+                    subject_hmda_data=subject_export, peer_hmda_data=peer_export, lender_info=lender_info,
+                    years=export_years, census_data={}, historical_census_data={}, hud_data={},
+                    action_taken=query_filters.get('action_taken', ['1']),
+                    all_metros_data=all_metros_export, geography_scope=geography_scope,
+                    loan_purposes=query_filters.get('loan_purpose'),
+                    window=len(export_years), geography_tables=False)
+                report_data[EXCEL_KEY] = {
+                    'years': excel.get('years') or export_years,
+                    'page_years': report_data.get('years') or validated_years,
+                    'loan_purpose_over_time': excel.get('loan_purpose_over_time') or [],
+                    'loan_amount_purpose_over_time': excel.get('loan_amount_purpose_over_time') or [],
+                    'section2': excel.get('section2') or {},
+                }
+            except Exception as e:
+                logger.warning(f"Excel years tables failed: {e}", exc_info=True)
         
         # Tier 1 lender background: FDIC records, SOD branches, CRA ratings and
         # HMDA loan features. Each source fails on its own and never blocks the report.
@@ -1269,7 +1308,7 @@ def run_lender_analysis(
         
         # Generate peer data sheet for Excel export
         peer_data_sheet = _generate_peer_data_sheet_for_excel(
-            subject_lei, peer_leis, validated_years, target_county_geoids, query_filters, PROJECT_ID, client
+            subject_lei, peer_leis, export_years, target_county_geoids, query_filters, PROJECT_ID, client
         )
         
         # Convert all_metros_results to list of dicts for Excel
