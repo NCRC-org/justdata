@@ -153,11 +153,62 @@ def sse_response(job_id: str, max_run_seconds: int = DEFAULT_MAX_RUN_SECONDS) ->
                     break
                 time.sleep(_POLL_SECONDS)
 
+    return _event_stream(stream())
+
+
+def _event_stream(body) -> Response:
     return Response(
-        stream(),
+        body,
         mimetype='text/event-stream',
         headers={
             'Cache-Control': 'no-cache',
             'X-Accel-Buffering': 'no',
         },
     )
+
+
+# Tables first, text after (Jay, 2026-12-08). Once a report's tables are
+# shown, the page opens /progress/<job_id>?narratives=1 and waits here for its
+# narratives. The open stream also keeps the instance's CPU allocated while the
+# narratives are written on a service whose CPU is throttled between requests.
+# Events: {"narratives": "done" | "failed" | "unknown"}, then the stream ends.
+# "failed" means the final write did not land; "unknown" means this instance
+# has no record of the job (another instance ran it) or the stream reached its
+# own cap. After any event the page reads /report-data, the shared record,
+# until the text is in; there is no time limit on the narratives themselves.
+NARRATIVE_STREAM_SECONDS = 900
+
+
+def narrative_stream_response(job_id: str, max_seconds: int = NARRATIVE_STREAM_SECONDS) -> Response:
+    def event(state: str) -> str:
+        return f"data: {json.dumps({'narratives': state})}\n\n"
+
+    def stream():
+        started = _clock()
+        idle_polls = 0
+        yield ": connected\n\n"
+        while True:
+            try:
+                progress = find_progress(job_id)
+            except GeneratorExit:
+                return
+            except Exception:
+                progress = None
+            state = (progress or {}).get('narratives')
+            if progress is None:
+                yield event('unknown')
+                return
+            if state != 'writing':
+                # 'done', 'failed', or a run that wrote its narratives at once.
+                yield event(state or 'done')
+                return
+            if _clock() - started >= max_seconds:
+                yield event('unknown')
+                return
+            idle_polls += 1
+            if idle_polls >= _KEEPALIVE_EVERY:
+                yield _HEARTBEAT
+                idle_polls = 0
+            time.sleep(_POLL_SECONDS)
+
+    return _event_stream(stream())

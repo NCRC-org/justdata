@@ -17,10 +17,11 @@ from justdata.shared.utils.mojibake import repair_place_name
 from justdata.main.auth import require_access, get_user_permissions, get_user_type, login_required, is_privileged_user
 from justdata.main.auth.export_gate import export_refusal
 from justdata.backend import (
-    new_job_id, run_in_background, sse_response,
+    new_job_id, run_in_background, sse_response, narrative_stream_response, store_report, narratives_pending_refusal,
+    restart_if_orphaned,
     identify_caller, lookup_cached_analysis, record_cache_hit, record_completion,
 )
-from justdata.shared.utils.analysis_cache import store_cached_result, get_analysis_result_by_job_id
+from justdata.shared.utils.analysis_cache import get_analysis_result_by_job_id
 from justdata.shared.utils.bigquery_client import escape_sql_string
 from justdata.apps.bizsight.config import BizSightConfig, TEMPLATES_DIR_STR, STATIC_DIR_STR
 from justdata.apps.bizsight.core import run_analysis
@@ -115,7 +116,10 @@ def index():
 @login_required
 @require_access('bizsight', 'limited')
 def progress_handler(job_id):
-    """Progress tracking endpoint using Server-Sent Events."""
+    """Progress tracking endpoint using Server-Sent Events. With
+    ?narratives=1, waits for the report's narratives instead."""
+    if request.args.get('narratives') == '1':
+        return narrative_stream_response(job_id)
     return sse_response(job_id)
 
 
@@ -229,7 +233,8 @@ def analyze():
                     county_data,
                     years_str,
                     job_id,
-                    progress_tracker
+                    progress_tracker,
+                    defer_narratives=True,
                 )
                 
                 if not result.get('success'):
@@ -242,42 +247,23 @@ def analyze():
                                       start_time, request_id, error_message=error_msg)
                     return
                 
-                # Store in BigQuery cache BEFORE marking as complete
-                # This ensures report-data can retrieve the data
-                print(f"[DEBUG] Starting storage for job_id: {job_id}")
-                try:
-                    metadata = {
+                # Tables first, text after (backend/staged.py): the report opens
+                # once its tables are stored; the narratives follow.
+                def metadata_for(res):
+                    meta = res.get('metadata') if isinstance(res.get('metadata'), dict) else {}
+                    return {
                         'counties': [county_data] if not isinstance(county_data, list) else county_data,
                         'years': years,
                         'duration_seconds': time.time() - start_time,
-                        'total_records': result.get('metadata', {}).get('total_records', 0) if isinstance(result.get('metadata'), dict) else 0,
-                        'loan_purpose': result.get('metadata', {}).get('loan_purpose', ['purchase']) if isinstance(result.get('metadata'), dict) else ['purchase'],
-                        'census_data': result.get('metadata', {}).get('census_data', None) if isinstance(result.get('metadata'), dict) else None,
+                        'total_records': meta.get('total_records', 0),
+                        'loan_purpose': meta.get('loan_purpose', ['purchase']),
+                        'census_data': meta.get('census_data', None),
                         'generated_at': datetime.now(timezone.utc).isoformat()
                     }
 
-                    store_cached_result(
-                        app_name='bizsight',
-                        params=cache_params,
-                        job_id=job_id,
-                        result_data=result,
-                        user_type=user_type,
-                        metadata=metadata
-                    )
-                    print(f"[DEBUG] Storage completed successfully for job_id: {job_id}")
-                    progress_tracker.complete(success=True)
-                except Exception as cache_error:
-                    print(f"WARNING: Failed to store in BigQuery cache: {cache_error}")
-                    import traceback
-                    traceback.print_exc()
-                    # Store result in-memory fallback so user can still see results
-                    # (the most recent _FALLBACK_LIMIT results on this instance)
-                    _result_fallback[job_id] = result
-                    while len(_result_fallback) > _FALLBACK_LIMIT:
-                        _result_fallback.pop(next(iter(_result_fallback)))
-                    progress_tracker.complete(success=True)
-
-                print(f"[DEBUG] Progress marked complete for job_id: {job_id}")
+                store_report('bizsight', cache_params, job_id, result, user_type=user_type,
+                             metadata_for=metadata_for, progress_tracker=progress_tracker,
+                             fallback=_result_fallback, fallback_limit=_FALLBACK_LIMIT)
 
                 record_completion('bizsight', cache_params, caller, job_id,
                                   start_time, request_id)
@@ -548,6 +534,8 @@ def report_data():
 
         # Retrieve from BigQuery cache, with in-memory fallback
         analysis_result = get_analysis_result_by_job_id(job_id)
+        # A run whose narratives lost their writer gets them written again here (once).
+        restart_if_orphaned('bizsight', job_id, analysis_result)
         if not analysis_result and job_id in _result_fallback:
             # Not popped: the page may reload it, and /download reads the
             # same fallback. Its report_data holds the raw DataFrames for
@@ -680,6 +668,9 @@ def download():
         result = get_analysis_result_by_job_id(job_id) or _result_fallback.get(job_id)
         if not result:
             return jsonify({'error': 'No analysis data found. The analysis may have expired or failed.'}), 404
+        waiting = narratives_pending_refusal(result)
+        if waiting:
+            return waiting
 
         metadata = _export_metadata(result, job_id)
         county_name = metadata.get('county_name') or 'County'

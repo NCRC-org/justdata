@@ -25,7 +25,8 @@ def client(monkeypatch):
     monkeypatch.setattr(bp, "run_in_background", lambda work, **kw: work())
     monkeypatch.setattr(bp, "lookup_cached_analysis", lambda *a, **k: None)
     monkeypatch.setattr(bp, "record_completion", lambda *a, **k: None)
-    monkeypatch.setattr(bp, "store_cached_result", failing_store)
+    import justdata.backend.staged as staged
+    monkeypatch.setattr(staged, "store_cached_result", failing_store)
     monkeypatch.setattr(bp, "get_analysis_result_by_job_id", lambda job_id: None)
     monkeypatch.setattr(bp, "run_analysis", lambda *a, **k: dict(RESULT))
     app = create_app()

@@ -109,6 +109,30 @@ class ProgressTracker:
         text, _ref = user_error(message, exc=exc, context=f"job={self.job_id}")
         self.complete(success=False, error=text)
 
+    def tables_ready(self):
+        """The tables are stored; the narratives are still being written
+        (staged_results.py). The run counts as done, so the page opens the
+        report, and `narratives` says the text is to follow."""
+        if self.progress_callback:
+            self.progress_callback(self.job_id, {
+                'step': 'Writing the summaries',
+                'percent': 100,
+                'done': True,
+                'error': None,
+                'narratives': 'writing',
+            })
+
+    def narratives_finished(self, stored: bool = True):
+        """The narratives are stored ('done'), or could not be ('failed')."""
+        if self.progress_callback:
+            self.progress_callback(self.job_id, {
+                'step': 'Analysis completed!',
+                'percent': 100,
+                'done': True,
+                'error': None,
+                'narratives': 'done' if stored else 'failed',
+            })
+
     def complete(self, success: bool = True, error: Optional[str] = None):
         """Mark the analysis as completed."""
         if success:

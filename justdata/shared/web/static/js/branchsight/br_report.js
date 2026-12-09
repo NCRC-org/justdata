@@ -191,6 +191,20 @@
     });
   }
 
+  /** Fill the narrative slots (again when the text arrives after the tables). */
+  function narratives(data, md) {
+    var ai = md.ai_insights || {};
+    var tn = ai.table_narratives || {};
+    // Key Findings and sections are written by code; the overview is the one AI slot,
+    // captioned only when the model wrote it.
+    R.overview($('brAiOverview'), ai);
+    R.narrative($('brKeyFindings'), ai.key_findings, true);
+    R.narrative($('brSummaryNarrative'), tn.table1, (data.summary || []).length > 0, R.isAi(ai, 'table1'), R.explanation(ai, 'table1'));
+    R.narrative($('brBankNarrative'), tn.table2, (data.by_bank || []).length > 0, R.isAi(ai, 'table2'), R.explanation(ai, 'table2'));
+    R.narrative($('brHhiNarrative'), ai.hhi_trends_discussion || ai.market_concentration_discussion, (data.hhi_by_year || []).length > 0,
+      R.isAi(ai, 'hhi_trends_discussion'), R.explanation(ai, 'hhi_trends_discussion'));
+  }
+
   /** Fill the cloned report; returns a promise that settles when the chart is drawn. */
   function display(data, md) {
     var rows = data.summary || [];
@@ -204,16 +218,7 @@
     summaryTable(rows, years, place);
     bankTable(data.by_bank || [], years, place);
 
-    var ai = md.ai_insights || {};
-    var tn = ai.table_narratives || {};
-    // Key Findings and sections are written by code; the overview is the one AI slot,
-    // captioned only when the model wrote it.
-    R.overview($('brAiOverview'), ai);
-    R.narrative($('brKeyFindings'), ai.key_findings, true);
-    R.narrative($('brSummaryNarrative'), tn.table1, rows.length > 0, R.isAi(ai, 'table1'), R.explanation(ai, 'table1'));
-    R.narrative($('brBankNarrative'), tn.table2, (data.by_bank || []).length > 0, R.isAi(ai, 'table2'), R.explanation(ai, 'table2'));
-    R.narrative($('brHhiNarrative'), ai.hhi_trends_discussion || ai.market_concentration_discussion, (data.hhi_by_year || []).length > 0,
-      R.isAi(ai, 'hhi_trends_discussion'), R.explanation(ai, 'hhi_trends_discussion'));
+    narratives(data, md);
 
     var raw = data.raw_data || [];
     geography(raw.length ? String(raw[0].geoid5 || '') : '');
@@ -221,5 +226,5 @@
   }
 
   root.BranchSight = root.BranchSight || {};
-  root.BranchSight.report = { display: display, yearsOf: yearsOf };
+  root.BranchSight.report = { display: display, narratives: narratives, yearsOf: yearsOf };
 })(window);

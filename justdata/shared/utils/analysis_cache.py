@@ -107,8 +107,28 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # of every count, applications are labeled as applications, and loan purpose views follow the
 # purposes chosen (2026-12-08). Stored reports from revision 1 are rebuilt when opened.
 REPORT_REVISIONS = {'bizsight': 20, 'lendsight': 21, 'branchsight': 13, 'mergermeter': 5,
-                    'dataexplorer': 2}
+                    'dataexplorer': 3}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
+
+# analysis_results.status. A run whose tables are stored while its narratives
+# are still being written is STATUS_TABLES_READY (staged_results.py), or
+# STATUS_NARRATIVES_RESTARTED once another instance has taken over its
+# narratives. /report-data serves both with narratives_pending; neither is ever
+# a cache hit. Only STATUS_COMPLETED rows have a cache entry.
+STATUS_COMPLETED = 'completed'
+STATUS_TABLES_READY = 'tables_ready'
+STATUS_NARRATIVES_RESTARTED = 'narratives_restarted'
+PENDING_STATUSES = (STATUS_TABLES_READY, STATUS_NARRATIVES_RESTARTED)
+# Sections a staged run stores for itself, never shown: the inputs its
+# narratives are written from (read only to restart them) and the writer's
+# heartbeat, a row added every NARRATIVE_HEARTBEAT_SECONDS while it writes.
+NARRATIVE_JOB_SECTION = 'narrative_job'
+NARRATIVE_HEARTBEAT_SECTION = 'narrative_heartbeat'
+NARRATIVE_HEARTBEAT_SECONDS = 60
+# A STATUS_TABLES_READY run with no heartbeat for this long lost its writer
+# (the instance went away). The next /report-data request restarts its
+# narratives from the stored inputs, once (backend/staged.restart_if_orphaned).
+NARRATIVE_ORPHAN_SECONDS = 10 * 60
 
 
 def sanitize_nan_values(data: Any, precision: int = 4) -> Any:
@@ -772,6 +792,50 @@ def extract_sections(app_name: str, result_data: Dict[str, Any]) -> List[Dict[st
     return sections
 
 
+def latest_sections(rows: List[Any]) -> List[Any]:
+    """Rows with one row per (section_name, section_type): the newest by
+    created_at, the later row on a tie. A run stored tables first writes its
+    narrative and metadata sections again when the narratives are done
+    (staged_results.complete_partial_result); the later row is the one to use.
+    Rows with no section (a result with none) are kept. Order is kept."""
+    keep: Dict[Any, int] = {}
+    for i, row in enumerate(rows):
+        name = getattr(row, 'section_name', None)
+        if name is None:
+            continue
+        key = (name, getattr(row, 'section_type', None))
+        if key in keep:
+            j = keep[key]
+            new, old = getattr(row, 'created_at', None), getattr(rows[j], 'created_at', None)
+            if old is not None and new is not None and new < old:
+                continue
+        keep[key] = i
+    kept = set(keep.values())
+    return [row for i, row in enumerate(rows) if getattr(row, 'section_name', None) is None or i in kept]
+
+
+def narrative_state(rows: List[Any], now: Optional[datetime] = None) -> Dict[str, bool]:
+    """{narratives_pending, narratives_orphaned} for a run's rows (all share
+    the result row's status). Pending while the narratives are being written;
+    orphaned when a STATUS_TABLES_READY run has had no sign of its writer (the
+    row itself, or a heartbeat section) for NARRATIVE_ORPHAN_SECONDS."""
+    if not rows or getattr(rows[0], 'status', STATUS_COMPLETED) not in PENDING_STATUSES:
+        return {'narratives_pending': False, 'narratives_orphaned': False}
+    now = now or datetime.now(timezone.utc)
+
+    def utc(value):
+        if isinstance(value, datetime) and value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value if isinstance(value, datetime) else None
+    signs = [utc(getattr(rows[0], 'result_created_at', None))] + [
+        utc(getattr(r, 'created_at', None)) for r in rows
+        if getattr(r, 'section_name', None) == NARRATIVE_HEARTBEAT_SECTION]
+    signs = [t for t in signs if t is not None]
+    orphaned = (rows[0].status == STATUS_TABLES_READY and bool(signs)
+                and (now - max(signs)).total_seconds() > NARRATIVE_ORPHAN_SECONDS)
+    return {'narratives_pending': True, 'narratives_orphaned': orphaned}
+
+
 def get_cached_result(app_name: str, params: Dict[str, Any], 
                      user_type: str = 'public') -> Optional[Dict[str, Any]]:
     """
@@ -820,9 +884,11 @@ def get_cached_result(app_name: str, params: Dict[str, Any],
             section_category,
             section_data,
             section_metadata,
-            display_order
+            display_order,
+            created_at
         FROM `{SECTIONS_TABLE}`
         WHERE job_id = @job_id
+            AND section_type NOT IN ('narrative_job', 'narrative_heartbeat')
         ORDER BY display_order ASC
         """
         
@@ -833,7 +899,7 @@ def get_cached_result(app_name: str, params: Dict[str, Any],
         )
         
         sections_job = client.query(sections_query, job_config=sections_config)
-        sections_rows = list(sections_job.result())
+        sections_rows = latest_sections(list(sections_job.result()))
 
         # Validate that we have enough sections for a complete result
         # LendSight should have at least 5 sections (summary, demographic_overview, etc.)
@@ -929,16 +995,19 @@ def get_analysis_result_by_job_id(job_id: str) -> Optional[Dict[str, Any]]:
         r.result_summary,
         r.sections_summary,
         r.status,
+        r.created_at AS result_created_at,
         s.section_name,
         s.section_type,
         s.section_category,
         s.section_data,
         s.section_metadata,
-        s.display_order
+        s.display_order,
+        s.created_at
     FROM `{RESULTS_TABLE}` r
     LEFT JOIN `{SECTIONS_TABLE}` s ON r.job_id = s.job_id
+        AND s.section_type != 'narrative_job'
     WHERE r.job_id = @job_id
-        AND r.status = 'completed'
+        AND r.status IN ('completed', 'tables_ready', 'narratives_restarted')
     ORDER BY s.display_order ASC
     """
     
@@ -950,10 +1019,11 @@ def get_analysis_result_by_job_id(job_id: str) -> Optional[Dict[str, Any]]:
     
     try:
         query_job = client.query(query, job_config=job_config)
-        rows = list(query_job.result())
-        
+        rows = latest_sections(list(query_job.result()))
+
         if not rows:
             return None
+        state = narrative_state(rows)
         
         # Reconstruct result from sections
         report_data = {}
@@ -1063,6 +1133,8 @@ def get_analysis_result_by_job_id(job_id: str) -> Optional[Dict[str, Any]]:
                     if isinstance(section_data, dict):
                         metadata.update(section_data)
                         print(f"[DEBUG] Merged metadata from section: {row.section_name}")
+                elif row.section_type in (NARRATIVE_JOB_SECTION, NARRATIVE_HEARTBEAT_SECTION):
+                    pass  # a staged run's own bookkeeping (staged_results.py)
                 else:
                     print(f"[DEBUG] Unknown section type: {row.section_type}, skipping")
 
@@ -1093,6 +1165,10 @@ def get_analysis_result_by_job_id(job_id: str) -> Optional[Dict[str, Any]]:
                 'metadata': metadata
             }
 
+        # Tables first, text after (staged_results.py): whether the narratives
+        # are still being written, or their step stopped.
+        result.update(state)
+
         # Debug logging
         print(f"[DEBUG] get_analysis_result_by_job_id returning (app: {app_name}):")
         if app_name == 'bizsight':
@@ -1117,79 +1193,42 @@ def get_analysis_result_by_job_id(job_id: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-def store_cached_result(app_name: str, params: Dict[str, Any],
-                       job_id: str, result_data: Dict[str, Any],
-                       user_type: str = 'public',
-                       metadata: Optional[Dict[str, Any]] = None,
-                       expires_in: Optional[timedelta] = None) -> None:
-    """
-    Store analysis result in BigQuery with section-based storage.
-    If a cache entry with the same cache_key already exists (e.g., force_refresh),
-    the old entry and its associated data are deleted first.
-    """
-    cache_key = generate_cache_key(app_name, params)
-    normalized_params = normalize_parameters(app_name, params)
-    client = get_bigquery_client(PROJECT_ID, app_name=app_name)
-
-    # Delete any existing cache entry with the same cache_key (for force_refresh scenarios)
-    # This also requires deleting associated results and sections to maintain referential integrity
+def _delete_previous_entry(client, cache_key: str) -> None:
+    """Delete the cache entry for cache_key with its result row and sections
+    (a force refresh replaces them). Errors are logged and ignored."""
     try:
-        # First, get the old job_id if it exists
-        old_job_query = f"""
-        SELECT job_id FROM `{CACHE_TABLE}` WHERE cache_key = @cache_key
-        """
         old_job_config = bigquery.QueryJobConfig(
-            query_parameters=[
-                bigquery.ScalarQueryParameter("cache_key", "STRING", cache_key)
-            ]
-        )
-        old_job_result = list(client.query(old_job_query, job_config=old_job_config).result())
-
-        if old_job_result:
-            old_job_id = old_job_result[0].job_id
-            print(f"[INFO] Found existing cache entry for cache_key {cache_key[:16]}... with job_id {old_job_id}. Deleting old data.")
-
-            # Delete old sections
-            delete_sections_query = f"""
-            DELETE FROM `{SECTIONS_TABLE}` WHERE job_id = @old_job_id
-            """
-            sections_config = bigquery.QueryJobConfig(
-                query_parameters=[
-                    bigquery.ScalarQueryParameter("old_job_id", "STRING", old_job_id)
-                ]
-            )
-            client.query(delete_sections_query, job_config=sections_config).result()
-
-            # Delete old results
-            delete_results_query = f"""
-            DELETE FROM `{RESULTS_TABLE}` WHERE job_id = @old_job_id
-            """
-            client.query(delete_results_query, job_config=sections_config).result()
-
-            # Delete old cache entry
-            delete_cache_query = f"""
-            DELETE FROM `{CACHE_TABLE}` WHERE cache_key = @cache_key
-            """
-            client.query(delete_cache_query, job_config=old_job_config).result()
-
-            print(f"[OK] Deleted old cache entry and associated data for job_id {old_job_id}")
+            query_parameters=[bigquery.ScalarQueryParameter("cache_key", "STRING", cache_key)])
+        old_job_result = list(client.query(
+            f"SELECT job_id FROM `{CACHE_TABLE}` WHERE cache_key = @cache_key",
+            job_config=old_job_config).result())
+        if not old_job_result:
+            return
+        old_job_id = old_job_result[0].job_id
+        print(f"[INFO] Found existing cache entry for cache_key {cache_key[:16]}... with job_id {old_job_id}. Deleting old data.")
+        sections_config = bigquery.QueryJobConfig(
+            query_parameters=[bigquery.ScalarQueryParameter("old_job_id", "STRING", old_job_id)])
+        client.query(f"DELETE FROM `{SECTIONS_TABLE}` WHERE job_id = @old_job_id",
+                     job_config=sections_config).result()
+        client.query(f"DELETE FROM `{RESULTS_TABLE}` WHERE job_id = @old_job_id",
+                     job_config=sections_config).result()
+        client.query(f"DELETE FROM `{CACHE_TABLE}` WHERE cache_key = @cache_key",
+                     job_config=old_job_config).result()
+        print(f"[OK] Deleted old cache entry and associated data for job_id {old_job_id}")
     except Exception as cleanup_error:
         print(f"[WARNING] Error during cache cleanup (non-fatal): {cleanup_error}")
-    
-    # Extract sections
-    sections = extract_sections(app_name, result_data)
-    
-    # Prepare result summary - include all metadata fields
+
+
+def _result_summary(app_name: str, result_data: Dict[str, Any],
+                    metadata: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """The analysis_results.result_summary JSON for a run."""
     census_data_value = metadata.get('census_data', None) if metadata else None
     # Only store census_data if it has actual content (not empty dict)
     if census_data_value and (not isinstance(census_data_value, dict) or len(census_data_value) > 0):
         census_data_to_store = census_data_value
     else:
         census_data_to_store = None
-    
-    print(f"[DEBUG] Storing census_data: type={type(census_data_to_store)}, is_empty={census_data_to_store == {} or census_data_to_store is None}, has_keys={list(census_data_to_store.keys()) if isinstance(census_data_to_store, dict) else 'N/A'}")
-    
-    result_summary = {
+    return {
         'counties': metadata.get('counties', []) if metadata else [],
         'years': metadata.get('years', []) if metadata else [],
         'created_at': datetime.now(timezone.utc).isoformat(),
@@ -1202,104 +1241,128 @@ def store_cached_result(app_name: str, params: Dict[str, Any],
         'perf': (result_data.get('metadata') or {}).get('perf'),
         'perf_ref': (result_data.get('metadata') or {}).get('perf_ref'),
     }
-    
-    # Prepare sections summary (quick reference)
-    sections_summary = [
-        {
-            'section_name': s['section_name'],
-            'section_type': s['section_type'],
-            'section_category': s.get('section_category'),
-            'display_order': s.get('display_order', 0)
-        }
-        for s in sections
-    ]
-    
+
+
+def _sections_summary(sections: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Quick reference of a run's sections (analysis_results.sections_summary)."""
+    return [{'section_name': s['section_name'], 'section_type': s['section_type'],
+             'section_category': s.get('section_category'), 'display_order': s.get('display_order', 0)}
+            for s in sections]
+
+
+def _insert_sections(client, app_name: str, job_id: str, sections: List[Dict[str, Any]]) -> None:
+    print(f"[DEBUG] Storing {len(sections)} sections to BigQuery...")
+    for batch in _section_batches(sections):
+        try:
+            client.query(SECTIONS_INSERT, job_config=bigquery.QueryJobConfig(query_parameters=[
+                bigquery.ScalarQueryParameter("job_id", "STRING", job_id),
+                bigquery.ScalarQueryParameter("app_name", "STRING", app_name.lower()),
+                bigquery.ArrayQueryParameter("sections", "STRUCT", batch),
+            ])).result()
+            print(f"  [OK] Stored {len(batch)} sections")
+        except Exception as section_error:
+            print(f"  [ERROR] Failed to store {len(batch)} sections: {section_error}")
+            raise
+
+
+RESULTS_INSERT = f"""
+INSERT INTO `{RESULTS_TABLE}`
+(job_id, app_name, cache_key, result_summary, sections_summary,
+ created_at, created_by_user_type, analysis_duration_seconds,
+ bigquery_queries_count, ai_calls_count, status, error_message)
+VALUES
+(@job_id, @app_name, @cache_key, PARSE_JSON(@result_summary), PARSE_JSON(@sections_summary),
+ CURRENT_TIMESTAMP(), @user_type, @duration,
+ @bq_queries, @ai_calls, @status, @error)
+"""
+
+
+def _insert_results_row(client, app_name: str, job_id: str, cache_key: str,
+                        result_summary: Dict[str, Any], sections: List[Dict[str, Any]],
+                        user_type: str, metadata: Optional[Dict[str, Any]], status: str) -> None:
+    client.query(RESULTS_INSERT, job_config=bigquery.QueryJobConfig(query_parameters=[
+        bigquery.ScalarQueryParameter("job_id", "STRING", job_id),
+        bigquery.ScalarQueryParameter("app_name", "STRING", app_name.lower()),
+        bigquery.ScalarQueryParameter("cache_key", "STRING", cache_key),
+        bigquery.ScalarQueryParameter("result_summary", "STRING", _json_for_bigquery(result_summary)),
+        bigquery.ScalarQueryParameter("sections_summary", "STRING", json.dumps(_sections_summary(sections))),
+        bigquery.ScalarQueryParameter("user_type", "STRING", user_type),
+        bigquery.ScalarQueryParameter("duration", "FLOAT64", metadata.get('duration_seconds', 0.0) if metadata else 0.0),
+        bigquery.ScalarQueryParameter("bq_queries", "INT64", metadata.get('bq_queries_count', 0) if metadata else 0),
+        bigquery.ScalarQueryParameter("ai_calls", "INT64", metadata.get('ai_calls_count', 0) if metadata else 0),
+        bigquery.ScalarQueryParameter("status", "STRING", status),
+        bigquery.ScalarQueryParameter("error", "STRING", None),
+    ])).result()
+
+
+CACHE_INSERT = f"""
+INSERT INTO `{CACHE_TABLE}`
+(cache_key, app_name, job_id, parameters_hash, parameters_json,
+ created_at, created_by_user_type, last_accessed, access_count,
+ result_size_bytes, cost_saved_usd, expires_at)
+VALUES
+(@cache_key, @app_name, @job_id, @params_hash, PARSE_JSON(@params_json),
+ CURRENT_TIMESTAMP(), @user_type, CURRENT_TIMESTAMP(), 0,
+ @result_size, 0.0, @expires_at)
+"""
+
+
+def _insert_cache_entry(client, app_name: str, params: Dict[str, Any], job_id: str,
+                        result_data: Dict[str, Any], user_type: str,
+                        expires_in: Optional[timedelta]) -> None:
+    """Map cache_key to job_id: from here on the run is served as a cache hit."""
+    normalized_params = normalize_parameters(app_name, params)
     params_hash = hashlib.sha256(json.dumps(normalized_params, sort_keys=True).encode()).hexdigest()
-    
-    # Calculate total result size
     total_size = len(json.dumps(result_data, default=str).encode('utf-8'))
-    
-    # Insert into cache table
-    cache_insert = f"""
-    INSERT INTO `{CACHE_TABLE}`
-    (cache_key, app_name, job_id, parameters_hash, parameters_json, 
-     created_at, created_by_user_type, last_accessed, access_count,
-     result_size_bytes, cost_saved_usd, expires_at)
-    VALUES
-    (@cache_key, @app_name, @job_id, @params_hash, PARSE_JSON(@params_json),
-     CURRENT_TIMESTAMP(), @user_type, CURRENT_TIMESTAMP(), 0,
-     @result_size, 0.0, @expires_at)
+    client.query(CACHE_INSERT, job_config=bigquery.QueryJobConfig(query_parameters=[
+        bigquery.ScalarQueryParameter("cache_key", "STRING", generate_cache_key(app_name, params)),
+        bigquery.ScalarQueryParameter("app_name", "STRING", app_name.lower()),
+        bigquery.ScalarQueryParameter("job_id", "STRING", job_id),
+        bigquery.ScalarQueryParameter("params_hash", "STRING", params_hash),
+        bigquery.ScalarQueryParameter("params_json", "STRING", json.dumps(normalized_params)),
+        bigquery.ScalarQueryParameter("user_type", "STRING", user_type),
+        bigquery.ScalarQueryParameter("result_size", "INT64", total_size),
+        # None for results held wholly in BigQuery; an app whose result
+        # is a file with its own retention passes that retention, so a
+        # hit never outlives the file (get_cached_result skips expired).
+        bigquery.ScalarQueryParameter(
+            "expires_at", "TIMESTAMP",
+            datetime.now(timezone.utc) + expires_in if expires_in else None),
+    ])).result()
+
+
+def store_cached_result(app_name: str, params: Dict[str, Any],
+                       job_id: str, result_data: Dict[str, Any],
+                       user_type: str = 'public',
+                       metadata: Optional[Dict[str, Any]] = None,
+                       expires_in: Optional[timedelta] = None) -> None:
     """
-    
-    # Insert into results table
-    results_insert = f"""
-    INSERT INTO `{RESULTS_TABLE}`
-    (job_id, app_name, cache_key, result_summary, sections_summary,
-     created_at, created_by_user_type, analysis_duration_seconds,
-     bigquery_queries_count, ai_calls_count, status, error_message)
-    VALUES
-    (@job_id, @app_name, @cache_key, PARSE_JSON(@result_summary), PARSE_JSON(@sections_summary),
-     CURRENT_TIMESTAMP(), @user_type, @duration,
-     @bq_queries, @ai_calls, @status, @error)
+    Store analysis result in BigQuery with section-based storage.
+    If a cache entry with the same cache_key already exists (e.g., force_refresh),
+    the old entry and its associated data are deleted first.
     """
-    
-    job_config_cache = bigquery.QueryJobConfig(
-        query_parameters=[
-            bigquery.ScalarQueryParameter("cache_key", "STRING", cache_key),
-            bigquery.ScalarQueryParameter("app_name", "STRING", app_name.lower()),
-            bigquery.ScalarQueryParameter("job_id", "STRING", job_id),
-            bigquery.ScalarQueryParameter("params_hash", "STRING", params_hash),
-            bigquery.ScalarQueryParameter("params_json", "STRING", json.dumps(normalized_params)),
-            bigquery.ScalarQueryParameter("user_type", "STRING", user_type),
-            bigquery.ScalarQueryParameter("result_size", "INT64", total_size),
-            # None for results held wholly in BigQuery; an app whose result
-            # is a file with its own retention passes that retention, so a
-            # hit never outlives the file (get_cached_result skips expired).
-            bigquery.ScalarQueryParameter(
-                "expires_at", "TIMESTAMP",
-                datetime.now(timezone.utc) + expires_in if expires_in else None),
-        ]
-    )
-    
-    job_config_results = bigquery.QueryJobConfig(
-        query_parameters=[
-            bigquery.ScalarQueryParameter("job_id", "STRING", job_id),
-            bigquery.ScalarQueryParameter("app_name", "STRING", app_name.lower()),
-            bigquery.ScalarQueryParameter("cache_key", "STRING", cache_key),
-            bigquery.ScalarQueryParameter("result_summary", "STRING", _json_for_bigquery(result_summary)),
-            bigquery.ScalarQueryParameter("sections_summary", "STRING", json.dumps(sections_summary)),
-            bigquery.ScalarQueryParameter("user_type", "STRING", user_type),
-            bigquery.ScalarQueryParameter("duration", "FLOAT64", metadata.get('duration_seconds', 0.0) if metadata else 0.0),
-            bigquery.ScalarQueryParameter("bq_queries", "INT64", metadata.get('bq_queries_count', 0) if metadata else 0),
-            bigquery.ScalarQueryParameter("ai_calls", "INT64", metadata.get('ai_calls_count', 0) if metadata else 0),
-            bigquery.ScalarQueryParameter("status", "STRING", "completed"),
-            bigquery.ScalarQueryParameter("error", "STRING", None),
-        ]
-    )
-    
+    cache_key = generate_cache_key(app_name, params)
+    client = get_bigquery_client(PROJECT_ID, app_name=app_name)
+
+    # Delete any existing cache entry with the same cache_key (for force_refresh scenarios)
+    _delete_previous_entry(client, cache_key)
+
+    sections = extract_sections(app_name, result_data)
+    result_summary = _result_summary(app_name, result_data, metadata)
+
     try:
         # IMPORTANT: Insert sections FIRST, before the results row.
         # The results row has status='completed' which makes data visible to the
         # report-data endpoint. If we insert results first, the frontend can query
         # via LEFT JOIN and get partial data before all sections are stored.
-        print(f"[DEBUG] Storing {len(sections)} sections to BigQuery...")
-        for batch in _section_batches(sections):
-            try:
-                client.query(SECTIONS_INSERT, job_config=bigquery.QueryJobConfig(query_parameters=[
-                    bigquery.ScalarQueryParameter("job_id", "STRING", job_id),
-                    bigquery.ScalarQueryParameter("app_name", "STRING", app_name.lower()),
-                    bigquery.ArrayQueryParameter("sections", "STRUCT", batch),
-                ])).result()
-                print(f"  [OK] Stored {len(batch)} sections")
-            except Exception as section_error:
-                print(f"  [ERROR] Failed to store {len(batch)} sections: {section_error}")
-                raise
+        _insert_sections(client, app_name, job_id, sections)
 
         # Now insert result summary (with status='completed') - all sections exist at this point
-        client.query(results_insert, job_config=job_config_results).result()
+        _insert_results_row(client, app_name, job_id, cache_key, result_summary, sections,
+                            user_type, metadata, STATUS_COMPLETED)
 
         # Insert cache entry last (maps cache_key -> job_id for cache lookups)
-        client.query(cache_insert, job_config=job_config_cache).result()
+        _insert_cache_entry(client, app_name, params, job_id, result_data, user_type, expires_in)
 
         print(f"[OK] Stored cache entry, result summary, and {len(sections)} sections for job_id: {job_id}")
 

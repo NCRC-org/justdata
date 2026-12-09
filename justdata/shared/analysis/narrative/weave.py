@@ -24,12 +24,13 @@ it passed where both Sonnets wrote a rise as a fall, at about a third of
 Fable's cost).
 """
 import re
-from concurrent.futures import ThreadPoolExecutor
+import threading
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from justdata.shared.analysis.narrative import explain as E
 from justdata.shared.analysis.narrative.banned import banned_phrases
+from justdata.shared.analysis.narrative.runner import OK, Task, run_parallel
 
 WEAVE_MODEL = "claude-opus-5-5"
 WEAVE_EFFORT = "low"
@@ -48,6 +49,15 @@ WEAVE_EFFORTS = ("low", "low", "medium", "medium", "high", "high")
 VERIFY_MODEL = "claude-haiku-5-5"
 VERIFY_EFFORT = "low"
 VERIFY_MAX_TOKENS = 3000
+# Sections written at once for one report (lendsight up to 7, bizsight 8,
+# branchsight 4; Jay, 2026-12-08), and model calls at once for every report on
+# this instance, so several reports together stay under the API's rate limits.
+# A call beyond MAX_CONCURRENT_CALLS waits its turn; it never fails for it.
+# There is no time limit on a section: the model calls keep the client's own
+# timeout and retries, and a section gets every attempt in WEAVE_EFFORTS.
+WEAVE_WORKERS = 6
+MAX_CONCURRENT_CALLS = 12
+_CALL_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_CALLS)
 # How many earlier refusals a rerun is shown, newest kept.
 REMEMBERED = 15
 # The prompt asks for max_sentences; a draft this many over still stands.
@@ -467,25 +477,44 @@ def weave_one(section: WeaveSection, ask: Callable[..., str], retries: int = len
     return "", problems, attempt
 
 
+def _queued(fn: Optional[Callable[..., str]]) -> Optional[Callable[..., str]]:
+    """fn, run when one of this instance's model-call slots is free. A call
+    waits for a slot as long as it takes; waiting never fails it."""
+    if fn is None:
+        return None
+
+    def call(*args, **kwargs):
+        with _CALL_SLOTS:
+            return fn(*args, **kwargs)
+    return call
+
+
 def weave(sections: Sequence[WeaveSection], ask: Optional[Callable[..., str]], app: str = "",
           retries: int = len(WEAVE_EFFORTS) - 1, ask_last: Optional[Callable[[str], str]] = None,
-          verify: Optional[Callable[[str], str]] = None) -> Dict[str, str]:
+          verify: Optional[Callable[[str], str]] = None, workers: int = WEAVE_WORKERS) -> Dict[str, str]:
     """{section key: narrative} for the sections whose narrative passed every
-    check. One model call per section, run side by side."""
+    check. Sections are written side by side (runner.run_parallel), at most
+    `workers` at once, each until it passes or has used every attempt."""
     if ask is None or not sections:
         return {}
+    ask_q, last_q, verify_q = (_queued(f) for f in (ask, ask_last, verify))
+    # No section reads another's narrative (the overview is woven from code's
+    # claims), so no task waits on another.
+    tasks = [Task(str(i), (lambda s: lambda _inputs: weave_one(s, ask_q, retries, last_q, verify_q))(s))
+             for i, s in enumerate(sections)]
+    outcomes = run_parallel(tasks, workers=workers)
     out: Dict[str, str] = {}
-    with ThreadPoolExecutor(max_workers=min(4, len(sections))) as pool:
-        for section, (text, problems, attempts) in zip(sections, pool.map(
-                lambda s: weave_one(s, ask, retries, ask_last, verify), sections)):
-            # Reaching the ceiling is an error to fix, not a normal outcome.
-            outcome = "pass" if text else "EXHAUSTED"
-            print(f'[narrative-weave] {{"app": "{app}", "section": "{section.key}", "attempts": {attempts}, '
-                  f'"outcome": "{outcome}", "problems": {len(problems)}}}', flush=True)
-            for p in problems[:4]:
-                print(f"[narrative-weave]   {section.key}: {p}", flush=True)
-            if text:
-                out[section.key] = text
+    for i, section in enumerate(sections):
+        o = outcomes[str(i)]
+        text, problems, attempts = o.value if o.status == OK else ("", [o.error], 0)
+        # Reaching the ceiling is an error to fix, not a normal outcome.
+        outcome = "pass" if text else ("EXHAUSTED" if o.status == OK else o.status.upper())
+        print(f'[narrative-weave] {{"app": "{app}", "section": "{section.key}", "attempts": {attempts}, '
+              f'"outcome": "{outcome}", "problems": {len(problems)}, "ms": {o.ms}}}', flush=True)
+        for p in problems[:4]:
+            print(f"[narrative-weave]   {section.key}: {p}", flush=True)
+        if text:
+            out[section.key] = text
     return out
 
 

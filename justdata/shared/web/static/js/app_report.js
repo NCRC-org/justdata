@@ -59,6 +59,13 @@
     }).join('');
   }
 
+  // Tables first, text after (Jay, 2026-12-08). AppRun sets the state before
+  // it draws a report: 'pending' while the narratives are being written, then
+  // null when they arrive. An empty slot shows NARRATIVE_PENDING while pending.
+  var NARRATIVE_PENDING = 'Writing the summary for this section…';
+  var narrativeState = null;
+  function setNarrativeState(state) { narrativeState = state || null; }
+
   // AI-written text carries one small mark, "AI-generated text" (Jay, 2026-12-07);
   // the method and the model are described in the methodology. A woven
   // narrative is AI-written throughout, so it shows under the mark; elsewhere
@@ -78,6 +85,11 @@
         explain.hidden = !has;
         marked.innerHTML = has ? formatNarrative(under) : '';
       }
+    } else if (narrativeState === 'pending') {
+      // Tables first, text after: a slot waiting for its text.
+      target.hidden = false;
+      target.innerHTML = '<p class="app-narrative-pending">' + esc(NARRATIVE_PENDING) + '</p>';
+      if (explain) explain.hidden = true;
     } else if (expected) {
       target.hidden = false;
       target.innerHTML = '<p class="app-narrative-missing">' + esc(root.AppStates.NARRATIVE_MISSING) + '</p>';
@@ -235,6 +247,8 @@
     isAi: isAi,
     explanation: explanation,
     overview: overview,
+    setNarrativeState: setNarrativeState,
+    NARRATIVE_PENDING: NARRATIVE_PENDING,
     // First year on 2020 census tracts; tract shares are not compared across it.
     TRACT_BOUNDARY_YEAR: 2022,
     charts: { ready: ready, token: token, thresholds: thresholds, draw: draw },
