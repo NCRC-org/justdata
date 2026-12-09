@@ -236,6 +236,20 @@
     });
   }
 
+  /** Fill the narrative slots (again when the text arrives after the tables). */
+  function narratives(res) {
+    var ai = res.ai_insights || {};
+    // Sections are written by code; the overview is the one AI slot, captioned only when the model wrote it.
+    R.overview($('bsOverviewNarrative'), ai);
+    R.narrative($('bsCountyNumberNarrative'), ai.county_summary_number_discussion, true, R.isAi(ai, 'county_summary_number_discussion'), R.explanation(ai, 'county_summary_number_discussion'));
+    R.narrative($('bsCountyAmountNarrative'), ai.county_summary_amount_discussion, true, R.isAi(ai, 'county_summary_amount_discussion'), R.explanation(ai, 'county_summary_amount_discussion'));
+    R.narrative($('bsComparisonNumberNarrative'), ai.comparison_number_discussion, true, R.isAi(ai, 'comparison_number_discussion'), R.explanation(ai, 'comparison_number_discussion'));
+    R.narrative($('bsComparisonAmountNarrative'), ai.comparison_amount_discussion, true, R.isAi(ai, 'comparison_amount_discussion'), R.explanation(ai, 'comparison_amount_discussion'));
+    R.narrative($('bsLendersNumberNarrative'), ai.top_lenders_number_discussion, true, R.isAi(ai, 'top_lenders_number_discussion'), R.explanation(ai, 'top_lenders_number_discussion'));
+    R.narrative($('bsLendersAmountNarrative'), ai.top_lenders_amount_discussion, true, R.isAi(ai, 'top_lenders_amount_discussion'), R.explanation(ai, 'top_lenders_amount_discussion'));
+    R.narrative($('bsHhiNarrative'), ai.hhi_trends_discussion, true, R.isAi(ai, 'hhi_trends_discussion'), R.explanation(ai, 'hhi_trends_discussion'));
+  }
+
   /** Fill the cloned report; returns a promise that settles when the chart is drawn. */
   function display(res, citation) {
     var md = res.metadata || {};
@@ -278,21 +292,12 @@
     $('bsLendersNumberIntro').textContent = 'Table 1 ranks the top ' + Math.min(lenders.length, 10) + ' small business lenders in ' + place + ' by number of loans originated in ' + last + '. The table shows each lender\'s total loan count and the percentage distribution across loan size categories. The Small Biz column indicates the share of loans going to businesses with under $1 million in revenue.';
     $('bsLendersAmountIntro').textContent = 'Table 2 shows the same top lenders ranked by loan amount for ' + last + '. Comparing this table to Table 1 reveals differences in lending patterns - some lenders may originate many small loans while others focus on fewer, larger transactions.';
 
-    var ai = res.ai_insights || {};
-    // Sections are written by code; the overview is the one AI slot, captioned only when the model wrote it.
-    R.overview($('bsOverviewNarrative'), ai);
-    R.narrative($('bsCountyNumberNarrative'), ai.county_summary_number_discussion, true, R.isAi(ai, 'county_summary_number_discussion'), R.explanation(ai, 'county_summary_number_discussion'));
-    R.narrative($('bsCountyAmountNarrative'), ai.county_summary_amount_discussion, true, R.isAi(ai, 'county_summary_amount_discussion'), R.explanation(ai, 'county_summary_amount_discussion'));
-    R.narrative($('bsComparisonNumberNarrative'), ai.comparison_number_discussion, true, R.isAi(ai, 'comparison_number_discussion'), R.explanation(ai, 'comparison_number_discussion'));
-    R.narrative($('bsComparisonAmountNarrative'), ai.comparison_amount_discussion, true, R.isAi(ai, 'comparison_amount_discussion'), R.explanation(ai, 'comparison_amount_discussion'));
-    R.narrative($('bsLendersNumberNarrative'), ai.top_lenders_number_discussion, true, R.isAi(ai, 'top_lenders_number_discussion'), R.explanation(ai, 'top_lenders_number_discussion'));
-    R.narrative($('bsLendersAmountNarrative'), ai.top_lenders_amount_discussion, true, R.isAi(ai, 'top_lenders_amount_discussion'), R.explanation(ai, 'top_lenders_amount_discussion'));
-    R.narrative($('bsHhiNarrative'), ai.hhi_trends_discussion, true, R.isAi(ai, 'hhi_trends_discussion'), R.explanation(ai, 'hhi_trends_discussion'));
+    narratives(res);
 
     $('bsCitation').textContent = root.AppStates.formatCitation('BizSight', citation);
     return hhi(res.hhi_by_year, md.county_name);
   }
 
   root.BizSight = root.BizSight || {};
-  root.BizSight.report = { display: display, yearsOf: yearsOf };
+  root.BizSight.report = { display: display, narratives: narratives, yearsOf: yearsOf };
 })(window);

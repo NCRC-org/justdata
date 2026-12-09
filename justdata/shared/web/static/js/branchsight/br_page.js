@@ -61,6 +61,7 @@
     validate: validate,
     body: body,
     render: render,
+    renderNarratives: function (jobId, res) { root.BranchSight.report.narratives(res.data || {}, res.metadata || {}); },
     emptyWhen: function (message) { return message.indexOf(NO_DATA) === 0; },
     emptyText: 'No bank branches are reported for this county in ' +
       CFG.years[0] + ' to ' + CFG.years[CFG.years.length - 1] + '. Try another county.',

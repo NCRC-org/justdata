@@ -29,6 +29,10 @@ def test_queries_are_timed():
         if isinstance(item.context_expr, ast.Call) and getattr(item.context_expr.func, "id", "") == "timed"
         and isinstance(item.context_expr.args[0], ast.Constant)
     }
+    # The narrative stage is timed inside narratives_now_or_later
+    # (narrative/deferred.py), under the name given as its third argument.
+    stages |= {node.args[2].value for node in ast.walk(tree) if isinstance(node, ast.Call)
+               and getattr(node.func, "id", "") == "narratives_now_or_later"}
     assert {"bq:county_match", "bq:branch_report", "build_report", "narrative:all"} <= stages
 
 

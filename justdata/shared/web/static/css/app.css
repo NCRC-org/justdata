@@ -133,6 +133,11 @@
 .app-results .report-prose p { margin: 0 0 1em; }
 .app-results .report-prose p:last-child { margin-bottom: 0; }
 .app-narrative-missing { font-size: var(--fs-body-sm); font-style: italic; color: var(--color-fg-muted); margin: 0; }
+/* Tables first, text after: a narrative still being written (app_report.js) */
+.app-narrative-pending { font-size: var(--fs-body-sm); font-style: italic; color: var(--color-fg-muted); margin: 0;
+  padding-left: var(--s-3); border-left: 3px solid var(--color-divider); animation: app-narrative-wait 2.4s ease-in-out infinite; }
+@keyframes app-narrative-wait { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .app-narrative-pending { animation: none; } }
 .app-narrative { margin-top: var(--s-4); }
 .app-ai-caption { font-size: var(--fs-caption); font-style: italic; color: var(--color-fg-muted); margin: var(--s-2) 0 0; }
 /* "What this means": the model's plain-words paragraph under code's sentences */

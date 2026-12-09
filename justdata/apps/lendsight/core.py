@@ -19,6 +19,7 @@ from justdata.apps.lendsight.report_builder import build_mortgage_report
 from justdata.apps.lendsight.report_builder.sections.concentration import statewide_market_concentration
 from justdata.apps.lendsight.hud_processor import get_hud_data_for_counties
 from justdata.apps.lendsight.version import __version__
+from justdata.shared.analysis.narrative.deferred import attach_deferred, json_inputs, narratives_now_or_later
 from justdata.shared.utils.perf import perf_stages, start_perf, timed
 from justdata.shared.utils.error_ref import GENERIC_ERROR
 
@@ -96,9 +97,18 @@ def load_sql_template() -> str:
     return use_corrected_hmda(sql, 'justdata-ncrc.dataexplorer.de_hmda')
 
 
+def rebuild_narratives(inputs: Dict) -> Dict:
+    """The narratives of a stored run, written again from the inputs stored
+    with its tables (shared/utils/staged_results.py)."""
+    from justdata.apps.lendsight.analysis import LendSightAnalyzer, build_narratives
+    return build_narratives(inputs['report_data'], inputs['counties'], [int(y) for y in inputs['years']],
+                            LendSightAnalyzer())
+
+
 def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress_tracker=None, 
                  selection_type: str = 'county', state_code: str = None, metro_code: str = None,
-                 loan_purpose: list = None, counties_with_fips: list = None) -> Dict:
+                 loan_purpose: list = None, counties_with_fips: list = None,
+                 defer_narratives: bool = False) -> Dict:
     """
     Run mortgage analysis for web interface.
     
@@ -114,6 +124,8 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
     Returns:
         Dictionary with success status and results
     """
+    # defer_narratives: return once the tables are built; the model's
+    # narratives are written later (shared/analysis/narrative/deferred.py).
     perf_ref = start_perf('lendsight')
     try:
         # Initialize progress
@@ -501,6 +513,7 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
         hhi_data = report_data.get('hhi', {})
         ai_insights = {}
         ai_insights_enabled = False
+        later = None
         if progress_tracker:
             progress_tracker.update_progress('generating_ai', 90, 'Building charts and narrative')
         try:
@@ -513,8 +526,12 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
                 # No key, AI switched off or no client: every section is
                 # still written; the overview uses its template.
                 print(f"[INFO] Overview uses its template (AI unavailable: {type(init_error).__name__})")
-            with timed('narrative:overview'):
-                ai_insights = build_narratives(report_data, clarified_counties, years, analyzer)
+            ai_insights, later = narratives_now_or_later(
+                lambda a: build_narratives(report_data, clarified_counties, years, a),
+                analyzer, 'narrative:overview', defer_narratives,
+                inputs=lambda: json_inputs({'report_data': {k: v for k, v in report_data.items()
+                                                            if k not in ('census_data', 'raw_data')},
+                                            'counties': clarified_counties, 'years': years}))
         except Exception as e:
             import traceback
             print(f"[ERROR] Narrative failed: {type(e).__name__}")
@@ -581,7 +598,7 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
         print(f"[DEBUG] top_lenders_detailed_discussion in ai_insights: {'top_lenders_detailed_discussion' in ai_insights}")
         print(f"[DEBUG] top_lenders_detailed_discussion length: {len(ai_insights.get('top_lenders_detailed_discussion', ''))}")
         
-        return {
+        return attach_deferred({
             'success': True,
             'report_data': report_data,
             'ai_insights': ai_insights,
@@ -603,7 +620,7 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
             'counties': clarified_counties,
             'years': years,
             'records': len(all_results)
-        }
+        }, later)
         
     except Exception as e:
         # The caller ends the job with a safe message and logs this exception's

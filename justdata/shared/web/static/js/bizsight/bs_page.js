@@ -60,6 +60,7 @@
     validate: validate,
     body: body,
     render: render,
+    renderNarratives: function (jobId, res) { root.BizSight.report.narratives(res); },
     emptyWhen: function (message) { return message.indexOf(NO_DATA) === 0; },
     emptyText: 'No CRA small business lending is reported for this county in ' +
       CFG.years[0] + ' to ' + CFG.years[CFG.years.length - 1] + '. Try another county.',

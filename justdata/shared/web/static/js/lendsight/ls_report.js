@@ -183,9 +183,6 @@
     $('lsSection4').hidden = false;
     var counties = metadata.counties || [];
     hhiCompare(shown, data.market_concentration_state || [], years, counties.length === 1 ? counties[0] : 'selected counties');
-    narrative('lsConcentrationNarrative', (metadata.ai_insights || {}).market_concentration_discussion, true,
-      R.isAi(metadata.ai_insights, 'market_concentration_discussion'),
-      R.explanation(metadata.ai_insights, 'market_concentration_discussion'));
     return root.LendSight.charts.hhi($('lsHhiChart'), shown, years);
   }
 
@@ -212,15 +209,9 @@
     if (metadata.lendsight_version) $('lsVersion').textContent = 'LendSight v' + metadata.lendsight_version;
   }
 
-  /** Fill the cloned report. Returns a promise that settles when charts are drawn. */
-  function display(data, metadata) {
-    var span = yearSpan(metadata.years);
-    var p = purposes(metadata);
+  /** Fill the narrative slots (again when the text arrives after the tables). */
+  function narratives(metadata) {
     var ai = metadata.ai_insights || {};
-    intro(metadata, span, p);
-    censusNotes(span);
-    summary(data, span);
-    tables(data, metadata, span);
     // Section text and Key Findings are written by code (analysis.py); the
     // overview is the one AI slot, captioned only when the model wrote it.
     R.overview($('lsAiOverview'), ai);
@@ -236,6 +227,20 @@
     narrative('lsNeighborhoodOverview', ai.income_neighborhood_discussion, true);
     narrative('lsLendersNarrative', ai.top_lenders_detailed_discussion, true, R.isAi(ai, 'top_lenders_detailed_discussion'),
       R.explanation(ai, 'top_lenders_detailed_discussion'));
+    if (!$('lsSection4').hidden) {
+      narrative('lsConcentrationNarrative', ai.market_concentration_discussion, true,
+        R.isAi(ai, 'market_concentration_discussion'), R.explanation(ai, 'market_concentration_discussion'));
+    }
+  }
+
+  /** Fill the cloned report. Returns a promise that settles when charts are drawn. */
+  function display(data, metadata) {
+    var span = yearSpan(metadata.years);
+    var p = purposes(metadata);
+    intro(metadata, span, p);
+    censusNotes(span);
+    summary(data, span);
+    tables(data, metadata, span);
     methods(metadata, p);
     var charts = [
       root.LendSight.charts.census($('lsCensusChart'), metadata.census_data).then(function (drawn) {
@@ -245,8 +250,9 @@
       }),
       concentration(data, metadata, p)
     ];
+    narratives(metadata);
     return Promise.all(charts);
   }
 
-  root.LendSight.report = { display: display, formatNarrative: formatNarrative, yearSpan: yearSpan };
+  root.LendSight.report = { display: display, narratives: narratives, formatNarrative: formatNarrative, yearSpan: yearSpan };
 })(window);

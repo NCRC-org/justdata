@@ -23,6 +23,7 @@ from justdata.apps.bizsight.report_builder import apply_lender_names, create_top
 from justdata.apps.bizsight.ai_analysis import BizSightAnalyzer
 from justdata.apps.bizsight.money import report_to_dollars
 from justdata.shared.utils.error_ref import GENERIC_ERROR, user_error
+from justdata.shared.analysis.narrative.deferred import attach_deferred, json_inputs, narratives_now_or_later
 from justdata.shared.utils.perf import perf_stages, start_perf, timed
 
 
@@ -71,8 +72,17 @@ def parse_web_parameters(county_data: dict, years_str: str) -> tuple:
     return str(geoid5).zfill(5), sorted(years)
 
 
+def rebuild_narratives(inputs: Dict) -> Dict:
+    """The narratives of a stored run, written again from the inputs stored
+    with its tables (shared/utils/staged_results.py)."""
+    from justdata.apps.bizsight.ai_analysis import build_narratives
+    return build_narratives(inputs['input'], inputs['county_name'], inputs['state_name'],
+                            [int(y) for y in inputs['years']], BizSightAnalyzer())
+
+
 def run_analysis(county_data: dict, years_str: str, job_id: str = None, 
-                 progress_tracker: Optional[ProgressTracker] = None) -> Dict:
+                 progress_tracker: Optional[ProgressTracker] = None,
+                 defer_narratives: bool = False) -> Dict:
     """
     Run small business lending analysis for a single county.
     
@@ -81,6 +91,8 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
         years_str: Comma-separated years
         job_id: Optional job ID for tracking
         progress_tracker: Optional progress tracker
+        defer_narratives: return once the tables are built; the model's
+            narratives are written later (shared/analysis/narrative/deferred.py)
     
     Returns:
         Dictionary with success status and results
@@ -947,6 +959,7 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             progress_tracker.update_progress('generating_ai', 90, 'Building charts and narrative')
         ai_insights = {}
         ai_insights_enabled = False
+        later = None
         try:
             from justdata.apps.bizsight.ai_analysis import build_narratives
             ai_analyzer = None
@@ -963,9 +976,11 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
                 'top_lenders_table': top_lenders_df.to_dict('records') if not top_lenders_df.empty else [],
                 'hhi_by_year': hhi_by_year,
             }
-            with timed('narrative:all_sections'):
-                ai_insights = build_narratives(narrative_input, county_name, county_data.get('state_name', ''),
-                                               years, ai_analyzer)
+            ai_insights, later = narratives_now_or_later(
+                lambda a: build_narratives(narrative_input, county_name, county_data.get('state_name', ''), years, a),
+                ai_analyzer, 'narrative:all_sections', defer_narratives,
+                inputs=lambda: json_inputs({'input': narrative_input, 'county_name': county_name,
+                                            'state_name': county_data.get('state_name', ''), 'years': years}))
         except Exception as e:
             import traceback
             print(f"[ERROR] Narrative failed: {type(e).__name__}")
@@ -1051,7 +1066,7 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
         if progress_tracker:
             progress_tracker.update_progress('finalizing', 95, 'Aggregating results')
 
-        return result
+        return attach_deferred(result, later)
         
     except Exception as e:
         error_msg, _ref = user_error(GENERIC_ERROR, exc=e, context=f'bizsight run_analysis job={job_id}')

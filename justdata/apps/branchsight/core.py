@@ -13,6 +13,7 @@ from .config import SOD_YEARS
 from .data_utils import find_exact_county_match, execute_branch_query
 from justdata.shared.reporting.report_builder import build_report
 from justdata.shared.utils.error_ref import GENERIC_ERROR
+from justdata.shared.analysis.narrative.deferred import attach_deferred, json_inputs, narratives_now_or_later
 from justdata.shared.utils.perf import perf_stages, start_perf, timed
 
 
@@ -70,8 +71,17 @@ def load_sql_template() -> str:
         raise Exception(f"SQL template not found at {sql_template_path}")
 
 
+def rebuild_narratives(inputs: Dict) -> Dict:
+    """The narratives of a stored run, written again from the inputs stored
+    with its tables (shared/utils/staged_results.py)."""
+    from .analysis import BranchSightAnalyzer, build_narratives
+    return build_narratives(inputs['report_data'], inputs['counties'], [int(y) for y in inputs['years']],
+                            BranchSightAnalyzer())
+
+
 def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress_tracker=None,
-                 selection_type: str = 'county', state_code: str = None, metro_code: str = None) -> Dict:
+                 selection_type: str = 'county', state_code: str = None, metro_code: str = None,
+                 defer_narratives: bool = False) -> Dict:
     """
     Run analysis for web interface - FULL IMPLEMENTATION.
 
@@ -163,6 +173,7 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
         if progress_tracker:
             progress_tracker.update_progress('generating_ai')
         ai_insights = {}
+        later = None
         try:
             from .analysis import BranchSightAnalyzer, build_narratives
             analyzer = None
@@ -172,8 +183,13 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
                 # No key, AI switched off or no client: the sections are still
                 # written; the overview uses its template.
                 print(f"[INFO] Overview uses its template (AI unavailable: {type(init_error).__name__})")
-            with timed('narrative:all'):
-                ai_insights = build_narratives(report_data, clarified_counties, years, analyzer)
+            # defer_narratives: return once the tables are built; the model's
+            # narratives are written later (shared/analysis/narrative/deferred.py).
+            ai_insights, later = narratives_now_or_later(
+                lambda a: build_narratives(report_data, clarified_counties, years, a),
+                analyzer, 'narrative:all', defer_narratives,
+                inputs=lambda: json_inputs({'report_data': {k: v for k, v in report_data.items() if k != 'raw_data'},
+                                            'counties': clarified_counties, 'years': years}))
         except Exception as e:
             import traceback
             print(f"[ERROR] Narrative failed: {type(e).__name__}")
@@ -187,7 +203,7 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
         # The blueprint marks the job complete after the result is stored, so
         # "done" never reaches the page before /report-data can serve it.
 
-        return {
+        return attach_deferred({
             'success': True,
             'report_data': report_data,
             'ai_insights': ai_insights,
@@ -203,7 +219,7 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
             'counties': clarified_counties,
             'years': years,
             'records': len(all_results),
-        }
+        }, later)
 
     except Exception as e:
         # The blueprint logs the exception under a reference; users see GENERIC_ERROR.

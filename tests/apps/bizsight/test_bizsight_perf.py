@@ -13,6 +13,10 @@ def test_queries_and_narrative_are_timed():
         for item in node.items
         if isinstance(item.context_expr, ast.Call) and getattr(item.context_expr.func, "id", "") == "timed"
     }
+    # The narrative stage is timed inside narratives_now_or_later
+    # (narrative/deferred.py), under the name given as its third argument.
+    stages |= {node.args[2].value for node in ast.walk(tree) if isinstance(node, ast.Call)
+               and getattr(node.func, "id", "") == "narratives_now_or_later"}
     assert {"bq:aggregate", "bq:disclosure_latest", "bq:disclosure_all_years",
             "bq:county_summary", "narrative:all_sections"} <= stages
 

@@ -15,11 +15,12 @@ from justdata.shared.utils.mojibake import repair_place_name
 from justdata.main.auth import require_access, get_user_permissions, get_user_type, login_required, is_privileged_user
 from justdata.main.auth.export_gate import export_refusal
 from justdata.backend import (
-    new_job_id, run_in_background, sse_response,
+    new_job_id, run_in_background, sse_response, narrative_stream_response, store_report, narratives_pending_refusal,
+    restart_if_orphaned,
     identify_caller, lookup_cached_analysis, record_cache_hit, record_completion,
 )
 from justdata.shared.utils.progress_tracker import get_progress, create_progress_tracker
-from justdata.shared.utils.analysis_cache import store_cached_result, get_analysis_result_by_job_id
+from justdata.shared.utils.analysis_cache import get_analysis_result_by_job_id
 
 # In-memory fallback for when BigQuery cache store fails
 _result_fallback = {}
@@ -216,7 +217,10 @@ def progress_status():
 @login_required
 @require_access('lendsight', 'limited')
 def progress_handler(job_id):
-    """Progress tracking endpoint using Server-Sent Events"""
+    """Progress tracking endpoint using Server-Sent Events. With
+    ?narratives=1, waits for the report's narratives instead."""
+    if request.args.get('narratives') == '1':
+        return narrative_stream_response(job_id)
     return sse_response(job_id)
 
 
@@ -358,7 +362,8 @@ def analyze():
                     state_code, 
                     None,  # metro_code
                     loan_purpose,
-                    counties_with_fips if counties_with_fips else None  # Pass FIPS codes if available
+                    counties_with_fips if counties_with_fips else None,  # Pass FIPS codes if available
+                    defer_narratives=True,
                 )
                 
                 if not result.get('success'):
@@ -376,40 +381,23 @@ def analyze():
                                       error_message=str(exc) if exc else error_msg)
                     return
                 
-                # Store in BigQuery only (no in-memory storage)
-                # store_cached_result stores everything in BigQuery
-                try:
-                    # Include all metadata from result, especially census_data
-                    metadata = {
+                # Tables first, text after (backend/staged.py): the report opens
+                # once its tables are stored; the narratives follow.
+                def metadata_for(res):
+                    return {
                         'counties': counties_list,
                         'years': years_list,
                         'duration_seconds': time.time() - start_time,
-                        'total_records': result.get('metadata', {}).get('total_records', 0),
-                        'loan_purpose': result.get('metadata', {}).get('loan_purpose', ['purchase']),
-                        'census_data': result.get('metadata', {}).get('census_data', None),
+                        'total_records': res.get('metadata', {}).get('total_records', 0),
+                        'loan_purpose': res.get('metadata', {}).get('loan_purpose', ['purchase']),
+                        'census_data': res.get('metadata', {}).get('census_data', None),
                         'generated_at': datetime.now(timezone.utc).isoformat()
                     }
 
-                    store_cached_result(
-                        app_name='lendsight',
-                        params=cache_params,
-                        job_id=job_id,
-                        result_data=result,
-                        user_type=user_type,
-                        metadata=metadata
-                    )
-                    progress_tracker.complete(success=True)
-                except Exception as cache_error:
-                    print(f"WARNING: Failed to store in BigQuery cache: {cache_error}")
-                    import traceback
-                    traceback.print_exc()
-                    # Store result in-memory fallback so user can still see results
-                    # (the most recent _FALLBACK_LIMIT results on this instance)
-                    _result_fallback[job_id] = result
-                    while len(_result_fallback) > _FALLBACK_LIMIT:
-                        _result_fallback.pop(next(iter(_result_fallback)))
-                    progress_tracker.complete(success=True)
-                
+                store_report('lendsight', cache_params, job_id, result, user_type=user_type,
+                             metadata_for=metadata_for, progress_tracker=progress_tracker,
+                             fallback=_result_fallback, fallback_limit=_FALLBACK_LIMIT)
+
                 record_completion('lendsight', cache_params, caller, job_id,
                                   start_time, request_id)
 
@@ -490,6 +478,8 @@ def report_data():
         
         # Retrieve from BigQuery cache, with in-memory fallback
         analysis_result = get_analysis_result_by_job_id(job_id)
+        # A run whose narratives lost their writer gets them written again here (once).
+        restart_if_orphaned('lendsight', job_id, analysis_result)
         if not analysis_result and job_id in _result_fallback:
             # Not popped: a reload and /download read the same fallback
             analysis_result = _result_fallback.get(job_id)
@@ -564,6 +554,9 @@ def report_data():
             'data': _json_safe(converted_report_data),
             'metadata': metadata_with_ai,
             'ai_insights': ai_insights,  # Also include at top level for backward compatibility
+            # Tables first, text after: the narratives are still being written
+            # (staged_results.py).
+            'narratives_pending': bool(analysis_result.get('narratives_pending')),
             # Stage timings of the run that produced this result (spec 04 A5).
             # A cache hit returns the original run's stages.
             'perf': metadata.get('perf'),
@@ -599,6 +592,9 @@ def download():
             print(f"[INFO] Using in-memory fallback for download job_id={job_id}")
         if not analysis_result:
             return jsonify({'error': 'No analysis data found. The analysis may have expired or failed.'}), 400
+        waiting = narratives_pending_refusal(analysis_result)
+        if waiting:
+            return waiting
         
         report_data = analysis_result.get('report_data', {})
         metadata = analysis_result.get('metadata', {})

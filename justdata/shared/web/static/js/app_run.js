@@ -10,6 +10,8 @@
  *     body: () => ({...}),               // JSON posted to /analyze, or a FormData sent as is
  *     maxRunSeconds: 1800,               // optional; longer than the 10-minute default
  *     render: (jobId, body) => Promise,  // fill the cloned report; body is /report-data
+ *     renderNarratives: (jobId, body) => {}, // optional; fill only the narrative slots
+ *                                        // when they arrive after the tables (else render)
  *     emptyWhen: message => bool,        // a "no data" failure shows the empty state
  *     emptyText: '...',                  // reason shown in the empty state
  *     exportFormats: {xlsx: 'excel', pdf: 'pdf'},
@@ -65,11 +67,51 @@
     });
   }
 
+  function drawFailed(e) {
+    root.AppStates.hint('Part of the report could not be drawn.');
+    if (root.console) console.error(e);
+  }
+
+  // ---- Tables first, text after (Jay, 2026-12-08) -------------------------
+  // A report whose narratives are still being written is drawn with a note
+  // in each narrative slot (AppReport.setNarrativeState); AppNarratives waits
+  // for the text, then cfg.renderNarratives (or cfg.render) fills it in. An
+  // export asked for meanwhile starts once the text is in.
+  var EXPORT_WAIT = 'The written summaries are still being prepared. Your download will start when they are ready.';
+  var waiter = null;     // AppNarratives handle while waiting
+  var queued = null;     // export format asked for while waiting
+
+  function stopWaiting() {
+    if (waiter) waiter.stop();
+    waiter = null;
+    queued = null;
+  }
+
+  function download(format) {
+    root.location.href = cfg.baseUrl + '/download?format=' + format + '&job_id=' + encodeURIComponent(current);
+  }
+
+  function fillNarratives(jobId, body) {
+    waiter = null;
+    if (current !== jobId) return;
+    var format = queued;
+    queued = null;
+    root.AppReport.setNarrativeState(null);
+    var draw = cfg.renderNarratives || cfg.render;
+    Promise.resolve(draw(jobId, body)).catch(drawFailed);
+    if (format) { root.AppStates.hint(''); download(format); }
+  }
+
   function show(jobId, body) {
     if (current !== jobId) return null;
-    return Promise.resolve(cfg.render(jobId, body)).catch(function (e) {
-      root.AppStates.hint('Part of the report could not be drawn.');
-      if (root.console) console.error(e);
+    stopWaiting();
+    root.AppReport.setNarrativeState(body.narratives_pending ? 'pending' : null);
+    return Promise.resolve(cfg.render(jobId, body)).catch(drawFailed).then(function () {
+      if (!body.narratives_pending || current !== jobId) return;
+      waiter = root.AppNarratives.wait({
+        baseUrl: cfg.baseUrl, jobId: jobId,
+        onReady: function (full) { fillNarratives(jobId, full); }
+      });
     });
   }
 
@@ -94,6 +136,7 @@
     if (cfg.validate && !cfg.validate()) return;
     var payload = cfg.body();
     var isForm = typeof FormData !== 'undefined' && payload instanceof FormData;
+    stopWaiting();
     var signal = root.AppStates.loading({ maxRunS: cfg.maxRunSeconds });
     current = null;
     fetch(cfg.baseUrl + '/analyze', {
@@ -134,12 +177,13 @@
     cfg.form.addEventListener('submit', function (e) { e.preventDefault(); run(); });
     root.AppStates.on('export', function (kind) {
       var format = (cfg.exportFormats || {})[kind];
-      if (current && format) {
-        root.location.href = cfg.baseUrl + '/download?format=' + format + '&job_id=' + encodeURIComponent(current);
-      }
+      if (!current || !format) return;
+      if (waiter) { queued = format; root.AppStates.hint(EXPORT_WAIT); return; }
+      download(format);
     });
-    root.AppStates.on('cancel', function () { current = null; setUrl(null); });
+    root.AppStates.on('cancel', function () { stopWaiting(); current = null; setUrl(null); });
     root.AppStates.on('reset', function () {
+      stopWaiting();
       current = null;
       setUrl(null);
       if (cfg.onReset) cfg.onReset();
