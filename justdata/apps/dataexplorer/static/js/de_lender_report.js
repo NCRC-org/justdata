@@ -70,15 +70,25 @@
     return { title: '', line: (md.geographic_selection_method || DASH) + (md.geography ? ', ' + md.geography : ''), tile: 'In the analysis geography' };
   }
 
+  // All-caps names from lender lists ("NAVY FCU", "PARK RIVER") in title case; short forms stay capitals.
+  function niceName(v) {
+    var t = String(v || '');
+    if (!t || t !== t.toUpperCase() || !/[A-Z]/.test(t)) return t;
+    return t.toLowerCase().replace(/(^|[\s\-\/(&])([a-z])/g, function (m, p, c) { return p + c.toUpperCase(); })
+      .replace(/\b(Fcu|Cu|Na|Usa|Llc|Fsb|Ssb|Ii|Iii|Iv)\b/g, function (m) { return m.toUpperCase(); })
+      .replace(/\bN\.a\./g, 'N.A.')
+      .replace(/(\s)(Of|And|The|For|In|At)(?=\s)/g, function (m, sp, w) { return sp + w.toLowerCase(); });
+  }
+
   function facts() {
     var l = md.lender || rd.lender_info || {};
-    var parent = l.direct_parent || (l.gleif_data && l.gleif_data.direct_parent);
-    var rssd = l.rssd ? String(l.rssd).replace(/^0+/, '') : null;
+    // RSSD: HMDA uses -1 or 0 for "none on file"; leading zeros dropped. The parent company is in
+    // Table A (Lender profile), from the FDIC holding company or GLEIF, so it is not repeated here.
+    var rssd = /^-?\d+$/.test(String(l.rssd || '')) && Number(l.rssd) > 0 ? String(Number(l.rssd)) : null;
     var rows = [
-      ['Lender', l.name],
+      ['Lender', niceName(l.name)],
       ['Type', l.type_name || l.type],
-      ['Location', [l.city, l.state].filter(Boolean).join(', ')],
-      ['Parent', parent ? (parent.name || parent.legal_name || '') + (parent.lei ? ' (LEI ' + parent.lei + ')' : '') : null],
+      ['Location', [niceName(l.city), l.state].filter(Boolean).join(', ')],
       ['LEI', l.lei], ['RSSD', rssd],
       ['Years analyzed', yearsLabel(rd.years || md.years)],
       ['Peers', (md.peer_selection_method || DASH) + (md.peer_count !== undefined ? ', ' + Number(md.peer_count).toLocaleString('en-US') + (Number(md.peer_count) === 1 ? ' lender' : ' lenders') : '')],

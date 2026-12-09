@@ -15,10 +15,18 @@ from typing import Any, Dict, List, Optional
 from google.cloud import bigquery
 
 from justdata.apps.dataexplorer.lender_background.records import (
+    market_label,
     CBSA_XWALK, DE_HMDA, MIN_BRANCHES_FOR_PCT, MIN_ORIGINATIONS_FOR_MARKET_SHARE, _run,
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _title(v):
+    """NCUA stores names and cities in capitals; the page and the Excel file show them in title case."""
+    from justdata.shared.utils.lender_names import proper_case
+    return proper_case(v) if isinstance(v, str) and v.isupper() else v
+
 
 CU_FINANCIALS = 'justdata-ncrc.lenderprofile.cu_financials'
 CU_BRANCHES = 'justdata-ncrc.lenderprofile.cu_branches_geo'
@@ -88,14 +96,14 @@ def find_credit_union(client, rssd: Any) -> Optional[Dict[str, Any]]:
     latest_all = _iso(r.get('latest_cycle_all'))
     as_of = _iso(r.get('cycle_date'))
     return {
-        'name': r.get('cu_name'),
+        'name': _title(r.get('cu_name')),
         'cu_number': r.get('cu_number'),
         'rssd': r.get('rssd'),
         'cu_type': cu_type,
         'charter_label': r.get('cu_type_label') or CHARTER_LABELS.get(cu_type),
         'regulation_text': REGULATION_TEXT.get(cu_type),
         'year_opened': r.get('year_opened'),
-        'city': r.get('city'),
+        'city': _title(r.get('city')),
         'state': r.get('state'),
         'low_income_designation': r.get('low_income_designation'),
         # NCUA reports this from 2022 on; None means the record does not say.
@@ -317,6 +325,7 @@ def offices_vs_lending(client, rssd: int, lei: Optional[str], cycle_date: str, h
 def apply_market_rules(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Small-number rules for the market table. Pure function, no I/O."""
     for r in rows:
+        r['market'] = market_label(r.get('market'))
         if (r.get('total_originations') or 0) < MIN_ORIGINATIONS_FOR_MARKET_SHARE:
             r['origination_share_pct'] = None
         if (r.get('total_offices') or 0) < MIN_BRANCHES_FOR_PCT:

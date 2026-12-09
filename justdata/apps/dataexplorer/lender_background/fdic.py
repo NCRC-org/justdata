@@ -57,9 +57,15 @@ REGULATOR_LABELS = {
 }
 
 
+def _title(v):
+    from justdata.shared.utils.lender_names import proper_case
+    return proper_case(v) if isinstance(v, str) and v.isupper() else v
+
+
 def _agency(code: Any) -> str:
     """FDIC agency codes as written in the history table; STATE means a state charter."""
-    return {'STATE': 'State'}.get(str(code), str(code))
+    # Spelled out as on the profile (OCC, Federal Reserve, FDIC), never the raw code (QA 2026-12-09: "FDIC to FED").
+    return {'STATE': 'State', **REGULATOR_LABELS}.get(str(code), str(code))
 
 
 def _get(endpoint: str, params: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -117,7 +123,7 @@ def find_institution(rssd: Any) -> Optional[Dict[str, Any]]:
         'regulator': r.get('REGAGNT'),
         'regulator_label': REGULATOR_LABELS.get(r.get('REGAGNT'), r.get('REGAGNT')),
         'chartering_agency': r.get('CHRTAGNT'),
-        'holding_company': r.get('NAMEHCR'),
+        'holding_company': _title(r.get('NAMEHCR')),   # FDIC stores holding company names in capitals
         'holding_company_rssd': r.get('RSSDHCR'),
         'total_assets_000s': r.get('ASSET'),
         'total_deposits_000s': r.get('DEP'),
