@@ -248,7 +248,7 @@ def analyze():
                 # first and text after (backend/staged.py).
                 def metadata_for(res):
                     return {
-                        'counties': counties_list,
+                        'counties': [place_label(c) for c in counties_list],  # display names; the cache key keeps the stored ones
                         'years': years_list,
                         'duration_seconds': time.time() - start_time,
                         'total_records': res.get('metadata', {}).get('total_records', 0) if isinstance(res.get('metadata'), dict) else 0,
