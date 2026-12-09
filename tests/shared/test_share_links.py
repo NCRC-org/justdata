@@ -215,10 +215,16 @@ def test_links_carry_utm_tags(env):
     assert _query(fb)["utm_source"] == "facebook" and _query(fb)["utm_medium"] == "social"
     x = _query(links["x"])
     assert links["x"].startswith("https://x.com/intent/post?url=")
-    assert _query(x["url"])["utm_source"] == "x" and x["text"] == "Lender Report: Renasant Bank"
+    blurb = "See how Renasant Bank's mortgage lending compares with its peers"
+    assert _query(x["url"])["utm_source"] == "x" and x["text"] == blurb
     assert links["bluesky"].startswith("https://bsky.app/intent/compose?text=")
     text = unquote(links["bluesky"].split("text=", 1)[1])
-    assert text.startswith("Lender Report: Renasant Bank ") and "utm_source=bluesky" in text
+    # The sentence, then the link (the tracked URL ends the post)
+    assert text.startswith(blurb + " http") and "utm_source=bluesky" in text
+    assert text.split(" ")[-1].startswith("http") and text.split(" ")[-1].endswith(f"sid={token}")
+    # Copy is only the URL
+    assert links["copy"] == text.split(" ")[-1].replace("utm_source=bluesky", "utm_source=copy").replace(
+        "utm_medium=social", "utm_medium=link")
 
 
 # ---- public view: DataExplorer ------------------------------------------------------
@@ -250,7 +256,9 @@ def test_public_dataexplorer_view_without_sign_in(env, no_bq_or_ai):
     assert re.search(r'property="og:image" content="http[^"]*/s/' + re.escape(token) + r'/preview.png"', head)
     assert re.search(r'name="twitter:image" content="http[^"]*/s/' + re.escape(token) + r'/preview.png"', head)
     desc = re.search(r'property="og:description" content="([^"]+)"', head).group(1)
-    assert desc == "Mortgage lending by Renasant Bank compared with peer lenders, from public HMDA data for 2022 to 2024."
+    assert desc == "See how Renasant Bank&#39;s mortgage lending compares with its peers"
+    tw = re.search(r'name="twitter:description" content="([^"]+)"', head).group(1)
+    assert tw == desc
     assert ("Shared JustData report. The data is from public HMDA, FDIC and CRA small business sources. "
             "Read the Methods section for definitions.") in html
     assert "1071" not in html.split("<main", 1)[0]
@@ -307,7 +315,8 @@ def test_public_lendsight_view_reads_snapshot_only(env, monkeypatch):
     assert 'class="app-controls" aria-label="Analysis controls" hidden inert' in html
     assert 'data-export="xlsx"' not in html and 'data-export="pdf"' not in html
     assert "ls-job-1" not in html
-    assert 'content="Mortgage lending by race, ethnicity and income in Montgomery County, Maryland, from public HMDA data for 2020 to 2024."' in html
+    assert '<meta property="og:description" content="See mortgage lending in Montgomery County, MD">' in html
+    assert '<meta name="twitter:description" content="See mortgage lending in Montgomery County, MD">' in html
 
     data = visitor.get(f"/s/{token}/report-data?job_id={token}")
     assert data.status_code == 200

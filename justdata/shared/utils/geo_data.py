@@ -5,6 +5,7 @@ Provides fallback data for states and counties when BigQuery is unavailable.
 All 3,247 counties from shared.cbsa_to_county are included.
 """
 
+import re
 from typing import List, Dict
 
 
@@ -70,6 +71,34 @@ def get_us_states() -> List[Dict[str, str]]:
         {"code": "WI", "name": "Wisconsin"},
         {"code": "WY", "name": "Wyoming"}
     ]
+
+
+def state_abbr(name) -> str:
+    """US postal abbreviation for a state name ("Mississippi" -> "MS", "District of
+    Columbia" or "Washington, DC" -> "DC"). A value that is already an abbreviation is
+    returned in capitals; anything unknown is returned unchanged."""
+    text = str(name or "").strip()
+    if not text:
+        return ""
+    key = re.sub(r"[.\s]+", " ", text).strip().lower()
+    if key in ("washington dc", "washington, dc", "washington d c", "washington, d c", "d c"):
+        return "DC"
+    for s in get_us_states():
+        if key == s["name"].lower() or key == s["code"].lower():
+            return s["code"]
+    return text
+
+
+def place_with_state_abbr(place) -> str:
+    """"Hinds County, Mississippi" -> "Hinds County, MS". Only a full state name after the
+    last comma is changed; "Ocala, FL" and "Philadelphia-Camden-Wilmington, PA-NJ-DE-MD"
+    stay as they are."""
+    text = str(place or "").strip()
+    head, sep, tail = text.rpartition(",")
+    if not sep:
+        return text
+    abbr = state_abbr(tail)
+    return f"{head.strip()}, {abbr}" if abbr != tail.strip() else text
 
 
 def get_fallback_counties() -> List[str]:

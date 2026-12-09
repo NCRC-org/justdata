@@ -1,4 +1,4 @@
-"""Social preview image for a share: the report's first table, 1200x630 PNG.
+"""Social preview image for a share: one table of the report, 1200x630 PNG.
 
 Drawn once, in the admin's request when the share is made, from the stored report data
 with Pillow (already a dependency), and kept with the share in Firestore. A visitor or a
@@ -16,12 +16,20 @@ The table, by report type (in the page's own wording and number formats):
                          (section2.by_purpose['all'], the first purpose view: all loans, or the
                          one chosen purpose). Lender, Peers, Diff. under each year; the
                          earliest years are left out when they do not fit (Jay, 2026-12-08).
-    DataExplorer Area    Table 1: Adult population by race and ethnicity
-                         (historical_census_data, population-weighted across counties)
+    DataExplorer Area    Table 2: Originations (or Applications) by loan purpose, or "for
+                         home purchase" etc. when one purpose was chosen (loan_purpose_over_time):
+                         the lending table after the population table in Section 1. The page
+                         draws it as a bar chart; here it is a table, one row per chosen
+                         purpose and one column per year (Jay, 2026-12-08). A report without it
+                         uses Table 1: Adult population by race and ethnicity
+                         (historical_census_data, population-weighted across counties).
     LendSight            Table 1: Loans by Race and Ethnicity (demographic_overview)
     BizSight             Table 1: County Summary, Number of Loans (county_summary_table)
     BranchSight          Table 1: Yearly Branch Summary (summary). The Geography Context
                          table above it is census background, not the report's own data.
+
+Under the report title, the share's one-sentence summary is drawn as a subtitle when it fits
+on one line at its size; otherwise it is left out.
 
 A table taller than the frame shows the title and as many rows as fit, then "See the full
 report". Text is never drawn smaller than the sizes below; columns that do not fit are left
@@ -44,6 +52,8 @@ FONT_DIR = Path(__file__).resolve().parents[1] / "pdf" / "fonts"
 TOKENS_CSS = Path(__file__).resolve().parents[1] / "web" / "static" / "css" / "tokens.css"
 
 TITLE_PX, HEADING_PX, CELL_PX, FOOT_PX = 40, 26, 22, 18
+SUBTITLE_PX = 22
+BAND_H, BAND_SUBTITLE_H = 112, 148
 ROW_H, HEAD_ROW_H = 40, 44
 MIN_NUM_COL = 118
 FIRST_COL_MIN, FIRST_COL_MAX = 300, 470
@@ -345,10 +355,55 @@ def _de_area(result: Dict) -> Optional[Table]:
                  {0}, "Source: US Census Bureau, 2010 and 2020 Censuses and ACS 5-year estimates.")
 
 
+_AREA_PURPOSES = (("purchase", "Home Purchase", "home purchase"), ("refinance", "Refinance", "refinance"),
+                  ("equity", "Home Equity", "home equity"))
+
+
+def _de_area_chosen(md: Dict) -> List[str]:
+    """de_units.js chosenPurposes on the Area Report's filters.loanPurpose."""
+    raw = (md.get("filters") or {}).get("loanPurpose")
+    picked = []
+    for p in ([raw] if isinstance(raw, str) else list(raw or [])):
+        k = _PURPOSE_FROM_PANEL.get(p, p)
+        if k not in picked:
+            picked.append(k)
+    keys = [k for k, _, _ in _AREA_PURPOSES if k in picked]
+    return keys or [k for k, _, _ in _AREA_PURPOSES]
+
+
+def _de_area_lending(result: Dict) -> Optional[Table]:
+    """Section 1, Table 2 as de_area_report.js draws it (deCountChartTitle and barChart on
+    loan_purpose_over_time): its title, the chosen purposes that have any loans, and the
+    count for each year, in the page's number format (whole numbers with commas)."""
+    rd, md = result.get("report_data") or {}, result.get("metadata") or {}
+    data = [r for r in (rd.get("loan_purpose_over_time") or []) if isinstance(r, dict) and _num(r.get("year")) is not None]
+    if not data:
+        return None
+    from justdata.shared.sharing.sources import de_is_applications
+    unit = "Applications" if de_is_applications(result) else "Originations"
+    chosen = _de_area_chosen(md)
+    data.sort(key=lambda r: _num(r.get("year")))
+    years = [str(int(_num(r.get("year")))) for r in data]
+    purposes = [(key, label) for key, label, _ in _AREA_PURPOSES
+                if key in chosen and any(_num(r.get(label)) for r in data)]
+    if not purposes:
+        return None
+    rows = [[label] + [fmt_int(_num(r.get(label)) or 0) for r in data] for _, label in purposes]
+    one = dict((k, words) for k, _, words in _AREA_PURPOSES)[chosen[0]] if len(chosen) == 1 else None
+    heading = f"Table 2: {unit}" + (f" for {one}" if one else " by loan purpose")
+    return Table(heading, ["Loan purpose"] + years, rows, set(),
+                 f"Source: HMDA, {_year_span(years)}. Home equity is HMDA loan purposes 2 and 4.")
+
+
 def first_table(app: str, payload: Dict) -> Optional[Table]:
-    """payload: the DataExplorer result, or a Sight app's /report-data answer."""
+    """The table the preview shows. payload: the DataExplorer result, or a Sight app's
+    /report-data answer. The Area Report uses its Table 2 (lending by loan purpose) and
+    falls back to Table 1 (population) when a stored report has no lending table."""
     if app == "dataexplorer":
-        return _de_lender(payload) if (payload.get("metadata") or {}).get("lender") else _de_area(payload)
+        if (payload.get("metadata") or {}).get("lender"):
+            return _de_lender(payload)
+        table = _de_area_lending(payload)
+        return table if table and table.rows else _de_area(payload)
     return {"lendsight": _lendsight, "bizsight": _bizsight, "branchsight": _branchsight}[app](payload)
 
 
@@ -384,7 +439,7 @@ def _fit(draw, text, font, width) -> str:
     return text.rstrip() + "…"
 
 
-def render_png(report_title: str, table: Table) -> bytes:
+def render_png(report_title: str, table: Table, subtitle: Optional[str] = None) -> bytes:
     from PIL import Image, ImageDraw
     c = _tokens()
     img = Image.new("RGB", (W, H), c["color-bg-muted"])
@@ -392,14 +447,21 @@ def render_png(report_title: str, table: Table) -> bytes:
     title_f, brand_f = _font(TITLE_PX, True), _font(FOOT_PX, True)
     head_f, cell_f, cell_b, foot_f = _font(HEADING_PX, True), _font(CELL_PX), _font(CELL_PX, True), _font(FOOT_PX)
 
-    # Header band: report title and the JustData by NCRC mark
-    band = 112
+    # Header band: report title, the share's sentence under it when it fits on one line at
+    # its size (never smaller, never cut), and the JustData by NCRC mark
+    sub_f = _font(SUBTITLE_PX)
+    subtitle = (subtitle or "").strip()
+    if subtitle and d.textlength(subtitle, font=sub_f) > W - 2 * PAD:
+        subtitle = ""
+    band = BAND_SUBTITLE_H if subtitle else BAND_H
     d.rectangle([0, 0, W, band], fill=c["color-bg-dark"])
     d.rectangle([0, band, W, band + 6], fill=c["ncrc-cyan"])
     brand = "JustData by NCRC"
     brand_w = d.textlength(brand, font=brand_f)
     d.text((W - PAD - brand_w, 22), brand, font=brand_f, fill=c["color-fg-on-dark"])
     d.text((PAD, 50), _fit(d, report_title, title_f, W - 2 * PAD), font=title_f, fill=c["color-fg-on-dark"])
+    if subtitle:
+        d.text((PAD, 50 + TITLE_PX + 14), subtitle, font=sub_f, fill=c["color-fg-on-dark"])
 
     # Table heading
     y = band + 6 + 22
@@ -504,14 +566,14 @@ def render_png(report_title: str, table: Table) -> bytes:
     return out.getvalue()
 
 
-def build_preview(app: str, payload: Dict, report_title: str) -> Optional[bytes]:
+def build_preview(app: str, payload: Dict, report_title: str, subtitle: Optional[str] = None) -> Optional[bytes]:
     """The PNG, or None (the share then uses the logo). Never raises."""
     try:
         table = first_table(app, payload or {})
         if not table or not table.rows:
             logger.warning("Share preview: no first table for %s; using the logo", app)
             return None
-        return render_png(report_title, table)
+        return render_png(report_title, table, subtitle)
     except Exception as e:  # noqa: BLE001 - a preview never fails a share
         logger.warning("Share preview for %s could not be drawn (%s: %s); using the logo", app, type(e).__name__, e)
         return None
