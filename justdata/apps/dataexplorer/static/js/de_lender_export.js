@@ -181,7 +181,7 @@
   function loanFeatures(bg, lf) {
     var out = [], o = lf.originations, row = function (l, c, p, md, pt) { return [tx(l), nc(c, F.N0), nc(p, F.PC), nc(md, F.PC), nc(pt, '0')]; };
     var n = function (v) { return Number(v).toLocaleString('en-US'); };
-    if (o < lf.min_base_for_share) out.push(['This lender made ' + n(o) + ' originations in ' + lf.year + '. That is too few for percentages to be meaningful, so the table shows counts only.']);
+    if (o < lf.min_base_for_share) out.push(['This lender made ' + n(o) + ' originations in ' + lf.year + '. That is too few for origination percentages to be meaningful, so the table shows counts for them. Application outcome rates are shown only when they rest on at least ' + n(lf.min_base_for_share) + ' applications.']);
     else if (lf.small_lender) out.push(['This lender made ' + n(o) + ' originations in ' + lf.year + ', fewer than the ' + n(lf.peer_min_originations) + ' needed for a comparison with other lenders. Shares are shown without a median or percentile.']);
     if (out.length) out.push([]);
     out.push(['Measure', 'Count', 'Share', 'Median, ' + String(lf.lender_type || 'same-type').toLowerCase() + ' lenders', 'Percentile']);
@@ -226,8 +226,13 @@
   function backgroundSheets(wb, bg) {
     if (!bg) return;
     var put = function (src, name, desc, aoa, cols) { if (src && src.length && aoa) add(wb, aoa, name, desc, aoa, cols || autoCols(aoa)); };
-    var i = bg.institution;
-    if (i) {
+    var i = bg.institution, P = root.DELenderProfile, B = root.DELenderBackground;
+    // Table A (Lender profile): the page's own rows for every lender type (de_lender_profile.js), tags stripped.
+    var strip = function (h) { return String(h).replace(/<br>/g, ' ').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&#39;/g, '\'').trim(); };
+    if (P && B) {
+      var pr = P.rows(bg, {}, { esc: function (v) { return String(v); }, fmt: B.fmt, DASH: DASH }).map(function (r) { return [r[0], strip(r[1])]; });
+      put(pr, 'BG-Profile', 'Lender Background. Table A, Lender profile: shared rows, then FDIC (banks) or NCUA (credit unions) rows.', [['Field', 'Value']].concat(pr), [{ wch: 34 }, { wch: 80 }]);
+    } else if (i) {
       var M = function (k) { return num(k) ? m000('k')({ k: k }) : null; };
       var prof = [['FDIC legal name', tx(i.name)], ['Headquarters', tx([i.city, i.state].filter(Boolean).join(', '))], ['Established', dc(i.established)], ['FDIC insured since', dc(i.insured_since)],
         ['Charter', tx(i.bank_class_label)], ['Primary federal regulator', tx(i.regulator_label)], ['Holding company', i.holding_company || 'None reported'],
@@ -250,7 +255,7 @@
     put(bg.cra_ratings, 'BG-CRA Ratings', 'Lender Background. Federal CRA exam ratings, one row per exam, with a link to each exam’s PDF performance evaluation.', craAoa(bg.cra_ratings), CRA_COLS);
     // Credit unions: NCUA tables, same labels as the page (names and gating come from de_lender_background.js).
     if (bg.lender_kind === 'credit_union' && root.DELenderBackground && root.DELenderBackground.cuSheets) {
-      root.DELenderBackground.cuSheets(bg).forEach(function (s) { put(s.data, s.name, s.desc, s.data && s.data.length ? cuSheet(s.name, bg, s.data) : null); });   // page labels
+      root.DELenderBackground.cuSheets(bg).forEach(function (s) { if (P && s.name === 'BG-CU Profile') return; put(s.data, s.name, s.desc, s.data && s.data.length ? cuSheet(s.name, bg, s.data) : null); });   // page labels
     }
     if (bg.kind_note) put([1], 'BG-Note', 'Lender Background. Why the institution tables are not shown for this lender.', [['Note'], [bg.kind_note]], [{ wch: 110 }]);
     var lf = bg.loan_features;

@@ -372,7 +372,7 @@ def test_credit_union_excel_sheets_carry_the_page_labels():
       console.log(JSON.stringify(wb.sheets.map(s => [s.name, s.aoa])));
     """)
     names = [n for n, _ in out]
-    assert names == ['BG-CU Profile', 'BG-CU Financials', 'BG-CU Offices', 'BG-CU Offices vs Lending', 'BG-Not Available']
+    assert names == ['BG-Profile', 'BG-CU Financials', 'BG-CU Offices', 'BG-CU Offices vs Lending', 'BG-Not Available']
     sheets = dict(out)
     # Financials follow page Table B: measures down, dates across, dollars in $M with a number format, percents as numbers.
     fin = {r[0]: r[1] for r in sheets['BG-CU Financials'] if len(r) > 1 and isinstance(r[0], str)}
@@ -381,9 +381,10 @@ def test_credit_union_excel_sheets_carry_the_page_labels():
     assert fin['Net worth ratio'] == {'t': 'n', 'v': 11.36, 'z': '0.0"%"'} and 'First-lien 1-4 family share of loans' in fin
     assert not any('($)' in k or '(%)' in k for k in fin)
     assert sheets['BG-CU Financials'][0][1] == {'t': 'n', 'v': 46022, 'z': 'mmm d, yyyy'}      # real date, Dec. 31, 2025
-    prof = dict((r[0], r[1]) for r in sheets['BG-CU Profile'][1:])
-    assert prof['Total assets ($M)'] == {'t': 'n', 'v': 48.378024, 'z': '$#,##0.0'} and prof['Members'] == {'t': 'n', 'v': 1500, 'z': '#,##0'}
-    assert prof['NCUA charter number'] == '5536' and prof['RSSD ID'] == '617677'
+    # Table A in Excel is the page's Lender profile (de_lender_profile.js): same rows and wording.
+    prof = dict((r[0], r[1]) for r in sheets['BG-Profile'][1:])
+    assert prof['Legal name'] and prof['Main office'] and prof['Members'] == '1,500' and prof['Total assets'].endswith('million')
+    assert prof['NCUA charter number'] == '5536' and prof['RSSD ID'] == '617677' and 'Primary federal regulator' not in prof
     offices = sheets['BG-CU Offices']
     assert offices[0][:3] == ['Cycle date', 'US offices', 'Offices with no tract'] and 'Share in LMI tracts' in offices[0]
     assert offices[1][5] == {'t': 'n', 'v': 26.3, 'z': '0.0"%"'} and offices[2][5] is None          # suppressed share is an empty cell
@@ -570,5 +571,5 @@ def test_bank_page_keeps_dom_ids_table_order_titles_and_sheet_names():
     """)
     assert out['hidden'] == [False] * 6 and out['header'].startswith('Table G: Loan features')
     assert 'Legal name' in out['profile'] and 'Primary federal regulator' in out['profile'] and '3 (25.0%)' in out['branches'] and out['cu'] == ''
-    assert out['sheets'] == ['BG-Institution', 'BG-History', 'BG-Financials', 'BG-Branches', 'BG-Markets', 'BG-CRA Ratings',
+    assert out['sheets'] == ['BG-Profile', 'BG-History', 'BG-Financials', 'BG-Branches', 'BG-Markets', 'BG-CRA Ratings',
                              'BG-Loan Features 2025']

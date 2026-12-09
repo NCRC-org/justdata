@@ -74,7 +74,10 @@ def _display(name: Optional[str]) -> Optional[str]:
     if not name:
         return None
     name = str(name).strip()
-    return proper_case(name) if name.isupper() else name
+    words = re.findall(r"[A-Za-z][A-Za-z'.]*", name)
+    caps = [w for w in words if len(w) > 3 and w.isupper()]
+    # All caps, or partly in capitals ("HORIZON UTAH Federal Credit Union"): title case.
+    return proper_case(name.upper()) if name.isupper() or (caps and len(caps) * 2 >= len(words) - len(caps)) else name
 
 
 def hmda_activity(client, lei: str, year: int) -> Optional[Dict[str, Any]]:
