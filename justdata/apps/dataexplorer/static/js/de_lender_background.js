@@ -371,7 +371,7 @@
     html += group('Application outcomes');
     (lf.outcomes || []).forEach(function (o) { html += row(o.label, o.count, o.pct, o.peer_median_pct, o.percentile); });
     var small = lf.originations < lf.min_base_for_share
-      ? note('This lender made ' + fmt.num(lf.originations) + ' originations in ' + esc(lf.year) + '. That is too few for percentages to be meaningful, so the table shows counts only.')
+      ? note('This lender made ' + fmt.num(lf.originations) + ' originations in ' + esc(lf.year) + '. That is too few for origination percentages to be meaningful, so the table shows counts for them. Application outcome rates are shown only when they rest on at least ' + fmt.num(lf.min_base_for_share) + ' applications.')
       : (lf.small_lender ? note('This lender made ' + fmt.num(lf.originations) + ' originations in ' + esc(lf.year) + ', fewer than the ' + fmt.num(lf.peer_min_originations) + ' needed for a comparison with other lenders. Shares are shown without a median or percentile.') : '');
     body.innerHTML = small + '<div class="app-table-wrap"><table class="app-table"><colgroup><col style="width:46%"><col style="width:12%"><col style="width:12%"><col style="width:18%"><col style="width:12%"></colgroup>' +
       '<thead><tr><th scope="col">Measure</th><th scope="col" class="num">Count</th><th scope="col" class="num">Share</th><th scope="col" class="num">Median, ' +
@@ -382,7 +382,7 @@
       (lf.peer_count_reporting !== undefined ? ', or for fields a partial exemption can cover, the ' + fmt.num(lf.peer_count_reporting) + ' of them with at least ' + fmt.num(lf.peer_min_originations) + ' originations reporting the field' : '') +
       '. A higher percentile means a larger share than most of those lenders. Adjustable rate means an introductory rate period was reported. High rate spread uses the 1.5-point first lien and 3.5-point subordinate lien thresholds. ' +
       'Loan features that lenders under a HMDA partial exemption may report as exempt are shares of originations that reported the field. Lenders below HMDA\'s open-end reporting threshold do not report lines of credit, which is why the median for open-end lending is often zero. ' +
-      'To avoid misleading figures from small numbers, shares are not shown when fewer than ' + fmt.num(lf.min_base_for_share) + ' loans are involved, and a percentile is not shown when this lender has fewer than ' +
+      'To avoid misleading figures from small numbers, a share is shown only when it is a share of at least ' + fmt.num(lf.min_base_for_share) + ' of this lender\'s loans (all its originations, or for an exemptable field the originations that reported it), so a feature with only a few loans can still show a small share. A percentile is not shown when this lender has fewer than ' +
       fmt.num(lf.min_count_for_percentile) + ' loans with that feature.' + (lf.exempt_originations ? ' ' + fmt.num(lf.exempt_originations) + ' of this lender\'s originations were reported under a partial exemption.' : '');
   }
 

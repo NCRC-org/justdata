@@ -861,6 +861,21 @@ def report_all_lenders(job_id):
     return jsonify({'success': True, 'by_purpose': tables, 'excel_years': excel})
 
 
+def lender_report_sources(metadata, report_data=None):
+    """Header chips for a Lender Report: only the sources this lender's report draws on.
+    Every lender: HMDA and GLEIF (legal entity record). Banks add FDIC (BankFind, Call Reports,
+    Summary of Deposits) and CRA exams; credit unions add NCUA; mortgage companies add nothing."""
+    from justdata.apps.dataexplorer.lender_analysis import ncua_branches
+    lender = metadata.get('lender') or {}
+    kind = metadata.get('branch_data_kind') or ncua_branches.lender_kind(lender.get('type_name') or lender.get('type'))
+    bg_kind = ((report_data or {}).get('lender_background') or {}).get('lender_kind')
+    if kind == ncua_branches.KIND_CREDIT_UNION and bg_kind != 'credit_union_no_match':
+        return ['HMDA', 'NCUA', 'GLEIF']
+    if kind != ncua_branches.KIND_BANK:  # mortgage company, or a credit union with no NCUA match
+        return ['HMDA', 'GLEIF']
+    return ['HMDA', 'FDIC', 'CRA exams', 'GLEIF']
+
+
 def render_report_page(job_id, result):
     """The finished Lender or Area Report page for a stored result. Also used by the public
     share view (shared/sharing), which passes the share token as job_id so the page never
@@ -879,6 +894,7 @@ def render_report_page(job_id, result):
                              metadata=metadata,
                              job_id=job_id,
                              app=app_entry,
+                             header_sources=lender_report_sources(metadata, report_data),
                              group_label=group_label,
                              data_vintage=vintage,
                              help_url=None,

@@ -109,7 +109,10 @@
     var find = function (table, starts) { return (all[table] || []).filter(function (r) { return String(r.Metric || '').indexOf(starts) === 0; })[0]; };
     var tiles = [];
     var total = find('loans_by_race_ethnicity', 'Total Loans');
-    if (total) tiles.push({ fig: total[y + '_Subject'], label: UNIT + ', ' + y, note: geo().tile });
+    // A lender with no loans in the latest year: every tile is a dash with that reason, never 0.0% or N/A.
+    var none = total ? !(parseFloat(String(total[y + '_Subject'] || '').replace(/,/g, '')) > 0) : false;
+    var NONE_NOTE = 'The lender had no ' + UNIT_LOWER + ' in ' + y + '.';
+    if (total) tiles.push({ fig: none ? DASH : total[y + '_Subject'], label: UNIT + ', ' + y, note: none ? NONE_NOTE : geo().tile });
     // No share rests on fewer than MIN_BASE loans (shared with the Area Report tables).
     // The base is the Total Loans row: the lender's count for its figure, the combined
     // peer count for the peer figure.
@@ -126,9 +129,9 @@
       if (!r) return;
       var peerText = peerSmall ? DASH + ' (the peer group had fewer than ' + MIN + ' ' + UNIT_LOWER + ')' : (r[y + '_Peer'] || DASH);
       tiles.push({
-        fig: lenderSmall ? DASH : r[y + '_Subject'],
+        fig: (lenderSmall || none) ? DASH : r[y + '_Subject'],
         label: t[2] + ', ' + y,
-        note: (lenderSmall ? 'Fewer than ' + MIN + ' ' + UNIT_LOWER + ', so no share is shown. ' : '') + 'Peers: ' + peerText
+        note: (none ? NONE_NOTE + ' ' : lenderSmall ? 'Fewer than ' + MIN + ' ' + UNIT_LOWER + ', so no share is shown. ' : '') + 'Peers: ' + peerText
       });
     });
     $('deSummary').innerHTML = tiles.map(function (t) {
@@ -237,7 +240,21 @@
     notices();
     var chosen = U.chosenPurposes((md.hmda_filters || {}).loan_purpose);
     var title = $('deCountChartTitle');
-    if (title) title.textContent = UNIT + (chosen.length === 1 ? ' for ' + { purchase: 'home purchase', refinance: 'refinance', equity: 'home equity' }[chosen[0]] : ' by loan purpose');
+    // Section 1 scope (report_data.section1_scope): the count chart is nationwide when national
+    // rows loaded; the dollar chart always covers the analysis geography. Titles and caption say which.
+    var sc = rd.section1_scope || {};
+    var natCount = sc.loan_purpose === 'nationwide', natAmount = sc.loan_amounts === 'nationwide';
+    if (title) title.textContent = UNIT + (chosen.length === 1 ? ' for ' + { purchase: 'home purchase', refinance: 'refinance', equity: 'home equity' }[chosen[0]] : ' by loan purpose') + (natCount ? ', nationwide' : ', analysis geography');
+    var amtTitle = $('deAmountChartTitle');
+    if (amtTitle) amtTitle.textContent = 'Dollar volume by loan purpose' + (natAmount ? ', nationwide' : ', analysis geography');
+    var s1cap = $('deSection1Caption');
+    if (s1cap) {
+      var scopeText = natCount === natAmount
+        ? (natCount ? 'Both charts cover all of the lender’s lending nationwide' : 'Both charts cover the lender’s lending in the analysis geography')
+        : (natCount ? 'The count chart covers all of the lender’s lending nationwide. The dollar volume chart covers the analysis geography only'
+                    : 'The count chart covers the analysis geography only. The dollar volume chart covers all of the lender’s lending nationwide');
+      s1cap.innerHTML = '<strong>Source:</strong> HMDA, compiled and maintained in NCRC’s curated databases. ' + scopeText + ', with the filters listed above.';
+    }
     var cv = $('dePurposeChart');
     if (cv) cv.setAttribute('aria-label', UNIT + ' by loan purpose and year');
     facts();

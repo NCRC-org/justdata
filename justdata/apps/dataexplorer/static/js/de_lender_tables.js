@@ -130,7 +130,9 @@
       var shown = U.t(APPS, isTotal || spec.neutral ? sm.label : sm.label + ' (%)');
       return '<tr class="' + rowClass(spec.key, sm.label) + '"><th scope="row">' + esc(shown) + '</th>' + cells + '</tr>';
     }).join('');
-    var noPeers = years.filter(function (y) { return rows.some(function (r) { return r.Metric !== 'Total Loans' && r[y + '_Peer'] === 'N/A'; }); });
+    // A year the lender made no loans is the lender's gap, not the peers': say so, and never blame the peers for it.
+    var noLender = years.filter(function (y) { return rows.length && rows.every(function (r) { return r[y + '_Subject'] === 'N/A' || r[y + '_Subject'] == null; }); });
+    var noPeers = years.filter(function (y) { return noLender.indexOf(y) === -1 && rows.some(function (r) { return r.Metric !== 'Total Loans' && r[y + '_Peer'] === 'N/A'; }); });
     var hasTotal = rows.some(function (r) { return splitMetric(r.Metric || '').label === 'Total Loans'; });
     var fewCost = spec.neutral && years.some(function (y) { return isSmall(counts, y); });
     var anyUntested = !spec.neutral && rows.some(function (r) { return years.some(function (y) { return r[y + '_Diff_Tested'] === false; }); });
@@ -145,6 +147,7 @@
                         ? 'Shares are of loans with race and ethnicity data (loans without it are left out of the base). '
                         : 'Shares are of all loans. ') + 'Differences are lender minus peers, in percentage points.') + defText + yr +
       (hasTotal ? ' The peer Total Loans figure is the combined count for all peer lenders.' : '') +
+      (noLender.length ? U.t(APPS, ' The lender had no loans in ' + esc(noLender.join(', ')) + ', so no comparison is shown for ' + (noLender.length > 1 ? 'those years.' : 'that year.')) : '') +
       (noPeers.length ? ' The peer group had no loans in ' + esc(noPeers.join(', ')) + ', so no comparison is shown for ' + (noPeers.length > 1 ? 'those years.' : 'that year.') : '') +
       (fewCost ? ' <strong>&Dagger;</strong> The lender’s average rests on fewer than ' + CAUTION_BASE + ' loans that year. A few large loans can move these averages a lot, so treat it and its gap with caution.' : '') +
       (anyUntested ? ' <strong>&dagger;</strong> Too few loans to test whether the gap is statistically significant (fewer than 30 lender loans that year, or fewer than 5 expected loans in the group), so no claim is made.' : '')).replace(' COSTSNOTE', ' ' + COSTS_APPS_NOTE) + '</p>';
