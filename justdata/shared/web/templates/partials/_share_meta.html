@@ -1,0 +1,27 @@
+{# Head tags for a public share page (public_share from shared/sharing/blueprint.py).
+   noindex: a shared report is for the people it is sent to, not for search engines.
+   The image is the report's first table (drawn when the share was made), or the
+   JustData logo when no preview could be drawn. #}
+<meta name="robots" content="noindex">
+{% if public_share.url %}
+<link rel="canonical" href="{{ public_share.url }}">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="JustData by NCRC">
+<meta property="og:title" content="{{ public_share.title }}">
+<meta property="og:description" content="{{ public_share.description }}">
+<meta property="og:url" content="{{ public_share.url }}">
+<meta property="og:image" content="{{ public_share.image }}">
+{% if public_share.large_image %}
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="{{ public_share.image_width }}">
+<meta property="og:image:height" content="{{ public_share.image_height }}">
+<meta property="og:image:alt" content="The first table of the report: {{ public_share.title }}">
+<meta name="twitter:card" content="summary_large_image">
+{% else %}
+<meta property="og:image:alt" content="JustData logo">
+<meta name="twitter:card" content="summary">
+{% endif %}
+<meta name="twitter:title" content="{{ public_share.title }}">
+<meta name="twitter:description" content="{{ public_share.description }}">
+<meta name="twitter:image" content="{{ public_share.image }}">
+{% endif %}

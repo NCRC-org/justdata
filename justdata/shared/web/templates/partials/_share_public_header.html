@@ -1,0 +1,17 @@
+{# Header for a public share page: the JustData mark and the shared-report banner.
+   No account menu, sign-in button or navigation drawer. #}
+<header class="shell-header" data-shell="header">
+    <div class="shell-header-inner">
+        <div class="shell-header-left">
+            <a href="{{ url_for('landing') }}" class="shell-brand">
+                <img src="{{ url_for('static', filename='img/justdata-logo-white.png') }}" alt="JustData" class="shell-brand-logo">
+            </a>
+        </div>
+    </div>
+</header>
+{% if public_share.token %}
+<div class="share-public-banner" role="note">
+    <p class="share-public-banner-text">Shared JustData report. The data is from public HMDA, FDIC and CRA small business sources. Read the Methods section for definitions.
+        <a href="{{ url_for('landing') }}">Visit the JustData home page</a></p>
+</div>
+{% endif %}

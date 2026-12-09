@@ -22,8 +22,11 @@
     <h2 class="app-results-title" id="deTitle">Lender Report</h2>
     <div class="app-results-actions">
       <a class="btn btn-ghost btn-sm" href="#deMethods">Methods</a>
-      <a class="btn btn-ghost btn-sm" href="{{ url_for('dataexplorer.index') }}">New analysis</a>
-      <button type="button" class="btn btn-secondary btn-sm" id="deExportXlsx">Download Excel</button>
+      {# A public share page (public_share) is read-only: no new run, no download. The Excel
+         button stays in the page, hidden, because de_lender_report.js binds it. #}
+      {% if not public_share %}<a class="btn btn-ghost btn-sm" href="{{ url_for('dataexplorer.index') }}">New analysis</a>{% endif %}
+      <button type="button" class="btn btn-secondary btn-sm" id="deExportXlsx"{% if public_share %} hidden{% endif %}>Download Excel</button>
+      {% with share_app='dataexplorer', share_job_id=job_id %}{% include "partials/share_menu.html" %}{% endwith %}
     </div>
   </div>
   <p class="de-status" id="deStatus" role="status" hidden></p>

@@ -12,8 +12,10 @@
 
 {% block content %}
 {% include "partials/app_header.html" %}
-<div class="app-container app-workbench">
-  <aside class="app-controls" aria-label="Analysis controls">
+{# A public share page (public_share) keeps the form in the page for the app's script
+   but hides it: the visitor sees the stored report only. #}
+<div class="app-container app-workbench{% if public_share %} is-public{% endif %}">
+  <aside class="app-controls" aria-label="Analysis controls"{% if public_share %} hidden inert{% endif %}>
     <div class="app-controls-head">
       <h2 class="app-section-h">Set up your analysis</h2>
       <button type="button" class="btn btn-ghost btn-sm" data-action="reset">Reset</button>

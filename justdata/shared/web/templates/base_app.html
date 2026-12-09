@@ -4,16 +4,24 @@
 <title>{% block title %}{{ app_name }} - JustData{% endblock %}</title>
 {% include 'partials/_head.html' %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+{# Share links (shared/sharing): public_share is set only on a public /s/<token> page, which
+   draws no account UI and loads no sign-in scripts. share_admin shows admins the Share menu. #}
+{% if public_share %}{% include 'partials/_share_meta.html' %}{% endif %}
+{% if public_share or share_admin %}<link rel="stylesheet" href="{{ url_for('static', filename='css/share.css') }}">{% endif %}
 {% block extra_head %}{% endblock %}
 {% block extra_css %}{% endblock %}
 </head>
 {# Google Analytics runs on the public pages only (Home, About, Contact), for traffic.
    Signed-in pages never load it, and no account ID is sent (Jay, 2026-12-04). #}
 {% set public_analytics = request is defined and request.path in ('/', '/about', '/contact') %}
-<body class="has-sidebar"{% if public_analytics %} data-public-analytics="1"{% endif %}>
+<body class="{{ 'is-public-share' if public_share else 'has-sidebar' }}"{% if public_analytics %} data-public-analytics="1"{% endif %}>
+    {% if public_share %}
+    {% include 'partials/_share_public_header.html' %}
+    {% else %}
     {% include 'partials/_banners.html' %}
     {% include 'partials/_header.html' %}
     {% include 'partials/_nav.html' %}
+    {% endif %}
 
     {% block before_content %}{% endblock %}
 
@@ -24,6 +32,7 @@
     {% block after_content %}{% endblock %}
 
     {% include 'partials/_footer.html' %}
+    {% if not public_share %}
     {% include 'partials/_auth_modal.html' %}
     {% include 'member_request_modal.html' %}
 
@@ -31,10 +40,12 @@
     <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-auth-compat.js"></script>
     {% if public_analytics %}<script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-analytics-compat.js"></script>{% endif %}
+    {% endif %}
 
     <!-- escapeHtml() for every page's own scripts -->
     <script src="{{ url_for('static', filename='js/escape-html.js') }}"></script>
 
+    {% if not public_share %}
     <!-- JustData Auth -->
     <script src="{{ url_for('static', filename='js/auth.js') }}"></script>
 
@@ -50,6 +61,8 @@
     <script src="{{ url_for('static', filename='js/shell-member.js') }}"></script>
     <!-- "Forgot password?" in the sign-in modal; separate from auth.js -->
     <script src="{{ url_for('static', filename='js/forgot-password.js') }}"></script>
+    {% endif %}
+    {% if public_share or share_admin %}<script src="{{ url_for('static', filename='js/share.js') }}"></script>{% endif %}
 
     {% block extra_js %}{% endblock %}
 </body>
