@@ -150,8 +150,8 @@ def create_lender_comparison_table(
     if subject_df.empty:
         return pd.DataFrame()
     
-    # Ensure we only use last 3 years
-    recent_years = sorted(years)[-3:] if len(years) > 3 else sorted(years)
+    # The years the caller chose (build_lender_report passes the page's 3 or the Excel download's 5)
+    recent_years = sorted(years)
     
     rows = []
     for metric_name, metric_key, metric_format in metric_configs:
@@ -363,7 +363,7 @@ def create_lender_race_ethnicity_comparison_table(
         return pd.DataFrame()
     
     # Build metric configs - include races that are >= 1% of total loans, but always include Native American, HoPI, and Multi-Racial
-    recent_years = sorted(years)[-3:] if len(years) > 3 else sorted(years)
+    recent_years = sorted(years)
     
     # Calculate total loans across all years to determine which races are >= 1%
     total_all_loans = int(subject_df['total_originations'].sum()) if 'total_originations' in subject_df.columns else 0
@@ -493,7 +493,7 @@ def create_lender_neighborhood_demographics_comparison_table(
     # Low Minority: <20%
     
     # Build comparison table manually with fixed ranges
-    recent_years = sorted(years)[-3:] if len(years) > 3 else sorted(years)
+    recent_years = sorted(years)
     
     # Create copies for filtering
     subject_df_copy = subject_df.copy()
@@ -842,8 +842,8 @@ def create_lender_loan_costs_comparison_table(
     if subject_df.empty:
         return pd.DataFrame()
     
-    # Ensure we only use last 3 years
-    recent_years = sorted(years)[-3:] if len(years) > 3 else sorted(years)
+    # The years the caller chose (build_lender_report passes the page's 3 or the Excel download's 5)
+    recent_years = sorted(years)
     
     # Required columns
     required_cols = ['year', 'avg_property_value', 'avg_loan_amount', 'avg_interest_rate', 
@@ -960,7 +960,9 @@ def build_lender_report(
     all_metros_data: List[Dict[str, Any]] = None,  # Optional: All metros data for top metros table (not limited to selected geography)
     geography_scope: str = None,  # Optional: Geography scope ('custom', 'loan_cbsas', 'branch_cbsas', 'all_cbsas')
     selected_counties: List[Dict[str, str]] = None,  # Optional: [{'geoid5', 'name'}] for the custom county view
-    loan_purposes: List[str] = None  # Chosen purposes; limits the purpose views that are built
+    loan_purposes: List[str] = None,  # Chosen purposes; limits the purpose views that are built
+    window: int = 3,  # Most recent years in the comparison tables (the Excel download passes 5)
+    geography_tables: bool = True  # False skips the top metros and county tables (the Excel years build)
 ) -> Dict[str, Any]:
     """
     Build lender analysis report data structure.
@@ -1022,8 +1024,8 @@ def build_lender_report(
     if 'year' in peer_df.columns:
         peer_df['year'] = pd.to_numeric(peer_df['year'], errors='coerce')
     
-    # Get last 3 years
-    recent_years = sorted(years)[-3:] if len(years) > 3 else sorted(years)
+    # The table years: the last `window` years (3 on the page, 5 in the Excel download)
+    recent_years = sorted(years)[-window:] if len(years) > window else sorted(years)
     report_data['years'] = recent_years
     
     if progress_tracker:
@@ -1167,7 +1169,9 @@ def build_lender_report(
     
     # Section 1: Table 3 - Top Metros (CBSAs) by Loan Purpose
     # Skip this table if custom geography is selected (user selected specific counties, not metros)
-    if geography_scope == 'custom':
+    if not geography_tables:
+        report_data['top_metros'] = []
+    elif geography_scope == 'custom':
         # Single-metro report: break the selected area down by county instead.
         report_data['top_metros'] = []
         try:

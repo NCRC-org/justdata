@@ -16,7 +16,8 @@ from justdata.apps.lendsight.report_builder.sections.income_tracts import (
 )
 
 def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
-                                  census_data: Dict = None) -> pd.DataFrame:
+                                  census_data: Dict = None,
+                                  quartiles: Optional[Dict[str, float]] = None) -> pd.DataFrame:
     """
     Create Table 3: Lending to Census Tracts by Minority Population.
     
@@ -31,6 +32,10 @@ def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
         df: DataFrame with loan data
         years: List of years
         census_data: Dictionary with census demographic data for population shares
+        quartiles: Optional quartile cutoffs to use instead of computing them from df.
+            DataExplorer's Excel download passes the web page's cutoffs so its extra
+            years are banded the same way as the years on the page. Left out (None),
+            the cutoffs are computed from df exactly as before.
     """
     # Check required columns
     required_cols = ['total_originations', 'mmct_originations', 
@@ -40,8 +45,9 @@ def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
         print(f"Warning: Missing columns for minority tracts table: {missing_cols}")
         return pd.DataFrame()
     
-    # Calculate minority quartiles
-    quartiles = calculate_minority_quartiles(df)
+    # Calculate minority quartiles (unless the caller fixed them)
+    if quartiles is None:
+        quartiles = calculate_minority_quartiles(df)
     
     # Classify each row's tract into a quartile
     df['minority_quartile'] = df['tract_minority_population_percent'].apply(

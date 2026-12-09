@@ -106,8 +106,10 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # DataExplorer 2: the Area Report now applies the loan type filter, loan purpose 5 is left out
 # of every count, applications are labeled as applications, and loan purpose views follow the
 # purposes chosen (2026-12-08). Stored reports from revision 1 are rebuilt when opened.
+# DataExplorer 4: the Excel downloads cover the latest 5 HMDA years (2021 to 2025) while the
+# pages keep the latest 3. Stored reports are rebuilt so their downloads get the extra years.
 REPORT_REVISIONS = {'bizsight': 20, 'lendsight': 21, 'branchsight': 13, 'mergermeter': 5,
-                    'dataexplorer': 3}
+                    'dataexplorer': 4}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 # analysis_results.status. A run whose tables are stored while its narratives
