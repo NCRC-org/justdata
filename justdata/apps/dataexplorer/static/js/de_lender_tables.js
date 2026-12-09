@@ -12,6 +12,8 @@
   var esc = root.AppReport.esc;
   var U = root.DEUnits || (typeof require === 'function' ? require('./de_units.js') : null);
   var DASH = '—';
+  // HMDA reports these fields only for loans that were made, so in an applications report they describe originations.
+  var COSTS_APPS_NOTE = 'HMDA reports loan costs only for loans that were made, so this table describes originations, not all applications.';
 
   var TABLES = [
     { key: 'loans_by_race_ethnicity', title: 'Loans by race and ethnicity' },
@@ -108,13 +110,13 @@
     return '<h4 class="app-table-title">Table ' + (idx + 1) + ': ' + esc(U.t(APPS, spec.title)) + '</h4>' +
       '<div class="app-table-wrap"><table class="app-table de-compare">' + head + '<tbody>' + body + '</tbody></table></div>' +
       '<p class="app-caption">' + U.t(APPS, '<strong>Source:</strong> HMDA, compiled and maintained in NCRC\'s curated databases. ' +
-      (spec.neutral ? 'Averages per loan, weighted by the number of loans. Interest rate differences are in percentage points; dollar differences are lender minus peers.'
+      (spec.neutral ? 'Averages per loan, weighted by the number of loans. Interest rate differences are in percentage points; dollar differences are lender minus peers.' + (APPS ? ' COSTSNOTE' : '')
                     : (spec.key === 'loans_by_race_ethnicity'
                         ? 'Shares are of loans with race and ethnicity data (loans without it are left out of the base). '
                         : 'Shares are of all loans. ') + 'Differences are lender minus peers, in percentage points.') + defText + yr +
       (hasTotal ? ' The peer Total Loans figure is the combined count for all peer lenders.' : '') +
       (noPeers.length ? ' The peer group had no loans in ' + esc(noPeers.join(', ')) + ', so no comparison is shown for ' + (noPeers.length > 1 ? 'those years.' : 'that year.') : '') +
-      (anyUntested ? ' <strong>&dagger;</strong> Too few loans to test whether the gap is statistically significant (fewer than 30 lender loans that year, or fewer than 5 expected loans in the group), so no claim is made.' : '')) + '</p>';
+      (anyUntested ? ' <strong>&dagger;</strong> Too few loans to test whether the gap is statistically significant (fewer than 30 lender loans that year, or fewer than 5 expected loans in the group), so no claim is made.' : '')).replace(' COSTSNOTE', ' ' + COSTS_APPS_NOTE) + '</p>';
   }
 
   function renderPurpose(section2, purpose, years) {
@@ -129,7 +131,8 @@
     var peers = metadata.peer_count;
     document.getElementById('deSection2Intro').textContent =
       'Each table compares the lender with its peer group, year by year. Peers: ' + (metadata.peer_selection_method || 'see Methods') +
-      (peers !== undefined ? ' (' + Number(peers).toLocaleString('en-US') + ' lenders)' : '') + ', in the same geography and with the same filters.';
+      (peers !== undefined ? ' (' + Number(peers).toLocaleString('en-US') + (Number(peers) === 1 ? ' lender)' : ' lenders)') : '') + ', in the same geography and with the same filters.' +
+      (peers !== undefined && Number(peers) < 5 ? ' This peer group is small, so the peer figures reflect only ' + (Number(peers) === 1 ? 'one lender' : Number(peers) + ' lenders') + ' and can swing widely from year to year.' : '');
     // Tabs follow the purposes chosen (see DEUnits.purposeViews). One purpose: no tab bar.
     var pv = U.purposeViews(APPS, (metadata.hmda_filters || {}).loan_purpose, Object.keys((s2 && s2.by_purpose) || { all: 1 }));
     var list = document.querySelector('.de-tabs');
