@@ -101,27 +101,43 @@ def place_with_state_abbr(place) -> str:
     return f"{head.strip()}, {abbr}" if abbr != tail.strip() else text
 
 
-def place_label(place) -> str:
-    """A stored place name as people should read it.
+def is_dc(place) -> bool:
+    """True for the District of Columbia in any stored or display form:
+    "District of Columbia, District of Columbia", "District of Columbia",
+    "Washington, DC", "Washington, D.C."."""
+    text = re.sub(r"[.\s]+", " ", str(place or "")).strip().lower()
+    head, sep, tail = text.rpartition(",")
+    if sep:
+        head, tail = head.strip(), tail.strip()
+        return (state_abbr(tail) == "DC" and (state_abbr(head) == "DC" or head == "washington"))
+    return text in ("district of columbia", "washington dc", "d c", "dc")
 
-    Undoes the Mac Roman mojibake in shared.cbsa_to_county ("Bayam—n" -> "Bayamón")
-    and drops a state that only repeats the place: the District of Columbia is its own
-    county and state, so "District of Columbia, District of Columbia" (and ", DC") reads
-    "District of Columbia". Display only: the stored county_state is the query key and
-    must be sent back unchanged."""
+
+def place_label(place) -> str:
+    """A stored place name as people should read it in titles, tables and on first mention.
+
+    Undoes the Mac Roman mojibake in shared.cbsa_to_county ("Bayam—n" -> "Bayamón").
+    The District of Columbia, stored as "District of Columbia, District of Columbia",
+    reads "Washington, DC" (NCRC style: no periods; the state is kept because
+    Washington alone would be read as the state or a Washington County). Display
+    only: the stored county_state is the query key and must be sent back unchanged."""
     from justdata.shared.utils.mojibake import repair_place_name
     text = repair_place_name(str(place or "").strip()) or ""
-    head, sep, tail = text.rpartition(",")
-    # Only DC: "New York, New York" is a city in a state and keeps both.
-    if sep and state_abbr(head) == "DC" and state_abbr(tail) == "DC":
-        return "District of Columbia"
+    if text and is_dc(text):
+        return "Washington, DC"
     return text
+
+
+def place_in_text(place) -> str:
+    """The name for a sentence after the first mention: "DC" for the District of
+    Columbia, place_label for anywhere else (Jay, 2026-12-09)."""
+    return "DC" if is_dc(place) else place_label(place)
 
 
 def county_label(county, state=None) -> str:
     """County and state joined for display, with place_label's repairs:
     ("Cook County", "Illinois") -> "Cook County, Illinois";
-    ("District of Columbia", "District of Columbia") -> "District of Columbia"."""
+    ("District of Columbia", "District of Columbia") -> "Washington, DC"."""
     county = str(county or "").strip()
     state = str(state or "").strip()
     return place_label(f"{county}, {state}" if county and state else county or state)

@@ -54,6 +54,8 @@
     Array.prototype.forEach.call(document.querySelectorAll('[data-ls-census-note]'), function (el) { el.hidden = !spans; });
   }
 
+  /* Washington, DC in titles and on first mention; DC in later sentences (Jay, 2026-12-09). */
+  function inText(p) { return p === 'Washington, DC' ? 'DC' : p; }
   function intro(metadata, span, p) {
     var counties = metadata.counties || [];
     var what = p.all
@@ -132,7 +134,7 @@
     var notes = [];
     function starred(rows, label) { return (rows || []).some(function (r) { return String(r.Metric || '').indexOf(label) >= 0; }); }
     if (county && starred(data.income_tracts, 'Low Income Census Tracts*')) {
-      notes.push('<strong>Note:</strong> Columns marked with an asterisk * show 0% because ' + esc(county) + ' has no census tracts classified as Low Income based on Area Median Income (AMI).');
+      notes.push('<strong>Note:</strong> Columns marked with an asterisk * show 0% because ' + esc(inText(county)) + ' has no census tracts classified as Low Income based on Area Median Income (AMI).');
     }
     if (county && starred(data.minority_tracts, 'Majority Minority Census Tracts*')) {
       notes.push('<strong>Note:</strong> The asterisk * following "Majority Minority Census Tracts" indicates that ' + esc(county) + ' has no census tracts that meet the qualifications (≥50% minority population).');
@@ -246,7 +248,7 @@
       root.LendSight.charts.census($('lsCensusChart'), metadata.census_data).then(function (drawn) {
         if (!drawn) { $('lsCensusChart').parentNode.hidden = true; $('lsCensusEmpty').hidden = false; return; }
         $('lsCensusCaption').innerHTML = '<strong>Source:</strong> U.S. Census Bureau - 2010 Decennial Census, 2020 Decennial Census, and American Community Survey. Population figures represent ' +
-          esc(Object.keys(metadata.census_data)[0]) + '.';
+          esc((metadata.counties || [])[0] || Object.keys(metadata.census_data)[0]) + '.';
       }),
       concentration(data, metadata, p)
     ];

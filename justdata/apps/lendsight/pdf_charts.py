@@ -98,8 +98,11 @@ def render_census_demographics_chart(census_data, counties=None):
     period_order = ['2010 Census', '2020 Census']
     target_counties = counties or list(census_data.keys())
 
+    from justdata.shared.utils.geo_data import place_label
+    by_label = {place_label(k): v for k, v in census_data.items()}
     for county_name in target_counties:
-        county_info = census_data.get(county_name, {})
+        # metadata holds display names ("Washington, DC"); census_data is keyed by the stored name
+        county_info = census_data.get(county_name) or by_label.get(place_label(county_name), {})
         time_periods = county_info.get('time_periods', {})
         for period_key, period_info in time_periods.items():
             label = period_info.get('year', period_key)

@@ -84,7 +84,7 @@ def test_lendsight_picker_label_uses_the_repaired_name():
 
 # --- 2026-12-09: every garbled name found in shared.cbsa_to_county and de_hmda,
 # with the official Census spelling, and the District of Columbia label.
-from justdata.shared.utils.geo_data import county_label, place_label, place_with_state_abbr
+from justdata.shared.utils.geo_data import county_label, place_in_text, place_label, place_with_state_abbr
 
 GARBLED_TO_OFFICIAL = [
     ("A\u2013asco Municipio", "Añasco Municipio"),
@@ -134,26 +134,40 @@ def test_every_garbled_name_reads_as_the_official_name(stored, official):
     assert place_label(stored) == official
 
 
-@pytest.mark.parametrize("stored, shown", [
-    ("District of Columbia, District of Columbia", "District of Columbia"),
-    ("District of Columbia, DC", "District of Columbia"),
-    ("District of Columbia", "District of Columbia"),
-    ("Washington, DC", "Washington, DC"),                       # the city keeps its state
-    ("New York, New York", "New York, New York"),               # only DC collapses
-    ("Washington-Arlington-Alexandria, DC-VA-MD-WV", "Washington-Arlington-Alexandria, DC-VA-MD-WV"),
-    ("Cook County, Illinois", "Cook County, Illinois"),
-    ("Doña Ana County, New Mexico", "Doña Ana County, New Mexico"),  # correct names unchanged
-    (None, ""),
+@pytest.mark.parametrize("stored, shown, in_text", [
+    ("District of Columbia, District of Columbia", "Washington, DC", "DC"),
+    ("District of Columbia, DC", "Washington, DC", "DC"),
+    ("District of Columbia", "Washington, DC", "DC"),
+    ("Washington, D.C.", "Washington, DC", "DC"),                 # NCRC style: no periods
+    ("Washington, Washington", "Washington, Washington", "Washington, Washington"),
+    ("Washington County, Maryland", "Washington County, Maryland", "Washington County, Maryland"),
+    ("New York, New York", "New York, New York", "New York, New York"),
+    ("Washington-Arlington-Alexandria, DC-VA-MD-WV", "Washington-Arlington-Alexandria, DC-VA-MD-WV",
+     "Washington-Arlington-Alexandria, DC-VA-MD-WV"),
+    ("Cook County, Illinois", "Cook County, Illinois", "Cook County, Illinois"),
+    ("Doña Ana County, New Mexico", "Doña Ana County, New Mexico", "Doña Ana County, New Mexico"),
+    (None, "", ""),
 ])
-def test_place_label(stored, shown):
+def test_place_label_and_place_in_text(stored, shown, in_text):
+    """Washington, DC in titles and on first mention, DC in later sentences (Jay, 2026-12-09)."""
     assert place_label(stored) == shown
+    assert place_in_text(stored) == in_text
 
 
-def test_county_label_and_share_titles_do_not_repeat_dc():
-    assert county_label("District of Columbia", "District of Columbia") == "District of Columbia"
+def test_county_label_and_share_titles_name_dc_as_washington():
+    assert county_label("District of Columbia", "District of Columbia") == "Washington, DC"
     assert county_label("Cook County", "Illinois") == "Cook County, Illinois"
-    assert place_with_state_abbr("District of Columbia, District of Columbia") == "District of Columbia"
+    assert place_with_state_abbr("District of Columbia, District of Columbia") == "Washington, DC"
     assert place_with_state_abbr("Hinds County, Mississippi") == "Hinds County, MS"
+
+
+def test_lendsight_pdf_census_chart_finds_census_data_by_display_name():
+    from justdata.apps.lendsight import pdf_charts
+    census = {"District of Columbia, District of Columbia": {"time_periods": {"census2020": {
+        "year": "2020 Census", "demographics": {"total_population": 689545, "white_percentage": 38.0,
+                                                "black_percentage": 41.0, "hispanic_percentage": 11.0,
+                                                "asian_percentage": 5.0}}}}}
+    assert pdf_charts.render_census_demographics_chart(census, ["Washington, DC"]) is not None
 
 
 def test_picker_search_ignores_accents():
