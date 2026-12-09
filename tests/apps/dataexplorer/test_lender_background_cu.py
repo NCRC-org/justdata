@@ -369,17 +369,25 @@ def test_credit_union_excel_sheets_carry_the_page_labels():
       const E = require('{EXPORT_JS}');
       const wb = {{ sheets: [] }};
       E.backgroundSheets(wb, {json.dumps(BG_FIXTURE)});
-      console.log(JSON.stringify(wb.sheets.map(s => [s.name, Object.keys(s.data[0])])));
+      console.log(JSON.stringify(wb.sheets.map(s => [s.name, s.aoa])));
     """)
     names = [n for n, _ in out]
     assert names == ['BG-CU Profile', 'BG-CU Financials', 'BG-CU Offices', 'BG-CU Offices vs Lending', 'BG-Not Available']
-    fin = dict(out)['BG-CU Financials']
-    assert 'Shares and deposits ($)' in fin and 'Net worth ratio (%)' in fin and 'First-lien 1-4 family share of loans (%)' in fin
-    assert 'Junior-lien 1-4 family real estate loans ($)' in fin
-    assert not any('Deposits' in h and 'Shares' not in h for h in fin)
-    offices = dict(out)['BG-CU Offices']
-    assert 'Offices with no tract' in offices and 'Share in LMI tracts (%)' in offices
-    assert 'Share of offices (%)' in dict(out)['BG-CU Offices vs Lending']
+    sheets = dict(out)
+    # Financials follow page Table B: measures down, dates across, dollars in $M with a number format, percents as numbers.
+    fin = {r[0]: r[1] for r in sheets['BG-CU Financials'] if len(r) > 1 and isinstance(r[0], str)}
+    assert fin['Total assets ($M)'] == {'t': 'n', 'v': 197166.186107, 'z': '$#,##0'}
+    assert 'Shares and deposits ($M)' in fin and 'Junior-lien 1-4 family real estate loans ($M)' in fin
+    assert fin['Net worth ratio'] == {'t': 'n', 'v': 11.36, 'z': '0.0"%"'} and 'First-lien 1-4 family share of loans' in fin
+    assert not any('($)' in k or '(%)' in k for k in fin)
+    assert sheets['BG-CU Financials'][0][1] == {'t': 'n', 'v': 46022, 'z': 'mmm d, yyyy'}      # real date, Dec. 31, 2025
+    prof = dict((r[0], r[1]) for r in sheets['BG-CU Profile'][1:])
+    assert prof['Total assets ($M)'] == {'t': 'n', 'v': 48.378024, 'z': '$#,##0.0'} and prof['Members'] == {'t': 'n', 'v': 1500, 'z': '#,##0'}
+    assert prof['NCUA charter number'] == '5536' and prof['RSSD ID'] == '617677'
+    offices = sheets['BG-CU Offices']
+    assert offices[0][:3] == ['Cycle date', 'US offices', 'Offices with no tract'] and 'Share in LMI tracts' in offices[0]
+    assert offices[1][5] == {'t': 'n', 'v': 26.3, 'z': '0.0"%"'} and offices[2][5] is None          # suppressed share is an empty cell
+    assert sheets['BG-CU Offices vs Lending'][0] == ['Market', 'Offices', 'Share of offices', 'HMDA originations', 'Share of originations']
 
 
 def test_credit_union_page_renders_credit_union_labels_and_known_tract_base():
