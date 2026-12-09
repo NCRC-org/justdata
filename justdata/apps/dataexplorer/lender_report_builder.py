@@ -42,6 +42,12 @@ MIN_LOANS_FOR_TEST = 30
 MIN_EXPECTED_CELL = 5
 
 
+
+def _signed_dollars(value: float) -> str:
+    """A dollar gap with its sign first: "+$1,234" or "-$59,929" (not "$-59,929")."""
+    whole = round(value)
+    return ('-' if whole < 0 else '+') + f"${abs(whole):,.0f}"
+
 def chi_squared_test_significant(
     subject_with: int,
     subject_total: int,
@@ -293,7 +299,7 @@ def create_lender_comparison_table(
                 if pd.isna(difference) or not isinstance(difference, (int, float)):
                     diff_str = 'N/A'
                 else:
-                    diff_str = f"${difference:+,.0f}"
+                    diff_str = _signed_dollars(difference)
             else:  # count
                 subject_str = f"{int(subject_value):,}"
                 peer_str = f"{int(peer_value):,}"
@@ -911,7 +917,7 @@ def create_lender_loan_costs_comparison_table(
                 peer_str = f"${peer_val:,.0f}" if not pd.isna(peer_val) else 'N/A'
                 difference = float(subject_val) - float(peer_val) if not pd.isna(subject_val) and not pd.isna(peer_val) else None
                 if difference is not None:
-                    diff_str = f"${difference:+,.0f}"
+                    diff_str = _signed_dollars(difference)
                 else:
                     diff_str = 'N/A'
             else:  # percentage

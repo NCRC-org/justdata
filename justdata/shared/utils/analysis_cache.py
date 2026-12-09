@@ -107,7 +107,7 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # of every count, applications are labeled as applications, and loan purpose views follow the
 # purposes chosen (2026-12-08). Stored reports from revision 1 are rebuilt when opened.
 REPORT_REVISIONS = {'bizsight': 20, 'lendsight': 21, 'branchsight': 13, 'mergermeter': 5,
-                    'dataexplorer': 2}
+                    'dataexplorer': 3}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 # analysis_results.status. A run whose tables are stored while its narratives
