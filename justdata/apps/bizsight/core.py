@@ -604,7 +604,8 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
         # de-duplication as the county figure (Workflow 13277160986). Carried
         # on each hhi_by_year entry so the cache, page and exports get it. A
         # failure leaves it out and never fails the report.
-        if hhi_by_year:
+        # DC is its own state: no statewide HHI beside it (it would be DC again).
+        if hhi_by_year and not str(geoid5).zfill(5).startswith('11'):
             try:
                 with timed('bq:state_hhi'):
                     state_rows = bq_client.get_state_lender_amounts(str(geoid5).zfill(5)[:2], years).to_dataframe()

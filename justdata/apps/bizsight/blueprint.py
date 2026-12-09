@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 
 from justdata.shared.utils.report_time import download_stamp
 from justdata.shared.utils.mojibake import repair_place_name
+from justdata.shared.utils.geo_data import place_label
 from justdata.main.auth import require_access, get_user_permissions, get_user_type, login_required, is_privileged_user
 from justdata.main.auth.export_gate import export_refusal
 from justdata.backend import (
@@ -639,7 +640,7 @@ def _export_metadata(result, job_id):
     county_data = counties[0] if counties else {}
     return {
         'county_data': county_data,
-        'county_name': stored.get('county_name') or (county_data.get('name') if isinstance(county_data, dict) else None),
+        'county_name': place_label(stored.get('county_name') or (county_data.get('name') if isinstance(county_data, dict) else None)) or None,
         'state_name': stored.get('state_name', ''),
         'years': stored.get('years') or list(BizSightConfig.SB_YEARS),
         'job_id': job_id,
