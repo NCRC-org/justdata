@@ -102,7 +102,8 @@ def test_lendsight_key_carries_its_report_revision():
     # 21: Connecticut old counties by tract; census and HUD for both geographies (2026-12-07)
     # 22: place names repaired for display, District of Columbia not repeated (2026-12-09)
     # 23: the same for the county names stored with the report (2026-12-09)
-    assert normalize_parameters('lendsight', params)['revision'] == 23
+    # 24: DC reads "Washington, DC" in titles and "DC" in later sentences (2026-12-09)
+    assert normalize_parameters('lendsight', params)['revision'] == 24
 
 
 MERGERMETER_FORM = {

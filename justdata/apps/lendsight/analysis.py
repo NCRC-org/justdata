@@ -15,7 +15,7 @@ it still fails. The PDF-only "Trends Analysis" section is gone (its key is
 kept, empty, so stored results still render).
 """
 
-from justdata.shared.utils.geo_data import place_label
+from justdata.shared.utils.geo_data import place_in_text
 from typing import Any, Dict, List, Optional
 
 import re
@@ -110,7 +110,7 @@ def _rows(value) -> List[Dict[str, Any]]:
 def _place(counties: List[str]) -> str:
     # The Census Bureau writes independent cities "Baltimore city"; readers
     # know them as "Baltimore City" (Jay, 2026-12-07).
-    counties = [re.sub(r"\b city(?=,|$)", " City", place_label(c)) for c in counties or []]
+    counties = [re.sub(r"\b city(?=,|$)", " City", place_in_text(c)) for c in counties or []]
     if len(counties) == 1:
         return counties[0]
     if len(counties) <= 3:

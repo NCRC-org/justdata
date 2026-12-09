@@ -1392,10 +1392,16 @@ def _display_names(rows):
     undone ("Bayam—n" -> "Bayamón"). Codes and GEOIDs, which the page sends back, are
     unchanged."""
     from justdata.shared.utils.geo_data import place_label
+    from justdata.shared.utils.mojibake import repair_place_name
     for r in rows or []:
+        if not isinstance(r, dict):
+            continue
+        # State names stay as they are ("District of Columbia" is the state);
+        # county and metro names get the display label ("Washington, DC").
+        states = r.get('state_name') is None and 'cbsa_name' not in r and 'geoid' not in r and 'fips' not in r
         for k in ('name', 'cbsa_name', 'state_name'):
-            if isinstance(r, dict) and isinstance(r.get(k), str):
-                r[k] = place_label(r[k])
+            if isinstance(r.get(k), str):
+                r[k] = repair_place_name(r[k]) if (k == 'state_name' or states) else place_label(r[k])
     return rows
 
 def get_states() -> List[Dict[str, Any]]:

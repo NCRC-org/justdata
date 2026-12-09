@@ -126,7 +126,18 @@ def _display(label: str, value) -> str:
     return fmt_int(value)
 
 
+
+def _text_names(county_name: str, state_name: str):
+    """Names for sentences: DC is "DC" after the page's first "Washington, DC"
+    (Jay, 2026-12-09), and its state comparison is DC too."""
+    from justdata.shared.utils.geo_data import is_dc, place_in_text
+    if is_dc(county_name):
+        return 'DC', 'DC'
+    return place_in_text(county_name), state_name
+
+
 def build_facts(result: Dict[str, Any], county_name: str, state_name: str, years: List[int]) -> FactSet:
+    county_name, state_name = _text_names(county_name, state_name)
     years = sorted(int(y) for y in years)
     fs = FactSet('bizsight', county_name, years, flags={'national_benchmark'})
     fs.reference['dollars'] = THRESHOLDS
@@ -491,7 +502,7 @@ def _about(dollars: float) -> str:
 
 
 def _place(fs: FactSet, state_name: str) -> str:
-    return f"{fs.place}, {state_name}" if state_name and state_name not in fs.place else fs.place
+    return f"{fs.place}, {state_name}" if state_name and state_name not in fs.place and fs.place != state_name else fs.place
 
 
 def average_claims(fs: FactSet, state_name: str) -> List[Claim]:
@@ -857,6 +868,7 @@ def build_narratives(result: Dict[str, Any], county_name: str, state_name: str, 
     lenders = [dict(r, **{'Lender Name': proper_case(r.get('Lender Name'))}) if r.get('Lender Name') else r
                for r in _rows(result.get('top_lenders_table'))]
     result = dict(result, top_lenders_table=lenders)
+    county_name, state_name = _text_names(county_name, state_name)
     fs = build_facts(result, county_name, state_name, years)
     sections = report_claims(fs, state_name, result)
     # Code's own selection of its sentences: what a section shows when the

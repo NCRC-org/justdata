@@ -90,7 +90,7 @@
   // ---- Section 1 ------------------------------------------------------------
 
   function intro(md, years) {
-    var place = (md.county_name || 'the selected county') + (md.state_name && (md.county_name || '').indexOf(md.state_name) < 0 ? ', ' + md.state_name : '');
+    var place = (md.county_name || 'the selected county') + (md.state_name && md.county_name !== 'Washington, DC' && (md.county_name || '').indexOf(md.state_name) < 0 ? ', ' + md.state_name : '');
     Array.prototype.forEach.call(document.querySelectorAll('[data-bs="place"]'), function (el) { el.textContent = place; });
     // Section 1 opens with the template's paragraph (Jad, 2026-10-07: it keeps
     // the small business loan definition; the generated paragraph that
@@ -190,6 +190,8 @@
   // ---- Section 5: HHI ---------------------------------------------------------
 
   /** County HHI beside the statewide HHI for the same years (state_hhi_value). */
+  /* Washington, DC in titles and on first mention; DC in later sentences (Jay, 2026-12-09). */
+  function inText(p) { return p === 'Washington, DC' ? 'DC' : p; }
   function hhiCompare(data, place) {
     var withState = data.filter(function (d) { return num(d.state_hhi_value) !== null; });
     if (!withState.length) return;
@@ -270,26 +272,26 @@
     var amountRows = county.filter(function (r) { return (r.Variable || '').indexOf('Amount') >= 0; });
     countyTable($('bsCountyNumberTable'), numberRows, years);
     countyTable($('bsCountyAmountTable'), amountRows, years);
-    $('bsCountyNumberIntro').textContent = 'Table 1 presents the number of small business loans originated in ' + place + ' from ' + first + '-' + last + '. The data is broken down by loan size category and shows lending to businesses with revenue under $1 million. The rightmost column shows the percentage change comparing ' + last + ' to the ' + first + ' baseline.';
-    $('bsCountyAmountIntro').textContent = 'Table 2 shows the dollar amount of small business loans originated in ' + place + ' from ' + first + '-' + last + '. The breakdown by loan size category reveals patterns in how lending volume is distributed. Note that 2020 and 2021 data may be influenced by Paycheck Protection Program (PPP) lending activity.';
+    $('bsCountyNumberIntro').textContent = 'Table 1 presents the number of small business loans originated in ' + inText(place) + ' from ' + first + '-' + last + '. The data is broken down by loan size category and shows lending to businesses with revenue under $1 million. The rightmost column shows the percentage change comparing ' + last + ' to the ' + first + ' baseline.';
+    $('bsCountyAmountIntro').textContent = 'Table 2 shows the dollar amount of small business loans originated in ' + inText(place) + ' from ' + first + '-' + last + '. The breakdown by loan size category reveals patterns in how lending volume is distributed. Note that 2020 and 2021 data may be influenced by Paycheck Protection Program (PPP) lending activity.';
 
     var comp = res.comparison_table || [];
     comparisonTable($('bsComparisonNumberTable'), comp.filter(function (r) { return (r.Metric || '').indexOf('Amount') < 0; }));
     comparisonTable($('bsComparisonAmountTable'), comp.filter(function (r) { return (r.Metric || '').indexOf('Amount') >= 0; }));
-    $('bsComparisonNumberIntro').textContent = 'Table 1 compares the number of small business loans in ' + place + ' with state (' + (md.state_name || 'statewide') + ') and national benchmarks for ' + last + '. This comparison helps identify whether local lending patterns are consistent with broader trends or represent unique local market conditions.';
+    $('bsComparisonNumberIntro').textContent = 'Table 1 compares the number of small business loans in ' + inText(place) + ' with state (' + (md.state_name || 'statewide') + ') and national benchmarks for ' + last + '. This comparison helps identify whether local lending patterns are consistent with broader trends or represent unique local market conditions.';
     var unclassified = num((res.summary_table || {}).unclassified_loans);
     if (unclassified) {
       $('bsUnclassifiedNote').textContent = 'Excludes ' + fmtInt(unclassified) + ' loan' + (unclassified === 1 ? '' : 's') + ' with no tract classification.';
       $('bsUnclassifiedNote').hidden = false;
     }
-    $('bsComparisonAmountIntro').textContent = 'Table 2 compares the dollar amount of small business lending in ' + place + ' with state and national figures for ' + last + '. Loan amounts reveal how local lending volume compares to broader geographic benchmarks.';
+    $('bsComparisonAmountIntro').textContent = 'Table 2 compares the dollar amount of small business lending in ' + inText(place) + ' with state and national figures for ' + last + '. Loan amounts reveal how local lending volume compares to broader geographic benchmarks.';
 
     var lenders = res.top_lenders_table || [];
     var byLoans = function (a, b) { return (num(b['Num Total']) || 0) - (num(a['Num Total']) || 0); };
     R.sortableTable($('bsLendersNumberTable'), lenders, lenderColumns('number'), { topN: 10, expandButton: $('bsLendersNumberExpand'), defaultSort: byLoans });
     R.sortableTable($('bsLendersAmountTable'), lenders, lenderColumns('amount'), { topN: 10, expandButton: $('bsLendersAmountExpand'),
       defaultSort: function (a, b) { return (num(b['Amt Total']) || 0) - (num(a['Amt Total']) || 0); } });
-    $('bsLendersNumberIntro').textContent = 'Table 1 ranks the top ' + Math.min(lenders.length, 10) + ' small business lenders in ' + place + ' by number of loans originated in ' + last + '. The table shows each lender\'s total loan count and the percentage distribution across loan size categories. The Small Biz column indicates the share of loans going to businesses with under $1 million in revenue.';
+    $('bsLendersNumberIntro').textContent = 'Table 1 ranks the top ' + Math.min(lenders.length, 10) + ' small business lenders in ' + inText(place) + ' by number of loans originated in ' + last + '. The table shows each lender\'s total loan count and the percentage distribution across loan size categories. The Small Biz column indicates the share of loans going to businesses with under $1 million in revenue.';
     $('bsLendersAmountIntro').textContent = 'Table 2 shows the same top lenders ranked by loan amount for ' + last + '. Comparing this table to Table 1 reveals differences in lending patterns - some lenders may originate many small loans while others focus on fewer, larger transactions.';
 
     narratives(res);

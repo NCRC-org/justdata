@@ -70,6 +70,8 @@
 
   // ---- Executive summary ----------------------------------------------------
 
+  /* Washington, DC in titles and on first mention; DC in later sentences (Jay, 2026-12-09). */
+  function inText(p) { return p === 'Washington, DC' ? 'DC' : p; }
   function executiveSummary(place, years) {
     var first = years[0], last = years[years.length - 1];
     $('brExecutiveSummary').innerHTML = '<p>' + esc(
@@ -118,7 +120,7 @@
       metricLabel: 'Variable', isTotal: function (m) { return m === 'Total Branches'; }
     });
     $('brSummaryIntro').innerHTML = '<p>' + esc(
-      'This table presents the yearly summary of bank branch activity in ' + place + ' from ' + first + ' to ' + last + '. ' +
+      'This table presents the yearly summary of bank branch activity in ' + inText(place) + ' from ' + first + ' to ' + last + '. ' +
       'The data shows total branch counts, as well as branches located in Low-to-Moderate Income (LMI) census tracts, ' +
       'Majority-Minority Census Tracts (MMCT), and tracts that qualify as both.') + '</p><p>' + esc(
       'The Net Change column shows the difference between the first and last year of the analysis period, ' +
@@ -148,7 +150,7 @@
       defaultSort: function (a, b) { return num(b['Total Branches']) - num(a['Total Branches']); }
     });
     $('brBankIntro').innerHTML = '<p>' + esc(
-      'This table shows the top bank networks by branch count in ' + place + ', ranked by total branches in the most recent year (' + last + '). ' +
+      'This table shows the top bank networks by branch count in ' + inText(place) + ', ranked by total branches in the most recent year (' + last + '). ' +
       'The table includes branch distribution across LMI and majority-minority census tracts, as well as net changes over the analysis period.') +
       '</p><p><strong>Note on significant changes:</strong> ' + esc(
       'Large changes in branch counts may reflect mergers, acquisitions, divestitures, or branch network restructuring rather than organic growth or decline. ' +
