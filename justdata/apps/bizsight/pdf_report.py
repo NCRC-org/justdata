@@ -17,6 +17,7 @@ Generates a PDF with:
   (numbered as on the web report)
 """
 
+from justdata.shared.utils.geo_data import place_label
 import os
 import re
 from io import BytesIO
@@ -625,7 +626,7 @@ def generate_bizsight_pdf(result_data, metadata):
     # ------------------------------------------------------------------
     county_data = metadata.get('county_data', {})
     if isinstance(county_data, dict):
-        county_display = county_data.get('name', 'Unknown County')
+        county_display = metadata.get('county_name') or place_label(county_data.get('name')) or 'Unknown County'
     elif isinstance(county_data, str):
         county_display = county_data
     else:

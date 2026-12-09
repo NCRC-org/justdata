@@ -5,6 +5,7 @@ Creates Excel files with multiple sheets including Notes, all table tabs, and da
 Each tabbed table gets separate sheets (e.g., "County Summary - Number" and "County Summary - Amount").
 """
 
+from justdata.shared.utils.geo_data import place_label
 from justdata.shared.utils.ct_geography import CT_METHODS_NOTE
 import pandas as pd
 import os
@@ -433,7 +434,7 @@ def download_excel(analysis_result, metadata):
 
         # Generate filenames
         county_data = metadata.get('county_data', {})
-        county_name = county_data.get('name', 'County') if isinstance(county_data, dict) else str(county_data) if county_data else 'County'
+        county_name = metadata.get('county_name') or (place_label(county_data.get('name')) if isinstance(county_data, dict) else str(county_data) if county_data else '') or 'County'
         safe_name = re.sub(r'[^\w\s-]', '', county_name).replace(' ', '_')[:50]
         timestamp = download_stamp()
         xlsx_filename = f'BizSight_{safe_name}_{timestamp}.xlsx'

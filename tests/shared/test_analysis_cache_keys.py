@@ -103,7 +103,8 @@ def test_lendsight_key_carries_its_report_revision():
     # 22: place names repaired for display, District of Columbia not repeated (2026-12-09)
     # 23: the same for the county names stored with the report (2026-12-09)
     # 24: DC reads "Washington, DC" in titles and "DC" in later sentences (2026-12-09)
-    assert normalize_parameters('lendsight', params)['revision'] == 24
+    # 25: no statewide comparison for DC, its own state (2026-12-09)
+    assert normalize_parameters('lendsight', params)['revision'] == 25
 
 
 MERGERMETER_FORM = {

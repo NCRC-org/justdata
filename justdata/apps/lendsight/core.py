@@ -22,7 +22,7 @@ from justdata.apps.lendsight.version import __version__
 from justdata.shared.analysis.narrative.deferred import attach_deferred, json_inputs, narratives_now_or_later
 from justdata.shared.utils.perf import perf_stages, start_perf, timed
 from justdata.shared.utils.error_ref import GENERIC_ERROR
-from justdata.shared.utils.geo_data import place_label
+from justdata.shared.utils.geo_data import is_dc, place_label
 
 
 # Number of years in LendSight's analysis window.
@@ -500,7 +500,9 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
         # Statewide HHI from the same table, filters and years as the county
         # figure, shown beside it in Section 4 and the exports.
         with timed('bq:state_hhi'):
-            report_data['market_concentration_state'] = statewide_market_concentration(all_results, years, loan_purpose)
+            # DC is its own state: a statewide comparison would set DC beside itself.
+            report_data['market_concentration_state'] = [] if all(is_dc(c) for c in clarified_counties) else \
+                statewide_market_concentration(all_results, years, loan_purpose)
         
         # Note: Excel report is now generated on-demand when user requests download
         # This improves performance and prevents timeouts during analysis

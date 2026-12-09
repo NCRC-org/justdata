@@ -192,3 +192,17 @@ def test_branchsight_csv_is_marked_utf8():
     body = resp.get_data()
     assert body.startswith(b"\xef\xbb\xbf") and "Bayamón".encode("utf-8") in body
     assert "charset=utf-8" in resp.headers["Content-Type"]
+
+
+def test_bizsight_dc_text_does_not_compare_dc_with_itself():
+    """DC is its own state: no "against 19,312 in DC" beside DC's own 19,312."""
+    from justdata.apps.bizsight.ai_analysis import build_facts
+    result = {'comparison_table': [{'Metric': 'Total Loans', 'County (2025)': '19,312',
+                                    'State (2025)': '19,312', 'National (2025)': '8,567,144'}],
+              'county_summary_table': [], 'top_lenders_table': [], 'hhi_by_year': []}
+    dc = build_facts(result, 'Washington, DC', 'District of Columbia', [2025])
+    cook = build_facts(result, 'Cook County, Illinois', 'Illinois', [2025])
+    keys = lambda fs: {f.id for f in fs.facts}
+    assert not any(k.startswith('compare.state.') for k in keys(dc))
+    assert any(k.startswith('compare.state.') for k in keys(cook))
+    assert dc.place == 'DC'

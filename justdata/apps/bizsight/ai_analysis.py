@@ -20,6 +20,7 @@ retried once, then replaced by the template overview if it still fails.
 """
 
 from typing import Any, Dict, List, Optional
+from justdata.shared.utils.geo_data import is_dc
 
 import pandas as pd
 
@@ -137,6 +138,7 @@ def _text_names(county_name: str, state_name: str):
 
 
 def build_facts(result: Dict[str, Any], county_name: str, state_name: str, years: List[int]) -> FactSet:
+    dc = is_dc(county_name)
     county_name, state_name = _text_names(county_name, state_name)
     years = sorted(int(y) for y in years)
     fs = FactSet('bizsight', county_name, years, flags={'national_benchmark'})
@@ -175,8 +177,8 @@ def build_facts(result: Dict[str, Any], county_name: str, state_name: str, years
         label = str(row.get('Metric', ''))
         for col in row:
             place = str(col).split(' (')[0]
-            if place not in ('County', 'State', 'National'):
-                continue
+            if place not in ('County', 'State', 'National') or (dc and place == 'State'):
+                continue  # DC's state figures are DC's own
             v = parse_number(row.get(col))
             if v is None:
                 continue

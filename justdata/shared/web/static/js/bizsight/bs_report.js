@@ -278,7 +278,7 @@
     var comp = res.comparison_table || [];
     comparisonTable($('bsComparisonNumberTable'), comp.filter(function (r) { return (r.Metric || '').indexOf('Amount') < 0; }));
     comparisonTable($('bsComparisonAmountTable'), comp.filter(function (r) { return (r.Metric || '').indexOf('Amount') >= 0; }));
-    $('bsComparisonNumberIntro').textContent = 'Table 1 compares the number of small business loans in ' + inText(place) + ' with state (' + (md.state_name || 'statewide') + ') and national benchmarks for ' + last + '. This comparison helps identify whether local lending patterns are consistent with broader trends or represent unique local market conditions.';
+    $('bsComparisonNumberIntro').textContent = 'Table 1 compares the number of small business loans in ' + inText(place) + (md.county_name === 'Washington, DC' ? ' with national benchmarks for ' : ' with state (' + (md.state_name || 'statewide') + ') and national benchmarks for ') + last + '. This comparison helps identify whether local lending patterns are consistent with broader trends or represent unique local market conditions.';
     var unclassified = num((res.summary_table || {}).unclassified_loans);
     if (unclassified) {
       $('bsUnclassifiedNote').textContent = 'Excludes ' + fmtInt(unclassified) + ' loan' + (unclassified === 1 ? '' : 's') + ' with no tract classification.';
