@@ -28,7 +28,7 @@
   ];
   var CODES = {
     action_taken: { 1: 'Originations', 2: 'Approved but not accepted', 3: 'Denied', 4: 'Withdrawn', 5: 'File closed', 6: 'Purchased' },
-    occupancy_type: { 1: 'Owner-occupied', 2: 'Second residence', 3: 'Investment' },
+    occupancy_type: { 1: 'Owner-occupied', 2: 'Second home', 3: 'Investment' },
     construction_method: { 1: 'Site-built', 2: 'Manufactured' },
     loan_type: { 1: 'Conventional', 2: 'FHA', 3: 'VA', 4: 'USDA' },
     loan_purpose: { purchase: 'Home purchase', refinance: 'Refinance', equity: 'Home equity' }
@@ -81,7 +81,7 @@
       ['Parent', parent ? (parent.name || parent.legal_name || '') + (parent.lei ? ' (LEI ' + parent.lei + ')' : '') : null],
       ['LEI', l.lei], ['RSSD', rssd],
       ['Years analyzed', yearsLabel(rd.years || md.years)],
-      ['Peers', (md.peer_selection_method || DASH) + (md.peer_count !== undefined ? ', ' + Number(md.peer_count).toLocaleString('en-US') + ' lenders' : '')],
+      ['Peers', (md.peer_selection_method || DASH) + (md.peer_count !== undefined ? ', ' + Number(md.peer_count).toLocaleString('en-US') + (Number(md.peer_count) === 1 ? ' lender' : ' lenders') : '')],
       ['Geography', geo().line],
       ['HMDA filters', filtersText(md.hmda_filters)]
     ];

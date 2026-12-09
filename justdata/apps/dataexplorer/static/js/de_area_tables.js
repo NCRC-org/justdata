@@ -33,6 +33,8 @@
   }
 
   /** Data labels from the server, tidied for the page. */
+  // HMDA reports these fields only for loans that were made, so in an applications report they describe originations.
+  var COSTS_APPS_NOTE = 'HMDA reports loan costs only for loans that were made, so this table describes originations, not all applications.';
   var COST_LABELS = { 'Property Value': 'Property value', 'Loan Amount': 'Loan amount', 'Downpayment/Equity': 'Down payment or equity',
     'Interest Rate': 'Interest rate', 'Closing Costs': 'Closing costs', 'Origination Fees': 'Origination fees' };
 
@@ -117,7 +119,7 @@
     var smallNote = hidden ? U.t(apps, ' A dash marks a year with fewer than ' + MIN_BASE + ' loans for this loan purpose, too few to report shares.') : '';
     return '<h4 class="app-table-title">Table ' + n + ': ' + esc(title) + '</h4>' +
       '<div class="app-table-wrap"><table class="app-table de-area-table"><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>' +
-      '<p class="app-caption"><strong>Source:</strong> HMDA, ' + esc(yearsLabel(years)) + '. ' + esc(U.t(apps, def.note)) + esc(smallNote) + '</p>';
+      '<p class="app-caption"><strong>Source:</strong> HMDA, ' + esc(yearsLabel(years)) + '. ' + esc(U.t(apps, def.note)) + esc(smallNote) + (apps && def.costs ? ' ' + esc(COSTS_APPS_NOTE) : '') + '</p>';
   }
 
   // ---- Section 3 ------------------------------------------------------------

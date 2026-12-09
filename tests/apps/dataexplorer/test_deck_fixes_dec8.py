@@ -332,10 +332,14 @@ def test_lender_page_labels_both_ways_and_tabs():
     assert titles[:4] == ['Table 1: Applications by race and ethnicity', 'Table 2: Applications by borrower income',
                           'Table 3: Applications by neighborhood income', 'Table 4: Applications by neighborhood demographics']
     assert 'Total Applications' in apps['html'] and 'Total Loans' not in apps['html']
-    assert not re.search(r'\bloans\b|\bLoans\b|\boriginations\b', apps['html'])
+    # The loan costs caption deliberately says costs come from loans that were made (HMDA reports them only for originations).
+    costs_note = 'HMDA reports loan costs only for loans that were made, so this table describes originations, not all applications.'
+    assert costs_note in apps['html']
+    assert not re.search(r'\bloans\b|\bLoans\b|\boriginations\b', apps['html'].replace(costs_note, ''))
     assert apps['tabs'] == 4 and apps['tabsHidden'] is False
     orig = _lender_page(False, ['purchase', 'refinance', 'equity'])
     assert 'Table 1: Loans by race and ethnicity' in orig['html'] and 'Total Loans' in orig['html'] and 'Applications' not in orig['html']
+    assert 'loans that were made' not in orig['html']
     assert _lender_page(False, ['purchase', 'refinance'])['tabs'] == 3
     assert _lender_page(False, ['equity'])['tabsHidden'] is True
 
