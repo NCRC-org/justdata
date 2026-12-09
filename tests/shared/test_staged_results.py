@@ -2,6 +2,7 @@
 (shared/utils/staged_results.py, analysis_cache readers, narrative/deferred.py)."""
 
 import json
+import threading
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -135,7 +136,9 @@ def test_completion_adds_the_narratives_marks_the_row_done_then_writes_the_cache
     update = next(i for i, (sql, _) in enumerate(client.calls) if sql.lstrip().startswith("UPDATE"))
     _, up = client.calls[update]
     assert up["status"].value == ac.STATUS_COMPLETED
-    assert set(up["from_statuses"].values) == {ac.STATUS_TABLES_READY, ac.STATUS_NARRATIVES_RESTARTED}
+    # Completion (and so the cache entry) is reached from every pending status, never from 'completed'.
+    assert set(up["from_statuses"].values) == {"tables_ready", "narratives_restarted", "narratives_restarted_2",
+                                               "narratives_restarted_3"}
     cache_insert = next(i for i, (sql, _) in enumerate(client.calls)
                         if "INSERT INTO" in sql and "analysis_cache`" in sql)
     sections_insert = client.statements("analysis_result_sections")[0]
@@ -174,17 +177,43 @@ def test_the_newest_row_of_a_section_wins():
 def test_narrative_state_is_pending_and_orphaned_only_without_a_heartbeat():
     row = SimpleNamespace(status=ac.STATUS_TABLES_READY, result_created_at=T0)
     soon = T0 + timedelta(seconds=30)
-    assert ac.narrative_state([row], now=soon) == {"narratives_pending": True, "narratives_orphaned": False}
+    assert ac.narrative_state([row], now=soon) == {"narratives_pending": True, "narratives_orphaned": False,
+                                                   "narrative_restarts": 0}
     late = T0 + timedelta(seconds=ac.NARRATIVE_ORPHAN_SECONDS + 1)
     # Still pending (the page keeps waiting); the run is now orphaned.
-    assert ac.narrative_state([row], now=late) == {"narratives_pending": True, "narratives_orphaned": True}
+    assert ac.narrative_state([row], now=late) == {"narratives_pending": True, "narratives_orphaned": True,
+                                                   "narrative_restarts": 0}
     beat = _row(ac.NARRATIVE_HEARTBEAT_SECTION, ac.NARRATIVE_HEARTBEAT_SECTION, {}, late - timedelta(seconds=60),
                 status="tables_ready")
     assert ac.narrative_state([beat], now=late)["narratives_orphaned"] is False   # a recent heartbeat
-    restarted = SimpleNamespace(status=ac.STATUS_NARRATIVES_RESTARTED, result_created_at=T0)
-    assert ac.narrative_state([restarted], now=late) == {"narratives_pending": True, "narratives_orphaned": False}
     done = SimpleNamespace(status=ac.STATUS_COMPLETED, result_created_at=T0)
-    assert ac.narrative_state([done], now=late) == {"narratives_pending": False, "narratives_orphaned": False}
+    assert ac.narrative_state([done], now=late) == {"narratives_pending": False, "narratives_orphaned": False,
+                                                    "narrative_restarts": 0}
+
+
+def test_restart_statuses_encode_the_count():
+    assert ac.MAX_NARRATIVE_RESTARTS == 3
+    # Restart 1 keeps the value rows already in flight carry.
+    assert [ac.restart_status(n) for n in range(4)] == [
+        "tables_ready", "narratives_restarted", "narratives_restarted_2", "narratives_restarted_3"]
+    assert ac.PENDING_STATUSES == ("tables_ready", "narratives_restarted", "narratives_restarted_2",
+                                   "narratives_restarted_3")
+    assert [ac.restart_count(s) for s in ac.PENDING_STATUSES] == [0, 1, 2, 3]
+    assert ac.restart_count("completed") is None and ac.restart_count(None) is None
+
+
+@pytest.mark.parametrize("restarts", [1, 2, 3])
+def test_every_restart_status_is_pending_and_orphaned_only_without_a_heartbeat(restarts):
+    status = ac.restart_status(restarts)
+    late = T0 + timedelta(seconds=ac.NARRATIVE_ORPHAN_SECONDS + 1)
+    stale = SimpleNamespace(status=status, result_created_at=T0)
+    assert ac.narrative_state([stale], now=late) == {"narratives_pending": True, "narratives_orphaned": True,
+                                                     "narrative_restarts": restarts}
+    # A live restart heartbeats like the first writer, so it is never taken for orphaned.
+    live = _row(ac.NARRATIVE_HEARTBEAT_SECTION, ac.NARRATIVE_HEARTBEAT_SECTION, {}, late - timedelta(seconds=60),
+                status=status)
+    assert ac.narrative_state([live], now=late) == {"narratives_pending": True, "narratives_orphaned": False,
+                                                    "narrative_restarts": restarts}
 
 
 def test_report_data_reader_serves_tables_ready_runs_as_pending(monkeypatch):
@@ -199,8 +228,25 @@ def test_report_data_reader_serves_tables_ready_runs_as_pending(monkeypatch):
     assert out["narratives_pending"] is True and out["narratives_orphaned"] is False
     assert out["ai_insights"] == {"key_findings": "Code's findings."}
     sql = client.calls[0][0]
-    assert "'tables_ready'" in sql and "'narratives_restarted'" in sql and "'completed'" in sql
+    for status in ("completed", "tables_ready", "narratives_restarted", "narratives_restarted_2",
+                   "narratives_restarted_3"):
+        assert f"'{status}'" in sql
     assert "section_type != 'narrative_job'" in sql     # the stored inputs are never read for the page
+
+
+@pytest.mark.parametrize("restarts", [1, 2, 3])
+def test_report_data_reader_serves_every_restart_status_as_pending(monkeypatch, restarts):
+    status = ac.restart_status(restarts)
+    now = datetime.now(timezone.utc)
+    rows = [_row("summary", "data_table", [{"Variable": "Total Branches"}], T0, status=status, result_created=T0),
+            _row("key_findings", "ai_summary", {"text": "Code's findings."}, T0, status=status, result_created=T0),
+            _row(ac.NARRATIVE_HEARTBEAT_SECTION, ac.NARRATIVE_HEARTBEAT_SECTION, {}, now, status=status,
+                 result_created=T0)]
+    monkeypatch.setattr(ac, "get_bigquery_client", lambda *a, **k: RecordingClient(rows))
+    out = ac.get_analysis_result_by_job_id("job-1")
+    assert out["narratives_pending"] is True and out["narratives_orphaned"] is False
+    assert out["narrative_restarts"] == restarts
+    assert out["ai_insights"] == {"key_findings": "Code's findings."}
 
 
 # ---- restarting a run whose writer went away ----------------------------------------------
@@ -219,17 +265,79 @@ class DmlClient(RecordingClient):
 def test_only_the_caller_that_moves_the_row_wins_the_restart(monkeypatch):
     client = DmlClient(affected=1)
     monkeypatch.setattr(ac, "get_bigquery_client", lambda *a, **k: client)
-    assert sr.claim_restart("lendsight", "job-1") is True
+    assert sr.claim_restart("lendsight", "job-1", 0) is True
     _, p = client.calls[-1]
     assert p["from_status"].value == ac.STATUS_TABLES_READY and p["to_status"].value == ac.STATUS_NARRATIVES_RESTARTED
     client.affected = 0          # a second instance finds the row already moved
-    assert sr.claim_restart("lendsight", "job-1") is False
+    assert sr.claim_restart("lendsight", "job-1", 0) is False
 
     class Refusing(RecordingClient):
         def query(self, sql, job_config=None):
             raise RuntimeError("Could not serialize access to table due to concurrent update")
     monkeypatch.setattr(ac, "get_bigquery_client", lambda *a, **k: Refusing())
-    assert sr.claim_restart("lendsight", "job-1") is False
+    assert sr.claim_restart("lendsight", "job-1", 0) is False
+
+
+@pytest.mark.parametrize("restarts, before, after", [
+    (1, "narratives_restarted", "narratives_restarted_2"),
+    (2, "narratives_restarted_2", "narratives_restarted_3")])
+def test_a_restarted_run_can_be_claimed_again(monkeypatch, restarts, before, after):
+    client = DmlClient(affected=1)
+    monkeypatch.setattr(ac, "get_bigquery_client", lambda *a, **k: client)
+    assert sr.claim_restart("bizsight", "job-1", restarts) is True
+    sql, p = client.calls[-1]
+    # One conditional UPDATE that matches the exact status (and so the count) the caller read.
+    assert sql.lstrip().startswith("UPDATE") and "status = @from_status" in sql
+    assert p["from_status"].value == before and p["to_status"].value == after
+
+
+def test_a_fourth_restart_is_refused_without_touching_the_row(monkeypatch):
+    client = DmlClient(affected=1)
+    monkeypatch.setattr(ac, "get_bigquery_client", lambda *a, **k: client)
+    assert sr.claim_restart("branchsight", "job-1", ac.MAX_NARRATIVE_RESTARTS) is False
+    assert sr.claim_restart("branchsight", "job-1", -1) is False
+    assert client.calls == []
+
+
+class RowStore:
+    """One analysis_results row; a conditional UPDATE is applied atomically, as
+    BigQuery serializes DML on a table (the loser changes no row or fails)."""
+
+    def __init__(self, status):
+        self.status = status
+        self.lock = threading.Lock()
+
+    def query(self, sql, job_config=None):
+        p = {q.name: q.value for q in job_config.query_parameters}
+        with self.lock:
+            moved = int(self.status == p["from_status"])
+            if moved:
+                self.status = p["to_status"]
+        return SimpleNamespace(result=lambda *a, **k: [], num_dml_affected_rows=moved)
+
+
+def test_concurrent_claims_only_one_wins_at_each_level(monkeypatch):
+    store = RowStore(ac.STATUS_TABLES_READY)
+    monkeypatch.setattr(ac, "get_bigquery_client", lambda *a, **k: store)
+    for level in range(ac.MAX_NARRATIVE_RESTARTS):
+        # Every instance read the same status (count `level`) and claims at once.
+        barrier = threading.Barrier(8)
+        wins = []
+
+        def claim():
+            barrier.wait()
+            wins.append(sr.claim_restart("lendsight", "job-1", level))
+        threads = [threading.Thread(target=claim) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert wins.count(True) == 1, level
+        assert store.status == ac.restart_status(level + 1)
+        # A caller still holding an older count matches nothing.
+        assert sr.claim_restart("lendsight", "job-1", level) is False
+    assert store.status == "narratives_restarted_3"
+    assert sr.claim_restart("lendsight", "job-1", 3) is False and store.status == "narratives_restarted_3"
 
 
 def test_a_restarted_run_stores_its_narratives_then_completes_and_caches(monkeypatch):
