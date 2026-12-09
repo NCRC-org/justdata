@@ -121,6 +121,11 @@
             transition: color 0.2s;
         }
         
+        /* The class sets display, which would override the hidden attribute. */
+        [hidden] {
+            display: none !important;
+        }
+
         .back-link:hover {
             color: #0066cc;
             text-decoration: underline;

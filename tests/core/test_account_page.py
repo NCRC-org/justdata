@@ -288,6 +288,76 @@ def test_dataexplorer_geography_wording():
     assert g("area", None) == history.NO_DATA
 
 
+def _lender(cmp=None, name="WEBSTER BANK", **filters):
+    req = {"lender": {"name": name}, "geography_scope": "loan_cbsas"}
+    if cmp:
+        req["comparison_group"] = cmp
+    if filters:
+        req["filters"] = filters
+    return req
+
+
+def test_lender_detail_names_each_comparison_group():
+    d = history.dataexplorer_detail
+    assert d("lender", _lender()) == "Compared with peers"
+    assert d("lender", _lender("peers")) == "Compared with peers"
+    assert d("lender", _lender("all")) == "Compared with all lenders"
+    assert d("lender", _lender("banks")) == "Compared with banks"
+    assert d("lender", _lender("mortgage")) == "Compared with mortgage companies"
+    assert d("lender", _lender("credit_unions")) == "Compared with credit unions"
+
+
+def test_default_filters_add_nothing():
+    defaults = {"actionTaken": "origination", "occupancy": ["owner-occupied"], "totalUnits": "1-4",
+                "construction": ["site-built", "manufactured"],
+                "loanPurpose": ["home-purchase", "refinance", "home-equity"],
+                "loanType": ["conventional", "fha", "va", "rhs"], "reverseMortgage": True}
+    assert history.dataexplorer_detail("area", {"filters": defaults}) == ""
+    assert history.dataexplorer_detail("area", AREA) == ""
+    assert history.dataexplorer_detail("area", None) == ""
+    assert history.dataexplorer_detail("lender", {"comparison_group": "peers", "filters": defaults}) ==         "Compared with peers"
+
+
+def test_filters_that_differ_are_described_for_both_report_types():
+    d = history.dataexplorer_detail
+    assert d("area", {"filters": {"actionTaken": "application"}}) == "Applications"
+    assert d("area", {"filters": {"loanPurpose": ["home-purchase"]}}) == "Home purchase only"
+    assert d("area", {"filters": {"loanPurpose": ["refinance", "home-purchase"]}}) == "Home purchase and refinance only"
+    assert d("area", {"filters": {"totalUnits": "5+"}}) == "5 or more units"
+    assert d("area", {"filters": {"occupancy": ["owner-occupied", "second-home", "investor"]}}) ==         "All occupancy types"
+    assert d("area", {"filters": {"occupancy": ["investor"]}}) == "Investment property only"
+    assert d("area", {"filters": {"construction": ["manufactured"]}}) == "Manufactured only"
+    assert d("area", {"filters": {"loanType": ["conventional", "fha"]}}) == "Conventional and FHA loans only"
+    assert d("area", {"filters": {"reverseMortgage": False}}) == "Reverse mortgages included"
+    assert d("lender", _lender("banks", actionTaken="application", totalUnits="5+")) ==         "Compared with banks, applications, 5 or more units"
+
+
+def test_dataexplorer_lender_names_show_in_proper_case_in_your_reports(unified_client, monkeypatch, de_store):
+    de_store.add("de-1", request=_lender(name="WEBSTER BANK"), age_days=4)
+    de_store.add("de-2", request=_lender(name="JPMORGAN CHASE BANK"), age_days=3)
+    de_store.add("de-3", request=_lender(name="BANK OF AMERICA, N.A."), age_days=2)
+    body = _page(unified_client, "staff", monkeypatch=monkeypatch).get_data(as_text=True)
+    assert "Webster Bank, metros" in body and "JPMorgan Chase Bank, metros" in body
+    assert "Bank of America, N.A., metros" in body
+    assert "WEBSTER BANK" not in body and "JPMORGAN CHASE BANK" not in body
+
+
+def test_same_lender_rows_with_different_comparison_groups_read_differently(unified_client, monkeypatch, de_store):
+    for i, cmp in enumerate(["all", "banks", "mortgage", "credit_unions"]):
+        de_store.add(f"de-{cmp}", request=_lender(cmp), age_days=i + 1)
+    de_store.add("de-app", report_type="area", request={**AREA, "filters": {
+        "actionTaken": "application", "loanPurpose": ["home-purchase"]}}, age_days=9)
+    body = _page(unified_client, "staff", monkeypatch=monkeypatch).get_data(as_text=True)
+    for text in ("Compared with all lenders", "Compared with banks", "Compared with mortgage companies",
+                 "Compared with credit unions", "Applications, home purchase only"):
+        assert text in body
+    import re
+    rows = re.findall(r"<tr>\s*<td>DataExplorer</td>\s*<td>(.*?)</td>", body, re.S)
+    for row in rows:
+        print(" | ".join(re.sub(r"<[^>]+>", " / ", row).split()))
+    assert len(set(rows)) == len(rows) == 5
+
+
 def test_profile_menu_links_to_your_reports(unified_client, monkeypatch):
     body = _page(unified_client, "tester", monkeypatch=monkeypatch).get_data(as_text=True)
     assert body.count('href="/account#reports"') >= 2          # header dropdown and mobile drawer
