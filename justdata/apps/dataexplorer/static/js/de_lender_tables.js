@@ -75,7 +75,26 @@
   // True when the report counts applications. Every label goes through U.t (de_units.js).
   var APPS = false;
 
-  function tableHtml(spec, rows, idx, yearsAll) {
+  // Loan costs: a lender average resting on fewer loans than this is muted and marked (Jay, 2026-12-08).
+  var CAUTION_BASE = 50;
+
+  function toNum(v) {
+    if (v === null || v === undefined || v === '') return null;
+    var n = parseFloat(String(v).replace(/[$,%\s]/g, ''));
+    return isNaN(n) ? null : n;
+  }
+
+  /** Year -> the lender's loan count, from a table's Total Loans row (the race table carries one). */
+  function lenderCounts(rows) {
+    var total = (rows || []).filter(function (r) { return splitMetric(r.Metric || '').label === 'Total Loans'; })[0] || {};
+    var out = {};
+    Object.keys(total).forEach(function (k) { var m = k.match(/^(\d{4})_Subject$/); if (m) out[m[1]] = toNum(total[k]); });
+    return out;
+  }
+
+  function isSmall(counts, y) { var n = (counts || {})[y]; return n !== null && n !== undefined && n < CAUTION_BASE; }
+
+  function tableHtml(spec, rows, idx, yearsAll, counts) {
     if (!rows || !rows.length) return '';
     var years = yearsOf(rows[0]);
     var notes = {};
@@ -83,7 +102,11 @@
     var last = years[years.length - 1];
     var yc = function (y) { return y === last ? '' : ' de-y-old'; };
     var head = '<thead><tr><th scope="col" rowspan="2" class="de-metric">Measure</th>' +
-      years.map(function (y) { return '<th scope="colgroup" colspan="3" class="num de-year' + yc(y) + '">' + esc(y) + '</th>'; }).join('') +
+      years.map(function (y) {
+        var n = spec.neutral && counts ? counts[y] : null;
+        return '<th scope="colgroup" colspan="3" class="num de-year' + yc(y) + '">' + esc(y) +
+          (n === null || n === undefined ? '' : '<br><span class="de-muted de-n">' + esc('Lender: ' + Number(n).toLocaleString('en-US') + ' ' + (APPS ? (n === 1 ? 'application' : 'applications') : (n === 1 ? 'loan' : 'loans'))) + '</span>') + '</th>';
+      }).join('') +
       '</tr><tr>' + years.map(function (y) { return '<th scope="col" class="num' + yc(y) + '">Lender</th><th scope="col" class="num' + yc(y) + '">Peers</th><th scope="col" class="num' + yc(y) + '">Diff.</th>'; }).join('') + '</tr></thead>';
     var body = rows.map(function (r) {
       var sm = splitMetric(r.Metric || '');
@@ -92,7 +115,13 @@
       var cells = years.map(function (y) {
         var c = diffCell(r, y, spec.neutral);
         if (isTotal) c = '<td class="num de-diff">' + DASH + '</td>';
-        return '<td class="num' + yc(y) + '">' + value(r[y + '_Subject'], isTotal) + '</td><td class="num' + yc(y) + '">' + value(r[y + '_Peer'], isTotal) + '</td>' +
+        var subj = value(r[y + '_Subject'], isTotal);
+        if (spec.neutral && isSmall(counts, y) && subj !== DASH) {
+          // Few loans: the lender's average and its gap are muted and marked.
+          subj = '<span class="de-muted">' + subj + '</span><span class="de-nt" title="' + esc(U.t(APPS, 'Fewer than ' + CAUTION_BASE + ' lender loans this year')) + '">&Dagger;</span>';
+          c = c.replace('<span class="de-change">', '<span class="de-change de-muted">');
+        }
+        return '<td class="num' + yc(y) + '">' + subj + '</td><td class="num' + yc(y) + '">' + value(r[y + '_Peer'], isTotal) + '</td>' +
           c.replace('class="num de-diff"', 'class="num de-diff' + yc(y) + '"');
       }).join('');
       // Share rows say "(%)" in the measure name, so their figures are not read as
@@ -103,6 +132,7 @@
     }).join('');
     var noPeers = years.filter(function (y) { return rows.some(function (r) { return r.Metric !== 'Total Loans' && r[y + '_Peer'] === 'N/A'; }); });
     var hasTotal = rows.some(function (r) { return splitMetric(r.Metric || '').label === 'Total Loans'; });
+    var fewCost = spec.neutral && years.some(function (y) { return isSmall(counts, y); });
     var anyUntested = !spec.neutral && rows.some(function (r) { return years.some(function (y) { return r[y + '_Diff_Tested'] === false; }); });
     var defs = Object.keys(notes);
     var defText = defs.length ? (defs.join('; ').indexOf('two or more races') !== -1 ? ' <strong>Multi-racial definition:</strong> ' : ' <strong>Definitions:</strong> ') + esc(defs.join('; ')) + '.' : '';
@@ -116,12 +146,14 @@
                         : 'Shares are of all loans. ') + 'Differences are lender minus peers, in percentage points.') + defText + yr +
       (hasTotal ? ' The peer Total Loans figure is the combined count for all peer lenders.' : '') +
       (noPeers.length ? ' The peer group had no loans in ' + esc(noPeers.join(', ')) + ', so no comparison is shown for ' + (noPeers.length > 1 ? 'those years.' : 'that year.') : '') +
+      (fewCost ? ' <strong>&Dagger;</strong> The lender’s average rests on fewer than ' + CAUTION_BASE + ' loans that year. A few large loans can move these averages a lot, so treat it and its gap with caution.' : '') +
       (anyUntested ? ' <strong>&dagger;</strong> Too few loans to test whether the gap is statistically significant (fewer than 30 lender loans that year, or fewer than 5 expected loans in the group), so no claim is made.' : '')).replace(' COSTSNOTE', ' ' + COSTS_APPS_NOTE) + '</p>';
   }
 
   function renderPurpose(section2, purpose, years) {
     var data = (section2 && section2.by_purpose && section2.by_purpose[purpose]) || {};
-    var html = TABLES.map(function (spec, i) { return tableHtml(spec, data[spec.key], i, years); }).join('');
+    var counts = lenderCounts(data.loans_by_race_ethnicity);
+    var html = TABLES.map(function (spec, i) { return tableHtml(spec, data[spec.key], i, years, counts); }).join('');
     document.getElementById('deSection2Tables').innerHTML = html || '<p class="app-empty">No comparison data is available for this loan purpose.</p>';
   }
 
@@ -150,5 +182,5 @@
     renderPurpose(s2, 'all', years);
   }
 
-  root.DELenderTables = { init: init };
+  root.DELenderTables = { init: init, tableHtml: tableHtml, lenderCounts: lenderCounts, CAUTION_BASE: CAUTION_BASE };
 })(window);

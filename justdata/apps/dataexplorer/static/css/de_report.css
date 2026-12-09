@@ -66,6 +66,11 @@
 .de-change.is-down { color: var(--color-danger-text); }
 .de-change.is-flat { color: var(--color-fg-muted); }
 .de-nt { margin-left: 2px; color: var(--color-fg-muted); font-weight: var(--fw-regular); }
+/* Context cues: loan counts under year headings, national and peer-bank references, caution marks */
+.de-n { font-weight: var(--fw-regular); font-size: var(--fs-caption); white-space: nowrap; }
+.de-report .app-table .de-nat { border-left: 1px solid var(--color-divider); }
+.de-caution .de-muted { font-weight: var(--fw-regular); }
+.de-flag { margin-left: 4px; font-size: var(--fs-caption); color: var(--color-fg-muted); white-space: nowrap; }
 .de-legend { display: flex; flex-wrap: wrap; gap: var(--s-4); font-size: var(--fs-caption); color: var(--color-fg-muted); margin: var(--s-3) 0 0; }
 
 /* Area Report (area_report.html) */

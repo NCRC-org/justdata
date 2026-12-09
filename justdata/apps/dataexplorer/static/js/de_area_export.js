@@ -83,6 +83,34 @@
     }));
   }
 
+  /**
+   * Section 2 Costs sheet: the page's table plus the same context cues. A Nationally column
+   * (same filters, latest year), a row with the loans each year's average rests on, and the
+   * caution note when either end year of the change has fewer than DEAreaTables.CAUTION_BASE loans.
+   */
+  function costsAoa(d, section2, view) {
+    var aoa = rowsToAoa(d.loans_by_loan_costs);
+    var T = root.DEAreaTables;
+    if (!T || !T.basesFrom || aoa.length < 2) return aoa;
+    var head = aoa[0].slice();
+    var years = head.filter(function (h) { return /^\d{4}$/.test(h); }).map(Number);
+    var bases = T.basesFrom(d.loans_by_race_ethnicity, years);
+    var nat = T.nationalFor(section2.national_costs, view);
+    if (nat) {
+      aoa[0].push(unitText('Nationally, ' + nat.year));
+      d.loans_by_loan_costs.forEach(function (r, i) { aoa[i + 1].push(cell(nat.values[r.Metric] || null)); });
+    }
+    var counts = head.map(function (h, i) { return i === 0 ? unitText('Loans counted') : (/^\d{4}$/.test(h) ? bases[h] : null); });
+    if (nat) counts.push(nat.loans);
+    aoa.push(counts);
+    var hasChange = head.some(function (h) { return h.indexOf('Change') === 0; });
+    if (hasChange && years.length > 1 && T.cautionChange(bases, years)) {
+      aoa.push([], [unitText('Based on fewer than ' + T.CAUTION_BASE + ' loans in at least one year. A few large loans can move these averages a lot, so treat the change with caution.')]);
+    }
+    if (nat) aoa.push([], [unitText('Nationally is the same average for all loans nationwide in ' + nat.year + ' with this report’s filters and loan purpose, as a reference for what is typical.')]);
+    return aoa;
+  }
+
   // ---- Section 1 helpers: readable headers and periods --------------------
 
   var S1_HEADERS = {
@@ -187,7 +215,7 @@
       ['Section 2', 'Every lender in the selected counties, by year. Race and ethnicity shares are of loans with race and ethnicity data. Groups under 1% of loans are not shown.'],
       ['Section 3', s3Scope + ' Lenders are identified by LEI, so a lender that changed its name is counted under its latest name for every year. Loans and shares add up all years shown. Loan costs use the latest year.'],
       ['Small numbers', 'The web page does not show a share based on fewer than 30 loans. This workbook keeps every figure so it can be checked. Use small counts with care.'],
-      ['Loan costs', 'Averages weighted by loans, counting only loans that report each value. Down payment or equity is averaged over loans that report both property value and loan amount. A blank means no loans reported the value.'],
+      ['Loan costs', 'Averages weighted by loans, counting only loans that report each value. Down payment or equity is averaged over loans that report both property value and loan amount. A blank means no loans reported the value. When either end year of the change rests on fewer than 50 loans, the Costs sheet says so, because a few large loans can move these averages a lot. The Nationally column is the same average for the whole nation with the same filters in the latest year.'],
       ['HHI', 'The sum of each lender’s squared share of the area’s loan dollar volume, from 0 to 10,000. Below 1,500 is low concentration, 1,500 to 2,500 moderate and above 2,500 high.'],
       ['Connecticut', 'This report uses Connecticut’s nine planning regions in place of its eight former counties. The Census Bureau has treated planning regions as the state’s county equivalents since 2022, and mortgage and branch data have reported them since 2024. Records from earlier years are placed in a planning region by census tract. About 0.1% of Connecticut loans from 2018 to 2023 have a census tract that cannot be placed in a planning region. Those loans are counted in nationwide totals only.'],
       ['Connecticut housing', 'Where a Connecticut planning region is in the report, a blank housing figure means the Census Bureau did not publish it for planning regions in that period. Counts for 2016 to 2020 are the sum of the region’s census tracts. Medians cannot be added up, so they are blank before 2022. The 2006 to 2010 ACS uses older census tracts that cannot be placed in a planning region, so that period is blank. No change is computed from a blank figure.'],
@@ -275,7 +303,8 @@
       var d = s2[p];
       if (!d) return;
       S2.forEach(function (t) {
-        if (d[t[0]] && d[t[0]].length) push('S2 ' + viewShort(p, chosen) + ' ' + t[1], 'Section 2, ' + viewWords(p, chosen) + ': ' + t[2] + ', by year.', rowsToAoa(d[t[0]]));
+        if (d[t[0]] && d[t[0]].length) push('S2 ' + viewShort(p, chosen) + ' ' + t[1], 'Section 2, ' + viewWords(p, chosen) + ': ' + t[2] + ', by year.',
+          t[0] === 'loans_by_loan_costs' ? costsAoa(d, rd.section2 || {}, p) : rowsToAoa(d[t[0]]));
       });
     });
 

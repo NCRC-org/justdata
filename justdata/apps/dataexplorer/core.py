@@ -692,7 +692,13 @@ def run_area_analysis(
             logger.error(f"Error converting DataFrames to dicts: {e}", exc_info=True)
             # Re-raise the exception so we know about it
             raise
-        
+
+        # National reference for the Loan costs table: same filters, latest year shown.
+        s2 = report_data.get('section2') or {}
+        if s2.get('years'):
+            from justdata.apps.dataexplorer.report_builder.national_costs import national_loan_costs
+            s2['national_costs'] = national_loan_costs(max(int(y) for y in s2['years']), filters)
+
         if progress_tracker:
             progress_tracker.update_progress('finalizing', 95, 'Finalizing report...')
         
