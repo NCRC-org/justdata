@@ -1,6 +1,6 @@
 """What each role may download (FEATURE_PERMISSIONS, enforced by export_gate).
 
-Testers can download reports (Excel and PDF) like members: the tester
+Testers can download reports (Excel, PDF and PowerPoint) like members: the tester
 agreement lets them share PDF and Excel reports inside their own organization,
 so the three Sight apps must show and serve both downloads (#289). Public users
 still cannot export.
@@ -24,7 +24,7 @@ OFFICE = {"excel", "pdf", "zip", "powerpoint"}
 EXPECTED = {
     "public_anonymous": NONE,
     "public_registered": NONE,
-    "tester": {"excel", "pdf", "zip"},
+    "tester": OFFICE,
     "member": OFFICE,
     "member_premium": OFFICE | {"csv"},
     "non_member_org": OFFICE | {"csv"},
@@ -44,10 +44,10 @@ def test_what_each_role_may_download(role):
     assert allowed == EXPECTED[role]
 
 
-def test_tester_can_export_excel_and_pdf():
+def test_tester_can_export_excel_pdf_and_powerpoint():
     perms = FEATURE_PERMISSIONS["tester"]
     assert perms["can_export"] is True
-    assert perms["export_formats"] == ["excel", "pdf"]
+    assert perms["export_formats"] == ["excel", "pdf", "powerpoint"]
 
 
 def test_tester_keeps_registered_user_limits_otherwise():
