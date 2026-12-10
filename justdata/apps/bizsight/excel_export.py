@@ -440,7 +440,6 @@ def download_excel(analysis_result, metadata):
     import tempfile
     import zipfile
     import io
-    import re
     from flask import send_file, jsonify
 
     try:
@@ -453,10 +452,10 @@ def download_excel(analysis_result, metadata):
         # Generate filenames
         county_data = metadata.get('county_data', {})
         county_name = metadata.get('county_name') or (place_label(county_data.get('name')) if isinstance(county_data, dict) else str(county_data) if county_data else '') or 'County'
-        safe_name = re.sub(r'[^\w\s-]', '', county_name).replace(' ', '_')[:50]
         timestamp = download_stamp()
-        xlsx_filename = f'BizSight_{safe_name}_{timestamp}.xlsx'
-        zip_filename = f'BizSight_{safe_name}_{timestamp}.zip'
+        from justdata.shared.reporting.export_names import export_filename
+        xlsx_filename = export_filename('bizsight', county_name, 'xlsx', stamp=timestamp)
+        zip_filename = export_filename('bizsight', county_name, 'zip', stamp=timestamp)
 
         # Bundle Excel into ZIP
         zip_buffer = io.BytesIO()

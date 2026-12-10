@@ -394,7 +394,7 @@ def download():
             from justdata.apps.branchsight.pptx_slides import deck_spec
             from justdata.shared.reporting.pptx import pptx_download
             return pptx_download('branchsight', job_id, analysis_result, deck_spec,
-                                 f"BranchSight_{_county_slug(analysis_result.get('metadata', {}))}_{download_stamp()}.pptx")
+                                 _export_name(analysis_result.get('metadata', {}), 'pptx'))
         waiting = narratives_pending_refusal(analysis_result)
         if waiting:
             return waiting
@@ -439,9 +439,10 @@ def _as_frames(report_data):
     return out
 
 
-def _county_slug(metadata):
-    counties = (metadata or {}).get('counties') or []
-    return str(counties[0]).replace(',', '').replace(' ', '_')[:30] if counties else 'report'
+def _export_name(metadata, ext):
+    """One file-name pattern for every Sight app and format (Jay, 2026-12-10)."""
+    from justdata.shared.reporting.export_names import export_filename
+    return export_filename('branchsight', (metadata or {}).get('counties') or [], ext)
 
 
 from justdata.apps.branchsight.comparison import METHODS as COMPARISON_METHODS, add_comparison_sheet  # noqa: E402
@@ -550,7 +551,7 @@ def download_excel(report_data, metadata, job_id=None, store=False):
     try:
         from justdata.shared.reporting import export_store
         return export_store.send('branchsight', job_id, 'excel', lambda: _workbook_bytes(report_data, metadata),
-                                 f'BranchSight_{_county_slug(metadata)}_{download_stamp()}.xlsx',
+                                 _export_name(metadata, 'xlsx'),
                                  store=store and bool(job_id))
     except Exception as e:
         return jsonify({'error': user_error("We couldn't build this download.", exc=e, context='branchsight Excel export')[0]}), 500
@@ -563,9 +564,7 @@ def download_pdf(report_data, metadata, analysis_result, job_id=None, store=Fals
         from justdata.shared.reporting import export_store
 
         ai_insights = analysis_result.get('ai_insights', {})
-        counties = metadata.get('counties', [])
-        county_slug = str(counties[0]).replace(',', '').replace(' ', '_')[:30] if counties else 'report'
-        filename = f'branchsight_{county_slug}_{download_stamp()}.pdf'
+        filename = _export_name(metadata, 'pdf')
         return export_store.send('branchsight', job_id, 'pdf',
                                  lambda: generate_branchsight_pdf(report_data, metadata, ai_insights).getvalue(),
                                  filename, store=store and bool(job_id))
@@ -637,8 +636,8 @@ def download_zip(report_data, metadata, analysis_result=None):
     try:
         with tempfile.TemporaryDirectory() as temp_dir:
             timestamp = download_stamp()
-            counties = metadata.get('counties', [])
-            county_slug = str(counties[0]).replace(',', '').replace(' ', '_')[:30] if counties else 'report'
+            from justdata.shared.reporting.export_names import export_filename
+            counties = metadata.get('counties') or []
 
             zip_path = os.path.join(temp_dir, 'branchsight_reports.zip')
 
@@ -649,7 +648,7 @@ def download_zip(report_data, metadata, analysis_result=None):
                 save_excel_report(report_data, excel_path, metadata=metadata)
                 add_comparison_sheet(excel_path, report_data)
                 _add_methods_sheet(excel_path, metadata, report_data)
-                xlsx_filename = f'BranchSight_{county_slug}_{timestamp}.xlsx'
+                xlsx_filename = export_filename('branchsight', counties, 'xlsx', stamp=timestamp)
                 if os.path.exists(excel_path):
                     zipf.write(excel_path, xlsx_filename)
 
@@ -657,13 +656,13 @@ def download_zip(report_data, metadata, analysis_result=None):
                 from justdata.apps.branchsight.pdf_report import generate_branchsight_pdf
                 ai_insights = analysis_result.get('ai_insights', {}) if analysis_result else {}
                 pdf_buf = generate_branchsight_pdf(report_data, metadata, ai_insights)
-                pdf_filename = f'BranchSight_{county_slug}_{timestamp}.pdf'
+                pdf_filename = export_filename('branchsight', counties, 'pdf', stamp=timestamp)
                 zipf.writestr(pdf_filename, pdf_buf.getvalue())
 
             with open(zip_path, 'rb') as f:
                 zip_content = f.read()
 
-            zip_filename = f'BranchSight_{county_slug}_{timestamp}.zip'
+            zip_filename = export_filename('branchsight', counties, 'zip', stamp=timestamp)
             return Response(
                 zip_content,
                 mimetype='application/zip',
