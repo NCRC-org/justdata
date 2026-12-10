@@ -248,7 +248,7 @@ class _Builder:
                                'for a report of more than one county.')
         bullets = [f'FDIC Summary of Deposits, {y}',
                    'Census tract income and minority status from the FFIEC',
-                   'LMI means income at or below 80% of the area median',
+                   'LMI means tract income below 80% of the area median',
                    f'No comparisons are drawn from fewer than {T.SMALL_BASE} branches',
                    'Notes on each slide explain the figures']
         methods = [N.block('Sources', [self.ctx.source_note]),
