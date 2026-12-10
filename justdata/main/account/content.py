@@ -96,4 +96,11 @@ NOT_RECORDED = (
     "time; they expire on their normal schedule.",
 )
 
+# Added to the two lists above when the support chat is on (support/config.py chat_enabled).
+SUPPORT_RECORDED = "Messages you send through the support chat, and NCRC staff replies."
+SUPPORT_NOT_RECORDED = (
+    "Support chat messages also go to NCRC's internal Slack workspace, where staff answer them. "
+    "Copies there follow NCRC's Slack retention settings and are not removed when you delete your account."
+)
+
 STAFF_LINE = "Staff accounts are closed through NCRC offboarding."

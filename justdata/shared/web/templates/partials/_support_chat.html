@@ -1,0 +1,36 @@
+{# Support chat (main/support). Drawn only when real Slack credentials are present and someone
+   is signed in (support_chat_enabled, set in main/app.py inject_auth). Messages go to
+   NCRC staff in Slack; replies come back through GET /support/chat. #}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/support-chat.css') }}">
+<div class="support-chat" id="supportChat" data-endpoint="/support/chat">
+    <button type="button" class="support-chat-toggle" id="supportChatToggle" aria-expanded="false"
+            aria-controls="supportChatPanel">
+        <i data-lucide="message-circle" aria-hidden="true"></i>
+        <span>Ask NCRC</span>
+        <span class="support-chat-dot" id="supportChatDot" hidden></span>
+    </button>
+    <section class="support-chat-panel" id="supportChatPanel" role="dialog" aria-labelledby="supportChatTitle" hidden>
+        <header class="support-chat-head">
+            <h2 id="supportChatTitle">Questions about JustData</h2>
+            <button type="button" class="support-chat-close" id="supportChatClose" aria-label="Close chat">
+                <i data-lucide="x" aria-hidden="true"></i>
+            </button>
+        </header>
+        <div class="support-chat-log" id="supportChatLog" aria-live="polite">
+            <p class="support-chat-note" id="supportChatNote">Your messages go to NCRC staff, and replies come
+                during business hours. Please don't share sensitive personal or financial information, such
+                as account numbers or Social Security numbers.</p>
+        </div>
+        <form class="support-chat-form" id="supportChatForm">
+            <label for="supportChatInput" class="visually-hidden">Your message</label>
+            <textarea id="supportChatInput" rows="3" maxlength="2000" placeholder="Type your question"></textarea>
+            <div class="support-chat-actions">
+                <span class="support-chat-status" id="supportChatStatus" role="status"></span>
+                <button type="submit" class="btn btn-primary btn-sm" id="supportChatSend">
+                    <i data-lucide="send" aria-hidden="true"></i> Send
+                </button>
+            </div>
+        </form>
+    </section>
+</div>
+<script src="{{ url_for('static', filename='js/support-chat.js') }}"></script>

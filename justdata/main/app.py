@@ -29,6 +29,10 @@ EXEMPT_PATHS = [
     '/mergermeter/api/generate',  # API key auth, not Firebase — used by codebot
     '/mergermeter/api/search-banks-ext',  # API key auth — used by codebot for entity resolution
     '/s/',  # Public share links: read-only stored reports (shared/sharing/blueprint.py), no sign-in
+    # Support chat (main/support). On only when real Slack credentials are present. The chat routes
+    # require a signed-in user of any role themselves; /support/slack/events is
+    # authenticated by Slack's request signature, not a session.
+    '/support/',
 ]
 
 
@@ -100,6 +104,9 @@ def create_app():
     # Admin share links and the public /s/<token> view (shared/sharing)
     from justdata.shared.sharing.blueprint import share_bp
     app.register_blueprint(share_bp)
+    # Support chat with NCRC staff through Slack (main/support)
+    from justdata.main.support import support_bp
+    app.register_blueprint(support_bp)
     print("[INFO] Auth blueprint registered at /api/auth")
 
     # NCRC report links for templates, from the one shared list
@@ -113,10 +120,14 @@ def create_app():
     @app.context_processor
     def inject_auth():
         """Make authentication info available to all templates."""
+        from justdata.main.support.config import chat_enabled
+        signed_in = is_authenticated()
         return {
             'current_user': get_current_user(),
-            'is_authenticated': is_authenticated(),
-            'user_type': get_user_type()
+            'is_authenticated': signed_in,
+            'user_type': get_user_type(),
+            # Support chat button: feature on and someone signed in
+            'support_chat_enabled': chat_enabled() and signed_in,
         }
 
     # Context processor for the shared shell (nav drawer, footer, version).

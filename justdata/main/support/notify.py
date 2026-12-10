@@ -1,0 +1,172 @@
+"""Notice email when NCRC staff reply in a support conversation.
+
+Microsoft Graph app-only (client credentials), sending through a shared mailbox:
+POST /users/{SUPPORT_MAILBOX}/sendMail. It reuses NCRC's existing
+research-notifications Entra app, which is scoped by RBAC to the shared mailbox
+research-notifications@ncrc.org (Send-As on research@ncrc.org). Same auth flow
+as ncrc-vm-services email_service/research_mail.py: a client assertion JWT
+signed with the app's private key, the certificate thumbprint in the header
+(x5t), against /{tenant}/oauth2/v2.0/token with scope
+https://graph.microsoft.com/.default. The JWT is signed with google-auth (already
+a dependency), so msal isn't added. A client secret works as a fallback when no
+certificate is set.
+
+The email says staff replied and links back to the site. It never includes the
+reply text. Off until the Graph settings hold real values (config.py); empty or
+placeholder values log a line naming the missing settings and send nothing. At most one
+notice per conversation per hour (SupportStore.claim_notice).
+
+Separate from, and never shares code with, the codebot VM's MS365 refresh-token flow.
+"""
+import base64
+import logging
+import threading
+import time
+import uuid
+from typing import Callable, Optional
+
+import requests
+
+from justdata.main.support import config
+
+logger = logging.getLogger(__name__)
+
+TOKEN_URL = "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token"
+SEND_URL = "https://graph.microsoft.com/v1.0/users/{mailbox}/sendMail"
+SCOPE = "https://graph.microsoft.com/.default"
+HTTP_TIMEOUT = 10
+
+SUBJECT = "NCRC staff replied to your JustData question"
+
+# Tests replace this with a fake.
+http_post: Callable = requests.post
+
+_token = {"value": None, "expires": 0.0}
+_token_lock = threading.Lock()
+
+
+def clear_token_cache() -> None:
+    with _token_lock:
+        _token["value"], _token["expires"] = None, 0.0
+
+
+def configured() -> Optional[str]:
+    """None when email can be sent, otherwise why not (for the log line).
+    Names of missing settings are logged, never their values."""
+    s = config.graph_settings()
+    missing = [name for name, key in (("GRAPH_TENANT_ID", "tenant_id"), ("GRAPH_CLIENT_ID", "client_id"))
+               if not s[key]]
+    has_cert = s["cert_thumbprint"] and s["private_key"]
+    if not has_cert and not s["client_secret"]:
+        missing.append("GRAPH_CERT_THUMBPRINT and GRAPH_PRIVATE_KEY (or GRAPH_CLIENT_SECRET)")
+    if missing:
+        return "missing Graph setting(s): " + ", ".join(missing)
+    return None
+
+
+def _x5t(thumbprint_hex: str) -> str:
+    """The certificate's SHA-1 thumbprint (hex, as Entra shows it) as base64url."""
+    raw = bytes.fromhex(thumbprint_hex.replace(":", "").replace(" ", ""))
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def client_assertion(tenant_id: str, client_id: str, thumbprint: str, private_key_pem: str,
+                     now: Optional[float] = None) -> str:
+    """Signed JWT for the certificate client-credentials grant (RS256, x5t header)."""
+    from google.auth import crypt, jwt
+    now = int(now if now is not None else time.time())
+    signer = crypt.RSASigner.from_string(private_key_pem)
+    payload = {
+        "aud": TOKEN_URL.format(tenant=tenant_id),
+        "iss": client_id, "sub": client_id,
+        "jti": str(uuid.uuid4()),
+        "nbf": now, "iat": now, "exp": now + 600,
+    }
+    token = jwt.encode(signer, payload, header={"alg": "RS256", "x5t": _x5t(thumbprint)}, key_id=None)
+    return token.decode("ascii") if isinstance(token, bytes) else token
+
+
+def _token_request(s: dict) -> dict:
+    form = {"client_id": s["client_id"], "scope": SCOPE, "grant_type": "client_credentials"}
+    if s["cert_thumbprint"] and s["private_key"]:
+        form["client_assertion_type"] = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
+        form["client_assertion"] = client_assertion(
+            s["tenant_id"], s["client_id"], s["cert_thumbprint"], s["private_key"])
+    else:
+        form["client_secret"] = s["client_secret"]
+    return form
+
+
+def _access_token(s: dict) -> str:
+    with _token_lock:
+        if _token["value"] and time.time() < _token["expires"] - 60:
+            return _token["value"]
+    resp = http_post(TOKEN_URL.format(tenant=s["tenant_id"]), data=_token_request(s),
+                     timeout=HTTP_TIMEOUT)
+    data = resp.json()
+    token = data.get("access_token")
+    if not token:
+        raise RuntimeError(f"Graph token request failed: {data.get('error', resp.status_code)}")
+    with _token_lock:
+        _token["value"] = token
+        _token["expires"] = time.time() + int(data.get("expires_in", 3600))
+    return token
+
+
+def body_text(site_link: str) -> str:
+    return (
+        "Hello,\n\n"
+        "NCRC staff replied to the question you sent through the JustData chat.\n\n"
+        f"To read the reply, sign in to JustData and open the chat window:\n{site_link}\n\n"
+        "This is an automated notice. Replies to this email are not monitored.\n\n"
+        "National Community Reinvestment Coalition"
+    )
+
+
+def _message(to_address: str, site_link: str, from_address: str = "") -> dict:
+    message = {
+        "subject": SUBJECT,
+        "body": {"contentType": "Text", "content": body_text(site_link)},
+        "toRecipients": [{"emailAddress": {"address": to_address}}],
+    }
+    if from_address:   # Send-As, e.g. research@ncrc.org through research-notifications@
+        message["from"] = {"emailAddress": {"address": from_address}}
+    return message
+
+
+def send_notice(to_address: str, site_link: str) -> bool:
+    """Send the notice. True when Graph accepted it. Never raises."""
+    why_not = configured()
+    if why_not:
+        logger.info("support chat: notice email skipped (%s)", why_not)
+        return False
+    if not to_address:
+        logger.info("support chat: notice email skipped (no address on the conversation)")
+        return False
+    s = config.graph_settings()
+    try:
+        token = _access_token(s)
+        resp = http_post(SEND_URL.format(mailbox=s["mailbox"]), headers={
+            "Authorization": f"Bearer {token}", "Content-Type": "application/json",
+        }, json={"message": _message(to_address, site_link, s.get("from_address")),
+                 "saveToSentItems": False}, timeout=HTTP_TIMEOUT)
+        if resp.status_code != 202:
+            logger.warning("support chat: Graph sendMail returned %s", resp.status_code)
+            return False
+        logger.info("support chat: notice email sent")
+        return True
+    except Exception as e:
+        logger.warning("support chat: notice email failed (%s)", type(e).__name__)
+        return False
+
+
+def notify_staff_reply(store, conv: dict, site_link: str) -> bool:
+    """Throttled notice for one conversation. Returns True if an email went out."""
+    why_not = configured()
+    if why_not:
+        logger.info("support chat: notice email skipped (%s)", why_not)
+        return False
+    if not store.claim_notice(conv["id"], config.NOTICE_THROTTLE_SECONDS):
+        logger.info("support chat: notice email skipped (sent within the hour)")
+        return False
+    return send_notice(conv.get("user_email") or "", site_link)
