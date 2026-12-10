@@ -150,7 +150,7 @@
     $('brComparisonTitle').textContent = 'Section 2: ' + words.title;
     fill('comparison-year', comp.year || '');
     window.AreaComparison.renderTable($('brComparisonTable'), rows, {
-      metroLabel: words.metroLabel, format: function (m, c, v) { return comparisonValue(m, v); } });
+      metroLabel: words.metroLabel, trend: comp.trend, format: function (m, c, v) { return comparisonValue(m, v); } });
     $('brComparisonIntro').textContent = comp.intro || '';
     $('brComparisonCaption').textContent = comp.caption || '';
     $('brSection2').hidden = false;

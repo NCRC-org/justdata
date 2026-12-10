@@ -29,7 +29,8 @@ def comparison_story(comp: Dict[str, Any], h1: Callable, intro_style, caption: C
     rows = (comp or {}).get('rows') or []
     metro = comp.get('metro') if rows and any(str(k).startswith('Metro (') for k in rows[0]) else None
     words = wording(bool((comp or {}).get('dc')), metro)
-    table, has = build_area_comparison_table(rows, comparison_cell, words['metro_label'])
+    table, has = build_area_comparison_table(rows, comparison_cell, words['metro_label'],
+                                             trend=(comp or {}).get('trend'))
     if not has:
         return list(narrative)
     return [Spacer(1, 24)] + on_one_page([

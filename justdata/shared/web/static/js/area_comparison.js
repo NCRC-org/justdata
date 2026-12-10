@@ -51,6 +51,25 @@
     return (n > 0 ? '+' : '') + n.toFixed(1) + (String(metric).indexOf('%') >= 0 ? 'pp' : '%');
   }
 
+  /**
+   * The county's trend over the report's years, LendSight's sparkline style:
+   * blue when the last year is at or above the first, red when below
+   * (Jay, 2026-12-10). Years with no figure are skipped, never drawn as 0.
+   */
+  function sparkline(values) {
+    var v = (values || []).map(num).filter(function (x) { return x !== null; });
+    if (v.length < 2) return '';
+    var w = 48, h = 18, p = 2, pw = w - p * 2, ph = h - p * 2;
+    var mn = Math.min.apply(null, v), mx = Math.max.apply(null, v), rng = mx - mn || 1;
+    var pts = v.map(function (x, i) {
+      return (p + i / (v.length - 1) * pw).toFixed(1) + ',' + (p + ph - (x - mn) / rng * ph).toFixed(1);
+    });
+    var last = pts[pts.length - 1].split(',');
+    var cls = v[v.length - 1] >= v[0] ? 'is-up' : 'is-down';
+    return '<svg class="app-spark ' + cls + '" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h +
+      '" aria-hidden="true"><polyline points="' + pts.join(' ') + '"/><circle cx="' + last[0] + '" cy="' + last[1] + '" r="2.5"/></svg>';
+  }
+
   /** The comparison columns present in rows, in the shared order. */
   function columns(rows) {
     if (!rows || !rows.length) return [];
@@ -67,7 +86,9 @@
   /**
    * Fill table (thead and first tbody) with two heading rows and the rows.
    * opts.format(metric, column, value) formats an area cell; opts.metroLabel
-   * names the metro column; opts.metricKey (default "Metric").
+   * names the metro column; opts.metricKey (default "Metric"); opts.trend
+   * maps a metric to the county's values by year, drawn as a sparkline
+   * beside the change.
    */
   function renderTable(table, rows, opts) {
     opts = opts || {};
@@ -90,11 +111,13 @@
     table.tBodies[0].innerHTML = rows.map(function (r) {
       var m = r[key] || '';
       return '<tr><th scope="row">' + esc(m) + '</th>' + cols.map(function (c) {
-        var v = c.indexOf('% Change') === 0 ? changeCell(m, r[c]) : opts.format(m, c, r[c]);
-        return '<td class="num">' + esc(v) + '</td>';
+        if (c.indexOf('% Change') === 0) {
+          return '<td class="num area-change">' + sparkline((opts.trend || {})[m]) + ' <span>' + esc(changeCell(m, r[c])) + '</span></td>';
+        }
+        return '<td class="num">' + esc(opts.format(m, c, r[c])) + '</td>';
       }).join('') + '</tr>';
     }).join('');
   }
 
-  window.AreaComparison = { wording: wording, renderTable: renderTable, columns: columns, hasMetro: hasMetro, changeCell: changeCell };
+  window.AreaComparison = { wording: wording, renderTable: renderTable, columns: columns, hasMetro: hasMetro, changeCell: changeCell, sparkline: sparkline };
 })();

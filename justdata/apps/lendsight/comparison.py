@@ -182,6 +182,15 @@ def comparison_intro(county: str, last_year: int, first_year: int, loan_purpose,
     return ' '.join(parts)
 
 
+def trend_by_year(row: Dict[str, Any], raw_df: Optional[pd.DataFrame], years: List[int]) -> Dict[str, List]:
+    """{row label: the county's value in each year}, for the sparkline. Earlier
+    years come from the report's own rows (frame_sums), the last from the
+    comparison query, so the line ends on the table's County figure."""
+    per_year = [shares(frame_sums(raw_df, y)) if raw_df is not None else {} for y in years[:-1]]
+    per_year.append(shares(area_sums(row, 'county')))
+    return {label: [None if is_missing(v.get(label)) else v.get(label) for v in per_year] for label in LABELS}
+
+
 def build_comparison(row: Optional[Dict[str, Any]], raw_df: Optional[pd.DataFrame], county: str,
                      years: List[int], loan_purpose) -> Dict[str, Any]:
     """report_data entries for Section 3: 'comparison' (the rows) and
@@ -201,6 +210,9 @@ def build_comparison(row: Optional[Dict[str, Any]], raw_df: Optional[pd.DataFram
             'title': words['title'], 'metro_label': words['metro_label'], 'metro_note': words['metro_note'],
             'areas': words['areas'], 'intro': comparison_intro(county, last, first, loan_purpose, metro),
             'county_n': bases(area_sums(row, 'county')),
+            # The county's values by year, for the change column's sparkline:
+            # the report's own rows for earlier years, the query for the last.
+            'trend': trend_by_year(row, raw_df, ys),
         },
     }
 

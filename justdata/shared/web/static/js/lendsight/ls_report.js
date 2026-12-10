@@ -162,7 +162,7 @@
     var words = window.AreaComparison.wording(!!info.dc, window.AreaComparison.hasMetro(rows) ? info.metro : null,
       info.dc ? 'DC' : 'this county');
     window.AreaComparison.renderTable($('lsComparisonTable'), rows, {
-      metroLabel: words.metroLabel,
+      metroLabel: words.metroLabel, trend: info.trend,
       format: function (m, c, v) {
         var n = v === null || v === undefined || v === '' ? NaN : Number(v);
         if (isNaN(n)) return '\u2014';

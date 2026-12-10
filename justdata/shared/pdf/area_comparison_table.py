@@ -37,6 +37,42 @@ def change_cell(metric: str, value) -> str:
     return f"{'+' if v > 0 else ''}{v:.1f}{'pp' if '%' in metric else '%'}"
 
 
+# LendSight's PDF sparkline colors (pdf_charts.render_sparkline), Jay 2026-12-10.
+SPARK_UP, SPARK_DOWN, SPARK_FILL = HexColor('#1a8fc9'), HexColor('#C62828'), HexColor('#E0E0E0')
+
+
+def change_with_sparkline(metric: str, value, trend, width: float):
+    """The change cell: the county's trend over the report's years as a
+    sparkline, with the change figure under it. Falls back to the figure
+    alone with fewer than two years of values."""
+    from reportlab.graphics.shapes import Circle, Drawing, Polygon, PolyLine, String
+    vals = []
+    for v in trend or []:
+        try:
+            if v is not None and v == v:
+                vals.append(float(v))
+        except (TypeError, ValueError):
+            pass
+    text = change_cell(metric, value)
+    if len(vals) < 2:
+        return text
+    w, line_h, h = max(30.0, width), 13.0, 25.0
+    d = Drawing(w, h)
+    sw = min(46.0, w - 4)
+    x0, y0 = (w - sw) / 2, h - line_h
+    mn, mx = min(vals), max(vals)
+    rng = (mx - mn) or 1.0
+    pts = [(x0 + i * sw / (len(vals) - 1), y0 + 1.5 + (v - mn) / rng * (line_h - 3)) for i, v in enumerate(vals)]
+    color = SPARK_UP if vals[-1] >= vals[0] else SPARK_DOWN
+    d.add(Polygon([c for p in pts for c in p] + [pts[-1][0], y0, pts[0][0], y0],
+                  fillColor=SPARK_FILL, strokeColor=None))
+    d.add(PolyLine([c for p in pts for c in p], strokeColor=color, strokeWidth=1.1))
+    d.add(Circle(pts[-1][0], pts[-1][1], 1.4, fillColor=color, strokeColor=None))
+    d.add(String(w / 2, 1.5, text, fontName='Georgia', fontSize=8.5, fillColor=HexColor('#333333'),
+                 textAnchor='middle'))
+    return d
+
+
 def _split(heading: str, metro_label: str):
     h = str(heading)
     m = re.match(r'% Change Since (\d{4})$', h)
@@ -50,10 +86,13 @@ def _split(heading: str, metro_label: str):
 
 def build_area_comparison_table(rows: List[Dict], format_cell: Callable[[str, str, object], str],
                                 metro_label: str = 'Metro', metric_key: str = 'Metric',
-                                metric_width: float = 180, bold_first_row: bool = True):
+                                metric_width: float = 180, bold_first_row: bool = True,
+                                trend: Optional[Dict[str, List]] = None):
     """(table, has_rows). `rows` hold the metric under `metric_key` and the
     comparison columns in the shared order; `format_cell(metric, column,
-    value)` formats an area cell (the change column is formatted here)."""
+    value)` formats an area cell (the change column is formatted here).
+    `trend` maps a metric to the county's values by year: the change cell
+    then shows a sparkline above the change."""
     if not rows:
         return Spacer(1, 0), False
     rows = ordered_rows(rows, metric_key)
@@ -73,7 +112,8 @@ def build_area_comparison_table(rows: List[Dict], format_cell: Callable[[str, st
     for row in rows:
         metric = str(row.get(metric_key, ''))
         data.append([Paragraph(metric, METRIC_CELL)] +
-                    [change_cell(metric, row.get(c)) if str(c).startswith('% Change') else format_cell(metric, c, row.get(c))
+                    [change_with_sparkline(metric, row.get(c), (trend or {}).get(metric), other_w - 10)
+                     if str(c).startswith('% Change') else format_cell(metric, c, row.get(c))
                      for c in cols])
 
     style = [

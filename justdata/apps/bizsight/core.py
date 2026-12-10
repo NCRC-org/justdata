@@ -935,9 +935,27 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             traceback.print_exc()
             historical_census_data = {}
         
+        # The county's Section 3 values by year, for the change column's
+        # sparkline (Jay, 2026-12-10): the same builder, one year at a time.
+        comparison_trend = {}
+        try:
+            if not aggregate_df.empty and not comparison_df.empty:
+                per_year = {}
+                for y in years:
+                    t = create_comparison_table(aggregate_df, {}, {}, None, year=int(y), baseline_year=int(y))
+                    if not t.empty:
+                        per_year[int(y)] = dict(zip(t['Metric'], t[f'County ({int(y)})']))
+                comparison_trend = {m: [None if pd.isna(per_year.get(int(y), {}).get(m)) else
+                                        float(per_year[int(y)][m]) if int(y) in per_year and m in per_year[int(y)] else None
+                                        for y in years]
+                                    for m in comparison_df['Metric']}
+        except Exception as e:
+            print(f"Warning: Section 3 trend left out: {e}")
+
         # Prepare metadata (ai_insights_enabled will be set after AI analysis attempt)
         metadata = {
             'comparison_metro': metro_info,
+            'comparison_trend': comparison_trend,
             'historical_census_data': historical_census_data,
             'county_name': county_name,
             'state_name': county_data.get('state_name', ''),

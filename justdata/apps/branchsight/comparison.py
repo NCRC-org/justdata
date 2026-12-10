@@ -122,9 +122,16 @@ def build_comparison(sums: Dict[str, Any], summary_rows: List[Dict[str, Any]], y
                 now = _share(sums.get(f'county_{key}'), sums.get('county_total'))
                 row[change_col] = _r1(now - then) if now is not None and then is not None else None
         rows.append({c: row[c] for c in order_columns(list(row), change_col, year, include_state=not dc)})
+    # The county's values by year, for the change column's sparkline: Table 1's
+    # own counts and shares (Jay, 2026-12-10).
+    totals = [_num((by_var.get('Total Branches') or {}).get(str(y))) for y in years]
+    trend = {label: (totals if key == 'total' else
+                     [_share((by_var.get(var) or {}).get(str(y)), t) for y, t in zip(years, totals)])
+             for label, var, key in ROWS}
     place = place_label(county)
     w = comparison_wording(dc, metro, 'DC' if dc else 'this county')
     return {'rows': rows, 'metro': metro, 'dc': dc, 'year': year, 'baseline_year': first, 'place': place,
+            'trend': trend, 'trend_years': years,
             'intro': lead_in(place, dc, metro, year, first), 'caption': caption(w['metro_note'])}
 
 

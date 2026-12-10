@@ -47,3 +47,32 @@ def test_branchsight_and_lendsight_sheets_ignore_the_stored_key_order(tmp_path):
     assert write_comparison_sheet(wb, {"comparison": ALPHA, "comparison_info": {}}, 1, "Section 3 - Comparison")
     assert [c.value for c in wb["Section 3 - Comparison"][1]][2:6] == \
         ["County (2025)", "Metro (2025)", "State (2025)", "National (2025)"]
+
+
+def test_change_cell_draws_a_sparkline_from_the_trend():
+    """Jay, 2026-12-10: the change column carries a sparkline of the county's
+    values by year, LendSight's colors, with the change figure kept."""
+    from reportlab.graphics.shapes import Drawing
+    trend = {"Total Loans": [177000, 180000, 185000, 186000, 187643]}
+    table, _ = build_area_comparison_table(ALPHA, lambda m, c, v: str(v), trend=trend)
+    cell = table._cellvalues[2][1]
+    assert isinstance(cell, Drawing)
+    assert any(getattr(s, "text", "") == "+5.8%" for s in cell.contents)
+    # No trend (or one year): the figure alone.
+    table, _ = build_area_comparison_table(ALPHA, lambda m, c, v: str(v), trend={"Total Loans": [1]})
+    assert table._cellvalues[2][1] == "+5.8%"
+
+
+def test_branchsight_trend_uses_table_one_by_year():
+    from justdata.apps.branchsight.comparison import build_comparison
+    summary = [{"Variable": "Total Branches", "2022": 590, "2026": 585},
+               {"Variable": "LMI Only Branches", "2022": 10, "2026": 0},
+               {"Variable": "MMCT Only Branches", "2022": 440, "2026": 438},
+               {"Variable": "Both LMICT/MMCT Branches", "2022": 110, "2026": 115}]
+    sums = {"county_total": 585, "county_lmi_only": 0, "county_mmct_only": 438, "county_both": 115,
+            "national_total": 75859, "national_lmi_only": 9300, "national_mmct_only": 9800, "national_both": 9000,
+            "state_total": 4283, "state_lmi_only": 430, "state_mmct_only": 940, "state_both": 570}
+    comp = build_comparison(sums, summary, [2022, 2026], "Miami-Dade County, Florida", "12086")
+    trend = comp["trend"]
+    assert trend["Total Branches"] == [590, 585]
+    assert round(trend[[k for k in trend if "Majority-Minority, Middle" in k][0]][0], 1) == round(440 / 590 * 100, 1)
