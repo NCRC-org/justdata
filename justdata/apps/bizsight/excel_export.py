@@ -8,6 +8,7 @@ Each tabbed table gets separate sheets (e.g., "County Summary - Number" and "Cou
 from justdata.shared.utils.geo_data import place_label
 from justdata.shared.utils.ct_geography import CT_METHODS_NOTE
 import pandas as pd
+from justdata.shared.reporting.area_comparison import ordered_rows
 import os
 from justdata.shared.utils.report_time import download_stamp
 from justdata.shared.utils.report_time import analysis_date, analysis_stamp
@@ -60,9 +61,10 @@ PCT_CHANGE_FORMAT = '+0.0"%";-0.0"%";0.0"%"'
 
 
 def write_comparison(writer, df: pd.DataFrame, sheet: str):
-    """Comparison sheet. The change column is labeled per row: share rows
+    """Columns in the shared comparison order (never the stored order). Comparison sheet. The change column is labeled per row: share rows
     hold the change of the share in percentage points ("pp", as on the page),
     total rows the relative change in percent. The header drops its "%"."""
+    df = pd.DataFrame(ordered_rows(df.to_dict('records')))
     df = df.rename(columns={c: c.replace('% Change', 'Change') for c in df.columns if str(c).startswith('% Change')})
     write_dollar_rows(writer, df, sheet, 'Metric')
     ws = writer.sheets[sheet]
