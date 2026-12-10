@@ -24,7 +24,7 @@ def comparison_cell(metric: str, col: str, val) -> str:
 
 
 def comparison_story(comp: Dict[str, Any], h1: Callable, intro_style, caption: Callable,
-                     narrative: List, on_one_page: Callable) -> List:
+                     narrative: List, on_one_page: Callable, h2: Callable = None) -> List:
     """Section 2's flowables, or the narrative alone when there is no table."""
     rows = (comp or {}).get('rows') or []
     metro = comp.get('metro') if rows and any(str(k).startswith('Metro (') for k in rows[0]) else None
@@ -35,6 +35,7 @@ def comparison_story(comp: Dict[str, Any], h1: Callable, intro_style, caption: C
         return list(narrative)
     return [Spacer(1, 24)] + on_one_page([
         h1(words['title']),
+        h2(f"Table 1: Geographic Comparison - Branches ({comp.get('year')})") if h2 else Spacer(1, 0),
         Paragraph(escape(comp.get('intro') or ''), intro_style),
         table, caption(escape(comp.get('caption') or '')),
     ] + list(narrative), table)

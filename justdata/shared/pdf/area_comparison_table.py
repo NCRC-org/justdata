@@ -16,7 +16,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 
 from justdata.shared.pdf.base_report import USABLE_WIDTH
-from justdata.shared.reporting.area_comparison import ordered_rows
+from justdata.shared.reporting.area_comparison import ordered_rows, short_metric
 from justdata.shared.pdf.styles import BODY_FONT, TABLE_HEADER_TEXT
 from justdata.shared.utils.no_data import NO_DATA, is_missing
 
@@ -111,7 +111,7 @@ def build_area_comparison_table(rows: List[Dict], format_cell: Callable[[str, st
     data = [header_top, header_row]
     for row in rows:
         metric = str(row.get(metric_key, ''))
-        data.append([Paragraph(metric, METRIC_CELL)] +
+        data.append([Paragraph(short_metric(metric), METRIC_CELL)] +
                     [change_with_sparkline(metric, row.get(c), (trend or {}).get(metric), other_w - 10)
                      if str(c).startswith('% Change') else format_cell(metric, c, row.get(c))
                      for c in cols])

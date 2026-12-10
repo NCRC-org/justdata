@@ -108,9 +108,15 @@
     table.tHead.innerHTML = '<tr><th scope="col" rowspan="2">Metric</th>' +
       groups.map(function (g) { return '<th scope="colgroup" class="num" colspan="' + g.n + '">' + esc(g.t) + '</th>'; }).join('') + '</tr>' +
       '<tr>' + cols.map(function (c) { return '<th scope="col" class="num">' + esc(name(c)) + '</th>'; }).join('') + '</tr>';
+    // Row names without their base in parentheses; each app's source line
+    // states the bases (Jay, 2026-12-10).
+    // Mirrors area_comparison.short_metric and DISPLAY_NAMES.
+    var DISPLAY = { 'Low to Moderate Income Borrowers': 'LMI Borrowers', 'Low to Moderate Income Census Tracts': 'LMI Census Tracts',
+                    'Majority Minority Census Tracts': 'Majority-Minority Census Tracts', 'Total loan amount': 'Total Loan Amount' };
+    var shortName = function (m) { var s = String(m).replace(/\s*\([^()]*\)\s*$/, '') || String(m); return DISPLAY[s] || s; };
     table.tBodies[0].innerHTML = rows.map(function (r) {
       var m = r[key] || '';
-      return '<tr><th scope="row">' + esc(m) + '</th>' + cols.map(function (c) {
+      return '<tr><th scope="row">' + esc(shortName(m)) + '</th>' + cols.map(function (c) {
         if (c.indexOf('% Change') === 0) {
           return '<td class="num area-change">' + sparkline((opts.trend || {})[m]) + ' <span>' + esc(changeCell(m, r[c])) + '</span></td>';
         }

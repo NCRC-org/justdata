@@ -89,6 +89,26 @@ def order_columns(columns: List[str], change_col: Optional[str], year, include_s
     return [c for c in order if c in columns]
 
 
+def short_metric(label) -> str:
+    """The row name the page and PDF show: the label without its trailing
+    base in parentheses ("Black (% of Loans with Demographic Data)" ->
+    "Black"). Each app states its bases in the table's source line (Jay,
+    2026-12-10). Excel keeps the full label."""
+    import re
+    short = re.sub(r'\s*\([^()]*\)\s*$', '', str(label or '')).strip() or str(label or '')
+    return DISPLAY_NAMES.get(short, short)
+
+
+# One name for the same thing in all three apps' comparison tables (page and
+# PDF only; the stored labels, Excel and the narrative keys are unchanged).
+DISPLAY_NAMES = {
+    'Low to Moderate Income Borrowers': 'LMI Borrowers',
+    'Low to Moderate Income Census Tracts': 'LMI Census Tracts',
+    'Majority Minority Census Tracts': 'Majority-Minority Census Tracts',
+    'Total loan amount': 'Total Loan Amount',
+}
+
+
 def ordered_rows(rows, metric_key: str = 'Metric') -> List[Dict]:
     """The rows with their keys in the shared order: metric, change, County,
     Metro, State, National, then anything else. A stored report can come back
