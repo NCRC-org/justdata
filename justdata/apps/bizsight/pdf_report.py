@@ -838,7 +838,7 @@ def generate_bizsight_pdf(result_data, metadata):
             + (f' in {lender_year}, the most recent year in this report' if lender_year else '')
             + '. Percentage columns show the share '
             'of each lender\u2019s lending in that category. Full lender list available in Excel export.',
-            _COMPACT_CAPTION,
+            _TABLE_INTRO,
         ))
         story.append(Spacer(1, 4))
         story.append(KeepTogether([s5_table, _caption('Source: FFIEC CRA Small Business Lending Data')]))

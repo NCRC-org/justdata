@@ -78,7 +78,7 @@ def render_pop_vs_lending_bars(pop_share, lending_share, width=100, height=26):
                     fillColor=HexColor('#E8883C'), strokeColor=None))
     if pop_share is not None:
         d.add(String(max(pop_w + 2, 0), height - bar_h - 1,
-                      f'{pop_share:.1f}', fontSize=5.5,
+                      f'{pop_share:.1f}', fontName='Georgia', fontSize=8.5,
                       fillColor=HexColor('#E8883C')))
 
     # Blue bar (lending) — bottom
@@ -88,7 +88,7 @@ def render_pop_vs_lending_bars(pop_share, lending_share, width=100, height=26):
                     fillColor=HexColor('#1a8fc9'), strokeColor=None))
     if lending_share is not None:
         d.add(String(max(lend_w + 2, 0), 3,
-                      f'{lending_share:.1f}', fontSize=5.5,
+                      f'{lending_share:.1f}', fontName='Georgia', fontSize=8.5,
                       fillColor=HexColor('#1a8fc9')))
 
     return d

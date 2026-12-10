@@ -1263,6 +1263,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
         # Title, intro, table, source and narrative move together.
         s1_block = [
             _h1('Section 1: Race &amp; Ethnicity in Mortgage Lending'),
+            _h2('Table 1: Loans by Race and Ethnicity'),
             Paragraph(
                 'This table shows the racial and ethnic composition of mortgage borrowers, '
                 'compared to the population composition of the county. The Population Share '
@@ -1285,7 +1286,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     if s2t1_has:
         story.append(Spacer(1, 24))
         story.extend(_on_one_page([
-            _h2('Section 2: Income &amp; Neighborhood Analysis'),
+            _h1('Section 2: Income &amp; Neighborhood Analysis'),
             _h2('Table 1: Lending to Income Borrowers'),
             Paragraph(
                 'This table shows lending activity by borrower income level over the selected '
@@ -1392,7 +1393,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
             + (f' in {lender_year}, the most recent year in this report' if lender_year else '')
             + '. Demographic columns show % of each '
             'lender\u2019s originations. Full lender list available in Excel export.',
-            _COMPACT_CAPTION,
+            _TABLE_INTRO,
         ))
         story.append(Spacer(1, 4))
         story.append(KeepTogether([s3_table, _caption('Source: HMDA data. LMIB is the share of the lender’s '
