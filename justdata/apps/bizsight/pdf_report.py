@@ -430,14 +430,35 @@ def _build_comparison_table(data_rows):
 
     # The change column mixes units (percent for totals, pp for shares), so
     # its header drops the leading "%".
-    header_row = [Paragraph(str(h).replace('% Change', 'Change'), TABLE_HEADER_TEXT) for h in col_order]
+    # Two heading rows (Jay, 2026-12-10): the years on top, spanning their
+    # columns ("2021 to 2025" over Change, "2025" over County, State, National),
+    # and the plain area names below, so no heading wraps.
+    import re as _re
+    latest = next((m.group(1) for m in (_re.search(r'\((\d{4})\)$', str(h)) for h in col_order) if m), '')
+
+    def _split(h):
+        h = str(h)
+        m = _re.match(r'% Change Since (\d{4})$', h)
+        if m:
+            return (f"{m.group(1)} to {latest}" if latest else f"Since {m.group(1)}"), 'Change'
+        m = _re.match(r'(.+) \((\d{4})\)$', h)
+        return (m.group(2), m.group(1)) if m else ('', h)
+    tops = [''] + [_split(h)[0] for h in col_order[1:]]
+    header_top = [Paragraph('Metric', TABLE_HEADER_TEXT)] + [Paragraph(t, TABLE_HEADER_TEXT) if t else '' for t in tops[1:]]
+    header_row = [''] + [Paragraph(_split(h)[1], TABLE_HEADER_TEXT) for h in col_order[1:]]
+    spans, start = [], 1
+    for c in range(2, len(tops) + 1):
+        if c == len(tops) or tops[c] != tops[start]:
+            if c - start > 1 and tops[start]:
+                spans.append(('SPAN', (start, 0), (c - 1, 0)))
+            start = c
 
     # Column widths
     metric_w = 180
     other_w = (USABLE_WIDTH - metric_w) / max(1, len(col_order) - 1)
     widths = [metric_w] + [other_w] * (len(col_order) - 1)
 
-    table_data = [header_row]
+    table_data = [header_top, header_row]
     for row in data_rows:
         metric = str(row.get('Metric', ''))
         cells = [Paragraph(metric, _METRIC_CELL)]
@@ -470,12 +491,13 @@ def _build_comparison_table(data_rows):
 
     num_rows = len(table_data)
     style_cmds = [
-        ('BACKGROUND', (0, 0), (-1, 0), VT_HEADER),
-        ('TEXTCOLOR', (0, 0), (-1, 0), white),
-        ('FONTNAME', (0, 0), (-1, 0), 'Georgia-Bold'),
-        ('FONTSIZE', (0, 0), (-1, 0), 10),
-        ('FONTNAME', (0, 1), (-1, -1), 'Georgia'),
-        ('FONTSIZE', (0, 1), (-1, -1), 9.5),
+        ('BACKGROUND', (0, 0), (-1, 1), VT_HEADER),
+        ('TEXTCOLOR', (0, 0), (-1, 1), white),
+        ('FONTNAME', (0, 0), (-1, 1), 'Georgia-Bold'),
+        ('FONTSIZE', (0, 0), (-1, 1), 10),
+        ('SPAN', (0, 0), (0, 1)),
+        ('FONTNAME', (0, 2), (-1, -1), 'Georgia'),
+        ('FONTSIZE', (0, 2), (-1, -1), 9.5),
         ('ALIGN', (0, 0), (0, -1), 'LEFT'),
         ('ALIGN', (1, 0), (-1, -1), 'CENTER'),
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
@@ -484,17 +506,18 @@ def _build_comparison_table(data_rows):
         ('LEFTPADDING', (0, 0), (-1, -1), 5),
         ('RIGHTPADDING', (0, 0), (-1, -1), 5),
         ('GRID', (0, 0), (-1, -1), 0.5, HexColor('#E0E0E0')),
-        ('LINEBELOW', (0, 0), (-1, 0), 1, VT_HEADER),
+        ('LINEBELOW', (1, 0), (-1, 0), 0.5, white),
+        ('LINEBELOW', (0, 1), (-1, 1), 1, VT_HEADER),
         # Bold Total Loans row
-        ('FONTNAME', (0, 1), (-1, 1), 'Georgia-Bold'),
-        ('LINEBELOW', (0, 1), (-1, 1), 1.5, VT_HEADER),
-    ]
+        ('FONTNAME', (0, 2), (-1, 2), 'Georgia-Bold'),
+        ('LINEBELOW', (0, 2), (-1, 2), 1.5, VT_HEADER),
+    ] + spans
 
-    for i in range(2, num_rows):
-        if i % 2 == 0:
+    for i in range(3, num_rows):
+        if i % 2 == 1:
             style_cmds.append(('BACKGROUND', (0, i), (-1, i), HexColor('#F8FAFB')))
 
-    table = Table(table_data, colWidths=widths, repeatRows=1, hAlign='LEFT')
+    table = Table(table_data, colWidths=widths, repeatRows=2, hAlign='LEFT')
     table.setStyle(TS(style_cmds))
 
     return table, True

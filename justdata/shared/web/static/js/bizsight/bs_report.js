@@ -164,14 +164,25 @@
     // DC has no State column: it is its own state.
     var cols = ['% Change', 'County', 'State', 'National'].map(function (p) { return keys.filter(function (k) { return k.indexOf(p) === 0; })[0]; })
       .filter(Boolean);
-    var label = function (c) { return c.indexOf('% Change') === 0 ? c.replace('% Change', 'Change') : c; };
     var cell = function (m, c, v) {
       if (c.indexOf('% Change') !== 0) return comparisonValue(m, v);
       var n = num(v);
       if (n === null) return NO_DATA;
       return (n > 0 ? '+' : '') + n.toFixed(1) + (m.indexOf('%') >= 0 ? 'pp' : '%');
     };
-    table.tHead.innerHTML = '<tr><th scope="col">Metric</th>' + cols.map(function (c) { return '<th scope="col" class="num">' + esc(label(c)) + '</th>'; }).join('') + '</tr>';
+    // Two heading rows (Jay, 2026-12-10): the years on top, spanning their columns.
+    var yr = function (c) { var m = /\((\d{4})\)$/.exec(c); return m ? m[1] : ''; };
+    var latest = cols.map(yr).filter(Boolean)[0] || '';
+    var top = cols.map(function (c) {
+      var m = /^% Change Since (\d{4})/.exec(c);
+      return m ? (latest ? m[1] + ' to ' + latest : 'Since ' + m[1]) : yr(c);
+    });
+    var name = function (c) { return c.indexOf('% Change') === 0 ? 'Change' : c.replace(/ \(\d{4}\)$/, ''); };
+    var groups = [];
+    top.forEach(function (t) { var g = groups[groups.length - 1]; if (g && g.t === t) g.n++; else groups.push({ t: t, n: 1 }); });
+    table.tHead.innerHTML = '<tr><th scope="col" rowspan="2">Metric</th>' +
+      groups.map(function (g) { return '<th scope="colgroup" class="num" colspan="' + g.n + '">' + esc(g.t) + '</th>'; }).join('') + '</tr>' +
+      '<tr>' + cols.map(function (c) { return '<th scope="col" class="num">' + esc(name(c)) + '</th>'; }).join('') + '</tr>';
     table.tBodies[0].innerHTML = rows.map(function (r) {
       var m = r.Metric || r.metric || '';
       return '<tr><th scope="row">' + esc(m) + '</th>' + cols.map(function (c) { return '<td class="num">' + esc(cell(m, c, r[c])) + '</td>'; }).join('') + '</tr>';
