@@ -108,6 +108,9 @@ def account_page():
     if user_type != "admin":
         sections.append(("delete", "Delete account"))
 
+    from justdata.main.support.config import chat_enabled
+    support_chat = chat_enabled()
+
     return render_template(
         "account.html",
         app_name="Your account",
@@ -126,8 +129,8 @@ def account_page():
         microsoft_link=MICROSOFT_LINK_READY and is_privileged_user(user_type)
         and "microsoft.com" not in providers,
         reports=report_history(uid, openable),
-        recorded=content.RECORDED,
-        not_recorded=content.NOT_RECORDED,
+        recorded=content.RECORDED + ((content.SUPPORT_RECORDED,) if support_chat else ()),
+        not_recorded=content.NOT_RECORDED + ((content.SUPPORT_NOT_RECORDED,) if support_chat else ()),
         agreements=agreements,
         name_max=NAME_MAX,
         # Delete account: everyone but admins. Re-sign-in uses Google when the

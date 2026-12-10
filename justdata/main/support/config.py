@@ -1,0 +1,128 @@
+"""Support chat settings, read from the environment at call time.
+
+Every value is read when it is used (not at import), so tests and a redeploy
+with new env vars take effect without a code change. The same names are listed
+in get_unified_config() (shared/utils/unified_env.py) and env.example.
+
+There are no on/off flags. Each part turns on by itself when its real
+credentials are present, and stays off when a value is empty or a placeholder
+("unset", "placeholder", "none", ...), so placeholder secrets can be mounted
+before the real values exist:
+  - /support/slack/events answers once SLACK_SIGNING_SECRET is real (Slack's
+    url_verification check needs only that).
+  - The chat button and /support/chat need SLACK_BOT_TOKEN (xoxb-...) and
+    SLACK_SIGNING_SECRET both real. Otherwise every /support route returns 404.
+  - Notice emails go out once GRAPH_TENANT_ID, GRAPH_CLIENT_ID (GUIDs),
+    GRAPH_CERT_THUMBPRINT (40 hex) and GRAPH_PRIVATE_KEY (a PEM) are real.
+To switch a part off, add an "unset" version of its secret and redeploy.
+
+  SLACK_BOT_TOKEN        Bot token (xoxb-...) for chat.postMessage (scope chat:write).
+  SLACK_SIGNING_SECRET   Verifies requests to /support/slack/events.
+  SUPPORT_SLACK_CHANNEL  Channel ID. Default C0AAHCK98A0 (#justdata-support).
+  SUPPORT_SITE_URL       Optional link used in the notice email. Defaults to
+                         the host the request came in on.
+
+  GRAPH_TENANT_ID, GRAPH_CLIENT_ID
+                         The existing research-notifications Entra app.
+  GRAPH_CERT_THUMBPRINT  SHA-1 thumbprint (hex) of that app's certificate.
+  GRAPH_PRIVATE_KEY      PEM contents of the certificate's private key (Secret Manager).
+  GRAPH_CLIENT_SECRET    Optional fallback when no certificate is set.
+  SUPPORT_MAILBOX        The {id} in POST /users/{id}/sendMail.
+                         Default research-notifications@ncrc.org.
+  SUPPORT_FROM_ADDRESS   Optional Send-As address (e.g. research@ncrc.org).
+"""
+import os
+import re
+
+DEFAULT_CHANNEL = "C0AAHCK98A0"   # #justdata-support
+DEFAULT_MAILBOX = "research-notifications@ncrc.org"
+
+MAX_MESSAGE_CHARS = 2000
+RATE_LIMIT_MESSAGES = 20          # user messages per user per rolling hour
+RATE_LIMIT_WINDOW_SECONDS = 3600
+NOTICE_THROTTLE_SECONDS = 3600    # at most one notice email per conversation per hour
+CONVERSATION_IDLE_DAYS = 7        # after a week of quiet, the next message starts a new thread
+SLACK_MAX_AGE_SECONDS = 300       # reject Slack requests older than five minutes
+
+
+PLACEHOLDERS = {"", "unset", "placeholder", "none", "null", "changeme", "change-me", "todo", "tbd", "x", "-"}
+_GUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+_THUMB_RE = re.compile(r"^[0-9a-fA-F]{40}$")
+
+
+def _real(value) -> str:
+    """The value stripped, or "" when it is empty or a placeholder."""
+    value = (value or "").strip()
+    low = value.lower()
+    if low in PLACEHOLDERS or low.startswith(("placeholder", "unset", "your-", "<")):
+        return ""
+    return value
+
+
+def slack_bot_token() -> str:
+    token = _real(os.getenv("SLACK_BOT_TOKEN"))
+    return token if token.startswith("xoxb-") else ""
+
+
+def slack_signing_secret() -> str:
+    secret = _real(os.getenv("SLACK_SIGNING_SECRET"))
+    return secret if len(secret) >= 16 else ""
+
+
+def events_enabled() -> bool:
+    """The Slack Events endpoint answers (url_verification included)."""
+    return bool(slack_signing_secret())
+
+
+def chat_enabled() -> bool:
+    """The chat button and /support/chat are on."""
+    return bool(slack_bot_token() and slack_signing_secret())
+
+
+def slack_channel() -> str:
+    return (os.getenv("SUPPORT_SLACK_CHANNEL") or "").strip() or DEFAULT_CHANNEL
+
+
+def site_url() -> str:
+    return (os.getenv("SUPPORT_SITE_URL") or "").strip()
+
+
+def _pem(value: str) -> str:
+    """A PEM from an env var: accepts real newlines or literal \\n escapes."""
+    value = (value or "").strip()
+    if value and "\\n" in value and "\n" not in value:
+        value = value.replace("\\n", "\n")
+    return value
+
+
+def _guid(name: str) -> str:
+    value = _real(os.getenv(name))
+    return value if _GUID_RE.match(value) else ""
+
+
+def _thumbprint() -> str:
+    value = _real(os.getenv("GRAPH_CERT_THUMBPRINT")).replace(":", "").replace(" ", "")
+    return value if _THUMB_RE.match(value) else ""
+
+
+def _private_key() -> str:
+    value = _pem(_real(os.getenv("GRAPH_PRIVATE_KEY")))
+    return value if "PRIVATE KEY-----" in value else ""
+
+
+def graph_settings() -> dict:
+    """Graph settings, with empty or placeholder values read as ""."""
+    return {
+        "tenant_id": _guid("GRAPH_TENANT_ID"),
+        "client_id": _guid("GRAPH_CLIENT_ID"),
+        "cert_thumbprint": _thumbprint(),
+        "private_key": _private_key(),
+        "client_secret": _real(os.getenv("GRAPH_CLIENT_SECRET")),
+        "mailbox": (os.getenv("SUPPORT_MAILBOX") or "").strip() or DEFAULT_MAILBOX,
+        "from_address": (os.getenv("SUPPORT_FROM_ADDRESS") or "").strip(),
+    }
+
+
+def environment() -> str:
+    """Label for the Slack header and the Firestore collection suffix."""
+    return (os.getenv("JUSTDATA_ENV") or "").strip() or "dev"

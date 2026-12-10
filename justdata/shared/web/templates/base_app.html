@@ -32,6 +32,7 @@
     {% block after_content %}{% endblock %}
 
     {% include 'partials/_footer.html' %}
+    {% if support_chat_enabled and not public_share %}{% include 'partials/_support_chat.html' %}{% endif %}
     {% if not public_share %}
     {% include 'partials/_auth_modal.html' %}
     {% include 'member_request_modal.html' %}

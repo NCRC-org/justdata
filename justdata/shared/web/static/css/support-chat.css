@@ -1,0 +1,171 @@
+/* Support chat widget (partials/_support_chat.html). Tokens only. */
+
+.support-chat {
+    position: fixed;
+    right: var(--s-5);
+    bottom: var(--s-5);
+    z-index: 900;
+    font-family: var(--font-body);
+}
+
+.support-chat-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+    padding: var(--s-2) var(--s-4);
+    border: 0;
+    border-radius: var(--r-pill);
+    background: var(--color-bg-dark);
+    color: var(--color-fg-on-dark);
+    font-family: var(--font-body);
+    font-size: var(--fs-body-sm);
+    font-weight: var(--fw-semibold);
+    box-shadow: var(--sh-2);
+    cursor: pointer;
+    position: relative;
+}
+
+.support-chat-toggle:hover { background: var(--color-bg-dark-hover); }
+.support-chat-toggle:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
+.support-chat-toggle svg { width: 18px; height: 18px; }
+
+.support-chat-dot {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 10px;
+    height: 10px;
+    border-radius: var(--r-pill);
+    background: var(--color-bg-accent);
+}
+
+.support-chat-panel {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + var(--s-2));
+    width: min(360px, calc(100vw - 2 * var(--s-5)));
+    max-height: min(520px, calc(100vh - 120px));
+    display: flex;
+    flex-direction: column;
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: var(--r-lg);
+    box-shadow: var(--sh-3);
+    overflow: hidden;
+}
+
+.support-chat-panel[hidden] { display: none; }
+
+.support-chat-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--s-3) var(--s-4);
+    background: var(--color-bg-dark);
+    color: var(--color-fg-on-dark);
+}
+
+.support-chat-head h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: var(--fs-h4);
+    font-weight: var(--fw-bold);
+    color: var(--color-fg-on-dark);
+}
+
+.support-chat-close {
+    border: 0;
+    background: transparent;
+    color: var(--color-fg-on-dark);
+    cursor: pointer;
+    padding: var(--s-1);
+}
+
+.support-chat-close svg { width: 18px; height: 18px; }
+
+.support-chat-log {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: var(--s-3) var(--s-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-2);
+    background: var(--color-bg-muted);
+    min-height: 160px;
+}
+
+.support-chat-note {
+    margin: 0;
+    font-size: var(--fs-body-sm);
+    line-height: var(--lh-normal);
+    color: var(--color-fg-muted);
+}
+
+.support-chat-msg {
+    max-width: 85%;
+    padding: var(--s-2) var(--s-3);
+    border-radius: var(--r-lg);
+    font-size: var(--fs-body-sm);
+    line-height: var(--lh-normal);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.support-chat-msg--user {
+    align-self: flex-end;
+    background: var(--color-bg-brand-soft);
+    color: var(--color-fg);
+}
+
+.support-chat-msg--staff {
+    align-self: flex-start;
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    color: var(--color-fg);
+}
+
+.support-chat-who {
+    display: block;
+    font-size: var(--fs-caption);
+    font-weight: var(--fw-semibold);
+    color: var(--color-fg-muted);
+    margin-bottom: var(--s-1);
+}
+
+.support-chat-form {
+    padding: var(--s-3) var(--s-4);
+    border-top: 1px solid var(--color-divider);
+    background: var(--color-bg);
+}
+
+.support-chat-form textarea {
+    width: 100%;
+    box-sizing: border-box;
+    resize: vertical;
+    padding: var(--s-2);
+    border: 1px solid var(--color-border);
+    border-radius: var(--r-md);
+    font-family: var(--font-body);
+    font-size: var(--fs-body-sm);
+}
+
+.support-chat-form textarea:focus { outline: 2px solid var(--color-focus-ring); outline-offset: 1px; }
+
+.support-chat-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-2);
+    margin-top: var(--s-2);
+}
+
+.support-chat-status {
+    font-size: var(--fs-caption);
+    color: var(--color-fg-muted);
+}
+
+.support-chat-status.is-error { color: var(--color-danger-text); }
+
+@media print {
+    .support-chat { display: none; }
+}

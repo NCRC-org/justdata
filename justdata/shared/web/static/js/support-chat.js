@@ -1,0 +1,134 @@
+/* Support chat widget (partials/_support_chat.html, main/support/blueprint.py).
+ * Polls GET /support/chat every 20 seconds while the panel is open and every
+ * 2 minutes while it is closed; a dot on the button marks a staff reply the
+ * user hasn't seen. No websockets. Text is set with textContent, never HTML. */
+(function () {
+    'use strict';
+
+    var OPEN_POLL_MS = 20000;
+    var CLOSED_POLL_MS = 120000;
+    var SEEN_KEY = 'jdSupportChatSeen';
+
+    var root = document.getElementById('supportChat');
+    if (!root) { return; }
+    var endpoint = root.getAttribute('data-endpoint');
+    var toggle = document.getElementById('supportChatToggle');
+    var panel = document.getElementById('supportChatPanel');
+    var closeBtn = document.getElementById('supportChatClose');
+    var log = document.getElementById('supportChatLog');
+    var note = document.getElementById('supportChatNote');
+    var form = document.getElementById('supportChatForm');
+    var input = document.getElementById('supportChatInput');
+    var sendBtn = document.getElementById('supportChatSend');
+    var statusEl = document.getElementById('supportChatStatus');
+    var dot = document.getElementById('supportChatDot');
+
+    var timer = null;
+    var lastRendered = '';
+    var latestStaffAt = '';
+
+    function isOpen() { return !panel.hidden; }
+
+    function setStatus(text, isError) {
+        statusEl.textContent = text || '';
+        statusEl.classList.toggle('is-error', !!isError);
+    }
+
+    function render(messages) {
+        var key = JSON.stringify(messages);
+        if (key === lastRendered) { return; }
+        lastRendered = key;
+        var nodes = log.querySelectorAll('.support-chat-msg');
+        for (var i = 0; i < nodes.length; i++) { nodes[i].remove(); }
+        latestStaffAt = '';
+        messages.forEach(function (m) {
+            var div = document.createElement('div');
+            div.className = 'support-chat-msg support-chat-msg--' + (m.sender === 'staff' ? 'staff' : 'user');
+            var who = document.createElement('span');
+            who.className = 'support-chat-who';
+            who.textContent = m.sender === 'staff' ? 'NCRC staff' : 'You';
+            div.appendChild(who);
+            div.appendChild(document.createTextNode(m.text));
+            log.appendChild(div);
+            if (m.sender === 'staff' && m.at && m.at > latestStaffAt) { latestStaffAt = m.at; }
+        });
+        log.scrollTop = log.scrollHeight;
+    }
+
+    function updateDot() {
+        var seen = '';
+        try { seen = window.localStorage.getItem(SEEN_KEY) || ''; } catch (e) { seen = ''; }
+        if (isOpen() && latestStaffAt) {
+            try { window.localStorage.setItem(SEEN_KEY, latestStaffAt); } catch (e) { /* private mode */ }
+            seen = latestStaffAt;
+        }
+        dot.hidden = !(latestStaffAt && latestStaffAt > seen);
+    }
+
+    function schedule() {
+        if (timer) { clearTimeout(timer); }
+        timer = setTimeout(poll, isOpen() ? OPEN_POLL_MS : CLOSED_POLL_MS);
+    }
+
+    function poll() {
+        fetch(endpoint, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+            .then(function (r) {
+                if (r.status === 401 || r.status === 404) { root.hidden = true; return null; }
+                return r.ok ? r.json() : null;
+            })
+            .then(function (data) {
+                if (data && data.messages) { render(data.messages); updateDot(); }
+                if (!root.hidden) { schedule(); }
+            })
+            .catch(function () { schedule(); });
+    }
+
+    function open() {
+        panel.hidden = false;
+        toggle.setAttribute('aria-expanded', 'true');
+        updateDot();
+        input.focus();
+        poll();
+    }
+
+    function close() {
+        panel.hidden = true;
+        toggle.setAttribute('aria-expanded', 'false');
+        schedule();
+    }
+
+    toggle.addEventListener('click', function () { if (isOpen()) { close(); } else { open(); } });
+    closeBtn.addEventListener('click', close);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && isOpen()) { close(); } });
+
+    input.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
+    });
+
+    form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var text = input.value.trim();
+        if (!text) { return; }
+        sendBtn.disabled = true;
+        setStatus('Sending...');
+        fetch(endpoint, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({ text: text, page_url: window.location.href })
+        })
+            .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+            .then(function (res) {
+                if (!res.ok) { setStatus(res.data.error || 'Your message did not go through.', true); return; }
+                input.value = '';
+                setStatus('Sent. We will reply here.');
+                render(res.data.messages || []);
+            })
+            .catch(function () { setStatus('Your message did not go through. Check your connection.', true); })
+            .then(function () { sendBtn.disabled = false; });
+    });
+
+    if (note) { note.hidden = false; }
+    if (window.lucide && window.lucide.createIcons) { window.lucide.createIcons(); }
+    poll();
+})();

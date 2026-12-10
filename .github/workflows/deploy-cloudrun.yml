@@ -166,6 +166,13 @@ jobs:
           if [ "${{ env.DEPLOY_SERVICE_NAME }}" = "justdata-testing" ]; then
             RUN_TIMEOUT=1920
             OPTIONAL_ARGS+=(--memory 4Gi --concurrency 8 --session-affinity --no-cpu-throttling --set-env-vars "GUNICORN_THREADS=16")
+            # Support chat (justdata/main/support, docs/support-chat/README.md). No on/off
+            # env var: chat turns on when the Slack secrets hold real values, the notice
+            # email when the Graph ones do; "unset" placeholders read as off. These are
+            # required mounts, so the six secrets must exist (placeholders are fine)
+            # before this deploys. :latest is read when each revision starts, so a new
+            # secret version takes effect on the next deploy or services update.
+            OPTIONAL_ARGS+=(--update-secrets "SLACK_BOT_TOKEN=support-slack-bot-token:latest,SLACK_SIGNING_SECRET=support-slack-signing-secret:latest,GRAPH_TENANT_ID=support-graph-tenant-id:latest,GRAPH_CLIENT_ID=support-graph-client-id:latest,GRAPH_CERT_THUMBPRINT=support-graph-cert-thumbprint:latest,GRAPH_PRIVATE_KEY=support-graph-private-key:latest")
           fi
 
           # SECRET_KEY signs the session cookie, which carries the user's role.

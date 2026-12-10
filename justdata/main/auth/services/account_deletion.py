@@ -9,6 +9,10 @@ Deletion is immediate (no grace period; Jay, 2026-12-04). Rows are deleted, not
 anonymized. The sign-in account goes last, so a failure partway leaves the
 person able to sign in and the routine can be run again.
 
+Support chat conversations (Firestore support_conversations_<env>, with their
+messages) are deleted too, in every environment's collection. Their copies in
+NCRC's Slack workspace are not; they follow Slack's retention.
+
 DataExplorer stored reports (Firestore report_jobs and report_jobs_testing, with
 their result chunks) are deleted too, in both collections. So are share links
 (report_shares_<env>): every share the person made and every share of their
@@ -196,6 +200,16 @@ def delete_account(uid: str, requested_by: str, *, email: Optional[str] = None,
         except Exception as e:
             logger.warning("Account deletion: share links failed for %s: %s", uid, e)
             result.failed["report_shares"] = type(e).__name__
+
+        # Support chat conversations and their messages, in every environment's collection.
+        # The copies already posted to NCRC's Slack are not deleted here.
+        try:
+            from justdata.main.support.store import delete_user_conversations
+            for collection, n in delete_user_conversations(db, uid).items():
+                result.counts[collection] = n
+        except Exception as e:
+            logger.warning("Account deletion: support chat failed for %s: %s", uid, e)
+            result.failed["support_conversations"] = type(e).__name__
 
         # DataExplorer reports: every job record and its stored result, in both collections.
         from justdata.apps.dataexplorer.job_store import ALL_COLLECTIONS, delete_owner_jobs

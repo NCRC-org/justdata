@@ -191,6 +191,19 @@ def get_unified_config(load_env: bool = True, verbose: bool = False) -> Dict[str
         'SECRET_KEY': os.getenv('SECRET_KEY', 'change-this-secret'),
         'FLASK_DEBUG': os.getenv('FLASK_DEBUG', 'false').lower() == 'true',
 
+        # Support chat (main/support/config.py reads these at call time; it turns on
+        # when real values are present, and empty or 'unset' values read as off)
+        'SUPPORT_SLACK_CHANNEL': os.getenv('SUPPORT_SLACK_CHANNEL', 'C0AAHCK98A0'),
+        'SLACK_BOT_TOKEN': os.getenv('SLACK_BOT_TOKEN'),
+        'SLACK_SIGNING_SECRET': os.getenv('SLACK_SIGNING_SECRET'),
+        'SUPPORT_MAILBOX': os.getenv('SUPPORT_MAILBOX', 'research-notifications@ncrc.org'),
+        'SUPPORT_FROM_ADDRESS': os.getenv('SUPPORT_FROM_ADDRESS'),
+        'GRAPH_TENANT_ID': os.getenv('GRAPH_TENANT_ID'),
+        'GRAPH_CLIENT_ID': os.getenv('GRAPH_CLIENT_ID'),
+        'GRAPH_CERT_THUMBPRINT': os.getenv('GRAPH_CERT_THUMBPRINT'),
+        'GRAPH_PRIVATE_KEY': os.getenv('GRAPH_PRIVATE_KEY'),
+        'GRAPH_CLIENT_SECRET': os.getenv('GRAPH_CLIENT_SECRET'),  # fallback only
+
         # Environment info
         'IS_LOCAL': is_local_development(),
         'IS_RENDER': not is_local_development(),
