@@ -122,7 +122,8 @@
 .app-chart { position: relative; height: 360px; }
 .app-empty { color: var(--color-fg-muted); font-size: var(--fs-body-sm); margin: var(--s-4) 0; }
 .app-table-title { font-family: var(--font-display); font-size: var(--fs-h4); font-weight: var(--fw-bold); letter-spacing: var(--ls-wide); text-transform: uppercase; margin: var(--s-6) 0 var(--s-2); }
-.app-table-intro { font-size: var(--fs-body-sm); color: var(--color-fg); margin: 0 0 var(--s-3); max-width: 80ch; }
+/* Table intros read as report text, as in the PDF (Jay, 2026-12-10). */
+.app-table-intro { font-family: var(--font-prose); font-size: var(--fs-prose); line-height: var(--lh-loose); color: var(--color-fg); margin: 0 0 var(--s-3); max-width: 72ch; }
 .app-caption, .app-hint { font-size: var(--fs-caption); color: var(--color-fg-muted); margin: var(--s-2) 0 0; }
 .app-table-tools { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--s-3); flex-wrap: wrap; margin-bottom: var(--s-2); }
 .app-inline-field { margin-bottom: 0; min-width: 220px; }
@@ -145,7 +146,7 @@
 .app-ai-caption { font-size: var(--fs-caption); font-style: italic; color: var(--color-fg-muted); margin: var(--s-2) 0 0; }
 /* "What this means": the model's plain-words paragraph under code's sentences */
 .app-explain { margin-top: var(--s-3); padding: var(--s-3) var(--s-4); background: var(--color-bg-muted); border-left: 3px solid var(--color-divider); }
-.app-explain-label { font-size: var(--fs-caption); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: var(--ls-wide); color: var(--color-fg-muted); margin: 0 0 var(--s-1); }
+.app-explain-label { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: var(--fs-caption); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: var(--ls-wide); color: var(--color-fg-muted); margin: 0 0 var(--s-1); }
 /* Row headers and sortable column headers in result tables (AppReport.sortableTable) */
 .app-table th[scope="row"] { text-align: left; font-family: var(--font-body); font-size: inherit; letter-spacing: 0; text-transform: none; font-weight: var(--fw-semibold); background: transparent; border-bottom: 1px solid var(--color-divider); white-space: nowrap; }
 .app-sort { all: unset; cursor: pointer; display: inline-flex; gap: var(--s-1); align-items: center; }
