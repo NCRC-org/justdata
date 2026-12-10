@@ -20,7 +20,7 @@ from justdata.shared.utils import ct_geography
 from justdata.shared.utils.geo_data import place_label
 from justdata.apps.bizsight.utils.bigquery_client import BigQueryClient
 from justdata.shared.utils.progress_tracker import ProgressTracker
-from justdata.apps.bizsight.report_builder import apply_lender_names, create_top_lenders_table, create_county_summary_table, create_comparison_table, calculate_hhi_by_year, calculate_hhi_for_lenders, classified_totals, statewide_hhi_by_year, safe_int, safe_float
+from justdata.apps.bizsight.report_builder import benchmarks_from_row, apply_lender_names, create_top_lenders_table, create_county_summary_table, create_comparison_table, calculate_hhi_by_year, calculate_hhi_for_lenders, classified_totals, statewide_hhi_by_year, safe_int, safe_float
 from justdata.apps.bizsight.ai_analysis import BizSightAnalyzer
 from justdata.apps.bizsight.money import report_to_dollars
 from justdata.shared.utils.error_ref import GENERIC_ERROR, user_error
@@ -462,6 +462,19 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             progress_tracker.update_progress('building_report', 70, 
                 'Aggregating results')
         comparison_df = pd.DataFrame()
+        # Rest of the metro or micro area (Jay, 2026-12-10), summed in BigQuery.
+        metro_benchmarks, metro_info = None, None
+        try:
+            with timed('bq:metro_benchmarks'):
+                metro_df = bq_client.get_metro_benchmarks(geoid5, latest_year).to_dataframe()
+            if not metro_df.empty and metro_df.iloc[0].get('other_counties') and metro_df.iloc[0].get('total_loans'):
+                mrow = metro_df.iloc[0]
+                metro_benchmarks = benchmarks_from_row(mrow)
+                metro_info = {'cbsa_code': str(mrow['cbsa_code']), 'name': str(mrow['cbsa_name']),
+                              'kind': 'metro' if str(mrow['metro_micro']) == '1' else 'micro',
+                              'other_counties': int(mrow['other_counties'])}
+        except Exception as e:
+            print(f"Warning: Failed to fetch metro benchmarks: {e}")
         if not aggregate_df.empty:
             print("DEBUG: Creating comparison table")
             print(f"DEBUG: State benchmarks available: {bool(state_benchmarks)}, keys: {list(state_benchmarks.keys()) if state_benchmarks else 'None'}")
@@ -470,7 +483,8 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             try:
                 comparison_df = create_comparison_table(aggregate_df, state_benchmarks, national_benchmarks, county_baseline_data,
                                                         year=latest_year, baseline_year=baseline_year,
-                                                        include_state=not str(geoid5).zfill(5).startswith('11'))
+                                                        include_state=not str(geoid5).zfill(5).startswith('11'),
+                                                        metro_benchmarks=metro_benchmarks)
                 print(f"DEBUG: Comparison table created: {len(comparison_df)} rows")
                 if not comparison_df.empty:
                     print(f"DEBUG: Comparison table columns: {comparison_df.columns.tolist()}")
@@ -925,6 +939,7 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
         
         # Prepare metadata (ai_insights_enabled will be set after AI analysis attempt)
         metadata = {
+            'comparison_metro': metro_info,
             'historical_census_data': historical_census_data,
             'county_name': county_name,
             'state_name': county_data.get('state_name', ''),

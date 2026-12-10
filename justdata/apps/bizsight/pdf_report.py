@@ -410,7 +410,10 @@ def _build_county_summary_table(data_rows):
     return table, True
 
 
-def _build_comparison_table(data_rows):
+from justdata.apps.bizsight.report_builder import comparison_wording  # noqa: E402
+
+
+def _build_comparison_table(data_rows, metro_label='Metro'):
     """Build the geographic comparison table (Section 3).
 
     data_rows: list of dicts with 'Metric', 'County (<year>)', 'State (<year>)',
@@ -434,14 +437,15 @@ def _build_comparison_table(data_rows):
     # columns ("2021 to 2025" over Change, "2025" over County, State, National),
     # and the plain area names below, so no heading wraps.
     import re as _re
-    latest = next((m.group(1) for m in (_re.search(r'\((\d{4})\)$', str(h)) for h in col_order) if m), '')
 
     def _split(h):
         h = str(h)
         m = _re.match(r'% Change Since (\d{4})$', h)
         if m:
-            return (f"{m.group(1)} to {latest}" if latest else f"Since {m.group(1)}"), 'Change'
+            return f"Since {m.group(1)}", 'Change'
         m = _re.match(r'(.+) \((\d{4})\)$', h)
+        if m and m.group(1) == 'Metro':
+            return m.group(2), metro_label
         return (m.group(2), m.group(1)) if m else ('', h)
     tops = [''] + [_split(h)[0] for h in col_order[1:]]
     header_top = [Paragraph('Metric', TABLE_HEADER_TEXT)] + [Paragraph(t, TABLE_HEADER_TEXT) if t else '' for t in tops[1:]]
@@ -890,25 +894,27 @@ def generate_bizsight_pdf(result_data, metadata):
     # ==================================================================
     # SECTION 4: GEOGRAPHIC COMPARISON
     # ==================================================================
-    s4_table, s4_has = _build_comparison_table(comparison_data)
     s4_state = not comparison_data or any(str(k).startswith('State (') for k in comparison_data[0])
+    s4_metro = metadata.get('comparison_metro') if comparison_data and any(
+        str(k).startswith('Metro (') for k in comparison_data[0]) else None
+    s4_words = comparison_wording(not s4_state, s4_metro, 'DC' if not s4_state else 'this county')
+    s4_table, s4_has = _build_comparison_table(comparison_data, s4_words['metro_label'])
     s3_narratives = _narratives(ai, ['comparison_number_discussion', 'comparison_amount_discussion'])
     if s4_has:
         story.append(Spacer(1, 24))
         story.extend(_nb.on_one_page([
-            _h1('Section 3: County, State, and National Comparison' if s4_state
-                else 'Section 3: DC and National Comparison'),
+            _h1(s4_words['title']),
             Paragraph(
-                ('This table compares the county\u2019s small business lending metrics against '
-                 'state and national benchmarks' if s4_state else
-                 'This table compares DC\u2019s small business lending metrics against national '
-                 'benchmarks (DC is its own state)') +
+                ('This table compares the county\u2019s' if s4_state else 'This table compares DC\u2019s') +
+                ' small business lending metrics with ' + s4_words['areas'] +
+                ('' if s4_state else ' (DC is its own state)') +
                 ' for the most recent year. It shows how the local '
                 'market compares in terms of loan sizes, lending to small businesses, and lending '
                 'in low-to-moderate income census tracts.',
                 _TABLE_INTRO,
             ),
-            s4_table, _caption('Source: FFIEC CRA Small Business Lending Data, NCRC Benchmarks'),
+            s4_table, _caption(('Source: FFIEC CRA Small Business Lending Data, NCRC Benchmarks. '
+                                + s4_words['metro_note']).strip()),
         ] + s3_narratives, s4_table))
     else:
         story.extend(s3_narratives)

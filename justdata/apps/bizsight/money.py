@@ -107,7 +107,7 @@ def report_to_dollars(county_summary: pd.DataFrame, comparison: pd.DataFrame,
     county_summary = _frame_rows_to_dollars(county_summary, 'Variable', years)
     comparison = _frame_rows_to_dollars(
         comparison, 'Metric', [c for c in (comparison.columns if comparison is not None else [])
-                               if str(c).split(' (')[0] in ('County', 'State', 'National')])
+                               if str(c).split(' (')[0] in ('County', 'Metro', 'State', 'National')])
     if top_lenders is not None and not top_lenders.empty:
         top_lenders = top_lenders.copy()
         for col in [c for c in top_lenders.columns if _is_amount_column(c)]:

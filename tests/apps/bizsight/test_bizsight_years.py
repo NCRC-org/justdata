@@ -138,3 +138,29 @@ def test_landing_and_launcher_labels_follow_the_window():
     cra = next(d for d in DATA_INVENTORY if d["name"] == "CRA small business lending")
     assert cra["vintage"] == "2021 to 2025"
     assert ANALYSIS_YEARS["bizsight"] == "CRA 2021 to 2025"
+
+
+def test_metro_column_sits_between_county_and_state_and_is_converted_to_dollars():
+    """Rest of the metro (Jay, 2026-12-10): its own column after the county,
+    built from BigQuery sums, and its amounts converted like the others."""
+    import pandas as pd
+    from justdata.apps.bizsight.money import report_to_dollars
+    from justdata.apps.bizsight.report_builder import benchmarks_from_row, comparison_wording, create_comparison_table
+    county = pd.DataFrame([
+        {"year": 2025, "num_under_100k": 90, "num_100k_250k": 10, "num_250k_1m": 20, "amt_under_100k": 1, "amt_100k_250k": 1, "amt_250k_1m": 1},
+    ])
+    metro = benchmarks_from_row({"total_loans": 200, "total_amount": 50.0, "num_under_100k": 150, "numsb_under_1m": 100,
+                                 "low_income_loans": 10, "moderate_income_loans": 30, "upper_income_loans": 160})
+    table = create_comparison_table(county, {}, {}, {"total_loans": 100}, year=2025, baseline_year=2021, metro_benchmarks=metro)
+    assert list(table.columns) == ["Metric", "% Change Since 2021", "County (2025)", "Metro (2025)", "State (2025)", "National (2025)"]
+    rows = table.set_index("Metric")["Metro (2025)"]
+    assert rows["Total Loans"] == 200 and rows["Loans Under $100K (% of Total)"] == pytest.approx(75.0)
+    assert rows["Loans to Low Income Tracts (% of Classified Loans)"] == pytest.approx(5.0)
+    dollars = report_to_dollars(pd.DataFrame(), table, pd.DataFrame(), {}, pd.DataFrame())[1]
+    assert dollars.set_index("Metric").loc["Total loan amount", "Metro (2025)"] == 50_000
+    # No metro sums (rural county or a one-county metro): no column.
+    assert "Metro (2025)" not in create_comparison_table(county, {}, {}, None, year=2025, baseline_year=2021).columns
+    w = comparison_wording(True, {"kind": "metro", "name": "Washington-Arlington-Alexandria, DC-VA-MD-WV", "other_counties": 24}, "DC")
+    assert w["title"] == "Section 3: DC, Metro and National Comparison"
+    assert w["metro_note"] == "Metro: the other 24 counties of the Washington-Arlington-Alexandria, DC-VA-MD-WV metro area, not counting DC."
+    assert comparison_wording(False, None)["title"] == "Section 3: County, State and National Comparison"

@@ -157,12 +157,28 @@
     return fmtInt(v);
   }
 
-  function comparisonTable(table, rows) {
+  /* Section 3 wording, mirroring report_builder.comparison_wording (Jay, 2026-12-10). */
+  function comparisonWording(dc, metro, placeText) {
+    var micro = metro && metro.kind === 'micro';
+    var label = micro ? 'Micro area' : 'Metro';
+    var parts = [dc ? 'DC' : 'County'].concat(metro ? [micro ? 'Micro Area' : 'Metro'] : [], dc ? [] : ['State'], ['National']);
+    var areas = (metro ? ['the rest of its ' + (micro ? 'micropolitan' : 'metro') + ' area'] : []).concat(dc ? [] : ['the state'], ['the nation']);
+    var note = '';
+    if (metro) {
+      var n = metro.other_counties || 0;
+      note = label + ': ' + (n === 1 ? 'the one other county' : 'the other ' + n + ' counties') + ' of the ' + metro.name + ' ' + (micro ? 'micropolitan area' : 'metro area') + ', not counting ' + placeText + '.';
+    }
+    return { title: 'Section 3: ' + parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] + ' Comparison',
+             areas: areas.length === 1 ? areas[0] : areas.slice(0, -1).join(', ') + ' and ' + areas[areas.length - 1],
+             metroLabel: label, metroNote: note };
+  }
+
+  function comparisonTable(table, rows, metroLabel) {
     if (!rows.length) return;
     var keys = Object.keys(rows[0]);
     // Change, then the county, then wider areas nearest to farthest (Jay, 2026-12-10).
     // DC has no State column: it is its own state.
-    var cols = ['% Change', 'County', 'State', 'National'].map(function (p) { return keys.filter(function (k) { return k.indexOf(p) === 0; })[0]; })
+    var cols = ['% Change', 'County', 'Metro', 'State', 'National'].map(function (p) { return keys.filter(function (k) { return k.indexOf(p) === 0; })[0]; })
       .filter(Boolean);
     var cell = function (m, c, v) {
       if (c.indexOf('% Change') !== 0) return comparisonValue(m, v);
@@ -172,12 +188,11 @@
     };
     // Two heading rows (Jay, 2026-12-10): the years on top, spanning their columns.
     var yr = function (c) { var m = /\((\d{4})\)$/.exec(c); return m ? m[1] : ''; };
-    var latest = cols.map(yr).filter(Boolean)[0] || '';
     var top = cols.map(function (c) {
       var m = /^% Change Since (\d{4})/.exec(c);
-      return m ? (latest ? m[1] + ' to ' + latest : 'Since ' + m[1]) : yr(c);
+      return m ? 'Since ' + m[1] : yr(c);
     });
-    var name = function (c) { return c.indexOf('% Change') === 0 ? 'Change' : c.replace(/ \(\d{4}\)$/, ''); };
+    var name = function (c) { var b = c.replace(/ \(\d{4}\)$/, ''); return c.indexOf('% Change') === 0 ? 'Change' : (b === 'Metro' ? (metroLabel || 'Metro') : b); };
     var groups = [];
     top.forEach(function (t) { var g = groups[groups.length - 1]; if (g && g.t === t) g.n++; else groups.push({ t: t, n: 1 }); });
     table.tHead.innerHTML = '<tr><th scope="col" rowspan="2">Metric</th>' +
@@ -296,16 +311,19 @@
     $('bsCountyAmountIntro').textContent = 'Table 2 shows the dollar amount of small business loans originated in ' + inText(place) + ' from ' + first + '-' + last + '. The breakdown by loan size category reveals patterns in how lending volume is distributed. Note that 2020 and 2021 data may be influenced by Paycheck Protection Program (PPP) lending activity.';
 
     var comp = res.comparison_table || [];
-    comparisonTable($('bsComparisonNumberTable'), comp.filter(function (r) { return (r.Metric || '').indexOf('Amount') < 0; }));
-    comparisonTable($('bsComparisonAmountTable'), comp.filter(function (r) { return (r.Metric || '').indexOf('Amount') >= 0; }));
-    $('bsComparisonNumberIntro').textContent = 'Table 1 compares the number of small business loans in ' + inText(place) + (md.county_name === 'Washington, DC' ? ' with national benchmarks for ' : ' with state (' + (md.state_name || 'statewide') + ') and national benchmarks for ') + last + '. This comparison helps identify whether local lending patterns are consistent with broader trends or represent unique local market conditions.';
+    var isDc = md.county_name === 'Washington, DC';
+    var hasMetro = comp.length && Object.keys(comp[0]).some(function (k) { return k.indexOf('Metro (') === 0; });
+    var words = comparisonWording(isDc, hasMetro ? md.comparison_metro : null, isDc ? 'DC' : 'this county');
+    comparisonTable($('bsComparisonNumberTable'), comp.filter(function (r) { return (r.Metric || '').indexOf('Amount') < 0; }), words.metroLabel);
+    comparisonTable($('bsComparisonAmountTable'), comp.filter(function (r) { return (r.Metric || '').indexOf('Amount') >= 0; }), words.metroLabel);
+    $('bsComparisonTitle').textContent = words.title;
+    $('bsComparisonNumberIntro').textContent = 'Table 1 compares the number of small business loans in ' + inText(place) + ' with ' + words.areas + (isDc ? ' (DC is its own state)' : '') + ' for ' + last + '. ' + (words.metroNote ? words.metroNote + ' ' : '') + 'This comparison helps identify whether local lending patterns are consistent with broader trends or represent unique local market conditions.';
     var unclassified = num((res.summary_table || {}).unclassified_loans);
     if (unclassified) {
       $('bsUnclassifiedNote').textContent = 'Excludes ' + fmtInt(unclassified) + ' loan' + (unclassified === 1 ? '' : 's') + ' with no tract classification.';
       $('bsUnclassifiedNote').hidden = false;
     }
-    if (md.county_name === 'Washington, DC') $('bsComparisonTitle').textContent = 'Section 3: DC and National Comparison';
-    $('bsComparisonAmountIntro').textContent = 'Table 2 compares the dollar amount of small business lending in ' + inText(place) + (md.county_name === 'Washington, DC' ? ' with national figures for ' : ' with state and national figures for ') + last + '. Loan amounts reveal how local lending volume compares to broader geographic benchmarks.';
+    $('bsComparisonAmountIntro').textContent = 'Table 2 compares the dollar amount of small business lending in ' + inText(place) + ' with ' + words.areas + ' for ' + last + '. Loan amounts reveal how local lending volume compares to broader geographic benchmarks.';
 
     var lenders = res.top_lenders_table || [];
     var byLoans = function (a, b) { return (num(b['Num Total']) || 0) - (num(a['Num Total']) || 0); };
