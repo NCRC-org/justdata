@@ -424,9 +424,9 @@ def _comparison_cell(metric, col, val):
     return _fmt_pct(val)
 
 
-def _build_comparison_table(data_rows, metro_label='Metro'):
+def _build_comparison_table(data_rows, metro_label='Metro', trend=None):
     """Section 3, built by the table the three Sight apps share."""
-    return build_area_comparison_table(data_rows, _comparison_cell, metro_label)
+    return build_area_comparison_table(data_rows, _comparison_cell, metro_label, trend=trend)
 
 
 def _build_top_lenders_table(data_rows, max_rows=20):
@@ -800,7 +800,8 @@ def generate_bizsight_pdf(result_data, metadata):
     s4_metro = metadata.get('comparison_metro') if comparison_data and any(
         str(k).startswith('Metro (') for k in comparison_data[0]) else None
     s4_words = comparison_wording(not s4_state, s4_metro, 'DC' if not s4_state else 'this county')
-    s4_table, s4_has = _build_comparison_table(comparison_data, s4_words['metro_label'])
+    s4_table, s4_has = _build_comparison_table(comparison_data, s4_words['metro_label'],
+                                               metadata.get('comparison_trend'))
     s3_narratives = _narratives(ai, ['comparison_number_discussion', 'comparison_amount_discussion'])
     if s4_has:
         story.append(Spacer(1, 24))

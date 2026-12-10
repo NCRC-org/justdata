@@ -158,8 +158,8 @@
   }
 
   /* The comparison table the three Sight apps share (area_comparison.js). */
-  function comparisonTable(table, rows, metroLabel) {
-    window.AreaComparison.renderTable(table, rows, { metroLabel: metroLabel, format: function (m, c, v) { return comparisonValue(m, v); } });
+  function comparisonTable(table, rows, metroLabel, trend) {
+    window.AreaComparison.renderTable(table, rows, { metroLabel: metroLabel, trend: trend, format: function (m, c, v) { return comparisonValue(m, v); } });
   }
 
   // ---- Section 4: top lenders -----------------------------------------------
@@ -272,8 +272,8 @@
     var isDc = md.county_name === 'Washington, DC';
     var hasMetro = window.AreaComparison.hasMetro(comp);
     var words = window.AreaComparison.wording(isDc, hasMetro ? md.comparison_metro : null, isDc ? 'DC' : 'this county');
-    comparisonTable($('bsComparisonNumberTable'), comp.filter(function (r) { return (r.Metric || '').toLowerCase().indexOf('amount') < 0; }), words.metroLabel);
-    comparisonTable($('bsComparisonAmountTable'), comp.filter(function (r) { return (r.Metric || '').toLowerCase().indexOf('amount') >= 0; }), words.metroLabel);
+    comparisonTable($('bsComparisonNumberTable'), comp.filter(function (r) { return (r.Metric || '').toLowerCase().indexOf('amount') < 0; }), words.metroLabel, md.comparison_trend);
+    comparisonTable($('bsComparisonAmountTable'), comp.filter(function (r) { return (r.Metric || '').toLowerCase().indexOf('amount') >= 0; }), words.metroLabel, md.comparison_trend);
     $('bsComparisonTitle').textContent = 'Section 3: ' + words.title;
     $('bsComparisonNumberIntro').textContent = 'Table 1 compares the number of small business loans in ' + inText(place) + ' with ' + words.areas + (isDc ? ' (DC is its own state)' : '') + ' for ' + last + '. ' + (words.metroNote ? words.metroNote + ' ' : '') + 'This comparison helps identify whether local lending patterns are consistent with broader trends or represent unique local market conditions.';
     var unclassified = num((res.summary_table || {}).unclassified_loans);

@@ -161,6 +161,13 @@
 /* County comparison (area_comparison.js; Jay, 2026-12-10): headings and
    figures centered, as in the PDF; the metric names stay left. */
 .app-table.area-compare td.num, .app-table.area-compare th.num { text-align: center; }
+.app-table.area-compare td.area-change { white-space: nowrap; }
+.app-spark { vertical-align: middle; }
+.app-spark polyline { fill: none; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.app-spark.is-up polyline { stroke: var(--ncrc-blue-500); }
+.app-spark.is-up circle { fill: var(--ncrc-blue-500); }
+.app-spark.is-down polyline { stroke: var(--ncrc-red); }
+.app-spark.is-down circle { fill: var(--ncrc-red); }
 
 /* Disclaimer and sources */
 .app-note { border-left: 3px solid var(--color-bg-accent); background: var(--color-bg-accent-soft); padding: var(--s-3) var(--s-4); font-size: var(--fs-body-sm); color: var(--color-fg); margin: var(--s-4) 0 0; }

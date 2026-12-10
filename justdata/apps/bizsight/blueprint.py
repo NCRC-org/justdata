@@ -644,6 +644,7 @@ def _export_metadata(result, job_id):
         'state_name': stored.get('state_name', ''),
         'years': stored.get('years') or list(BizSightConfig.SB_YEARS),
         'comparison_metro': stored.get('comparison_metro'),
+        'comparison_trend': stored.get('comparison_trend'),
         'job_id': job_id,
     }
 

@@ -1360,7 +1360,8 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     cmp_rows = _df_to_dicts(report_data.get('comparison'))
     cmp_info = report_data.get('comparison_info') or {}
     cmp_table, cmp_has = build_area_comparison_table(cmp_rows, comparison_cell,
-                                                     cmp_info.get('metro_label') or 'Metro')
+                                                     cmp_info.get('metro_label') or 'Metro',
+                                                     trend=cmp_info.get('trend'))
     if cmp_has:
         story.append(Spacer(1, 24))
         story.extend(_on_one_page([
