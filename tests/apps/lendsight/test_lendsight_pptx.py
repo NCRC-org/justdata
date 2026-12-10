@@ -160,7 +160,7 @@ def test_download_powerpoint(client, fmt):
     assert resp.status_code == 200
     assert resp.mimetype == T.PPTX_MIME
     disposition = resp.headers['Content-Disposition']
-    assert 'LendSight_MortgageMarket_HillsboroughCounty_FL_' in disposition and disposition.endswith('.pptx')
+    assert 'LendSight_Hillsborough_County_FL_' in disposition and disposition.endswith('.pptx')
     assert resp.data[:2] == b'PK'
 
 

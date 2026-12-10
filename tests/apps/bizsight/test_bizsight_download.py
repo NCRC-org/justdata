@@ -45,7 +45,7 @@ def test_excel_without_a_progress_record_names_the_county(client):
     assert resp.status_code == 200
     assert resp.mimetype == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     assert resp.data == b"PK\x03\x04xlsx"
-    assert "Warren_County_Kentucky" in resp.headers["Content-Disposition"]
+    assert "Warren_County_KY" in resp.headers["Content-Disposition"]
     assert client.seen["metadata"]["county_name"] == "Warren County, Kentucky"
     assert client.seen["metadata"]["state_name"] == "Kentucky"
 

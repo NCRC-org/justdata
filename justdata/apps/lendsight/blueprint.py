@@ -10,7 +10,6 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from justdata.shared.utils.report_time import download_stamp
 from justdata.shared.utils.mojibake import repair_place_name
 from justdata.shared.utils.geo_data import is_dc, place_label
 from justdata.main.auth import require_access, get_user_permissions, get_user_type, login_required, is_privileged_user
@@ -53,56 +52,10 @@ STATE_ABBREVIATIONS = {
 
 
 def generate_export_filename(metadata: dict, extension: str = 'xlsx') -> str:
-    """
-    Generate a descriptive filename for LendSight exports.
-
-    Format: LendSight_MortgageMarket_{CountyName}_{StateAbbrev}_{YYYYMMDD}_{HHMMSS}.{ext}
-
-    Examples:
-    - LendSight_MortgageMarket_MontgomeryCounty_MD_20250118_143022.xlsx
-    - LendSight_MortgageMarket_MultipleCounties_MD_20250118_143022.pdf
-    """
-    import re
-
-    timestamp = download_stamp()
-    counties = metadata.get('counties', [])
-
-    if not counties:
-        return f'LendSight_MortgageMarket_Report_{timestamp}.{extension}'
-
-    # Parse first county to get state
-    first_county = counties[0] if isinstance(counties[0], str) else str(counties[0])
-
-    # Extract state from "County Name, State" format
-    state_abbrev = 'XX'
-    county_name_clean = first_county
-
-    if ',' in first_county:
-        parts = first_county.rsplit(',', 1)
-        county_name_raw = parts[0].strip()
-        state_name = parts[1].strip()
-
-        # Get state abbreviation
-        state_abbrev = STATE_ABBREVIATIONS.get(state_name, state_name[:2].upper())
-
-        # Clean county name: remove special chars, spaces, and "County" suffix
-        county_name_clean = re.sub(r'[^\w\s]', '', county_name_raw)  # Remove special chars
-        county_name_clean = county_name_clean.replace(' ', '')  # Remove spaces
-        # Keep "County" in the name for clarity
-    else:
-        county_name_clean = re.sub(r'[^\w\s]', '', first_county).replace(' ', '')
-
-    # Truncate if too long (max 40 chars for county name)
-    if len(county_name_clean) > 40:
-        county_name_clean = county_name_clean[:40]
-
-    # Handle single vs multiple counties
-    if len(counties) == 1:
-        filename = f'LendSight_MortgageMarket_{county_name_clean}_{state_abbrev}_{timestamp}.{extension}'
-    else:
-        filename = f'LendSight_MortgageMarket_MultipleCounties_{state_abbrev}_{timestamp}.{extension}'
-
-    return filename
+    """The download name, from the shared pattern all Sight apps use (Jay,
+    2026-12-10): LendSight_Montgomery_County_MD_20261210_094640_ET.pdf."""
+    from justdata.shared.reporting.export_names import export_filename
+    return export_filename('lendsight', (metadata or {}).get('counties') or [], extension)
 
 
 # Create blueprint

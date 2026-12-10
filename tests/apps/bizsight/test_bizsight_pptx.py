@@ -206,7 +206,7 @@ def test_download_powerpoint_without_waiting_for_narratives(client, fmt):
     resp = client.get(f"/bizsight/download?format={fmt}&job_id=x")
     assert resp.status_code == 200 and resp.mimetype == PPTX_MIME
     disposition = resp.headers["Content-Disposition"]
-    assert "BizSight_Montgomery_County_Maryland_" in disposition and disposition.endswith(".pptx")
+    assert "BizSight_Montgomery_County_MD_" in disposition and disposition.endswith(".pptx")
 
 
 def test_a_role_without_powerpoint_is_refused(client, monkeypatch):

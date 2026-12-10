@@ -41,7 +41,7 @@ def client(monkeypatch):
 def test_excel_from_cached_lists_names_the_county(client):
     resp = client.get("/branchsight/download?format=excel&job_id=x")
     assert resp.status_code == 200, resp.get_json()
-    assert "Lowndes_County_Alabama" in resp.headers["Content-Disposition"]
+    assert "Lowndes_County_AL" in resp.headers["Content-Disposition"]
     wb = load_workbook(io.BytesIO(resp.data))
     assert {"Section 1- Yearly Breakdown", "Section 3- Banks (2025)", "Raw Data"} <= set(wb.sheetnames)
     methods = {r[0]: r[1] for r in wb["Methods & Definitions"].iter_rows(values_only=True)}

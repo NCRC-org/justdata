@@ -679,8 +679,12 @@ def download():
             return jsonify({'error': 'No analysis data found. The analysis may have expired or failed.'}), 404
         metadata = _export_metadata(result, job_id)
         county_name = metadata.get('county_name') or 'County'
-        safe_name = re.sub(r'[^\w\s-]', '', county_name).replace(' ', '_')[:50]
         timestamp = download_stamp()
+        from justdata.shared.reporting.export_names import export_filename
+
+        def name(ext):
+            # One file-name pattern for every Sight app and format (Jay, 2026-12-10).
+            return export_filename('bizsight', county_name, ext, stamp=timestamp)
 
         if format_type in ('powerpoint', 'pptx'):
             # Charts and code-written notes from the stored tables only (no AI
@@ -688,7 +692,7 @@ def download():
             from justdata.apps.bizsight.pptx_slides import deck_spec
             from justdata.shared.reporting.pptx import pptx_download
             return pptx_download('bizsight', job_id, {**result, 'metadata': {**(result.get('metadata') or {}), **metadata}}, deck_spec,
-                                 f'BizSight_{safe_name}_{timestamp}.pptx')
+                                 name('pptx'))
 
         waiting = narratives_pending_refusal(result)
         if waiting:
@@ -721,21 +725,21 @@ def download():
         if format_type in ('excel', 'xlsx'):
             # "Download Excel": the workbook alone.
             return export_store.send('bizsight', job_id, 'excel', build_workbook,
-                                     f'BizSight_{safe_name}_{timestamp}.xlsx', store=store)
+                                     name('xlsx'), store=store)
         elif format_type == 'zip':
             import zipfile
             xlsx_bytes = export_store.get_or_build('bizsight', job_id, 'excel', build_workbook, store)
             pdf_bytes = export_store.get_or_build('bizsight', job_id, 'pdf', build_pdf, store)
             zip_buffer = io.BytesIO()
             with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zf:
-                zf.writestr(f'BizSight_{safe_name}_{timestamp}.xlsx', xlsx_bytes)
-                zf.writestr(f'BizSight_{safe_name}_{timestamp}.pdf', pdf_bytes)
+                zf.writestr(name('xlsx'), xlsx_bytes)
+                zf.writestr(name('pdf'), pdf_bytes)
             zip_buffer.seek(0)
             return send_file(zip_buffer, as_attachment=True,
-                             download_name=f'BizSight_{safe_name}_{timestamp}.zip',
+                             download_name=name('zip'),
                              mimetype='application/zip')
         elif format_type == 'pdf':
-            return export_store.send('bizsight', job_id, 'pdf', build_pdf, f'BizSight_{safe_name}.pdf', store=store)
+            return export_store.send('bizsight', job_id, 'pdf', build_pdf, name('pdf'), store=store)
         else:
             return jsonify({'error': 'Invalid format. Valid formats are: excel, pdf, powerpoint, zip.'}), 400
             
