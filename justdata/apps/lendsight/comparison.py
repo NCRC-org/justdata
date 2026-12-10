@@ -175,11 +175,14 @@ def comparison_intro(county: str, last_year: int, first_year: int, loan_purpose,
     if first_year != last_year:
         parts.append(f"Change is {who}'s own change since {first_year}, in percent for total loans and in "
                      "percentage points for each share.")
-    parts.append("Shares by race and ethnicity use loans with race or ethnicity data as the base. The borrower "
-                 "income share uses loans with reported income above zero, and the census tract shares use all "
-                 "loans.")
     parts.append("Source: HMDA data, with census tract income and minority status from FFIEC census tract data.")
     return ' '.join(parts)
+
+
+# The bases of the share rows, stated in the table's source line, since the
+# row names no longer carry them (Jay, 2026-12-10).
+BASES = ("Race and ethnicity shares are of loans with race or ethnicity data; the low- and moderate-income (LMI) "
+         "borrower share is of loans with reported income above zero; census tract shares are of all loans.")
 
 
 def trend_by_year(row: Dict[str, Any], raw_df: Optional[pd.DataFrame], years: List[int]) -> Dict[str, List]:
@@ -209,6 +212,7 @@ def build_comparison(row: Optional[Dict[str, Any]], raw_df: Optional[pd.DataFram
             'year': last, 'first_year': first, 'dc': dc, 'metro': metro, 'county': place_label(county),
             'title': words['title'], 'metro_label': words['metro_label'], 'metro_note': words['metro_note'],
             'areas': words['areas'], 'intro': comparison_intro(county, last, first, loan_purpose, metro),
+            'bases': BASES,
             'county_n': bases(area_sums(row, 'county')),
             # The county's values by year, for the change column's sparkline:
             # the report's own rows for earlier years, the query for the last.

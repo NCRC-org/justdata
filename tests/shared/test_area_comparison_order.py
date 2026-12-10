@@ -76,3 +76,22 @@ def test_branchsight_trend_uses_table_one_by_year():
     trend = comp["trend"]
     assert trend["Total Branches"] == [590, 585]
     assert round(trend[[k for k in trend if "Majority-Minority, Middle" in k][0]][0], 1) == round(440 / 590 * 100, 1)
+
+
+def test_row_names_drop_their_base_on_page_and_pdf():
+    """Jay, 2026-12-10: the metric column shows short names; the bases go in
+    the source line."""
+    from justdata.shared.reporting.area_comparison import short_metric
+    assert short_metric("Black (% of Loans with Demographic Data)") == "Black"
+    assert short_metric("Loans to Low Income Tracts (% of Classified Loans)") == "Loans to Low Income Tracts"
+    assert short_metric("Total Loans") == "Total Loans"
+    rows = [{"Metric": "Black (% of Loans with Demographic Data)", "County (2025)": 19.8, "National (2025)": 8.0}]
+    table, _ = build_area_comparison_table(rows, lambda m, c, v: str(v))
+    assert table._cellvalues[2][0].text == "Black"
+
+
+def test_same_thing_same_name_in_all_three_apps():
+    from justdata.shared.reporting.area_comparison import short_metric
+    assert short_metric("Low to Moderate Income Borrowers (% of Loans with Reported Income)") == "LMI Borrowers"
+    assert short_metric("Majority Minority Census Tracts (% of Loans)") == "Majority-Minority Census Tracts"
+    assert short_metric("Total loan amount") == "Total Loan Amount"

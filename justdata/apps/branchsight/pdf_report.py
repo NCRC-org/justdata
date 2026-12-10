@@ -687,7 +687,7 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
     # SECTION 2: COUNTY, METRO, STATE AND NATIONAL COMPARISON
     # ==================================================================
     story.extend(comparison_story(report_data.get('comparison') or {}, _h1, _TABLE_INTRO, _caption, _narrative(
-        ai, 'comparison', table_narratives.get('comparison', '')), _nb.on_one_page))
+        ai, 'comparison', table_narratives.get('comparison', '')), _nb.on_one_page, _h2))
 
     # ==================================================================
     # SECTION 3: BANK NETWORKS

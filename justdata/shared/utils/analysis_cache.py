@@ -112,7 +112,7 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # nation; top lenders and market concentration become Sections 4 and 5 (2026-12-10).
 # BranchSight 17: Section 2, the county beside the rest of its metro, its state and the nation
 # (branch total and tract-type shares); Bank Networks and Market Concentration renumbered 3 and 4.
-REPORT_REVISIONS = {'bizsight': 28, 'lendsight': 28, 'branchsight': 18, 'mergermeter': 5,
+REPORT_REVISIONS = {'bizsight': 28, 'lendsight': 29, 'branchsight': 19, 'mergermeter': 5,
                     'dataexplorer': 8}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
