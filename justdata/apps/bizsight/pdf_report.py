@@ -810,6 +810,7 @@ def generate_bizsight_pdf(result_data, metadata):
         story.append(Spacer(1, 24))
         story.extend(_nb.on_one_page([
             _h1(s4_words['title']),
+            _h2('Table 1: Geographic Comparison - Number and Amount of Loans'),
             Paragraph(
                 ('This table compares the county\u2019s' if s4_state else 'This table compares DC\u2019s') +
                 ' small business lending metrics with ' + s4_words['areas'] +
@@ -820,6 +821,8 @@ def generate_bizsight_pdf(result_data, metadata):
                 _TABLE_INTRO,
             ),
             s4_table, _caption(('Source: FFIEC CRA Small Business Lending Data, NCRC Benchmarks. '
+                                'Loan size and revenue rows are shares of all loans or loan dollars; tract '
+                                'income rows are shares of loans or loan dollars with a tract income level. '
                                 + s4_words['metro_note']).strip()),
         ] + s3_narratives, s4_table))
     else:

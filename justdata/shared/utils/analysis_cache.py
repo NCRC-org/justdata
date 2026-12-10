@@ -112,10 +112,10 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # nation; top lenders and market concentration become Sections 4 and 5 (2026-12-10).
 # BranchSight 17: Section 2, the county beside the rest of its metro, its state and the nation
 # (branch total and tract-type shares); Bank Networks and Market Concentration renumbered 3 and 4.
-# BizSight 29, LendSight 29, BranchSight 19: low- and moderate-income defined in dollars (the
+# BizSight 29, LendSight 30, BranchSight 20: low- and moderate-income defined in dollars (the
 # FFIEC area figure and cutoffs) in the lead-ins and Methods, with the comparison metro's
 # counties listed in Methods (2026-12-10).
-REPORT_REVISIONS = {'bizsight': 29, 'lendsight': 29, 'branchsight': 19, 'mergermeter': 5,
+REPORT_REVISIONS = {'bizsight': 29, 'lendsight': 30, 'branchsight': 20, 'mergermeter': 5,
                     'dataexplorer': 8}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 

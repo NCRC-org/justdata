@@ -47,7 +47,7 @@
     {% with id="lsIncomeBorrowersNarrative", ai=True %}{% include "partials/lendsight_narrative.html" %}{% endwith %}
 
     <h4 class="app-table-title">Table 2: Lending to Census Tracts by Income Level</h4>
-    <p class="app-table-intro">This table shows lending activity by census tract income level over the selected time period. Census tract income is classified relative to the area median family income, as defined by HUD. The table shows lending to Low to Moderate Income Census Tracts (≤80% of AMFI) and their breakdown by Low Income (≤50% of AMFI), Moderate Income (&gt;50% and ≤80% of AMFI), Middle Income (&gt;80% and ≤120% of AMFI), and Upper Income (&gt;120% of AMFI) census tracts.<span data-ls-census-note hidden> <strong>Note:</strong> Between 2021 and 2022, boundary changes substantially increased the number of tracts with higher minority populations.</span></p>
+    <p class="app-table-intro">This table shows lending activity by census tract income level over the selected time period. Census tract income is classified relative to the FFIEC median family income for the area. The table shows lending to Low to Moderate Income Census Tracts (≤80% of AMFI) and their breakdown by Low Income (≤50% of AMFI), Moderate Income (&gt;50% and ≤80% of AMFI), Middle Income (&gt;80% and ≤120% of AMFI), and Upper Income (&gt;120% of AMFI) census tracts.<span data-ls-census-note hidden> <strong>Note:</strong> Between 2021 and 2022, boundary changes substantially increased the number of tracts with higher minority populations.</span></p>
     <div class="app-table-wrap"><table class="app-table ls-table" id="lsIncomeTractsTable"><thead></thead><tbody></tbody></table></div>
     {% with id="lsIncomeTractsNarrative", ai=True %}{% include "partials/lendsight_narrative.html" %}{% endwith %}
 
@@ -66,6 +66,7 @@
 
   <section class="app-result-section" id="lsSection3" hidden>
     <h3><span id="lsComparisonTitle">Section 3: County, Metro, State and National Comparison</span> (<span data-ls="last-year"></span>)</h3>
+    <h4 class="app-table-title">Table 1: Geographic Comparison - Home Loans (<span data-ls="last-year"></span>)</h4>
     <p class="app-table-intro" id="lsComparisonIntro"></p>
     <div class="app-table-wrap"><table class="app-table ls-table" id="lsComparisonTable"><thead></thead><tbody></tbody></table></div>
     <p class="app-caption" id="lsComparisonCaption"></p>

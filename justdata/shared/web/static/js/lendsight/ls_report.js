@@ -171,8 +171,8 @@
     });
     $('lsComparisonTitle').textContent = 'Section 3: ' + words.title;
     $('lsComparisonIntro').textContent = info.intro || '';
-    $('lsComparisonCaption').innerHTML = '<strong>Source:</strong> HMDA data and FFIEC census tract data.' +
-      (words.metroNote ? ' ' + esc(words.metroNote) : '');
+    $('lsComparisonCaption').innerHTML = '<strong>Source:</strong> HMDA data and FFIEC census tract data. ' +
+      esc(info.bases || '') + (words.metroNote ? ' ' + esc(words.metroNote) : '');
     $('lsSection3').hidden = false;
   }
 

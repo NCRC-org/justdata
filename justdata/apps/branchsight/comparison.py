@@ -87,8 +87,11 @@ def lead_in(place: str, dc: bool, metro: Optional[Dict], year: int, baseline_yea
     return ' '.join(parts)
 
 
+BASES = "Rows below Total Branches are shares of each area's branches."
+
+
 def caption(metro_note: str) -> str:
-    return (f"Source: {SOURCE}, compiled by NCRC. " + (metro_note or '')).strip()
+    return (f"Source: {SOURCE}, compiled by NCRC. {BASES} " + (metro_note or '')).strip()
 
 
 def build_comparison(sums: Dict[str, Any], summary_rows: List[Dict[str, Any]], years: List[int],
