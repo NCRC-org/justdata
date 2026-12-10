@@ -22,7 +22,7 @@ narrative, including the deferred rebuild.
 from typing import Any, Dict, List, Optional
 
 from justdata.shared.reporting.area_comparison import (
-    change_column, column, comparison_wording, metro_info, order_columns)
+    change_column, column, comparison_wording, metro_info, order_columns, ordered_rows)
 from justdata.shared.utils.geo_data import is_dc, place_label
 
 SECTION = 2
@@ -168,7 +168,7 @@ def add_comparison_sheet(excel_path: str, report_data: Dict[str, Any]) -> None:
     """The Section 2 sheet in the shared column order, after Section 1, with
     number formats, and its lines on the Notes sheet."""
     comp = (report_data or {}).get('comparison') or {}
-    rows = comp.get('rows') or []
+    rows = ordered_rows(comp.get('rows') or [])
     if not rows:
         return
     from openpyxl import load_workbook

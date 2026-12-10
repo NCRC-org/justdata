@@ -89,6 +89,21 @@ def order_columns(columns: List[str], change_col: Optional[str], year, include_s
     return [c for c in order if c in columns]
 
 
+def ordered_rows(rows, metric_key: str = 'Metric') -> List[Dict]:
+    """The rows with their keys in the shared order: metric, change, County,
+    Metro, State, National, then anything else. A stored report can come back
+    with its keys sorted alphabetically (National before State), so every
+    table and sheet orders its columns here, never by the stored order."""
+    rows = list(rows or [])
+    if not rows:
+        return rows
+    keys = list(rows[0].keys())
+    rank = lambda k: (0 if k == metric_key else 1 if str(k).startswith('% Change') else
+                      2 + next((i for i, a in enumerate(AREAS) if str(k).startswith(a + ' (')), len(AREAS)))
+    order = sorted(keys, key=lambda k: (rank(k), keys.index(k)))
+    return [{k: r.get(k) for k in order} for r in rows]
+
+
 def comparison_wording(dc: bool, metro: Optional[Dict], place_text: str = 'the county') -> Dict[str, str]:
     """Section title (without its number), the areas compared, the metro column
     label and the note naming the metro. NCRC style: no Oxford comma."""

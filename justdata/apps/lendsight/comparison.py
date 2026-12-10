@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 
 from justdata.shared.reporting.area_comparison import (
-    change_column, column, comparison_wording as _shared_wording, metro_info, order_columns)
+    change_column, column, comparison_wording as _shared_wording, metro_info, order_columns, ordered_rows)
 from justdata.shared.utils.geo_data import is_dc, place_label
 from justdata.shared.utils.no_data import is_missing
 
@@ -271,6 +271,7 @@ def write_comparison_sheet(workbook, report_data: Dict[str, Any], index: int, sh
     rows = report_data.get('comparison') or []
     if isinstance(rows, pd.DataFrame):
         rows = rows.to_dict('records')
+    rows = ordered_rows(rows)
     if not rows:
         return False
     info = report_data.get('comparison_info') or {}

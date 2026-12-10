@@ -74,6 +74,7 @@
     if (!table || !rows || !rows.length) return;
     var key = opts.metricKey || 'Metric';
     var cols = columns(rows);
+    table.classList.add('area-compare');
     var yr = function (c) { var m = /\((\d{4})\)$/.exec(c); return m ? m[1] : ''; };
     var top = cols.map(function (c) { var m = /^% Change Since (\d{4})/.exec(c); return m ? 'Since ' + m[1] : yr(c); });
     var name = function (c) {

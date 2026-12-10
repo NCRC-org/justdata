@@ -16,6 +16,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 
 from justdata.shared.pdf.base_report import USABLE_WIDTH
+from justdata.shared.reporting.area_comparison import ordered_rows
 from justdata.shared.pdf.styles import BODY_FONT, TABLE_HEADER_TEXT
 from justdata.shared.utils.no_data import NO_DATA, is_missing
 
@@ -55,6 +56,7 @@ def build_area_comparison_table(rows: List[Dict], format_cell: Callable[[str, st
     value)` formats an area cell (the change column is formatted here)."""
     if not rows:
         return Spacer(1, 0), False
+    rows = ordered_rows(rows, metric_key)
     cols = [k for k in rows[0].keys() if k != metric_key]
     tops = [_split(c, metro_label)[0] for c in cols]
     header_top = [Paragraph('Metric', TABLE_HEADER_TEXT)] + [Paragraph(t, TABLE_HEADER_TEXT) if t else '' for t in tops]
