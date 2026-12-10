@@ -34,12 +34,15 @@
     <h5>Census Tract Income Categories</h5>
     <p>Census tract income levels are determined by comparing the tract's median family income to the Area Median Family Income (AMFI):</p>
     <ul>
-        <li><strong>Low Income Tract:</strong> Median family income at or below 50% of AMFI</li>
-        <li><strong>Moderate Income Tract:</strong> Median family income greater than 50% but at or below 80% of AMFI</li>
-        <li><strong>Middle Income Tract:</strong> Median family income greater than 80% but at or below 120% of AMFI</li>
-        <li><strong>Upper Income Tract:</strong> Median family income greater than 120% of AMFI</li>
-        <li><strong>Low-to-Moderate Income Census Tract (LMICT or LMI Tract):</strong> Census tracts where median family income is at or below 80% of AMFI (combines Low and Moderate income tracts)</li>
+        <li><strong>Low Income Tract:</strong> Median family income below 50% of AMFI</li>
+        <li><strong>Moderate Income Tract:</strong> Median family income from 50% to under 80% of AMFI</li>
+        <li><strong>Middle Income Tract:</strong> Median family income from 80% to under 120% of AMFI</li>
+        <li><strong>Upper Income Tract:</strong> Median family income 120% of AMFI or more</li>
+        <li><strong>Low-to-Moderate Income Census Tract (LMICT or LMI Tract):</strong> Census tracts where median family income is below 80% of AMFI (combines Low and Moderate income tracts)</li>
     </ul>
+    {# The FFIEC area, its figure and the cutoffs in dollars, and the comparison metro's counties (bs_report.js, Jay, 2026-12-10). #}
+    <p id="bsLmiMethods" hidden></p>
+    <p id="bsMetroCounties" hidden></p>
 
     <h5>Income Tract Data Encoding</h5>
     <p>The FFIEC CRA disclosure data reports lending by census tract income category using three different encoding formats, depending on the reporting institution and data year:</p>

@@ -21,6 +21,7 @@ from justdata.shared.utils.geo_data import place_label
 from justdata.apps.bizsight.utils.bigquery_client import BigQueryClient
 from justdata.shared.utils.progress_tracker import ProgressTracker
 from justdata.shared.reporting.area_comparison import metro_info as shared_metro_info
+from justdata.shared.reporting.lmi_definition import finish_lmi_info, lmi_texts, start_lmi_info
 from justdata.apps.bizsight.report_builder import benchmarks_from_row, apply_lender_names, create_top_lenders_table, create_county_summary_table, create_comparison_table, calculate_hhi_by_year, calculate_hhi_for_lenders, classified_totals, statewide_hhi_by_year, safe_int, safe_float
 from justdata.apps.bizsight.ai_analysis import BizSightAnalyzer
 from justdata.apps.bizsight.money import report_to_dollars
@@ -172,6 +173,11 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
                                 ('small business loan', 'small business loans'), 'BizSight report')
         if too_few:
             return {'success': False, 'error': too_few, 'too_little_data': True}
+
+        # LMI in dollars and the comparison metro's counties (Jay, 2026-12-10):
+        # one small query in the background, beside the disclosure and
+        # benchmark queries below; a failure leaves the text out.
+        lmi_job = start_lmi_info(lambda: bq_client.client, bq_client.project_id, geoid5, latest_year)
         
         # Fetch disclosure data for top lenders table (latest year) and HHI by year (all years)
         if progress_tracker:
@@ -952,8 +958,12 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
         except Exception as e:
             print(f"Warning: Section 3 trend left out: {e}")
 
+        with timed('bq:lmi_definition'):
+            lmi_definition = lmi_texts(finish_lmi_info(lmi_job))
+
         # Prepare metadata (ai_insights_enabled will be set after AI analysis attempt)
         metadata = {
+            'lmi_definition': lmi_definition,
             'comparison_metro': metro_info,
             'comparison_trend': comparison_trend,
             'historical_census_data': historical_census_data,
@@ -1009,6 +1019,7 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
                 'county_summary_table': county_summary_df.to_dict('records') if not county_summary_df.empty else [],
                 'comparison_table': comparison_df.to_dict('records') if not comparison_df.empty else [],
                 'comparison_metro': metro_info,
+                'lmi_info': lmi_definition.get('info'),
                 'top_lenders_table': top_lenders_df.to_dict('records') if not top_lenders_df.empty else [],
                 'hhi_by_year': hhi_by_year,
             }

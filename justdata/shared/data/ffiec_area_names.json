@@ -1,0 +1,305 @@
+{
+ "_source": [
+  "Census TIGERweb metropolitan division and metro CBSA lists (https://tigerweb.geo.census.gov/tigerwebmain/TIGERweb_nation_based_files.html): current delineation for 2024 data on, 2020 delineation for earlier years",
+  "Census 2017 delineation file list1.xls (https://www2.census.gov/programs-surveys/metro-micro/geographies/reference-files/2017/delineation-files/list1.xls) for codes FFIEC used only in 2018 data"
+ ],
+ "divisions_2024": {
+  "11244": {
+   "name": "Anaheim-Santa Ana-Irvine, CA",
+   "cbsa": "31080"
+  },
+  "11694": {
+   "name": "Arlington-Alexandria-Reston, VA-WV",
+   "cbsa": "47900"
+  },
+  "12054": {
+   "name": "Atlanta-Sandy Springs-Roswell, GA",
+   "cbsa": "12060"
+  },
+  "14454": {
+   "name": "Boston, MA",
+   "cbsa": "14460"
+  },
+  "15764": {
+   "name": "Cambridge-Newton-Framingham, MA",
+   "cbsa": "14460"
+  },
+  "15804": {
+   "name": "Camden, NJ",
+   "cbsa": "37980"
+  },
+  "16984": {
+   "name": "Chicago-Naperville-Schaumburg, IL",
+   "cbsa": "16980"
+  },
+  "19124": {
+   "name": "Dallas-Plano-Irving, TX",
+   "cbsa": "19100"
+  },
+  "19804": {
+   "name": "Detroit-Dearborn-Livonia, MI",
+   "cbsa": "19820"
+  },
+  "20994": {
+   "name": "Elgin, IL",
+   "cbsa": "16980"
+  },
+  "21794": {
+   "name": "Everett, WA",
+   "cbsa": "42660"
+  },
+  "22744": {
+   "name": "Fort Lauderdale-Pompano Beach-Sunrise, FL",
+   "cbsa": "33100"
+  },
+  "23104": {
+   "name": "Fort Worth-Arlington-Grapevine, TX",
+   "cbsa": "19100"
+  },
+  "23224": {
+   "name": "Frederick-Gaithersburg-Bethesda, MD",
+   "cbsa": "47900"
+  },
+  "29404": {
+   "name": "Lake County, IL",
+   "cbsa": "16980"
+  },
+  "29414": {
+   "name": "Lake County-Porter County-Jasper County, IN",
+   "cbsa": "16980"
+  },
+  "29484": {
+   "name": "Lakewood-New Brunswick, NJ",
+   "cbsa": "35620"
+  },
+  "31084": {
+   "name": "Los Angeles-Long Beach-Glendale, CA",
+   "cbsa": "31080"
+  },
+  "31924": {
+   "name": "Marietta, GA",
+   "cbsa": "12060"
+  },
+  "33124": {
+   "name": "Miami-Miami Beach-Kendall, FL",
+   "cbsa": "33100"
+  },
+  "33874": {
+   "name": "Montgomery County-Bucks County-Chester County, PA",
+   "cbsa": "37980"
+  },
+  "35004": {
+   "name": "Nassau County-Suffolk County, NY",
+   "cbsa": "35620"
+  },
+  "35084": {
+   "name": "Newark, NJ",
+   "cbsa": "35620"
+  },
+  "35614": {
+   "name": "New York-Jersey City-White Plains, NY-NJ",
+   "cbsa": "35620"
+  },
+  "36084": {
+   "name": "Oakland-Fremont-Berkeley, CA",
+   "cbsa": "41860"
+  },
+  "37964": {
+   "name": "Philadelphia, PA",
+   "cbsa": "37980"
+  },
+  "40484": {
+   "name": "Rockingham County-Strafford County, NH",
+   "cbsa": "14460"
+  },
+  "41304": {
+   "name": "St. Petersburg-Clearwater-Largo, FL",
+   "cbsa": "45300"
+  },
+  "41884": {
+   "name": "San Francisco-San Mateo-Redwood City, CA",
+   "cbsa": "41860"
+  },
+  "42034": {
+   "name": "San Rafael, CA",
+   "cbsa": "41860"
+  },
+  "42644": {
+   "name": "Seattle-Bellevue-Kent, WA",
+   "cbsa": "42660"
+  },
+  "45104": {
+   "name": "Tacoma-Lakewood, WA",
+   "cbsa": "42660"
+  },
+  "45294": {
+   "name": "Tampa, FL",
+   "cbsa": "45300"
+  },
+  "47664": {
+   "name": "Warren-Troy-Farmington Hills, MI",
+   "cbsa": "19820"
+  },
+  "47764": {
+   "name": "Washington, DC-MD",
+   "cbsa": "47900"
+  },
+  "48424": {
+   "name": "West Palm Beach-Boca Raton-Delray Beach, FL",
+   "cbsa": "33100"
+  },
+  "48864": {
+   "name": "Wilmington, DE-MD-NJ",
+   "cbsa": "37980"
+  }
+ },
+ "divisions_before_2024": {
+  "11244": {
+   "name": "Anaheim-Santa Ana-Irvine, CA",
+   "cbsa": "31080"
+  },
+  "14454": {
+   "name": "Boston, MA",
+   "cbsa": "14460"
+  },
+  "15764": {
+   "name": "Cambridge-Newton-Framingham, MA",
+   "cbsa": "14460"
+  },
+  "15804": {
+   "name": "Camden, NJ",
+   "cbsa": "37980"
+  },
+  "16974": {
+   "name": "Chicago-Naperville-Arlington Heights, IL",
+   "cbsa": "16980"
+  },
+  "16984": {
+   "name": "Chicago-Naperville-Evanston, IL",
+   "cbsa": "16980"
+  },
+  "19124": {
+   "name": "Dallas-Plano-Irving, TX",
+   "cbsa": "19100"
+  },
+  "19804": {
+   "name": "Detroit-Dearborn-Livonia, MI",
+   "cbsa": "19820"
+  },
+  "20524": {
+   "name": "Dutchess County-Putnam County, NY",
+   "cbsa": "35620"
+  },
+  "20994": {
+   "name": "Elgin, IL",
+   "cbsa": "16980"
+  },
+  "22744": {
+   "name": "Fort Lauderdale-Pompano Beach-Sunrise, FL",
+   "cbsa": "33100"
+  },
+  "23104": {
+   "name": "Fort Worth-Arlington-Grapevine, TX",
+   "cbsa": "19100"
+  },
+  "23224": {
+   "name": "Frederick-Gaithersburg-Rockville, MD",
+   "cbsa": "47900"
+  },
+  "23844": {
+   "name": "Gary, IN",
+   "cbsa": "16980"
+  },
+  "29404": {
+   "name": "Lake County-Kenosha County, IL-WI",
+   "cbsa": "16980"
+  },
+  "31084": {
+   "name": "Los Angeles-Long Beach-Glendale, CA",
+   "cbsa": "31080"
+  },
+  "33124": {
+   "name": "Miami-Miami Beach-Kendall, FL",
+   "cbsa": "33100"
+  },
+  "33874": {
+   "name": "Montgomery County-Bucks County-Chester County, PA",
+   "cbsa": "37980"
+  },
+  "35004": {
+   "name": "Nassau County-Suffolk County, NY",
+   "cbsa": "35620"
+  },
+  "35084": {
+   "name": "Newark, NJ-PA",
+   "cbsa": "35620"
+  },
+  "35154": {
+   "name": "New Brunswick-Lakewood, NJ",
+   "cbsa": "35620"
+  },
+  "35614": {
+   "name": "New York-Jersey City-White Plains, NY-NJ",
+   "cbsa": "35620"
+  },
+  "36084": {
+   "name": "Oakland-Berkeley-Livermore, CA",
+   "cbsa": "41860"
+  },
+  "37964": {
+   "name": "Philadelphia, PA",
+   "cbsa": "37980"
+  },
+  "40484": {
+   "name": "Rockingham County-Strafford County, NH",
+   "cbsa": "14460"
+  },
+  "41884": {
+   "name": "San Francisco-San Mateo-Redwood City, CA",
+   "cbsa": "41860"
+  },
+  "42034": {
+   "name": "San Rafael, CA",
+   "cbsa": "41860"
+  },
+  "42644": {
+   "name": "Seattle-Bellevue-Kent, WA",
+   "cbsa": "42660"
+  },
+  "43524": {
+   "name": "Silver Spring-Frederick-Rockville, MD",
+   "cbsa": "47900"
+  },
+  "45104": {
+   "name": "Tacoma-Lakewood, WA",
+   "cbsa": "42660"
+  },
+  "47664": {
+   "name": "Warren-Troy-Farmington Hills, MI",
+   "cbsa": "19820"
+  },
+  "47894": {
+   "name": "Washington-Arlington-Alexandria, DC-VA-MD-WV",
+   "cbsa": "47900"
+  },
+  "48424": {
+   "name": "West Palm Beach-Boca Raton-Boynton Beach, FL",
+   "cbsa": "33100"
+  },
+  "48864": {
+   "name": "Wilmington, DE-MD-NJ",
+   "cbsa": "37980"
+  }
+ },
+ "metros": {
+  "11200": "Amherst Town-Northampton, MA",
+  "17410": "Cleveland, OH",
+  "19380": "Dayton, OH",
+  "28450": "Kenosha, WI",
+  "28880": "Kiryas Joel-Poughkeepsie-Newburgh, NY",
+  "30500": "Lexington Park, MD",
+  "39140": "Prescott, AZ",
+  "43640": "Slidell-Mandeville-Covington, LA",
+  "48680": "Wildwood-The Villages, FL"
+ }
+}

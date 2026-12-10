@@ -682,6 +682,8 @@ def generate_bizsight_pdf(result_data, metadata):
     ):
         story.append(Paragraph(note, _COMPACT_BODY))
     ct_note = (result_data.get('metadata') or {}).get('ct_note') or metadata.get('ct_note')
+    # LMI in dollars and the comparison metro's counties (lmi_definition.py, Jay, 2026-12-10).
+    lmi_text = metadata.get('lmi_definition') or (result_data.get('metadata') or {}).get('lmi_definition') or {}
     if ct_note:
         story.append(Paragraph(f'<b>Connecticut.</b> {pdf_text(ct_note)}', _COMPACT_BODY))
 
@@ -705,8 +707,9 @@ def generate_bizsight_pdf(result_data, metadata):
             Paragraph(
                 'Census tracts are classified by their median family income relative to the '
                 'area median. Low-to-moderate income (LMI) tracts have median family incomes '
-                'at or below 80% of the area median. This section examines small business '
-                'lending patterns across different tract income levels.',
+                'below 80% of the area median. This section examines small business '
+                'lending patterns across different tract income levels.'
+                + (' ' + pdf_text(lmi_text['tract']) if lmi_text.get('tract') else ''),
                 _TABLE_INTRO,
             ),
         ]))
@@ -992,18 +995,21 @@ def generate_bizsight_pdf(result_data, metadata):
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>Low-to-Moderate Income (LMI) Census Tract:</b> A census tract where the median '
-        'family income is at or below 80% of the area median family income for the MSA or '
+        'family income is below 80% of the area median family income for the MSA or '
         'nonmetropolitan area.',
         _METHODS_COMPACT))
 
     meth_elements.append(Paragraph('Census Tract Income Categories', _meth_h4))
     for line in [
-        'Low Income Tract: Median family income \u226450% of area median',
-        'Moderate Income Tract: >50% to \u226480% of area median',
-        'Middle Income Tract: >80% to \u2264120% of area median',
-        'Upper Income Tract: >120% of area median',
+        'Low Income Tract: Median family income below 50% of area median',
+        'Moderate Income Tract: 50% to under 80% of area median',
+        'Middle Income Tract: 80% to under 120% of area median',
+        'Upper Income Tract: 120% of area median or more',
     ]:
         meth_elements.append(Paragraph(f'&bull; {line}', _meth_bullet))
+    for key in ('methods', 'metro_counties'):
+        if lmi_text.get(key):
+            meth_elements.append(Paragraph(pdf_text(lmi_text[key]), _METHODS_COMPACT))
 
     # Calculations
     meth_elements.append(Paragraph('Calculations', _meth_h3))

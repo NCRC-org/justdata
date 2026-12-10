@@ -173,6 +173,10 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
         # branch query, so it adds no wait (Jay, 2026-12-10). It never stops
         # the report: on failure the section is left out.
         comparison_future = _start_comparison(clarified_counties, years)
+        # LMI in dollars and the metro's counties (Jay, 2026-12-10): beside
+        # the branch query too; on failure the text is left out.
+        from . import lmi as _lmi
+        lmi_future = _lmi.start(clarified_counties, years)
 
         all_results = []
         try:
@@ -202,6 +206,8 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
             report_data = build_report(all_results, clarified_counties, years)
         with timed('bq:area_comparison'):
             report_data['comparison'] = _finish_comparison(comparison_future, report_data, clarified_counties, years)
+        with timed('bq:lmi_definition'):
+            report_data[_lmi.KEY] = _lmi.finish(lmi_future, years)
 
         # The workbook is built on download from the stored result.
         if progress_tracker:
@@ -256,6 +262,8 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
                 'years': years,
                 'total_records': len(all_results),
                 'comparison_metro': (report_data.get('comparison') or {}).get('metro'),
+                # Stored with the metadata, which the cache keeps for every app.
+                _lmi.KEY: report_data.get(_lmi.KEY),
                 'generated_at': datetime.now(timezone.utc).isoformat(),
                 'perf': perf_stages(),
                 'perf_ref': perf_ref,

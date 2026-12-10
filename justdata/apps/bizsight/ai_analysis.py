@@ -31,6 +31,7 @@ from justdata.shared.analysis.narrative import templates as T
 from justdata.shared.analysis.narrative.area_compare import (add_area_facts, share_claims as area_share_claims,
                                                          total_claim as area_total_claim)
 from justdata.shared.reporting.area_comparison import comparison_wording
+from justdata.shared.reporting.lmi_definition import add_lmi_fact
 from justdata.shared.analysis.narrative.facts import (
     SMALL_SAMPLE, Fact, FactSet, fmt_int, fmt_pct, hhi_facts, parse_number, rank_facts, round_half_up, series_direction, slug)
 from justdata.shared.analysis.narrative.claims import (
@@ -145,7 +146,7 @@ def build_facts(result: Dict[str, Any], county_name: str, state_name: str, years
     county_name, state_name = _text_names(county_name, state_name)
     years = sorted(int(y) for y in years)
     fs = FactSet('bizsight', county_name, years, flags={'national_benchmark'})
-    fs.reference['dollars'] = THRESHOLDS
+    fs.reference['dollars'] = list(THRESHOLDS)  # a copy: add_lmi_fact adds the LMI cutoffs
     first, last = years[0], years[-1]
     county = {str(r.get('Variable', '')): r for r in _rows(result.get('county_summary_table'))}
 
@@ -183,6 +184,8 @@ def build_facts(result: Dict[str, Any], county_name: str, state_name: str, years
     add_area_facts(fs, _rows(result.get('comparison_table')), last, _display,
                    lambda label: 'pct' if '%' in label else 'dollars' if 'amount' in label.lower() else 'count',
                    dc=dc, county_n=lambda label: n_last, metro=metro, state_name=state_name)
+    # The FFIEC area figure behind the LMI tract levels, in dollars (Jay, 2026-12-10).
+    add_lmi_fact(fs, result.get('lmi_info'))
 
     lenders = _rows(result.get('top_lenders_table'))
     by_count = sorted(((r.get('Lender Name'), parse_number(r.get('Num Total')), fmt_int(r.get('Num Total')))

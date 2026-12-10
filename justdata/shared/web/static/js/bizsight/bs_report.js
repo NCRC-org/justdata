@@ -95,10 +95,13 @@
     // Section 1 opens with the template's paragraph (Jad, 2026-10-07: it keeps
     // the small business loan definition; the generated paragraph that
     // repeated it was dropped).
+    var lmi = md.lmi_definition || {};
     $('bsIntro').innerHTML = [
       'The analysis examines lending patterns by loan size, revenue category of borrowers, and neighborhood income levels. ' +
         'Low- and Moderate-Income (LMI) tracts are census tracts where the median family income is less than 80% of the area median income. ' +
-        'Loans to businesses with revenues under $1 million are considered lending to small businesses.'
+        'Loans to businesses with revenues under $1 million are considered lending to small businesses.' +
+        // LMI in dollars for this county's FFIEC area (lmi_definition.py, Jay, 2026-12-10).
+        (lmi.tract ? ' ' + lmi.tract : '')
     ].map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('');
     // Connecticut: old counties and planning regions cover different years.
     var ct = $('bsCtNote');
@@ -291,6 +294,11 @@
     $('bsLendersNumberIntro').textContent = 'Table 1 ranks the top ' + Math.min(lenders.length, 10) + ' small business lenders in ' + inText(place) + ' by number of loans originated in ' + last + '. The table shows each lender\'s total loan count and the percentage distribution across loan size categories. The Small Biz column indicates the share of loans going to businesses with under $1 million in revenue.';
     $('bsLendersAmountIntro').textContent = 'Table 2 shows the same top lenders ranked by loan amount for ' + last + '. Comparing this table to Table 1 reveals differences in lending patterns - some lenders may originate many small loans while others focus on fewer, larger transactions.';
 
+    // Methods: the LMI rule and figure, and the comparison metro's counties.
+    [['bsLmiMethods', (md.lmi_definition || {}).methods], ['bsMetroCounties', (md.lmi_definition || {}).metro_counties]].forEach(function (p) {
+      var el = $(p[0]);
+      if (el) { el.textContent = p[1] || ''; el.hidden = !p[1]; }
+    });
     narratives(res);
 
     $('bsCitation').textContent = root.AppStates.formatCitation('BizSight', citation);

@@ -52,6 +52,7 @@ from justdata.apps.branchsight.version import __version__
 from justdata.shared.utils.no_data import NO_DATA, is_missing
 from justdata.shared.reporting.report_builder import BANK_CHANGE_NOTE, NEW_TO_COUNTY
 from justdata.apps.branchsight.comparison import METHODS as COMPARISON_METHODS
+from justdata.apps.branchsight import lmi as _lmi
 from justdata.apps.branchsight.comparison_pdf import comparison_story
 
 
@@ -662,7 +663,8 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
                 'LMI Only branches are in low-to-moderate income census tracts that are not '
                 'majority-minority; MMCT Only branches are in majority-minority tracts that '
                 'are not LMI; Both LMICT/MMCT are in tracts that meet both criteria. '
-                'Net Change is calculated from the first to last year of the analysis period.',
+                'Net Change is calculated from the first to last year of the analysis period. '
+                + _lmi.pdf_text(_lmi.tract_sentence(report_data, metadata)),
                 _TABLE_INTRO,
             ),
             s1_table, _caption('Source: FDIC Summary of Deposits (SOD), compiled by NCRC'),
@@ -859,13 +861,14 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
 
     meth_elements.append(Paragraph('Census Tract Income Categories', _meth_h4))
     for line in [
-        'Low Income Tract: Median family income \u226450% of AMFI',
-        'Moderate Income Tract: &gt;50% to \u226480% of AMFI',
-        'Middle Income Tract: &gt;80% to \u2264120% of AMFI',
-        'Upper Income Tract: &gt;120% of AMFI',
-        'LMI Census Tract (LMICT): \u226480% of AMFI (Low + Moderate combined)',
+        'Low Income Tract: Median family income under 50% of AMFI',
+        'Moderate Income Tract: 50% to under 80% of AMFI',
+        'Middle Income Tract: 80% to under 120% of AMFI',
+        'Upper Income Tract: 120% of AMFI or more',
+        'LMI Census Tract (LMICT): under 80% of AMFI (Low + Moderate combined)',
     ]:
         meth_elements.append(Paragraph(f'&bull; {line}', _meth_bullet))
+    meth_elements.extend(Paragraph(_lmi.pdf_text(t), _METHODS_COMPACT) for t in _lmi.methods_texts(report_data, metadata))
 
     meth_elements.append(Paragraph(
         '<b>Majority-Minority Census Tract (MMCT):</b> Census tracts where minority '

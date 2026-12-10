@@ -436,9 +436,10 @@ def _county_slug(metadata):
 
 
 from justdata.apps.branchsight.comparison import METHODS as COMPARISON_METHODS, add_comparison_sheet  # noqa: E402
+from justdata.apps.branchsight.lmi import methods_rows as lmi_methods_rows  # noqa: E402
 
 
-def _add_methods_sheet(excel_path, metadata):
+def _add_methods_sheet(excel_path, metadata, report_data=None):
     """Add a Methods & Definitions sheet to an existing Excel workbook."""
     from openpyxl import load_workbook
     from openpyxl.styles import Font, Alignment, PatternFill
@@ -482,7 +483,8 @@ def _add_methods_sheet(excel_path, metadata):
         ('Acquired', 'A bank\'s latest-year branches that another institution held in the first year (same FDIC branch number, UNINUMBR)'),
         ('Transferred Out', 'A bank\'s first-year branches that another institution held in the last year (same UNINUMBR)'),
         ('New to this county', 'A bank with no branches in the first year and none acquired; its count is not shown as a change'),
-        ('LMI Census Tract', 'Low-to-Moderate Income census tract as defined by FFIEC'),
+        ('LMI Census Tract', 'Low-to-Moderate Income census tract as defined by FFIEC: median family income below 80% of the FFIEC area median family income'),
+        *lmi_methods_rows(report_data, metadata),
         ('MMCT', 'Majority-Minority Census Tract where 50% or more of the population belongs to a racial or ethnic minority group'),
         *[(f'{t} (Section 2)' if t.startswith('County,') else t, b) for t, b in COMPARISON_METHODS],
         ('', ''),
@@ -525,7 +527,7 @@ def download_excel(report_data, metadata):
         from justdata.shared.reporting.report_builder import save_excel_report
         save_excel_report(report_data, tmp_path, metadata=metadata)
         add_comparison_sheet(tmp_path, report_data)
-        _add_methods_sheet(tmp_path, metadata)
+        _add_methods_sheet(tmp_path, metadata, report_data)
 
         response = send_file(
             tmp_path,
@@ -661,7 +663,7 @@ def download_zip(report_data, metadata, analysis_result=None):
                 from justdata.shared.reporting.report_builder import save_excel_report
                 save_excel_report(report_data, excel_path, metadata=metadata)
                 add_comparison_sheet(excel_path, report_data)
-                _add_methods_sheet(excel_path, metadata)
+                _add_methods_sheet(excel_path, metadata, report_data)
                 xlsx_filename = f'BranchSight_{county_slug}_{timestamp}.xlsx'
                 if os.path.exists(excel_path):
                     zipf.write(excel_path, xlsx_filename)

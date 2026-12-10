@@ -113,7 +113,7 @@
 
   // ---- Section 1: yearly breakdown -----------------------------------------
 
-  function summaryTable(rows, years, place) {
+  function summaryTable(rows, years, place, lmi) {
     var first = years[0], last = years[years.length - 1];
     // Drawn by LendSight's year-by-year table (trend line, colored change), so the apps match.
     var data = rows.map(function (r) {
@@ -130,8 +130,18 @@
       'The data shows total branch counts, as well as branches located in Low-to-Moderate Income (LMI) census tracts, ' +
       'Majority-Minority Census Tracts (MMCT), and tracts that qualify as both.') + '</p><p>' + esc(
       'The Net Change column shows the difference between the first and last year of the analysis period, ' +
-      'helping identify overall trends in branch presence across different community types.') + '</p>';
+      'helping identify overall trends in branch presence across different community types.') + '</p>' +
+      ((lmi || {}).tract ? '<p>' + esc(lmi.tract) + '</p>' : '');
     $('brSummaryCaption').textContent = 'Source: FDIC Summary of Deposits. County: ' + place + '. Years: ' + first + '-' + last + '.';
+  }
+
+  /* LMI in dollars and the metro's counties, written by code on the server (lmi_definition). */
+  function lmiMethods(lmi) {
+    var box = $('brLmiMethods');
+    if (!box) return;
+    var texts = [(lmi || {}).methods, (lmi || {}).metro_counties].filter(Boolean);
+    box.innerHTML = texts.map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('');
+    box.hidden = !texts.length;
   }
 
   // ---- Section 2: county, metro, state and national comparison --------------
@@ -247,7 +257,9 @@
 
     summary(rows, years);
     executiveSummary(place, years, data.comparison);
-    summaryTable(rows, years, place);
+    var lmi = data.lmi_definition || md.lmi_definition;
+    summaryTable(rows, years, place, lmi);
+    lmiMethods(lmi);
     comparison(data.comparison);
     bankTable(data.by_bank || [], years, place);
 

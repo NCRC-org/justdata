@@ -147,6 +147,9 @@ def build_facts(report_data: Dict[str, Any], counties: List[str], years: List[in
     hhi_facts(fs, 'hhi', {int(r['year']): parse_number(r.get('hhi_value'))
                           for r in report_data.get('hhi_by_year') or [] if r.get('year') is not None},
               'deposits')
+    # The FFIEC area figure behind the LMI tract labels, in dollars (Jay, 2026-12-10).
+    from justdata.shared.reporting.lmi_definition import add_lmi_fact
+    add_lmi_fact(fs, (report_data.get('lmi_definition') or {}).get('info'))
     return fs
 
 
