@@ -411,120 +411,22 @@ def _build_county_summary_table(data_rows):
 
 
 from justdata.apps.bizsight.report_builder import comparison_wording  # noqa: E402
+from justdata.shared.pdf.area_comparison_table import build_area_comparison_table  # noqa: E402
+
+
+def _comparison_cell(metric, col, val):
+    """A Section 3 area cell: loan counts as whole numbers, amounts in
+    dollars, shares as percents."""
+    if 'total loans' in metric.lower():
+        return _fmt_int(val)
+    if _is_amount(metric):
+        return format_money(val)
+    return _fmt_pct(val)
 
 
 def _build_comparison_table(data_rows, metro_label='Metro'):
-    """Build the geographic comparison table (Section 3).
-
-    data_rows: list of dicts with 'Metric', 'County (<year>)', 'State (<year>)',
-    'National (<year>)', and '% Change Since <first year>' keys.
-    """
-    if not data_rows:
-        return Spacer(1, 0), False
-
-    sample = data_rows[0]
-    # Find columns dynamically
-    col_order = ['Metric']
-    for k in sample.keys():
-        if k != 'Metric' and k not in col_order:
-            col_order.append(k)
-
-    VT_HEADER = HexColor('#2C5F8A')
-
-    # The change column mixes units (percent for totals, pp for shares), so
-    # its header drops the leading "%".
-    # Two heading rows (Jay, 2026-12-10): the years on top, spanning their
-    # columns ("2021 to 2025" over Change, "2025" over County, State, National),
-    # and the plain area names below, so no heading wraps.
-    import re as _re
-
-    def _split(h):
-        h = str(h)
-        m = _re.match(r'% Change Since (\d{4})$', h)
-        if m:
-            return f"Since {m.group(1)}", 'Change'
-        m = _re.match(r'(.+) \((\d{4})\)$', h)
-        if m and m.group(1) == 'Metro':
-            return m.group(2), metro_label
-        return (m.group(2), m.group(1)) if m else ('', h)
-    tops = [''] + [_split(h)[0] for h in col_order[1:]]
-    header_top = [Paragraph('Metric', TABLE_HEADER_TEXT)] + [Paragraph(t, TABLE_HEADER_TEXT) if t else '' for t in tops[1:]]
-    header_row = [''] + [Paragraph(_split(h)[1], TABLE_HEADER_TEXT) for h in col_order[1:]]
-    spans, start = [], 1
-    for c in range(2, len(tops) + 1):
-        if c == len(tops) or tops[c] != tops[start]:
-            if c - start > 1 and tops[start]:
-                spans.append(('SPAN', (start, 0), (c - 1, 0)))
-            start = c
-
-    # Column widths
-    metric_w = 180
-    other_w = (USABLE_WIDTH - metric_w) / max(1, len(col_order) - 1)
-    widths = [metric_w] + [other_w] * (len(col_order) - 1)
-
-    table_data = [header_top, header_row]
-    for row in data_rows:
-        metric = str(row.get('Metric', ''))
-        cells = [Paragraph(metric, _METRIC_CELL)]
-
-        is_total = 'total loans' in metric.lower()
-        is_amount = _is_amount(metric)
-
-        for col in col_order[1:]:
-            val = row.get(col, '')
-            if 'change' in col.lower():
-                # Share rows: percentage points of the share; totals: percent
-                if is_missing(val):
-                    cells.append(NO_DATA)
-                else:
-                    try:
-                        v = float(val)
-                        sign = '+' if v > 0 else ''
-                        unit = 'pp' if '%' in metric else '%'
-                        cells.append(f'{sign}{v:.1f}{unit}')
-                    except (ValueError, TypeError):
-                        cells.append(str(val) if val else '\u2014')
-            elif is_total:
-                cells.append(_fmt_int(val))
-            elif is_amount:
-                cells.append(format_money(val))
-            else:
-                cells.append(_fmt_pct(val))
-
-        table_data.append(cells)
-
-    num_rows = len(table_data)
-    style_cmds = [
-        ('BACKGROUND', (0, 0), (-1, 1), VT_HEADER),
-        ('TEXTCOLOR', (0, 0), (-1, 1), white),
-        ('FONTNAME', (0, 0), (-1, 1), 'Georgia-Bold'),
-        ('FONTSIZE', (0, 0), (-1, 1), 10),
-        ('SPAN', (0, 0), (0, 1)),
-        ('FONTNAME', (0, 2), (-1, -1), 'Georgia'),
-        ('FONTSIZE', (0, 2), (-1, -1), 9.5),
-        ('ALIGN', (0, 0), (0, -1), 'LEFT'),
-        ('ALIGN', (1, 0), (-1, -1), 'CENTER'),
-        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-        ('TOPPADDING', (0, 0), (-1, -1), 4),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
-        ('LEFTPADDING', (0, 0), (-1, -1), 5),
-        ('RIGHTPADDING', (0, 0), (-1, -1), 5),
-        ('GRID', (0, 0), (-1, -1), 0.5, HexColor('#E0E0E0')),
-        ('LINEBELOW', (1, 0), (-1, 0), 0.5, white),
-        ('LINEBELOW', (0, 1), (-1, 1), 1, VT_HEADER),
-        # Bold Total Loans row
-        ('FONTNAME', (0, 2), (-1, 2), 'Georgia-Bold'),
-        ('LINEBELOW', (0, 2), (-1, 2), 1.5, VT_HEADER),
-    ] + spans
-
-    for i in range(3, num_rows):
-        if i % 2 == 1:
-            style_cmds.append(('BACKGROUND', (0, i), (-1, i), HexColor('#F8FAFB')))
-
-    table = Table(table_data, colWidths=widths, repeatRows=2, hAlign='LEFT')
-    table.setStyle(TS(style_cmds))
-
-    return table, True
+    """Section 3, built by the table the three Sight apps share."""
+    return build_area_comparison_table(data_rows, _comparison_cell, metro_label)
 
 
 def _build_top_lenders_table(data_rows, max_rows=20):

@@ -20,6 +20,7 @@ from justdata.shared.utils import ct_geography
 from justdata.shared.utils.geo_data import place_label
 from justdata.apps.bizsight.utils.bigquery_client import BigQueryClient
 from justdata.shared.utils.progress_tracker import ProgressTracker
+from justdata.shared.reporting.area_comparison import metro_info as shared_metro_info
 from justdata.apps.bizsight.report_builder import benchmarks_from_row, apply_lender_names, create_top_lenders_table, create_county_summary_table, create_comparison_table, calculate_hhi_by_year, calculate_hhi_for_lenders, classified_totals, statewide_hhi_by_year, safe_int, safe_float
 from justdata.apps.bizsight.ai_analysis import BizSightAnalyzer
 from justdata.apps.bizsight.money import report_to_dollars
@@ -467,12 +468,9 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
         try:
             with timed('bq:metro_benchmarks'):
                 metro_df = bq_client.get_metro_benchmarks(geoid5, latest_year).to_dataframe()
-            if not metro_df.empty and metro_df.iloc[0].get('other_counties') and metro_df.iloc[0].get('total_loans'):
-                mrow = metro_df.iloc[0]
-                metro_benchmarks = benchmarks_from_row(mrow)
-                metro_info = {'cbsa_code': str(mrow['cbsa_code']), 'name': str(mrow['cbsa_name']),
-                              'kind': 'metro' if str(mrow['metro_micro']) == '1' else 'micro',
-                              'other_counties': int(mrow['other_counties'])}
+            metro_info = shared_metro_info(metro_df.iloc[0] if not metro_df.empty else None, 'total_loans')
+            if metro_info:
+                metro_benchmarks = benchmarks_from_row(metro_df.iloc[0])
         except Exception as e:
             print(f"Warning: Failed to fetch metro benchmarks: {e}")
         if not aggregate_df.empty:
@@ -992,6 +990,7 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             narrative_input = {
                 'county_summary_table': county_summary_df.to_dict('records') if not county_summary_df.empty else [],
                 'comparison_table': comparison_df.to_dict('records') if not comparison_df.empty else [],
+                'comparison_metro': metro_info,
                 'top_lenders_table': top_lenders_df.to_dict('records') if not top_lenders_df.empty else [],
                 'hhi_by_year': hhi_by_year,
             }

@@ -19,6 +19,7 @@ import re
 # A bank's charter suffix at the end of a CRA name: ", N.A.", " NA", ", N A",
 # ", National Association", or "NA" run onto "CO." ("TRUST CO.NA").
 _CHARTER_SUFFIX = re.compile(r'(?:,?\s+(?:N\.?\s?A\.?|NATIONAL ASSOCIATION)|(?<=\.)NA)\s*$', re.IGNORECASE)
+from justdata.shared.reporting.area_comparison import order_columns
 from justdata.apps.bizsight.comparison import METRO_BENCHMARK_KEYS, benchmarks_from_row, comparison_wording  # noqa: F401
 
 
@@ -565,8 +566,7 @@ def create_comparison_table(county_df: pd.DataFrame, state_benchmarks: Dict, nat
     # wider areas from nearest to farthest. DC is its own state, so it has no
     # State column (include_state=False).
     if not result_df.empty:
-        order = ['Metric', change_col, county_col, metro_col] + ([state_col] if include_state else []) + [national_col]
-        result_df = result_df[[c for c in order if c in result_df.columns]]
+        result_df = result_df[order_columns(list(result_df.columns), change_col, year, include_state)]
     print(f"DEBUG: create_comparison_table: Returning DataFrame with {len(result_df)} rows, {len(result_df.columns)} columns")
     if not result_df.empty:
         print(f"DEBUG: create_comparison_table: DataFrame columns: {result_df.columns.tolist()}")
