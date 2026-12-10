@@ -18,6 +18,7 @@ from justdata.apps.lendsight.data_utils import (
 from justdata.apps.lendsight.report_builder import build_mortgage_report
 from justdata.apps.lendsight.report_builder.sections.concentration import statewide_market_concentration
 from justdata.apps.lendsight.comparison import finish_comparison, start_comparison
+from justdata.apps.lendsight import lmi_text
 from justdata.apps.lendsight.hud_processor import get_hud_data_for_counties
 from justdata.apps.lendsight.version import __version__
 from justdata.shared.analysis.narrative.deferred import attach_deferred, json_inputs, narratives_now_or_later
@@ -297,6 +298,9 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
         # Section 3 comparison (Jay, 2026-12-10): one BigQuery scan, run while
         # the Census and HUD data load. One county only.
         comparison_job = start_comparison(clarified_counties, all_results, last_year, loan_purpose)
+        # LMI in dollars (Jay, 2026-12-10): the FFIEC area figure and the metro's
+        # counties, one small query beside the comparison.
+        lmi_job = lmi_text.start(clarified_counties, all_results, last_year)
 
         print("[DEBUG] Moving to Census data fetch...", flush=True)
         print(f"[DEBUG] counties_with_fips provided: {counties_with_fips is not None}, length: {len(counties_with_fips) if counties_with_fips else 0}", flush=True)
@@ -511,6 +515,8 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
         with timed('bq:area_comparison'):
             report_data.update(finish_comparison(comparison_job, report_data.get('raw_data'),
                                                  clarified_counties, years, loan_purpose))
+        with timed('bq:lmi_definition'):
+            report_data.update(lmi_text.finish(lmi_job, years))
 
         # Note: Excel report is now generated on-demand when user requests download
         # This improves performance and prevents timeouts during analysis

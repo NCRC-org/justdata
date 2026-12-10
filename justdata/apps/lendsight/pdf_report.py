@@ -67,6 +67,7 @@ from justdata.shared.utils.no_data import NO_DATA, is_missing
 from justdata.shared.utils.report_time import analysis_date, analysis_stamp
 from justdata.shared.pdf.area_comparison_table import build_area_comparison_table
 from justdata.apps.lendsight.comparison import COMPARISON_METHOD, format_cell as comparison_cell
+from justdata.apps.lendsight.lmi_text import texts as lmi_texts
 from xml.sax.saxutils import escape as _esc
 
 
@@ -1281,6 +1282,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
 
     # Section 2 header + first sub-table (Borrower Income)
     income_borrowers = report_data.get('income_borrowers')
+    _lmi = lmi_texts(report_data)
     s2t1, s2t1_has = _build_section2_income_borrowers_table(income_borrowers)
 
     if s2t1_has:
@@ -1290,10 +1292,10 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
             _h2('Table 1: Lending to Income Borrowers'),
             Paragraph(
                 'This table shows lending activity by borrower income level over the selected '
-                'time period. Borrower income is classified relative to the area median family '
-                'income (AMFI) for the Metropolitan Statistical Area (MSA) or Metropolitan '
-                'Division (MD) in which the property is located. Income thresholds are determined '
-                'using FFIEC median family income data. Population share refers to the percentage '
+                'time period. ' + (_esc(_lmi['borrower']) or 'Borrower income is classified relative to '
+                'the area median family income (AMFI) for the Metropolitan Statistical Area (MSA) or '
+                'Metropolitan Division (MD) in which the property is located. Income thresholds are '
+                'determined using FFIEC median family income data.') + ' Population share refers to the percentage '
                 'of the county residents that are in each income bracket as of 2020.',
                 _TABLE_INTRO,
             ),
@@ -1315,8 +1317,8 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
             _h2('Table 2: Lending to Census Tracts by Income'),
             Paragraph(
                 'This table shows lending activity by census tract income level over the '
-                'selected time period. Census tract income is classified relative to the area '
-                'median family income, as defined by HUD. The table shows lending to Low to '
+                'selected time period. ' + (_esc(_lmi['tract']) + ' ' if _lmi['tract'] else 'Census tract '
+                'income is classified relative to the FFIEC area median family income. ') + 'The table shows lending to Low to '
                 'Moderate Income Census Tracts (\u226480% of AMFI) and their breakdown by Low '
                 'Income (\u226450% of AMFI), Moderate Income (&gt;50% and \u226480% of AMFI), '
                 'Middle Income (&gt;80% and \u2264120% of AMFI), and Upper Income (&gt;120% of '
@@ -1616,6 +1618,10 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
 
     meth_elements.append(Paragraph('<b>County comparison (Section 3):</b> ' + _esc(COMPARISON_METHOD),
                                    _METHODS_COMPACT))
+    # LMI in dollars and the comparison metro's counties (Jay, 2026-12-10).
+    for _text in (lmi_texts(report_data)['methods'], lmi_texts(report_data)['metro_counties']):
+        if _text:
+            meth_elements.append(Paragraph(_esc(_text), _METHODS_COMPACT))
 
     meth_elements.append(Paragraph('Herfindahl-Hirschman Index (HHI)', _meth_h4))
     meth_elements.append(Paragraph(

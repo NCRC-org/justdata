@@ -176,6 +176,29 @@
     $('lsSection3').hidden = false;
   }
 
+  /**
+   * Low- and moderate-income in dollars (Jay, 2026-12-10): the FFIEC area
+   * figure and cutoffs after the Table 1 and Table 2 lead-ins, and the Methods
+   * paragraph and the metro's counties. Written by code on the server
+   * (shared/reporting/lmi_definition.py), so the page and the PDF match.
+   */
+  function lmiDefinition(data) {
+    var t = data.lmi_definition || {};
+    [['lsIncomeBorrowersTable', t.borrower], ['lsIncomeTractsTable', t.tract]].forEach(function (pair) {
+      var wrap = $(pair[0]) && $(pair[0]).closest('.app-table-wrap');
+      var lead = wrap && wrap.previousElementSibling;
+      if (!pair[1] || !lead || !lead.classList.contains('app-table-intro')) return;
+      var span = document.createElement('span');
+      span.setAttribute('data-ls-lmi', '');
+      span.textContent = ' ' + pair[1];
+      lead.insertBefore(span, lead.querySelector('[data-ls-census-note]'));
+    });
+    [['lsLmiMethods', t.methods], ['lsMetroCounties', t.metro_counties]].forEach(function (pair) {
+      var el = $(pair[0]);
+      if (el && pair[1]) { el.textContent = pair[1]; el.hidden = false; }
+    });
+  }
+
   /** County HHI beside the statewide HHI for the same loans and years. */
   function hhiCompare(countyRows, states, years, area) {
     if (!states.length) return;
@@ -275,6 +298,7 @@
     summary(data, span);
     tables(data, metadata, span);
     comparison(data);
+    lmiDefinition(data);
     methods(metadata, p);
     var charts = [
       root.LendSight.charts.census($('lsCensusChart'), metadata.census_data).then(function (drawn) {

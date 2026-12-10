@@ -176,11 +176,17 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
             notes_content.append(('', ''))
 
         notes_content.append(('Income Classifications', ''))
-        notes_content.append(('', 'Low Income: ≤50% of Area Median Income (AMI)'))
-        notes_content.append(('', 'Moderate Income: 50-80% of AMI'))
-        notes_content.append(('', 'Middle Income: 80-120% of AMI'))
-        notes_content.append(('', 'Upper Income: >120% of AMI'))
-        notes_content.append(('', 'LMI (Low-to-Moderate Income): ≤80% of AMI'))
+        notes_content.append(('', 'Low Income: below 50% of Area Median Income (AMI)'))
+        notes_content.append(('', 'Moderate Income: 50% to under 80% of AMI'))
+        notes_content.append(('', 'Middle Income: 80% to under 120% of AMI'))
+        notes_content.append(('', 'Upper Income: 120% of AMI or more'))
+        notes_content.append(('', 'LMI (Low-to-Moderate Income): below 80% of AMI'))
+        # LMI in dollars and the comparison metro's counties (lmi_definition.py, Jay, 2026-12-10).
+        lmi_text = (metadata or {}).get('lmi_definition') or \
+            (analysis_result.get('metadata') or {}).get('lmi_definition') or {}
+        for key in ('methods', 'metro_counties'):
+            if lmi_text.get(key):
+                notes_content.append(('', lmi_text[key]))
         notes_content.append(('', ''))
         
         notes_content.append(('Income Group Codes', ''))

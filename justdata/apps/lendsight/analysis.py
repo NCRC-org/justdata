@@ -202,6 +202,10 @@ def build_facts(report_data: Dict[str, Any], counties: List[str], years: List[in
             CN.add_comparison_facts(fs, report_data, counties[0])
         except Exception as exc:
             print(f"[narrative] lendsight comparison facts left out: {exc!r}", flush=True)
+    # The FFIEC area figure low- and moderate-income levels compare with.
+    from justdata.apps.lendsight.lmi_text import info as lmi_info
+    from justdata.shared.reporting.lmi_definition import add_lmi_fact
+    add_lmi_fact(fs, lmi_info(report_data))
     return fs
 
 

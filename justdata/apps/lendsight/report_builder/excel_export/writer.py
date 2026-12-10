@@ -14,6 +14,7 @@ from justdata.shared.core.hmda_years import is_valid_hmda_year
 from justdata.apps.lendsight.report_builder.formatting import sanitize_sheet_name
 from justdata.apps.lendsight.report_builder.income_base import INCOME_METHOD_SENTENCE
 from justdata.apps.lendsight.comparison import COMPARISON_METHOD, write_comparison_sheet
+from justdata.apps.lendsight.lmi_text import texts as lmi_texts
 from justdata.apps.lendsight.report_builder.sections.concentration import HHI_METHOD_SENTENCE, hhi_comparison_rows
 from justdata.shared.utils.no_data import dash_missing
 from justdata.shared.utils.report_time import analysis_date, analysis_stamp
@@ -25,6 +26,12 @@ from justdata.apps.lendsight.report_builder.excel_export.top_lenders import (
     create_top_lenders_table_for_excel,
     create_top_lenders_by_year_table_for_excel,
 )
+
+def _add_note(worksheet, n_rows: int, text: str) -> None:
+    """A note line two rows below a table (the LMI definition in dollars)."""
+    if text:
+        worksheet.cell(row=n_rows + 3, column=1, value='Note: ' + text)
+
 
 def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path: str, metadata: Dict[str, Any] = None):
     """
@@ -122,6 +129,9 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
         for _row in (report_data.get('income_exclusions') or []):
             if isinstance(_row, dict) and _row.get('note'):
                 methods_content.append(('', _row['note']))
+        # LMI in dollars (Jay, 2026-12-10).
+        if lmi_texts(report_data)['methods']:
+            methods_content.append(('', lmi_texts(report_data)['methods']))
         methods_content.append(('', ''))
         
         if report_data.get('comparison'):
@@ -130,6 +140,8 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
             methods_content.append(('', COMPARISON_METHOD))
             if _cmp.get('metro_note'):
                 methods_content.append(('', _cmp['metro_note']))
+            if lmi_texts(report_data)['metro_counties']:
+                methods_content.append(('', lmi_texts(report_data)['metro_counties']))
             methods_content.append(('', ''))
 
         methods_content.append(('Market Concentration (HHI)', ''))
@@ -214,6 +226,8 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
             income_borrowers = pd.DataFrame(income_borrowers)
         if not income_borrowers.empty:
             income_borrowers.to_excel(writer, sheet_name=sanitize_sheet_name('Section 2a - Income Borrowers'), index=False)
+            _add_note(writer.sheets[sanitize_sheet_name('Section 2a - Income Borrowers')], len(income_borrowers),
+                      lmi_texts(report_data)['borrower'])
 
         # Table 2: Lending to Census Tracts by Income
         income_tracts = report_data.get('income_tracts', pd.DataFrame())
@@ -221,6 +235,8 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
             income_tracts = pd.DataFrame(income_tracts)
         if not income_tracts.empty:
             income_tracts.to_excel(writer, sheet_name=sanitize_sheet_name('Section 2b - Income Tracts'), index=False)
+            _add_note(writer.sheets[sanitize_sheet_name('Section 2b - Income Tracts')], len(income_tracts),
+                      lmi_texts(report_data)['tract'])
 
         # Table 3: Lending to Census Tracts by Minority Population
         minority_tracts = report_data.get('minority_tracts', pd.DataFrame())
