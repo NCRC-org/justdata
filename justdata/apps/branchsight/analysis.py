@@ -5,7 +5,8 @@ BranchSight report narrative (Jay, 2026-12-04).
 Code writes the Key Findings and every section narrative from fixed
 templates, using facts read from the tables the page shows: the yearly
 branch summary (Table 1, whose LMI-only, MMCT-only and both categories do not
-overlap), the bank table (Table 2) and HHI by year (Section 3).
+overlap), the county comparison (Section 2, comparison.py), the bank table
+(Table 2, Section 3) and HHI by year (Section 4).
 
 HHI: the report states the DOJ/FTC band and whether the index rose or fell,
 never the index value, so the facts carry no HHI figure and a narrative that
@@ -24,8 +25,12 @@ import pandas as pd
 
 from justdata.shared.analysis.ai_provider import AIAnalyzer, NCRC_STYLE_GUIDE
 from justdata.shared.analysis.narrative import templates as T
+from justdata.shared.analysis.narrative.area_compare import (
+    add_area_facts, share_claims as area_share_claims, total_claim as area_total_claim)
 from justdata.shared.analysis.narrative.facts import (
-    Fact, FactSet, fmt_int, hhi_facts, parse_number, rank_facts, series_direction)
+    Fact, FactSet, fmt_int, fmt_pct, hhi_facts, parse_number, rank_facts, series_direction, slug)
+from justdata.shared.reporting.area_comparison import comparison_wording
+from justdata.apps.branchsight.comparison import BOTH, LMI_WHITE, MMCT_MUI, TOTAL as COMPARE_TOTAL, county_branches
 from justdata.shared.analysis.narrative.claims import (
     CLAIMS_MAX_TOKENS, TRACT_BOUNDARY_YEAR, Claim, ClaimSection, Composed, ap, compose, crosses_tract_boundary,
     hhi_claims, plural, rank_claims, sources)
@@ -87,6 +92,11 @@ def _place(counties: List[str]) -> str:
         f"the {len(counties)} selected counties"
 
 
+def _state_name(counties: List[str]) -> str:
+    """The state of a single county_state ("Hillsborough County, Florida" -> "Florida")."""
+    return str(counties[0]).rsplit(',', 1)[-1].strip() if len(counties or []) == 1 and ',' in str(counties[0]) else ''
+
+
 def build_facts(report_data: Dict[str, Any], counties: List[str], years: List[int]) -> FactSet:
     years = sorted(int(y) for y in years)
     fs = FactSet('branchsight', _place(counties), years)
@@ -119,6 +129,20 @@ def build_facts(report_data: Dict[str, Any], counties: List[str], years: List[in
             if v is not None and name:
                 fs.add(Fact(f'bank.{key}.{name}', f'{col} for {name}, {first} to {last}', int(v),
                             f"{int(abs(v)):,}", 'count', (first, last), entity=str(name)))
+
+    # Section 2: the county beside the rest of its metro, its state and the
+    # nation, with the facts the three Sight apps share (area_compare). A
+    # county share rests on the county's branches (30 or more to compare).
+    comparison = report_data.get('comparison') or {}
+    if comparison.get('rows'):
+        dc = bool(comparison.get('dc'))
+        state = '' if dc else _state_name(counties)
+        fs.reference['metro'], fs.reference['dc'], fs.reference['state'] = comparison.get('metro'), dc, state
+        n = county_branches(comparison)
+        add_area_facts(fs, comparison['rows'], int(comparison.get('year') or last),
+                       lambda label, v: fmt_pct(v) if '%' in label else fmt_int(v),
+                       lambda label: 'pct' if '%' in label else 'count',
+                       dc=dc, county_n=lambda label: n, metro=comparison.get('metro'), state_name=state)
 
     hhi_facts(fs, 'hhi', {int(r['year']): parse_number(r.get('hhi_value'))
                           for r in report_data.get('hhi_by_year') or [] if r.get('year') is not None},
@@ -306,6 +330,32 @@ def _bank_claims(fs: FactSet) -> List[Claim]:
     return out
 
 
+# Section 2 rows: (label, base, what), for the shared comparison claims.
+COMPARE_SPECS = (
+    (LMI_WHITE, 'branches', 'were in low- or moderate-income tracts that are majority-White'),
+    (MMCT_MUI, 'branches', 'were in majority-minority tracts that are middle- or upper-income'),
+    (BOTH, 'branches', 'were in tracts that are both low- or moderate-income and majority-minority'),
+)
+
+
+def compare_claims(fs: FactSet) -> List[Claim]:
+    """Section 2 claims, from the shared comparison claims: the county beside
+    the rest of its metro, its state (not for DC) and the nation."""
+    if fs.get(f"compare.county.{slug(COMPARE_TOTAL)}") is None:
+        return []
+    metro, state = fs.reference.get('metro'), fs.reference.get('state') or ''
+    year = fs.get(f"compare.county.{slug(COMPARE_TOTAL)}").years[0]
+    total = area_total_claim(fs, COMPARE_TOTAL, f"{_mid(fs)} had {{county}} bank branches in {year}", metro, state)
+    # AP closes "County, State," mid-sentence (_mid).
+    return total + area_share_claims(fs, COMPARE_SPECS, _mid(fs), metro, state, year)
+
+
+def _compare_heading(fs: FactSet) -> str:
+    dc = bool(fs.reference.get('dc'))
+    words = comparison_wording(dc, fs.reference.get('metro'))
+    return f"Section 2 table: bank branches, {'DC' if dc else 'county'} beside {words['areas']}"
+
+
 def report_claims(fs: FactSet, report_data: Dict[str, Any]) -> List[ClaimSection]:
     last = fs.last_year
     sections = []
@@ -313,6 +363,8 @@ def report_claims(fs: FactSet, report_data: Dict[str, Any]) -> List[ClaimSection
         sections.append(ClaimSection('table1', 'Table 1: branches by year and tract type',
                                      _branch_claims(fs) + share_claims(fs), note=T.census_note(fs.years),
                                      default=4, max_claims=5))
+    if (report_data.get('comparison') or {}).get('rows'):
+        sections.append(ClaimSection('comparison', _compare_heading(fs), compare_claims(fs), max_claims=4))
     if _rows(report_data.get('by_bank')):
         sections.append(ClaimSection('table2', f'Table 2: banks with the most branches in {last}',
                                      _bank_claims(fs) + top_banks_claim(fs, report_data)
@@ -436,13 +488,19 @@ def overview_intro(fs: FactSet) -> str:
     """What the report covers and its source. Fixed text, so always true."""
     first, last = fs.first_year, fs.last_year
     span = f"from {first} through {last}" if first != last else f"in {last}"
-    place = fs.place + ("," if "," in fs.place else "")
+    # Washington, DC on first mention (Jay, 2026-12-09).
+    place = 'Washington, DC,' if fs.place == 'DC' else fs.place + ("," if "," in fs.place else "")
+    compares = ''
+    if fs.get(f"compare.county.{slug(COMPARE_TOTAL)}") is not None:
+        dc = bool(fs.reference.get('dc'))
+        areas = comparison_wording(dc, fs.reference.get('metro'))['areas']
+        compares = f" compares {'DC' if dc else 'the county'} with {areas},"
     return (f"This report describes bank branches in {place} {span}. It uses the FDIC’s Summary of "
             "Deposits, which every FDIC-insured bank files each year, listing its branches and the deposits "
             "booked at each as of June 30. Credit unions are not included. The report counts branches in "
-            "low- and moderate-income census tracts and in majority-minority tracts, shows which banks have the "
-            "most branches and how their numbers changed, and measures how concentrated deposits are among "
-            "banks.")
+            f"low- and moderate-income census tracts and in majority-minority tracts,{compares} shows which "
+            "banks have the most branches and how their numbers changed, and measures how concentrated "
+            "deposits are among banks.")
 
 
 # By the HHI, which counts deposits where banks book them (see BOOKED_NOTE): the
@@ -482,6 +540,9 @@ FOCUS = {
                "nearby."),
     'table2': ("Why it matters which banks keep branches in a community, and how to read a bank's row: its "
                "branches now and how many it added or closed over the period."),
+    'comparison': ("How to read the county beside the rest of its metro area, the state and the nation, and "
+                   "that a county's own neighborhoods shape its shares, so a share above or below another "
+                   "area's describes the county; it does not grade it."),
     'hhi_trends_discussion': ("What concentration of deposits means in plain words: whether a community's "
                               "deposits sit with many banks or a few."),
 }
@@ -527,6 +588,8 @@ WEAVE_DEFINITIONS = {
 WEAVE_ABOUT = {
     'table1': "The table counts bank branches by year and by the kind of census tract they are in.",
     'table2': "The table lists the banks with the most branches and how each bank's count changed.",
+    'comparison': ("The table sets the county's branches beside the rest of its metro area, its state and the "
+                   "nation for the latest year: the total and the share in each kind of census tract."),
     'hhi_trends_discussion': "The section measures how concentrated bank deposits are among banks, with the HHI.",
 }
 
@@ -573,7 +636,7 @@ def build_narratives(report_data: Dict[str, Any], counties: List[str], years: Li
         'section_sources': sources(texts),
         'section_explanations': {},
         'key_findings': key_findings_text(fs),
-        'table_narratives': {k: texts[k].text for k in ('table1', 'table2') if k in texts},
+        'table_narratives': {k: texts[k].text for k in ('table1', 'comparison', 'table2') if k in texts},
     }
     if 'hhi_trends_discussion' in texts:
         out['hhi_trends_discussion'] = texts['hhi_trends_discussion'].text

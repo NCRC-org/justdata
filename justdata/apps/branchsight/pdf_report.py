@@ -51,6 +51,8 @@ from justdata.apps.branchsight.pdf_charts import (
 from justdata.apps.branchsight.version import __version__
 from justdata.shared.utils.no_data import NO_DATA, is_missing
 from justdata.shared.reporting.report_builder import BANK_CHANGE_NOTE, NEW_TO_COUNTY
+from justdata.apps.branchsight.comparison import METHODS as COMPARISON_METHODS
+from justdata.apps.branchsight.comparison_pdf import comparison_story
 
 
 # ---------------------------------------------------------------------------
@@ -348,7 +350,7 @@ def _build_summary_table(summary_data):
 
 
 # ---------------------------------------------------------------------------
-# Section 2: Bank Networks Table
+# Section 3: Bank Networks Table
 # ---------------------------------------------------------------------------
 def _build_bank_table(bank_data, max_rows=20):
     """Build the top banks table.
@@ -682,7 +684,13 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
             )]))
 
     # ==================================================================
-    # SECTION 2: BANK NETWORKS
+    # SECTION 2: COUNTY, METRO, STATE AND NATIONAL COMPARISON
+    # ==================================================================
+    story.extend(comparison_story(report_data.get('comparison') or {}, _h1, _TABLE_INTRO, _caption, _narrative(
+        ai, 'comparison', table_narratives.get('comparison', '')), _nb.on_one_page))
+
+    # ==================================================================
+    # SECTION 3: BANK NETWORKS
     # ==================================================================
     bank_df = report_data.get('by_bank')
     s2_table, s2_has, s2_landscape = _build_bank_table(bank_df)
@@ -697,7 +705,7 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
         bank_count = min(20, len(_df_to_dicts(bank_df)))
         bank_year = latest_year(metadata.get('years', ''))
         story.append(KeepTogether([
-            _h1('Section 2: Bank Networks'),
+            _h1('Section 3: Bank Networks'),
             Paragraph(
                 f'Top {bank_count} banks by branch count in the selected geography'
                 + (f' in {bank_year}, the most recent year in this report' if bank_year else '')
@@ -726,12 +734,12 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
         story.extend(_narrative(ai, 'table2', table_narratives.get('table2', '')))
 
     # ==================================================================
-    # SECTION 3: MARKET CONCENTRATION (HHI)
+    # SECTION 4: MARKET CONCENTRATION (HHI)
     # ==================================================================
     hhi_by_year = report_data.get('hhi_by_year', [])
     if hhi_by_year:
         story.append(Spacer(1, 24))
-        story.append(_h1('Section 3: Market Concentration'))
+        story.append(_h1('Section 4: Market Concentration'))
 
         # HHI info box + chart side by side
         hhi_info_text = (
@@ -895,6 +903,9 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
         'held in the final year. A bank '
         'with no first-year branches and none acquired is shown as new to this county.',
         _METHODS_COMPACT))
+
+    meth_elements.append(Paragraph('County, Metro, State and National Comparison (Section 2)', _meth_h4))
+    meth_elements.extend(Paragraph(f'<b>{t}:</b> {b}', _METHODS_COMPACT) for t, b in COMPARISON_METHODS)
 
     meth_elements.append(Paragraph('Herfindahl-Hirschman Index (HHI)', _meth_h4))
     meth_elements.append(Paragraph(
