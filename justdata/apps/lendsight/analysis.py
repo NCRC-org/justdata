@@ -39,6 +39,7 @@ from justdata.shared.analysis.narrative.explain import (
     EXPLAIN_MAX_TOKENS, ExplainItem, directions_from, explain)
 from justdata.shared.analysis.narrative.compare import (
     Measure, lender_market_claims, lender_rows, lender_type_share_claims, ratio_claims, top_share_claim)
+from justdata.apps.lendsight import comparison_narrative as CN
 
 REPORT = "mortgage lending report (HMDA originated mortgage loans)"
 TERMS = ("HMDA", "LMI", "LMI borrower", "LMI tract", "MMCT", "HHI", "DOJ", "FTC",
@@ -195,6 +196,12 @@ def build_facts(report_data: Dict[str, Any], counties: List[str], years: List[in
             whole = round_half_up(value)
             fs.add(Fact(f"hhi.state.{slug(state.get('state', ''))}.{last}",
                         f"Statewide HHI for {state.get('state', '')}, {last}", whole, f"{whole:,}", "hhi", (last,)))
+    # Section 3: the county beside the rest of its metro, its state and the nation.
+    if len(counties or []) == 1:
+        try:
+            CN.add_comparison_facts(fs, report_data, counties[0])
+        except Exception as exc:
+            print(f"[narrative] lendsight comparison facts left out: {exc!r}", flush=True)
     return fs
 
 
@@ -601,6 +608,7 @@ def report_claims(fs: FactSet, report_data: Optional[Dict[str, Any]] = None) -> 
                      default=4, max_claims=5),
         ClaimSection('minority_tracts_discussion', 'Table: loans by census tract minority share', minority,
                      note=' '.join(t for t in (QUARTILE_NOTE, note) if t), default=4, max_claims=5),
+        *CN.comparison_section(fs),
         ClaimSection('top_lenders_detailed_discussion', f'Table: lenders with the most loans in {last}', lenders,
                      default=6, max_claims=8, paragraphs=3),
         ClaimSection('market_concentration_discussion', 'Table: market concentration (HHI)', hhi),
@@ -627,8 +635,8 @@ def overview_intro(fs: FactSet) -> str:
             "from records that lenders file each year under the Home Mortgage Disclosure Act (HMDA), which "
             "cover most home loans made in the US, and the population figures come from the Census Bureau. "
             "The report compares who received loans with who lives here, by race and ethnicity, by income and "
-            "by neighborhood. It also shows which lenders made the most loans and whether a few lenders hold "
-            "most of the market.")
+            "by neighborhood. " + (CN.compared_areas(fs) + " " if CN.compared_areas(fs) else "")
+            + "It also shows which lenders made the most loans and whether a few lenders hold most of the market.")
 
 
 def overview_total_claim(fs: FactSet) -> Optional[Claim]:
@@ -908,7 +916,8 @@ def all_weave_sections(fs: FactSet, sections: List[ClaimSection], names: List[st
                                   {k: WEAVE_DEFINITIONS[k] for k in defs}, names, sec.claims[0].id, 6, True)
         if made is not None:
             out.append(made)
-    plan = (('top_lenders_detailed_discussion', f"The table lists the lenders that made the most home loans and "
+    plan = ((CN.KEY, CN.about(fs) + " " + counted, {}, CN.FOCUS, '', 8),
+            ('top_lenders_detailed_discussion', f"The table lists the lenders that made the most home loans and "
              f"what share of each lender's loans went to each group and kind of neighborhood. {counted}", {},
              FOCUS['top_lenders_detailed_discussion'], '', 10),
             ('market_concentration_discussion', "The section measures how concentrated mortgage lending is among "
@@ -954,6 +963,8 @@ def build_narratives(report_data: Dict[str, Any], counties: List[str], years: Li
         'income_tracts_discussion': texts['income_tracts_discussion'].text,
         'minority_tracts_discussion': texts['minority_tracts_discussion'].text,
         'income_neighborhood_discussion': neighborhood_text(fs),
+        # Section 3, only when the report has the comparison (one county).
+        **({CN.KEY: texts[CN.KEY].text} if CN.KEY in texts else {}),
         'top_lenders_detailed_discussion': texts['top_lenders_detailed_discussion'].text,
         'market_concentration_discussion': texts['market_concentration_discussion'].text,
         'trends_analysis': '',

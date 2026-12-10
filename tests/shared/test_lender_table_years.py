@@ -42,7 +42,7 @@ def test_lendsight_excel_lender_sheet_names_the_year(tmp_path):
     path = tmp_path / "ls.xlsx"
     save_mortgage_excel_report({"top_lenders_detailed": lenders}, str(path),
                                {"years": YEARS, "counties": ["Cook County, Illinois"]})
-    assert "Section 3 - Top Lenders (2025)" in load_workbook(path).sheetnames
+    assert "Section 4 - Top Lenders (2025)" in load_workbook(path).sheetnames
 
 
 def test_bizsight_excel_lender_sheets_name_the_year(tmp_path):
@@ -56,7 +56,7 @@ def test_bizsight_excel_lender_sheets_name_the_year(tmp_path):
 
 
 def test_pdf_lender_headings_name_the_year():
-    for app, needle in (("lendsight", "Section 3: Top Mortgage Lenders ({lender_year})"),
+    for app, needle in (("lendsight", "Section 4: Top Mortgage Lenders ({lender_year})"),
                         ("bizsight", "Section 4: Top Lenders ({lender_year})"),
                         ("branchsight", "in {bank_year}, the most recent year in this report")):
         src = (ROOT / f"justdata/apps/{app}/pdf_report.py").read_text()

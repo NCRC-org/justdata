@@ -149,6 +149,33 @@
       '<strong>Abbreviations:</strong> Native Am. = Native American; Hawaiian/PI = Hawaiian/Pacific Islander. | <strong>Counties:</strong> ' + esc((metadata.counties || []).join(', '));
   }
 
+  /**
+   * Section 3: the county beside the rest of its metro, its state and the
+   * nation, on the table the three Sight apps share (area_comparison.js). The
+   * lead-in is written by code on the server (comparison.py), so the page and
+   * the PDF say the same thing.
+   */
+  function comparison(data) {
+    var rows = data.comparison || [];
+    var info = data.comparison_info || {};
+    if (!rows.length || !window.AreaComparison) return;
+    var words = window.AreaComparison.wording(!!info.dc, window.AreaComparison.hasMetro(rows) ? info.metro : null,
+      info.dc ? 'DC' : 'this county');
+    window.AreaComparison.renderTable($('lsComparisonTable'), rows, {
+      metroLabel: words.metroLabel,
+      format: function (m, c, v) {
+        var n = v === null || v === undefined || v === '' ? NaN : Number(v);
+        if (isNaN(n)) return '\u2014';
+        return String(m).indexOf('%') >= 0 ? n.toFixed(1) + '%' : Math.round(n).toLocaleString('en-US');
+      }
+    });
+    $('lsComparisonTitle').textContent = 'Section 3: ' + words.title;
+    $('lsComparisonIntro').textContent = info.intro || '';
+    $('lsComparisonCaption').innerHTML = '<strong>Source:</strong> HMDA data and FFIEC census tract data.' +
+      (words.metroNote ? ' ' + esc(words.metroNote) : '');
+    $('lsSection3').hidden = false;
+  }
+
   /** County HHI beside the statewide HHI for the same loans and years. */
   function hhiCompare(countyRows, states, years, area) {
     if (!states.length) return;
@@ -182,7 +209,7 @@
       shown = rows.filter(function (r) { return names.indexOf(r['Loan Purpose']) >= 0; });
       if (!shown.length) shown = [rows[0]];
     }
-    $('lsSection4').hidden = false;
+    $('lsSection5').hidden = false;
     var counties = metadata.counties || [];
     hhiCompare(shown, data.market_concentration_state || [], years, counties.length === 1 ? counties[0] : 'selected counties');
     return root.LendSight.charts.hhi($('lsHhiChart'), shown, years);
@@ -229,7 +256,11 @@
     narrative('lsNeighborhoodOverview', ai.income_neighborhood_discussion, true);
     narrative('lsLendersNarrative', ai.top_lenders_detailed_discussion, true, R.isAi(ai, 'top_lenders_detailed_discussion'),
       R.explanation(ai, 'top_lenders_detailed_discussion'));
-    if (!$('lsSection4').hidden) {
+    if (!$('lsSection3').hidden) {
+      narrative('lsComparisonNarrative', ai.comparison_discussion, true, R.isAi(ai, 'comparison_discussion'),
+        R.explanation(ai, 'comparison_discussion'));
+    }
+    if (!$('lsSection5').hidden) {
       narrative('lsConcentrationNarrative', ai.market_concentration_discussion, true,
         R.isAi(ai, 'market_concentration_discussion'), R.explanation(ai, 'market_concentration_discussion'));
     }
@@ -243,6 +274,7 @@
     censusNotes(span);
     summary(data, span);
     tables(data, metadata, span);
+    comparison(data);
     methods(metadata, p);
     var charts = [
       root.LendSight.charts.census($('lsCensusChart'), metadata.census_data).then(function (drawn) {

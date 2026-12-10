@@ -41,7 +41,32 @@ def lendsight_report():
             {"Lender Name": "ROCKET MORTGAGE", "Lender Type": "Mortgage Company", "Total Loans": "1,204"},
             {"Lender Name": "JPMORGAN CHASE BANK", "Lender Type": "Bank or Affiliate", "Total Loans": "980"}]),
         "market_concentration": [{"Loan Purpose": "All Loans", "2020": 420.5, "2024": 455.48}],
+        **ls_comparison(),
     }
+
+
+def ls_comparison(metro=True):
+    """Section 3 entries as core builds them, from a comparison query row
+    (Jay, 2026-12-10): Hillsborough beside the rest of the Tampa metro, Florida
+    and the nation."""
+    from justdata.apps.lendsight.comparison import build_comparison
+    row = {"cbsa_code": "45300", "cbsa_name": "Tampa-St. Petersburg-Clearwater, FL", "metro_micro": "1",
+           "other_counties": 3 if metro else 0}
+    for area, total, black, lmi in (("county", 15701, 0.06, 0.26), ("metro", 22388, 0.05, 0.24),
+                                    ("state", 235699, 0.087, 0.21), ("national", 3008243, 0.08, 0.28)):
+        demo = int(total * 0.9)
+        row.update({f"{area}_total": total, f"{area}_loans_with_demographic_data": demo,
+                    f"{area}_black_originations": int(demo * black), f"{area}_white_originations": int(demo * 0.5),
+                    f"{area}_hispanic_originations": int(demo * 0.3), f"{area}_asian_originations": int(demo * 0.05),
+                    f"{area}_native_american_originations": 10, f"{area}_hopi_originations": 5,
+                    f"{area}_multi_racial_originations": 25,
+                    f"{area}_income_reported_originations": int(total * 0.95),
+                    f"{area}_low_income_borrower_reported_originations": int(total * 0.95 * lmi / 3),
+                    f"{area}_moderate_income_borrower_reported_originations": int(total * 0.95 * lmi * 2 / 3),
+                    f"{area}_low_income_tract_originations": int(total * 0.05),
+                    f"{area}_moderate_income_tract_originations": int(total * 0.17),
+                    f"{area}_mmct_originations": int(total * 0.42)})
+    return build_comparison(row, None, "Hillsborough County, Florida", LS_YEARS, None)
 
 
 def lendsight_analyzer(stub):

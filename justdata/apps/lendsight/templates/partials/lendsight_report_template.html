@@ -64,8 +64,16 @@
     </div>
   </section>
 
-  <section class="app-result-section" id="lsSection3">
-    <h3>Section 3: Top Lenders by Total Loans (<span data-ls="last-year"></span>)</h3>
+  <section class="app-result-section" id="lsSection3" hidden>
+    <h3><span id="lsComparisonTitle">Section 3: County, Metro, State and National Comparison</span> (<span data-ls="last-year"></span>)</h3>
+    <p class="app-table-intro" id="lsComparisonIntro"></p>
+    <div class="app-table-wrap"><table class="app-table ls-table" id="lsComparisonTable"><thead></thead><tbody></tbody></table></div>
+    <p class="app-caption" id="lsComparisonCaption"></p>
+    {% with id="lsComparisonNarrative", ai=True %}{% include "partials/lendsight_narrative.html" %}{% endwith %}
+  </section>
+
+  <section class="app-result-section" id="lsSection4">
+    <h3>Section 4: Top Lenders by Total Loans (<span data-ls="last-year"></span>)</h3>
     <h4 class="app-table-title">Table 1: Top Lenders by Total Loans (<span data-ls="last-year"></span>)</h4>
     <p class="app-table-intro">This table ranks the largest mortgage lenders by total loan originations in <span data-ls="last-year"></span>, the most recent year in this report. Market share is calculated as each lender's originations divided by total market originations. Race/ethnicity percentages use loans with demographic data as the denominator; income and neighborhood indicators use each lender's total loans.</p>
     <div class="app-table-tools">
@@ -87,8 +95,8 @@
     {% with id="lsLendersNarrative", ai=True %}{% include "partials/lendsight_narrative.html" %}{% endwith %}
   </section>
 
-  <section class="app-result-section" id="lsSection4" hidden>
-    <h3>Section 4: Market Concentration</h3>
+  <section class="app-result-section" id="lsSection5" hidden>
+    <h3>Section 5: Market Concentration</h3>
     <div class="ls-split">
       <div class="report-prose">
         <p>The Herfindahl-Hirschman Index (HHI) is a common measure of market concentration and is used to determine market competitiveness. It is calculated by squaring the market share of each firm in the market and then summing the resulting numbers. The HHI can range from 0 to 10,000. A higher HHI indicates greater market concentration and less competition.</p>
