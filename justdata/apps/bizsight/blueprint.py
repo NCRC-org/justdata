@@ -29,7 +29,7 @@ from justdata.apps.bizsight.core import run_analysis
 from justdata.apps.bizsight.data_utils import get_available_counties, get_available_years
 from justdata.shared.utils.progress_tracker import create_progress_tracker, get_progress
 from justdata.shared.utils.error_ref import GENERIC_ERROR, REQUEST_ERROR, user_error
-from justdata.shared.web.app_page import app_page_context
+from justdata.shared.web.app_page import app_page_context, report_exports
 
 # In-memory fallback for when BigQuery cache storage fails
 _result_fallback = {}
@@ -89,7 +89,7 @@ def _page(job_id=None, public_base=None):
         ],
         help_url=None,
         methods_anchor='section6',
-        exports=('xlsx', 'pdf') if user_permissions.get('can_export', False) and not public_base else (),
+        exports=report_exports(user_permissions, public_base),
         # No exclusion_note: no "matched with confidence" exclusion in BizSight's
         # code (spec 04 decision 2; outcome recorded in the matrix).
         shows_juxtaposition=True,
@@ -646,6 +646,9 @@ def _export_metadata(result, job_id):
         'comparison_metro': stored.get('comparison_metro'),
         'comparison_trend': stored.get('comparison_trend'),
         'lmi_definition': stored.get('lmi_definition'),
+        # The analysis time, so the files show when the report ran (not the
+        # download time) and a stored file is the same for every download.
+        'generated_at': stored.get('generated_at'),
         'job_id': job_id,
     }
 
@@ -658,7 +661,7 @@ def download():
     try:
         # The job id comes from the URL only, never the session (BZ-022)
         job_id = request.args.get('job_id')
-        format_type = request.args.get('format', 'excel')  # excel, pdf, powerpoint
+        format_type = request.args.get('format', 'excel').lower()  # excel, pdf, powerpoint (pptx), zip
 
         if not job_id:
             return jsonify({'error': 'No analysis session found. Please run an analysis first.'}), 400
@@ -674,62 +677,67 @@ def download():
         result = get_analysis_result_by_job_id(job_id) or _result_fallback.get(job_id)
         if not result:
             return jsonify({'error': 'No analysis data found. The analysis may have expired or failed.'}), 404
-        waiting = narratives_pending_refusal(result)
-        if waiting:
-            return waiting
-
         metadata = _export_metadata(result, job_id)
         county_name = metadata.get('county_name') or 'County'
         safe_name = re.sub(r'[^\w\s-]', '', county_name).replace(' ', '_')[:50]
         timestamp = download_stamp()
 
-        if format_type in ('excel', 'xlsx', 'zip'):
+        if format_type in ('powerpoint', 'pptx'):
+            # Charts and code-written notes from the stored tables only (no AI
+            # text), so it does not wait for the narratives (Jay, 2026-12-10).
+            from justdata.apps.bizsight.pptx_slides import deck_spec
+            from justdata.shared.reporting.pptx import pptx_download
+            return pptx_download('bizsight', job_id, {**result, 'metadata': {**(result.get('metadata') or {}), **metadata}}, deck_spec,
+                                 f'BizSight_{safe_name}_{timestamp}.pptx')
+
+        waiting = narratives_pending_refusal(result)
+        if waiting:
+            return waiting
+
+        # PDF and Excel are built once per job and report revision, then served
+        # from the shared export store (export_store.py).
+        from justdata.shared.reporting import export_store
+        store = export_store.complete(result)
+
+        def build_workbook():
             from justdata.apps.bizsight.excel_export import save_bizsight_excel_report
             import tempfile
-
             tmp_fd, tmp_path = tempfile.mkstemp(suffix='.xlsx')
             os.close(tmp_fd)
             try:
                 save_bizsight_excel_report(result, tmp_path, metadata=metadata)
                 with open(tmp_path, 'rb') as f:
-                    xlsx_bytes = f.read()
+                    return f.read()
             finally:
                 try:
                     os.unlink(tmp_path)
                 except OSError:
                     pass
-            xlsx_filename = f'BizSight_{safe_name}_{timestamp}.xlsx'
 
-            if format_type != 'zip':
-                # "Download Excel": the workbook alone.
-                return send_file(
-                    io.BytesIO(xlsx_bytes), as_attachment=True, download_name=xlsx_filename,
-                    mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-
+        def build_pdf():
             from justdata.apps.bizsight.pdf_report import generate_bizsight_pdf
+            return generate_bizsight_pdf(result, metadata).getvalue()
+
+        if format_type in ('excel', 'xlsx'):
+            # "Download Excel": the workbook alone.
+            return export_store.send('bizsight', job_id, 'excel', build_workbook,
+                                     f'BizSight_{safe_name}_{timestamp}.xlsx', store=store)
+        elif format_type == 'zip':
             import zipfile
-            pdf_buf = generate_bizsight_pdf(result, metadata)
+            xlsx_bytes = export_store.get_or_build('bizsight', job_id, 'excel', build_workbook, store)
+            pdf_bytes = export_store.get_or_build('bizsight', job_id, 'pdf', build_pdf, store)
             zip_buffer = io.BytesIO()
             with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zf:
-                zf.writestr(xlsx_filename, xlsx_bytes)
-                zf.writestr(f'BizSight_{safe_name}_{timestamp}.pdf', pdf_buf.getvalue())
+                zf.writestr(f'BizSight_{safe_name}_{timestamp}.xlsx', xlsx_bytes)
+                zf.writestr(f'BizSight_{safe_name}_{timestamp}.pdf', pdf_bytes)
             zip_buffer.seek(0)
             return send_file(zip_buffer, as_attachment=True,
                              download_name=f'BizSight_{safe_name}_{timestamp}.zip',
                              mimetype='application/zip')
         elif format_type == 'pdf':
-            from justdata.apps.bizsight.pdf_report import generate_bizsight_pdf
-            pdf_buf = generate_bizsight_pdf(result, metadata)
-            return Response(
-                pdf_buf.getvalue(),
-                mimetype='application/pdf',
-                headers={'Content-Disposition': f'attachment; filename="BizSight_{safe_name}.pdf"'}
-            )
-        elif format_type == 'powerpoint':
-            # PowerPoint export would go here
-            return jsonify({'error': 'PowerPoint export not yet implemented'}), 501
+            return export_store.send('bizsight', job_id, 'pdf', build_pdf, f'BizSight_{safe_name}.pdf', store=store)
         else:
-            return jsonify({'error': 'Invalid format. Valid formats are: excel, pdf, zip.'}), 400
+            return jsonify({'error': 'Invalid format. Valid formats are: excel, pdf, powerpoint, zip.'}), 400
             
     except Exception as e:
         import traceback

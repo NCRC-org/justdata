@@ -56,6 +56,9 @@ def _mock_env(monkeypatch):
         "FLASK_DEBUG": "false",
         "MAPBOX_ACCESS_TOKEN": "pk.test-token",
         "JUSTDATA_AI_DISABLED": "1",
+        # No test reads or writes the real export store in GCS (export_store.py);
+        # its own tests turn it on with gcs_storage mocked.
+        "JUSTDATA_EXPORT_STORE": "off",
     }
     for key, value in defaults.items():
         monkeypatch.setenv(key, value)

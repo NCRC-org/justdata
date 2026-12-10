@@ -1,3 +1,6 @@
+# EXPORT STORE: finished PDF, Excel and PowerPoint files are stored and served
+# again (shared/reporting/export_store.py). Raise export_store.EXPORT_REVISION
+# whenever a change here alters what a downloaded file holds.
 """
 LendSight magazine-style PDF report generator (v4 overhaul — senior-readable).
 

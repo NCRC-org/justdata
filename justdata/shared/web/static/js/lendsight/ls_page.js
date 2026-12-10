@@ -78,7 +78,7 @@
     emptyWhen: function (message) { return message.indexOf(NO_DATA) === 0; },
     emptyText: 'No loan originations match this county and loan purpose in ' +
       CFG.years[0] + ' to ' + CFG.years[CFG.years.length - 1] + '. Try another loan purpose or county.',
-    exportFormats: { xlsx: 'excel', pdf: 'pdf' },
+    exportFormats: { xlsx: 'excel', pdf: 'pdf', pptx: 'powerpoint' },
     onReset: function () { root.AppRun.clearInvalid(form); picker.reset(); }
   });
 })(window);

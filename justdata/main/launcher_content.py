@@ -17,7 +17,7 @@ APP_DESCRIPTIONS = {
     "lendsight": (
         "County- and tract-level reports on originated home loans by borrower "
         "income, race and ethnicity, and neighborhood income and minority share. "
-        "Includes top lenders, market concentration and PDF and Excel exports."
+        "Includes top lenders, market concentration and PDF, Excel and PowerPoint exports."
     ),
     "bizsight": (
         "County-level small business lending under the Community Reinvestment Act, "
@@ -27,7 +27,7 @@ APP_DESCRIPTIONS = {
     "branchsight": (
         "Branch counts by bank and county over time, with each network's presence "
         "in low- and moderate-income and majority-minority tracts. Includes "
-        "deposit-based market concentration and PDF and Excel exports."
+        "deposit-based market concentration and PDF, Excel and PowerPoint exports."
     ),
     "branchmapper": (
         "Interactive map of a bank's branches over census tract income and "

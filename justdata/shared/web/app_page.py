@@ -12,7 +12,18 @@ from justdata.shared.web.registry import NAV_GROUPS
 
 # Exports app_results_toolbar.html knows how to render. An app lists only the
 # ones it actually implements; the toolbar renders nothing else.
-KNOWN_EXPORTS = ("csv", "xlsx", "pdf")
+KNOWN_EXPORTS = ("csv", "xlsx", "pdf", "pptx")
+
+
+def report_exports(permissions: dict, public_base=None) -> tuple:
+    """The Sight apps' report downloads for a role: Excel and the PDF report
+    for any role that may export, and PowerPoint where the role's
+    export_formats list it (export_gate refuses it on the server too). The
+    public share view gets none."""
+    permissions = permissions or {}
+    if public_base or not permissions.get("can_export", False):
+        return ()
+    return ("xlsx", "pdf") + (("pptx",) if "powerpoint" in (permissions.get("export_formats") or []) else ())
 
 
 def find_app(key: str):

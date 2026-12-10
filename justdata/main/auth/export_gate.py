@@ -10,7 +10,7 @@ A ZIP bundles the Excel workbook and the PDF, so it needs both.
 from typing import Optional
 
 # Request spellings -> the names export_formats uses.
-_ALIASES = {'xlsx': 'excel'}
+_ALIASES = {'xlsx': 'excel', 'pptx': 'powerpoint'}
 _BUNDLES = {'zip': ('excel', 'pdf')}
 # Every format any role lists. Anything else is not an export at all, and the
 # route answers it with its own "invalid format" 400.

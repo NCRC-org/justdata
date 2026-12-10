@@ -29,7 +29,7 @@ _FALLBACK_LIMIT = 20
 from justdata.shared.utils.bigquery_client import escape_sql_string
 from .core import analysis_years, run_analysis, parse_web_parameters
 from justdata.shared.utils.error_ref import GENERIC_ERROR, REQUEST_ERROR, user_error
-from justdata.shared.web.app_page import app_page_context
+from justdata.shared.web.app_page import app_page_context, report_exports
 from .config import TEMPLATES_DIR, STATIC_DIR
 
 # Get shared templates directory
@@ -162,7 +162,7 @@ def _page(job_id=None, public_base=None):
         # Methods section inside the results (Jad, 2026-10-07).
         help_url=None,
         methods_anchor='methodsSection',
-        exports=('xlsx', 'pdf') if user_permissions.get('can_export', False) and not public_base else (),
+        exports=report_exports(user_permissions, public_base),
         # No exclusion_note: LendSight has no "matched with confidence"
         # exclusion; its scope filters are listed in Methods (decision 2).
         shows_juxtaposition=True,
@@ -595,6 +595,16 @@ def download():
             print(f"[INFO] Using in-memory fallback for download job_id={job_id}")
         if not analysis_result:
             return jsonify({'error': 'No analysis data found. The analysis may have expired or failed.'}), 400
+        if format_type in ('powerpoint', 'pptx'):
+            # Charts and code-written notes from the stored tables only (no AI
+            # text), so it does not wait for the narratives (Jay, 2026-12-10).
+            refusal = export_refusal(get_user_permissions(), format_type)
+            if refusal:
+                return jsonify({'error': refusal}), 403
+            from justdata.apps.lendsight.pptx_slides import deck_spec
+            from justdata.shared.reporting.pptx import pptx_download
+            return pptx_download('lendsight', job_id, analysis_result, deck_spec,
+                                 generate_export_filename(analysis_result.get('metadata', {}), 'pptx'))
         waiting = narratives_pending_refusal(analysis_result)
         if waiting:
             return waiting
@@ -612,29 +622,29 @@ def download():
         
         if format_type in ('excel', 'xlsx'):
             # The workbook alone ("Download Excel"); format=zip bundles it with the PDF.
-            from .report_builder import save_mortgage_excel_report
-            import io
-            import os
-            import tempfile
+            # Built once per job and report revision, then served from the
+            # shared export store (export_store.py).
+            from justdata.shared.reporting import export_store
 
-            tmp_file = tempfile.NamedTemporaryFile(delete=False, suffix='.xlsx')
-            tmp_path = tmp_file.name
-            tmp_file.close()
-            try:
-                save_mortgage_excel_report(report_data, tmp_path, metadata=metadata)
-                with open(tmp_path, 'rb') as f:
-                    xlsx_buffer = io.BytesIO(f.read())
-            finally:
+            def build_workbook():
+                from .report_builder import save_mortgage_excel_report
+                import os
+                import tempfile
+                tmp_file = tempfile.NamedTemporaryFile(delete=False, suffix='.xlsx')
+                tmp_path = tmp_file.name
+                tmp_file.close()
                 try:
-                    os.unlink(tmp_path)
-                except OSError:
-                    pass
-            return send_file(
-                xlsx_buffer,
-                as_attachment=True,
-                download_name=generate_export_filename(metadata, 'xlsx'),
-                mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-            )
+                    save_mortgage_excel_report(report_data, tmp_path, metadata=metadata)
+                    with open(tmp_path, 'rb') as f:
+                        return f.read()
+                finally:
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
+            return export_store.send('lendsight', job_id, 'excel', build_workbook,
+                                     generate_export_filename(metadata, 'xlsx'),
+                                     store=export_store.complete(analysis_result))
         elif format_type == 'zip':
             from .report_builder import save_mortgage_excel_report
             from justdata.apps.lendsight.pdf_report import generate_lendsight_pdf
@@ -677,28 +687,14 @@ def download():
             )
         elif format_type == 'pdf':
             from justdata.apps.lendsight.pdf_report import generate_lendsight_pdf
-            import tempfile
-            import os
-
+            from justdata.shared.reporting import export_store
             ai_insights = analysis_result.get('ai_insights', {})
-            pdf_buf = generate_lendsight_pdf(report_data, metadata, ai_insights)
-
-            tmp_file = tempfile.NamedTemporaryFile(delete=False, suffix='.pdf')
-            tmp_path = tmp_file.name
-            tmp_file.close()
-            with open(tmp_path, 'wb') as f:
-                f.write(pdf_buf.getvalue())
-
-            filename = generate_export_filename(metadata, 'pdf')
-
-            return send_file(
-                tmp_path,
-                as_attachment=True,
-                download_name=filename,
-                mimetype='application/pdf'
-            )
+            return export_store.send('lendsight', job_id, 'pdf',
+                                     lambda: generate_lendsight_pdf(report_data, metadata, ai_insights).getvalue(),
+                                     generate_export_filename(metadata, 'pdf'),
+                                     store=export_store.complete(analysis_result))
         else:
-            return jsonify({'error': 'Invalid format. Valid formats are: excel, pdf, zip.'}), 400
+            return jsonify({'error': 'Invalid format. Valid formats are: excel, pdf, powerpoint, zip.'}), 400
             
     except Exception as e:
         import traceback

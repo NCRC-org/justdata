@@ -12,6 +12,7 @@
     {% if 'csv' in exports %}<button type="button" class="btn btn-secondary btn-sm" data-export="csv">Download CSV</button>{% endif %}
     {% if 'xlsx' in exports %}<button type="button" class="btn btn-secondary btn-sm" data-export="xlsx">Download Excel</button>{% endif %}
     {% if 'pdf' in exports %}<button type="button" class="btn btn-secondary btn-sm" data-export="pdf">Download report</button>{% endif %}
+    {% if 'pptx' in exports %}<button type="button" class="btn btn-secondary btn-sm" data-export="pptx">Download PowerPoint</button>{% endif %}
     <button type="button" class="btn btn-ghost btn-sm" data-action="copy-citation">Copy citation</button>
     {% if methods_anchor %}<a class="btn btn-ghost btn-sm" href="#{{ methods_anchor }}">Methods →</a>{% endif %}
     {% if results_link %}<a class="btn btn-ghost btn-sm" id="{{ results_link.id }}" href="{{ results_link.href }}">{{ results_link.label }}</a>{% endif %}
