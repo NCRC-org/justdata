@@ -14,7 +14,9 @@
  *                                        // when they arrive after the tables (else render)
  *     emptyWhen: message => bool,        // a "no data" failure shows the empty state
  *     emptyText: '...',                  // reason shown in the empty state
- *     exportFormats: {xlsx: 'excel', pdf: 'pdf'},
+ *     exportFormats: {xlsx: 'excel', pdf: 'pdf', pptx: 'powerpoint'},
+ *                                        // PowerPoint carries no narrative text, so it
+ *                                        // downloads without waiting for the narratives
  *     onReset: () => {}
  *   });
  *
@@ -178,7 +180,7 @@
     root.AppStates.on('export', function (kind) {
       var format = (cfg.exportFormats || {})[kind];
       if (!current || !format) return;
-      if (waiter) { queued = format; root.AppStates.hint(EXPORT_WAIT); return; }
+      if (waiter && format !== 'powerpoint') { queued = format; root.AppStates.hint(EXPORT_WAIT); return; }
       download(format);
     });
     root.AppStates.on('cancel', function () { stopWaiting(); current = null; setUrl(null); });

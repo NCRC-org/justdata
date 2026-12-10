@@ -1,3 +1,6 @@
+# EXPORT STORE: finished PDF, Excel and PowerPoint files are stored and served
+# again (shared/reporting/export_store.py). Raise export_store.EXPORT_REVISION
+# whenever a change here alters what a downloaded file holds.
 """LendSight's PowerPoint slides (Jay, 2026-12-10), built from the stored
 result the PDF reads (pdf_report.py): report_data's demographic_overview,
 income_borrowers, income_tracts, minority_tracts, comparison and
@@ -9,18 +12,15 @@ No AI text: notes come from build_facts and report_claims by code's own
 selection. ai_insights is never read.
 """
 
-from io import BytesIO
 from typing import Any, Dict, List, Optional, Tuple
 
 from justdata.shared.reporting.area_comparison import AREAS, ordered_rows, short_metric
 from justdata.shared.reporting.pptx import notes as N
 from justdata.shared.reporting.pptx import shared_slides as S
 from justdata.shared.reporting.pptx import theme as T
-from justdata.shared.reporting.pptx.charts import PCT_FORMAT
-from justdata.shared.reporting.pptx.deck import build
 from justdata.shared.reporting.pptx.places import describe
-from justdata.shared.reporting.pptx.spec import (Chart, DeckSpec, Series, SlideSpec, join, num, parse, pct,
-                                                 subtitle, years_text)
+from justdata.shared.analysis.narrative.claims import ap
+from justdata.shared.reporting.pptx.spec import DeckSpec, SlideSpec, join, mid, num, parse, pct, subtitle, years_text
 from justdata.shared.utils.report_time import analysis_date
 
 LMI_BORROWERS = 'Low to Moderate Income Borrowers'
@@ -185,15 +185,12 @@ class _Builder:
             self.left_out.append((title, 'no group with both a loan share and a population share'))
             return None
         names = [_GROUP_TEXT.get(g[0], g[0]) for g in drawn]
-        chart = Chart('bar', names, [Series('Share of loans', [g[1] for g in drawn], T.BLUE),
-                                     Series('Share of population', [g[2] for g in drawn], T.GRAY)],
-                      PCT_FORMAT, axis_max=max(max(g[1], g[2]) for g in drawn) * 1.18, gap_width=45)
         everyone = groups + extra
         numbers = [f'{_GROUP_TEXT.get(n, n)}: {pct(loan)} of loans, {pct(pop)} of population.'
                    for n, loan, pop in sorted(everyone, key=lambda g: -(g[2] or 0))]
         off = [_GROUP_TEXT.get(g[0], g[0]) for g in everyone if g[0] not in {d[0] for d in drawn}]
         what = self.what('demographic_overview_discussion')
-        what.append(f'The chart shows the {len(drawn)} largest groups that are at least 1% of the population.'
+        what.append(f'The chart shows the {ap(len(drawn))} largest groups that are at least 1% of the population.'
                     + (f' {join(off)} appear only below.' if off else ''))
         small = [_GROUP_TEXT.get(n, n) for n, loan, _ in drawn if loan is not None and base * loan / 100 < T.SMALL_BASE]
         caveats = [f'Loan shares use loans with race or ethnicity data ({num(base)} loans in {last}). Loans with '
@@ -207,8 +204,9 @@ class _Builder:
                   if pop_year else self.ctx.source(latest=True))
         alt = (f'{title}. Bar chart comparing each group\'s share of {last} {self.series.lower()} with its '
                f'share of the population in {self.ctx.place_text}.')
-        return SlideSpec('race', title, self.ctx.subtitle_latest, source, chart, alt,
-                         S._notes(self.ctx, what, numbers, [], caveats))
+        return S.paired_bars(self.ctx, 'race', title, names, ('Share of loans', [g[1] for g in drawn]),
+                             ('Share of population', [g[2] for g in drawn]), what, numbers, alt,
+                             caveats=caveats, source=source)
 
     def loans_by_year(self) -> Optional[SlideSpec]:
         title = 'Home loans by year'
@@ -220,7 +218,7 @@ class _Builder:
         a, b = self.totals.get(first), self.totals.get(last)
         if a is not None and b is not None and first != last:
             low = min((y for y in self.years if self.totals.get(y) is not None), key=lambda y: self.totals[y])
-            what.append(f'{self.series} in {self.ctx.place} went from {num(a)} in {first} to {num(b)} in {last}. '
+            what.append(f'{self.series} in {mid(self.ctx.place)} went from {num(a)} in {first} to {num(b)} in {last}. '
                         f'The lowest year was {low}, with {num(self.totals[low])}.')
         return S.by_year_columns(self.ctx, 'loans_by_year', title, self.totals, self.series, what,
                                  caveats=['Counts are of HMDA-reported loans. Lenders below the HMDA reporting '
@@ -249,7 +247,10 @@ class _Builder:
         title = 'LMI and minority lending compared'
         rows = ordered_rows(_rows(self.rd.get('comparison')))
         info = self.rd.get('comparison_info') or {}
-        if not self.place.single or not rows:
+        if not self.place.single:
+            return None
+        if not rows:
+            self.left_out.append((title, 'this stored report has no comparison table'))
             return None
         year = info.get('year') or self.ctx.last
         by = {short_metric(r.get('Metric')): r for r in rows}
@@ -261,7 +262,7 @@ class _Builder:
         values = {m: {a: parse((by.get(m) or {}).get(f'{a} ({year})')) for a in AREAS} for m, _ in measures}
         areas = S.area_names(self.ctx, info.get('metro'), [a for a in AREAS if any(v.get(a) is not None
                                                                                    for v in values.values())])
-        extra = [f'Total loans: ' + join([f'{n.lower() if a != "State" and n != "DC" else n} '
+        extra = ['Total loans: ' + join([f'{n.lower() if a != "State" and n != "DC" else n} '
                                           f'{num(parse(total.get(f"{a} ({year})")))}' for a, n in areas]) + '.']
         race = [m for m in by if m not in {x for x, _ in measures} and m != 'Total Loans']
         for m in race:
@@ -277,7 +278,9 @@ class _Builder:
                    'of all loans. Race and ethnicity shares, listed in the numbers, are of loans with race or '
                    'ethnicity data.']
         return S.comparison(self.ctx, 'comparison', title, values, measures, info.get('metro'),
-                            self.what('comparison_discussion'), year, definitions, caveats, extra)
+                            N.claims_about(self.sections, 'comparison_discussion',
+                                           ('low_to_moderate', 'majority_minority')),
+                            year, definitions, caveats, extra)
 
     def top_lenders(self) -> Optional[SlideSpec]:
         title = 'Top mortgage lenders'
@@ -384,7 +387,3 @@ class _Builder:
 def deck_spec(result: Dict[str, Any]) -> DeckSpec:
     """The LendSight deck for a stored result (report_data, metadata)."""
     return _Builder(result).deck()
-
-
-def build_pptx(result: Dict[str, Any]) -> BytesIO:
-    return build(deck_spec(result))

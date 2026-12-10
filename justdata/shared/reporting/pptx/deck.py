@@ -67,7 +67,7 @@ def _title(slide, text, x=T.MARGIN, y=T.TITLE_Y, w=T.CHART_W, h=T.TITLE_H, size=
 def _mark(slide, reverse=False):
     h = T.LOGO_W * T.LOGO_ASPECT
     y = T.RULE_Y + (T.FOOTER_H - h) / 2
-    pic = slide.shapes.add_picture(T.MARK_REVERSE if reverse else T.MARK_BLACK,
+    pic = slide.shapes.add_picture(BytesIO(T.MARK_REVERSE_BYTES if reverse else T.MARK_BLACK_BYTES),
                                    Inches(T.SLIDE_W - T.MARGIN - T.LOGO_W), Inches(y), width=Inches(T.LOGO_W))
     pic.name = T.MARK_NAME
     set_descr(pic, 'NCRC logo mark')
@@ -132,7 +132,9 @@ def methods_bullets(bullets: List[str], left_out) -> List[str]:
     folded = 'Slides left out (see notes): ' + ', '.join(title for title, _ in left_out)
     if sum(map(lines, out + [folded])) <= _METHODS_MAX_LINES:
         return out + [folded]
-    return out + [f'{len(left_out)} slides left out (see notes)']
+    reasons = {why for _, why in left_out}
+    why = f': {reasons.pop()}' if len(reasons) == 1 else ''
+    return out + [f'{len(left_out)} slides left out{why} (see notes)']
 
 
 def _methods(prs, deck: DeckSpec):
@@ -161,7 +163,8 @@ def _methods(prs, deck: DeckSpec):
 
 
 def build(deck: DeckSpec) -> BytesIO:
-    """The deck as .pptx bytes."""
+    """The deck as .pptx bytes. A fresh Presentation per call and no
+    module-level state changed, so concurrent downloads cannot meet."""
     deck.validate()
     prs = Presentation()
     prs.slide_width = Inches(T.SLIDE_W)

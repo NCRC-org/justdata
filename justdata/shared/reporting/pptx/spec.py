@@ -182,12 +182,7 @@ def subtitle(place: str, years: Sequence[int], series: str = '', short_place: st
     return text[:T.SUBTITLE_MAX], True
 
 
-def ap_state_commas(text: str) -> str:
-    """AP style: a comma after a state abbreviation mid-sentence
-    ("Montgomery County, MD, was")."""
-    return _STATE_THEN_WORD.sub(r'\1, ', text)
-
-
-_STATES = ('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ '
-           'NM NY NC ND OH OK OR PA PR RI SC SD TN TX UT VT VA WA WV WI WY').split()
-_STATE_THEN_WORD = re.compile(r'([A-Za-z], (?:' + '|'.join(_STATES) + r')) (?=[a-z0-9])')
+def mid(place: str) -> str:
+    """A place in mid-sentence, AP style: a comma after a state
+    ("Montgomery County, MD, had"); "DC" and a name with no state unchanged."""
+    return f'{place},' if ',' in place else place

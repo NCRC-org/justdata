@@ -1,3 +1,6 @@
+# EXPORT STORE: finished PDF, Excel and PowerPoint files are stored and served
+# again (shared/reporting/export_store.py). Raise export_store.EXPORT_REVISION
+# whenever a change here alters what a downloaded file holds.
 """BranchSight PDF, Section 2: County, Metro, State and National Comparison
 (Jay, 2026-12-10). The title, code's lead-in, the table the three Sight apps
 share (shared/pdf/area_comparison_table.py), the caption with the metro note

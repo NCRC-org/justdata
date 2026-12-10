@@ -223,3 +223,33 @@ def list_blobs(prefix: str, bucket_name: Optional[str] = None) -> list:
     except Exception as e:
         print(f"[GCS] Failed to list blobs with prefix {prefix}: {e}")
         return []
+
+
+def upload_bytes(blob_path: str, data: bytes, content_type: str = 'application/octet-stream',
+                 bucket_name: Optional[str] = None) -> bool:
+    """Upload bytes to GCS. True on success; False (logged) on any failure."""
+    try:
+        get_bucket(bucket_name).blob(blob_path).upload_from_string(data, content_type=content_type)
+        print(f"[GCS] Uploaded {blob_path} ({len(data)} bytes)")
+        return True
+    except Exception as e:
+        print(f"[GCS] Failed to upload {blob_path}: {e}")
+        return False
+
+
+def download_bytes(blob_path: str, max_age_days: Optional[float] = None,
+                   bucket_name: Optional[str] = None) -> Optional[bytes]:
+    """The blob's bytes, or None when it is missing, older than max_age_days
+    (by its time_created) or GCS could not be read."""
+    try:
+        blob = get_bucket(bucket_name).get_blob(blob_path)
+        if blob is None:
+            return None
+        if max_age_days is not None and blob.time_created is not None:
+            from datetime import datetime, timedelta, timezone
+            if datetime.now(timezone.utc) - blob.time_created > timedelta(days=max_age_days):
+                return None
+        return blob.download_as_bytes()
+    except Exception as e:
+        print(f"[GCS] Failed to download {blob_path}: {e}")
+        return None

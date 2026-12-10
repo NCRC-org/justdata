@@ -38,7 +38,7 @@ from .core import run_analysis, parse_web_parameters
 from .config import TEMPLATES_DIR, STATIC_DIR, PROJECT_ID, SOD_YEARS
 from .data_utils import get_available_counties, get_available_states, get_available_metro_areas, tract_context
 from .version import __version__
-from justdata.shared.web.app_page import app_page_context
+from justdata.shared.web.app_page import app_page_context, report_exports
 from justdata.shared.utils.error_ref import GENERIC_ERROR, REQUEST_ERROR, user_error
 
 def sanitize_for_json(obj):
@@ -111,7 +111,7 @@ def _page(job_id=None, public_base=None):
         # No help link before a run; after one, the toolbar links to Methods.
         help_url=None,
         methods_anchor='methodsSection',
-        exports=('xlsx', 'pdf') if user_permissions.get('can_export', False) and not public_base else (),
+        exports=report_exports(user_permissions, public_base),
         # No exclusion_note: BranchSight has no "matched with confidence"
         # exclusion (spec 04 decision 2; outcome recorded in the matrix).
         shows_juxtaposition=True,
@@ -388,6 +388,13 @@ def download():
             analysis_result = _result_fallback.get(job_id)
         if not analysis_result:
             return jsonify({'error': 'No analysis data found. The analysis may have expired or failed.'}), 400
+        if format_type in ('powerpoint', 'pptx'):
+            # Charts and code-written notes from the stored tables only (no AI
+            # text), so it does not wait for the narratives (Jay, 2026-12-10).
+            from justdata.apps.branchsight.pptx_slides import deck_spec
+            from justdata.shared.reporting.pptx import pptx_download
+            return pptx_download('branchsight', job_id, analysis_result, deck_spec,
+                                 f"BranchSight_{_county_slug(analysis_result.get('metadata', {}))}_{download_stamp()}.pptx")
         waiting = narratives_pending_refusal(analysis_result)
         if waiting:
             return waiting
@@ -398,18 +405,20 @@ def download():
         if not report_data:
             return jsonify({'error': 'No report data available for export.'}), 400
 
-        if format_type == 'excel':
-            return download_excel(report_data, metadata)
+        from justdata.shared.reporting import export_store
+        store = export_store.complete(analysis_result)
+        if format_type in ('excel', 'xlsx'):
+            return download_excel(report_data, metadata, job_id, store)
         elif format_type == 'csv':
             return download_csv(report_data, metadata)
         elif format_type == 'json':
             return download_json(report_data, metadata)
         elif format_type == 'pdf':
-            return download_pdf(report_data, metadata, analysis_result)
+            return download_pdf(report_data, metadata, analysis_result, job_id, store)
         elif format_type == 'zip':
             return download_zip(report_data, metadata, analysis_result)
         else:
-            return jsonify({'error': f'Invalid format specified: {format_type}. Valid formats are: excel, csv, json, zip'}), 400
+            return jsonify({'error': f'Invalid format specified: {format_type}. Valid formats are: excel, pdf, powerpoint, csv, json, zip'}), 400
 
     except Exception as e:
         return jsonify({'success': False, 'error': user_error(
@@ -518,72 +527,48 @@ def _add_methods_sheet(excel_path, metadata, report_data=None):
     wb.save(excel_path)
 
 
-def download_excel(report_data, metadata):
-    """Download Excel file"""
+def _workbook_bytes(report_data, metadata) -> bytes:
+    tmp_fd, tmp_path = tempfile.mkstemp(suffix='.xlsx')
+    os.close(tmp_fd)
     try:
-        tmp_fd, tmp_path = tempfile.mkstemp(suffix='.xlsx')
-        os.close(tmp_fd)
-
         from justdata.shared.reporting.report_builder import save_excel_report
         save_excel_report(report_data, tmp_path, metadata=metadata)
         add_comparison_sheet(tmp_path, report_data)
         _add_methods_sheet(tmp_path, metadata, report_data)
+        with open(tmp_path, 'rb') as f:
+            return f.read()
+    finally:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
 
-        response = send_file(
-            tmp_path,
-            as_attachment=True,
-            download_name=f'BranchSight_{_county_slug(metadata)}_{download_stamp()}.xlsx',
-            mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-        )
 
-        @response.call_on_close
-        def cleanup():
-            try:
-                if os.path.exists(tmp_path):
-                    os.unlink(tmp_path)
-            except:
-                pass
-
-        return response
+def download_excel(report_data, metadata, job_id=None, store=False):
+    """Download Excel file: built once per job and report revision, then
+    served from the shared export store (export_store.py)."""
+    try:
+        from justdata.shared.reporting import export_store
+        return export_store.send('branchsight', job_id, 'excel', lambda: _workbook_bytes(report_data, metadata),
+                                 f'BranchSight_{_county_slug(metadata)}_{download_stamp()}.xlsx',
+                                 store=store and bool(job_id))
     except Exception as e:
         return jsonify({'error': user_error("We couldn't build this download.", exc=e, context='branchsight Excel export')[0]}), 500
 
 
-def download_pdf(report_data, metadata, analysis_result):
-    """Download PDF report"""
+def download_pdf(report_data, metadata, analysis_result, job_id=None, store=False):
+    """Download PDF report, from the shared export store when built before."""
     try:
         from justdata.apps.branchsight.pdf_report import generate_branchsight_pdf
+        from justdata.shared.reporting import export_store
 
         ai_insights = analysis_result.get('ai_insights', {})
-        pdf_buf = generate_branchsight_pdf(report_data, metadata, ai_insights)
-
-        tmp_file = tempfile.NamedTemporaryFile(delete=False, suffix='.pdf')
-        tmp_path = tmp_file.name
-        tmp_file.close()
-
-        with open(tmp_path, 'wb') as f:
-            f.write(pdf_buf.getvalue())
-
         counties = metadata.get('counties', [])
         county_slug = str(counties[0]).replace(',', '').replace(' ', '_')[:30] if counties else 'report'
         filename = f'branchsight_{county_slug}_{download_stamp()}.pdf'
-
-        response = send_file(
-            tmp_path,
-            as_attachment=True,
-            download_name=filename,
-            mimetype='application/pdf'
-        )
-
-        @response.call_on_close
-        def cleanup():
-            try:
-                if os.path.exists(tmp_path):
-                    os.unlink(tmp_path)
-            except:
-                pass
-
-        return response
+        return export_store.send('branchsight', job_id, 'pdf',
+                                 lambda: generate_branchsight_pdf(report_data, metadata, ai_insights).getvalue(),
+                                 filename, store=store and bool(job_id))
     except Exception as e:
         return jsonify({'error': user_error("We couldn't build this download.", exc=e, context='branchsight PDF export')[0]}), 500
 

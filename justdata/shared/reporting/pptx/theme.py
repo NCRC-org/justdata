@@ -77,4 +77,15 @@ MARK_BLACK = os.path.join(ASSETS, 'ncrc_mark_black.png')
 MARK_REVERSE = os.path.join(ASSETS, 'ncrc_mark_reverse.png')
 MARK_NAME = 'NCRC mark'
 
+
+def _read(path: str) -> bytes:
+    with open(path, 'rb') as f:
+        return f.read()
+
+
+# Read once at import; bytes are immutable, so concurrent builds share them
+# safely and each build wraps them in its own stream.
+MARK_BLACK_BYTES = _read(MARK_BLACK)
+MARK_REVERSE_BYTES = _read(MARK_REVERSE)
+
 PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation'

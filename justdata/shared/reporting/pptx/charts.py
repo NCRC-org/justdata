@@ -21,7 +21,7 @@ from pptx.util import Inches, Pt
 from justdata.shared.reporting.pptx import theme as T
 from justdata.shared.reporting.pptx.spec import Chart
 
-PCT_FORMAT = '[<1]0.00"%";0.0"%"'       # 0.06% stays 0.06%, the rest one decimal
+PCT_FORMAT = '[=0]0"%";[<1]0.00"%";0.0"%"'   # 0%, 0.06% stays 0.06%, the rest one decimal
 COUNT_FORMAT = '#,##0'
 
 _POS = {'above': XL_LABEL_POSITION.ABOVE, 'below': XL_LABEL_POSITION.BELOW,
