@@ -204,3 +204,27 @@ def test_page_pdf_and_methods_carry_section_three():
     assert "build_area_comparison_table(" in pdf and "_narrative_for('comparison_discussion')" in pdf
     assert pdf.index("SECTION 3: COUNTY, METRO") < pdf.index("Section 4: Top Mortgage Lenders") < \
         pdf.index("Section 5: Market Concentration")
+
+
+def _with_population(fs, shares):
+    from justdata.shared.analysis.narrative.facts import Fact, fmt_pct, slug
+    for group, pop in shares.items():
+        fs.add(Fact(f"race.{slug(group)}.population", f"{group}, population share", pop, fmt_pct(pop), "pct"))
+
+
+def test_narrative_names_only_groups_of_one_percent_or_more_of_the_population():
+    """Jay, 2026-12-10: no narrative about a group under 1% of the county's
+    population (census); the table still shows all seven."""
+    from justdata.apps.lendsight.analysis import narrated_race
+    out = built()
+    fs = FactSet("lendsight", "Hillsborough County, Florida", YEARS)
+    add_comparison_facts(fs, out, "Hillsborough County, Florida")
+    _with_population(fs, {"Hispanic": 31.0, "Black": 16.0, "Asian": 4.5, "White": 45.0,
+                          "Native American": 0.2, "Hawaiian/Pacific Islander": 0.1, "Multi-Racial": 1.0})
+    text = " ".join(c.variants[0] for c in comparison_claims(fs))
+    assert "Black borrowers" in text and "Hispanic borrowers" in text and "multiracial borrowers" in text
+    assert "Native American" not in text and "Pacific Islander" not in text
+    assert narrated_race(fs, "multi_racial") and not narrated_race(fs, "native_american")
+    # No census share: the group is not named.
+    assert not narrated_race(FactSet("lendsight", "X", YEARS), "black")
+    assert len(out["rows"] if "rows" in out else out["comparison"]) >= 11   # the table keeps every row

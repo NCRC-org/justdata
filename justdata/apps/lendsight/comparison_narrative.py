@@ -79,7 +79,12 @@ def comparison_claims(fs: FactSet) -> List[Claim]:
     # AP: a comma closes "County, State," mid-sentence.
     place = fs.place + ("," if "," in fs.place else "")
     total = total_claim(fs, TOTAL, f"Lenders made {{county}} home loans in {place} in {last}", metro, state)
-    return total + share_claims(fs, specs(), place, metro, state, last)
+    # A race group under 1% of the county's population is not named (Jay, 2026-12-10).
+    from justdata.apps.lendsight.analysis import narrated_race
+    from justdata.shared.analysis.narrative.facts import slug
+    keep = [s for s in specs() if not s[0].endswith(RACE_BASE)
+            or narrated_race(fs, slug(s[0][:-len(RACE_BASE)].strip()))]
+    return total + share_claims(fs, keep, place, metro, state, last)
 
 
 def comparison_section(fs: FactSet) -> List[ClaimSection]:
