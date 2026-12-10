@@ -225,7 +225,14 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         notes_content.append(('', f'Section 2: County Summary - County-level aggregate data for {min(years)}-{max(years)}.'))
         notes_content.append(('', '  - Number of Loans tab: Shows loan counts by category and year.'))
         notes_content.append(('', '  - Amount of Loans tab: Shows loan amounts by category and year.'))
-        notes_content.append(('', f'Section 3: Comparison - Compares county {max(years)} data with state and national benchmarks.'))
+        from justdata.apps.bizsight.report_builder import comparison_wording
+        _dc = bool(comparison_table) and not any(str(k).startswith('State (') for k in comparison_table[0])
+        _metro = (metadata or {}).get('comparison_metro') if comparison_table and any(
+            str(k).startswith('Metro (') for k in comparison_table[0]) else None
+        _w = comparison_wording(_dc, _metro, 'DC' if _dc else 'this county')
+        notes_content.append(('', f"Section 3: Comparison - Compares {'DC' if _dc else 'county'} {max(years)} data with {_w['areas']}" + (' (DC is its own state).' if _dc else '.')))
+        if _w['metro_note']:
+            notes_content.append(('', '  - ' + _w['metro_note']))
         notes_content.append(('', '  - Number of Loans tab: Loan count comparisons.'))
         notes_content.append(('', '  - Amount of Loans tab: Loan amount comparisons.'))
         notes_content.append(('', f'  - Change Since {min(years)}: for share rows (% of total or % of classified), the change in percentage points (pp); for total rows, the percent change.'))

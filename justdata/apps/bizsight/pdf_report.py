@@ -410,7 +410,10 @@ def _build_county_summary_table(data_rows):
     return table, True
 
 
-def _build_comparison_table(data_rows):
+from justdata.apps.bizsight.report_builder import comparison_wording  # noqa: E402
+
+
+def _build_comparison_table(data_rows, metro_label='Metro'):
     """Build the geographic comparison table (Section 3).
 
     data_rows: list of dicts with 'Metric', 'County (<year>)', 'State (<year>)',
@@ -430,14 +433,36 @@ def _build_comparison_table(data_rows):
 
     # The change column mixes units (percent for totals, pp for shares), so
     # its header drops the leading "%".
-    header_row = [Paragraph(str(h).replace('% Change', 'Change'), TABLE_HEADER_TEXT) for h in col_order]
+    # Two heading rows (Jay, 2026-12-10): the years on top, spanning their
+    # columns ("2021 to 2025" over Change, "2025" over County, State, National),
+    # and the plain area names below, so no heading wraps.
+    import re as _re
+
+    def _split(h):
+        h = str(h)
+        m = _re.match(r'% Change Since (\d{4})$', h)
+        if m:
+            return f"Since {m.group(1)}", 'Change'
+        m = _re.match(r'(.+) \((\d{4})\)$', h)
+        if m and m.group(1) == 'Metro':
+            return m.group(2), metro_label
+        return (m.group(2), m.group(1)) if m else ('', h)
+    tops = [''] + [_split(h)[0] for h in col_order[1:]]
+    header_top = [Paragraph('Metric', TABLE_HEADER_TEXT)] + [Paragraph(t, TABLE_HEADER_TEXT) if t else '' for t in tops[1:]]
+    header_row = [''] + [Paragraph(_split(h)[1], TABLE_HEADER_TEXT) for h in col_order[1:]]
+    spans, start = [], 1
+    for c in range(2, len(tops) + 1):
+        if c == len(tops) or tops[c] != tops[start]:
+            if c - start > 1 and tops[start]:
+                spans.append(('SPAN', (start, 0), (c - 1, 0)))
+            start = c
 
     # Column widths
     metric_w = 180
     other_w = (USABLE_WIDTH - metric_w) / max(1, len(col_order) - 1)
     widths = [metric_w] + [other_w] * (len(col_order) - 1)
 
-    table_data = [header_row]
+    table_data = [header_top, header_row]
     for row in data_rows:
         metric = str(row.get('Metric', ''))
         cells = [Paragraph(metric, _METRIC_CELL)]
@@ -470,12 +495,13 @@ def _build_comparison_table(data_rows):
 
     num_rows = len(table_data)
     style_cmds = [
-        ('BACKGROUND', (0, 0), (-1, 0), VT_HEADER),
-        ('TEXTCOLOR', (0, 0), (-1, 0), white),
-        ('FONTNAME', (0, 0), (-1, 0), 'Georgia-Bold'),
-        ('FONTSIZE', (0, 0), (-1, 0), 10),
-        ('FONTNAME', (0, 1), (-1, -1), 'Georgia'),
-        ('FONTSIZE', (0, 1), (-1, -1), 9.5),
+        ('BACKGROUND', (0, 0), (-1, 1), VT_HEADER),
+        ('TEXTCOLOR', (0, 0), (-1, 1), white),
+        ('FONTNAME', (0, 0), (-1, 1), 'Georgia-Bold'),
+        ('FONTSIZE', (0, 0), (-1, 1), 10),
+        ('SPAN', (0, 0), (0, 1)),
+        ('FONTNAME', (0, 2), (-1, -1), 'Georgia'),
+        ('FONTSIZE', (0, 2), (-1, -1), 9.5),
         ('ALIGN', (0, 0), (0, -1), 'LEFT'),
         ('ALIGN', (1, 0), (-1, -1), 'CENTER'),
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
@@ -484,17 +510,18 @@ def _build_comparison_table(data_rows):
         ('LEFTPADDING', (0, 0), (-1, -1), 5),
         ('RIGHTPADDING', (0, 0), (-1, -1), 5),
         ('GRID', (0, 0), (-1, -1), 0.5, HexColor('#E0E0E0')),
-        ('LINEBELOW', (0, 0), (-1, 0), 1, VT_HEADER),
+        ('LINEBELOW', (1, 0), (-1, 0), 0.5, white),
+        ('LINEBELOW', (0, 1), (-1, 1), 1, VT_HEADER),
         # Bold Total Loans row
-        ('FONTNAME', (0, 1), (-1, 1), 'Georgia-Bold'),
-        ('LINEBELOW', (0, 1), (-1, 1), 1.5, VT_HEADER),
-    ]
+        ('FONTNAME', (0, 2), (-1, 2), 'Georgia-Bold'),
+        ('LINEBELOW', (0, 2), (-1, 2), 1.5, VT_HEADER),
+    ] + spans
 
-    for i in range(2, num_rows):
-        if i % 2 == 0:
+    for i in range(3, num_rows):
+        if i % 2 == 1:
             style_cmds.append(('BACKGROUND', (0, i), (-1, i), HexColor('#F8FAFB')))
 
-    table = Table(table_data, colWidths=widths, repeatRows=1, hAlign='LEFT')
+    table = Table(table_data, colWidths=widths, repeatRows=2, hAlign='LEFT')
     table.setStyle(TS(style_cmds))
 
     return table, True
@@ -867,20 +894,27 @@ def generate_bizsight_pdf(result_data, metadata):
     # ==================================================================
     # SECTION 4: GEOGRAPHIC COMPARISON
     # ==================================================================
-    s4_table, s4_has = _build_comparison_table(comparison_data)
+    s4_state = not comparison_data or any(str(k).startswith('State (') for k in comparison_data[0])
+    s4_metro = metadata.get('comparison_metro') if comparison_data and any(
+        str(k).startswith('Metro (') for k in comparison_data[0]) else None
+    s4_words = comparison_wording(not s4_state, s4_metro, 'DC' if not s4_state else 'this county')
+    s4_table, s4_has = _build_comparison_table(comparison_data, s4_words['metro_label'])
     s3_narratives = _narratives(ai, ['comparison_number_discussion', 'comparison_amount_discussion'])
     if s4_has:
         story.append(Spacer(1, 24))
         story.extend(_nb.on_one_page([
-            _h1('Section 3: County, State, and National Comparison'),
+            _h1(s4_words['title']),
             Paragraph(
-                'This table compares the county\u2019s small business lending metrics against '
-                'state and national benchmarks for the most recent year. It shows how the local '
+                ('This table compares the county\u2019s' if s4_state else 'This table compares DC\u2019s') +
+                ' small business lending metrics with ' + s4_words['areas'] +
+                ('' if s4_state else ' (DC is its own state)') +
+                ' for the most recent year. It shows how the local '
                 'market compares in terms of loan sizes, lending to small businesses, and lending '
                 'in low-to-moderate income census tracts.',
                 _TABLE_INTRO,
             ),
-            s4_table, _caption('Source: FFIEC CRA Small Business Lending Data, NCRC Benchmarks'),
+            s4_table, _caption(('Source: FFIEC CRA Small Business Lending Data, NCRC Benchmarks. '
+                                + s4_words['metro_note']).strip()),
         ] + s3_narratives, s4_table))
     else:
         story.extend(s3_narratives)

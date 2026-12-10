@@ -643,6 +643,7 @@ def _export_metadata(result, job_id):
         'county_name': place_label(stored.get('county_name') or (county_data.get('name') if isinstance(county_data, dict) else None)) or None,
         'state_name': stored.get('state_name', ''),
         'years': stored.get('years') or list(BizSightConfig.SB_YEARS),
+        'comparison_metro': stored.get('comparison_metro'),
         'job_id': job_id,
     }
 
