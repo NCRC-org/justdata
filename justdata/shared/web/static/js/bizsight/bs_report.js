@@ -272,8 +272,8 @@
     var isDc = md.county_name === 'Washington, DC';
     var hasMetro = window.AreaComparison.hasMetro(comp);
     var words = window.AreaComparison.wording(isDc, hasMetro ? md.comparison_metro : null, isDc ? 'DC' : 'this county');
-    comparisonTable($('bsComparisonNumberTable'), comp.filter(function (r) { return (r.Metric || '').indexOf('Amount') < 0; }), words.metroLabel);
-    comparisonTable($('bsComparisonAmountTable'), comp.filter(function (r) { return (r.Metric || '').indexOf('Amount') >= 0; }), words.metroLabel);
+    comparisonTable($('bsComparisonNumberTable'), comp.filter(function (r) { return (r.Metric || '').toLowerCase().indexOf('amount') < 0; }), words.metroLabel);
+    comparisonTable($('bsComparisonAmountTable'), comp.filter(function (r) { return (r.Metric || '').toLowerCase().indexOf('amount') >= 0; }), words.metroLabel);
     $('bsComparisonTitle').textContent = 'Section 3: ' + words.title;
     $('bsComparisonNumberIntro').textContent = 'Table 1 compares the number of small business loans in ' + inText(place) + ' with ' + words.areas + (isDc ? ' (DC is its own state)' : '') + ' for ' + last + '. ' + (words.metroNote ? words.metroNote + ' ' : '') + 'This comparison helps identify whether local lending patterns are consistent with broader trends or represent unique local market conditions.';
     var unclassified = num((res.summary_table || {}).unclassified_loans);
