@@ -28,6 +28,9 @@ from justdata.apps.bizsight.money import format_money
 from justdata.shared.utils.lender_names import proper_case
 from justdata.shared.analysis.ai_provider import AIAnalyzer, NCRC_STYLE_GUIDE
 from justdata.shared.analysis.narrative import templates as T
+from justdata.shared.analysis.narrative.area_compare import (add_area_facts, share_claims as area_share_claims,
+                                                         total_claim as area_total_claim)
+from justdata.shared.reporting.area_comparison import comparison_wording
 from justdata.shared.analysis.narrative.facts import (
     SMALL_SAMPLE, Fact, FactSet, fmt_int, fmt_pct, hhi_facts, parse_number, rank_facts, round_half_up, series_direction, slug)
 from justdata.shared.analysis.narrative.claims import (
@@ -172,19 +175,14 @@ def build_facts(result: Dict[str, Any], county_name: str, state_name: str, years
                 fs.add(Fact(f'share.{slug(label)}.{y}', f'{label}, {y}', v, fmt_pct(v), 'pct', (y,),
                             n=int(loans[y]) if loans.get(y) is not None else None))
 
-    comp = _rows(result.get('comparison_table'))
-    for row in comp:
-        label = str(row.get('Metric', ''))
-        for col in row:
-            place = str(col).split(' (')[0]
-            if place not in ('County', 'State', 'National') or (dc and place == 'State'):
-                continue  # DC's state figures are DC's own
-            v = parse_number(row.get(col))
-            if v is None:
-                continue
-            unit = 'pct' if '%' in label else 'dollars' if 'amount' in label.lower() else 'count'
-            fs.add(Fact(f'compare.{place.lower()}.{slug(label)}', f'{label}, {place.lower()}, {last}', v,
-                        _display(label, v), unit, (last,), n=n_last if place == 'County' else None))
+    # Section 3: the county beside the rest of its metro, its state and the
+    # nation, with the facts the three Sight apps share (area_compare).
+    metro = result.get('comparison_metro')
+    fs.reference['metro'] = metro
+    fs.reference['dc'] = dc
+    add_area_facts(fs, _rows(result.get('comparison_table')), last, _display,
+                   lambda label: 'pct' if '%' in label else 'dollars' if 'amount' in label.lower() else 'count',
+                   dc=dc, county_n=lambda label: n_last, metro=metro, state_name=state_name)
 
     lenders = _rows(result.get('top_lenders_table'))
     by_count = sorted(((r.get('Lender Name'), parse_number(r.get('Num Total')), fmt_int(r.get('Num Total')))
@@ -401,32 +399,21 @@ def _share_claims(fs: FactSet, amount: bool) -> List[Claim]:
 
 
 def _compare_claims(fs: FactSet, state_name: str, amount: bool) -> List[Claim]:
-    last = fs.last_year
-    out = []
-    total_label = TOTAL_AMOUNT if amount else TOTAL_LOANS
-    c, st, na = (fs.get(f'compare.{p}.{slug(total_label)}') for p in ('county', 'state', 'national'))
-    if c and st and na:
-        out.append(Claim('compare.total', (
-            (f"Small business loans in {fs.place} totaled {c.display} in {last}, against {st.display} in "
-             f"{state_name} and {na.display} nationwide.") if amount else
-            (f"Lenders reported {c.display} small business loans in {fs.place} in {last}, against {st.display} in "
-             f"{state_name} and {na.display} nationwide."),
-        ), priority=3))
-    for label, base, what in COMPARE_CLAIMS:
-        if label.startswith('Amount') != amount:
-            continue
-        c, st, na = (fs.get(f'compare.{p}.{slug(label)}') for p in ('county', 'state', 'national'))
-        if not (c and st and na) or c.small:
-            continue
-        ws, wn = compare_word(c.value, st.value), compare_word(c.value, na.value)
-        gap = abs(float(c.value) - float(st.value))
-        out.append(Claim(f'compare.{slug(label)}', (
-            f"In {last}, {c.display} of {base} in {fs.place} {what}, {ws} the {st.display} share in {state_name} "
-            f"and {wn} the {na.display} share nationally.",
-            f"Of {base} in {fs.place} in {last}, {c.display} {what}, {ws} the {st.display} share in "
-            f"{state_name} and {wn} the {na.display} share nationally.",
-        ), priority=gap, lead=gap >= 3))
-    return out
+    """Section 3 claims from the shared comparison claims: the county beside
+    the rest of its metro, its state (not for DC) and the nation."""
+    last, metro = fs.last_year, fs.reference.get('metro')
+    state = '' if fs.reference.get('dc') else state_name
+    total = (area_total_claim(fs, TOTAL_AMOUNT, f"Small business loans in {fs.place} totaled {{county}} in {last}",
+                              metro, state) if amount else
+             area_total_claim(fs, TOTAL_LOANS, f"Lenders reported {{county}} small business loans in {fs.place} in {last}",
+                              metro, state))
+    specs = [s for s in COMPARE_CLAIMS if s[0].startswith('Amount') == amount]
+    return total + area_share_claims(fs, specs, fs.place, metro, state, last)
+
+
+def _compare_heading(fs: FactSet, what: str) -> str:
+    words = comparison_wording(bool(fs.reference.get('dc')), fs.reference.get('metro'))
+    return f"Table: {what}, {'DC' if fs.reference.get('dc') else 'county'} beside {words['areas']}"
 
 
 def report_claims(fs: FactSet, state_name: str, result: Optional[Dict[str, Any]] = None) -> List[ClaimSection]:
@@ -450,10 +437,10 @@ def report_claims(fs: FactSet, state_name: str, result: Optional[Dict[str, Any]]
                      number, note=note),
         ClaimSection('county_summary_amount_discussion', 'Table 2: dollar amount of small business loans by year',
                      amount, note=note),
-        ClaimSection('comparison_number_discussion', f'Table: number of loans, county beside {state_name} and the '
-                     'nation', _compare_claims(fs, state_name, False), max_claims=3),
-        ClaimSection('comparison_amount_discussion', f'Table: loan dollars, county beside {state_name} and the '
-                     'nation', _compare_claims(fs, state_name, True), max_claims=3),
+        ClaimSection('comparison_number_discussion', _compare_heading(fs, 'number of loans'),
+                     _compare_claims(fs, state_name, False), max_claims=3),
+        ClaimSection('comparison_amount_discussion', _compare_heading(fs, 'loan dollars'),
+                     _compare_claims(fs, state_name, True), max_claims=3),
         ClaimSection('top_lenders_number_discussion', f'Table: lenders with the most loans in {last}', by_count,
                      default=4, max_claims=6, paragraphs=3),
         ClaimSection('top_lenders_amount_discussion', f'Table: lenders with the largest dollar amounts in {last}',
@@ -617,7 +604,8 @@ def overview_intro(fs: FactSet, state_name: str) -> str:
     dc = fs.place == 'DC'
     # Washington, DC on first mention (Jay, 2026-12-09); DC has no state comparison.
     place = 'Washington, DC' if dc else _place(fs, state_name)
-    compares = "how DC compares with the nation" if dc else "how the county compares with the state and the nation"
+    areas = comparison_wording(dc, fs.reference.get('metro'))['areas']
+    compares = f"how {'DC' if dc else 'the county'} compares with {areas}"
     return (f"This report describes small business lending in {place}, {span}. It counts business loans of "
             "$1 million or less that banks reported under the Community Reinvestment Act (CRA), data the "
             "Federal Financial Institutions Examination Council (FFIEC) publishes each year. Only banks above a "

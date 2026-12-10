@@ -2,26 +2,14 @@
 keys and the section wording (Jay, 2026-12-10)."""
 from typing import Dict, Optional
 
+from justdata.shared.reporting.area_comparison import comparison_wording as _shared_wording
+
 
 def comparison_wording(dc: bool, metro: Optional[Dict], place_text: str = 'the county') -> Dict[str, str]:
-    """Section 3 title, the areas it compares with, the metro column label and
-    the note naming the metro (Jay, 2026-12-10). The page script mirrors this."""
-    kind = (metro or {}).get('kind')
-    label = 'Micro area' if kind == 'micro' else 'Metro'
-    parts = ['DC' if dc else 'County'] + (['Micro Area' if kind == 'micro' else 'Metro'] if metro else []) + \
-            ([] if dc else ['State']) + ['National']
-    # NCRC style: no Oxford comma.
-    title = 'Section 3: ' + ', '.join(parts[:-1]) + ' and ' + parts[-1] + ' Comparison'
-    areas = ([f"the rest of its {'micropolitan' if kind == 'micro' else 'metro'} area"] if metro else []) + \
-            ([] if dc else ['the state']) + ['the nation']
-    areas_text = areas[0] if len(areas) == 1 else ', '.join(areas[:-1]) + ' and ' + areas[-1]
-    note = ''
-    if metro:
-        n = metro.get('other_counties') or 0
-        others = 'the one other county' if n == 1 else f'the other {n} counties'
-        area = 'micropolitan area' if kind == 'micro' else 'metro area'
-        note = f"{label}: {others} of the {metro.get('name')} {area}, not counting {place_text}."
-    return {'title': title, 'areas': areas_text, 'metro_label': label, 'metro_note': note}
+    """BizSight's Section 3 wording: the shared wording, numbered."""
+    w = dict(_shared_wording(dc, metro, place_text))
+    w['title'] = 'Section 3: ' + w['title']
+    return w
 
 
 # Comparison metric -> benchmark dict key, for the metro column.

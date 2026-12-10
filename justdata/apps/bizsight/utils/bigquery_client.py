@@ -9,6 +9,7 @@ BIZSIGHT_CREDENTIALS_JSON / BIZSIGHT_BIGQUERY_CREDENTIALS_JSON are
 honored via the shared client's VALID_APP_NAMES list).
 """
 
+from justdata.shared.reporting.area_comparison import METRO_SELECT, metro_ctes
 import os
 import logging
 
@@ -504,26 +505,8 @@ class BigQueryClient:
         Counties outside a CBSA (code 99999) return no row. Connecticut old
         counties and planning regions are kept apart (same `antiquated` flag
         as the subject county), so no area is counted twice."""
-        g5 = str(geoid5).zfill(5)
-        sql = f"""
-        WITH subject AS (
-            SELECT cbsa_code, cbsa, omb_metro_micro, IFNULL(antiquated, 0) AS antiquated
-            FROM `{self.project_id}.shared.cbsa_to_county`
-            WHERE LPAD(CAST(geoid5 AS STRING), 5, '0') = '{g5}'
-              AND cbsa_code IS NOT NULL AND cbsa_code != '99999' AND omb_metro_micro IS NOT NULL
-            LIMIT 1
-        ),
-        members AS (
-            SELECT DISTINCT LPAD(CAST(g.geoid5 AS STRING), 5, '0') AS geoid5
-            FROM `{self.project_id}.shared.cbsa_to_county` g JOIN subject s
-              ON g.cbsa_code = s.cbsa_code AND IFNULL(g.antiquated, 0) = s.antiquated
-            WHERE LPAD(CAST(g.geoid5 AS STRING), 5, '0') != '{g5}'
-        )
-        SELECT
-            ANY_VALUE(s.cbsa_code) AS cbsa_code,
-            ANY_VALUE(s.cbsa) AS cbsa_name,
-            ANY_VALUE(s.omb_metro_micro) AS metro_micro,
-            COUNT(DISTINCT m.geoid5) AS other_counties,
+        sql = metro_ctes(self.project_id, geoid5) + f"""
+        SELECT{METRO_SELECT},
             SUM(COALESCE(a.num_under_100k, 0) + COALESCE(a.num_100k_250k, 0) + COALESCE(a.num_250k_1m, 0)) as total_loans,
             SUM(COALESCE(a.amt_under_100k, 0) + COALESCE(a.amt_100k_250k, 0) + COALESCE(a.amt_250k_1m, 0)) as total_amount,
             SUM(COALESCE(a.low_income_loans, 0) + COALESCE(a.moderate_income_loans, 0)) as lmi_tract_loans,

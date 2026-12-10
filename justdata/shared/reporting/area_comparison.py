@@ -1,0 +1,117 @@
+"""County comparison with the rest of its metro, its state and the nation.
+
+Shared by BizSight, LendSight and BranchSight so the three comparison tables
+cannot drift apart (Jay, 2026-12-10). One definition each of:
+
+- the rest of the metro: every other county in the subject county's CBSA
+  (metro or micro area), summed in BigQuery by the app's own query. A county
+  outside a CBSA, or alone in its CBSA, gets no metro column. Connecticut old
+  counties and planning regions are kept apart (same `antiquated` flag), so no
+  area is counted twice;
+- the column order: Change, County, Metro, State, National. DC is its own
+  state, so it has no State column;
+- the wording: section title, the areas compared and the note naming the
+  metro. The page script (area_comparison.js) mirrors comparison_wording.
+
+The page and PDF tables are in area_comparison.js and
+shared/pdf/area_comparison_table.py; the narrative facts and claims in
+shared/analysis/narrative/area_compare.py.
+"""
+
+from typing import Dict, List, Optional
+
+AREAS = ('County', 'Metro', 'State', 'National')
+CBSA_TABLE = 'shared.cbsa_to_county'
+
+
+def column(area: str, year) -> str:
+    """The comparison column for an area and year, e.g. "Metro (2025)"."""
+    return f'{area} ({year})'
+
+
+def change_column(baseline_year) -> str:
+    return f'% Change Since {baseline_year}'
+
+
+def metro_ctes(project_id: str, geoid5: str) -> str:
+    """WITH clause naming the subject county's CBSA (`subject`) and the other
+    counties in it (`members`, one `geoid5` per county, five digits).
+
+    The caller appends its own aggregate, joined to `members` and cross joined
+    to `subject`, and selects ANY_VALUE(s.cbsa_code) AS cbsa_code,
+    ANY_VALUE(s.cbsa) AS cbsa_name, ANY_VALUE(s.omb_metro_micro) AS metro_micro
+    and COUNT(DISTINCT m.geoid5) AS other_counties for metro_info()."""
+    g5 = str(geoid5).zfill(5)
+    if not g5.isdigit():
+        raise ValueError(f'geoid5 must be digits: {geoid5!r}')
+    return f"""
+        WITH subject AS (
+            SELECT cbsa_code, cbsa, omb_metro_micro, IFNULL(antiquated, 0) AS antiquated
+            FROM `{project_id}.{CBSA_TABLE}`
+            WHERE LPAD(CAST(geoid5 AS STRING), 5, '0') = '{g5}'
+              AND cbsa_code IS NOT NULL AND cbsa_code != '99999' AND omb_metro_micro IS NOT NULL
+            LIMIT 1
+        ),
+        members AS (
+            SELECT DISTINCT LPAD(CAST(g.geoid5 AS STRING), 5, '0') AS geoid5
+            FROM `{project_id}.{CBSA_TABLE}` g JOIN subject s
+              ON g.cbsa_code = s.cbsa_code AND IFNULL(g.antiquated, 0) = s.antiquated
+            WHERE LPAD(CAST(g.geoid5 AS STRING), 5, '0') != '{g5}'
+        )"""
+
+
+METRO_SELECT = """
+            ANY_VALUE(s.cbsa_code) AS cbsa_code,
+            ANY_VALUE(s.cbsa) AS cbsa_name,
+            ANY_VALUE(s.omb_metro_micro) AS metro_micro,
+            COUNT(DISTINCT m.geoid5) AS other_counties"""
+
+
+def metro_info(row, total_key: str) -> Optional[Dict]:
+    """The metro described by one row of the app's metro query, or None when
+    there is no metro column: no CBSA, no other county, or nothing to count."""
+    if row is None:
+        return None
+    get = row.get if hasattr(row, 'get') else (lambda k: getattr(row, k, None))
+    if not get('other_counties') or not get(total_key):
+        return None
+    return {'cbsa_code': str(get('cbsa_code')), 'name': str(get('cbsa_name')),
+            'kind': 'metro' if str(get('metro_micro')) == '1' else 'micro',
+            'other_counties': int(get('other_counties'))}
+
+
+def order_columns(columns: List[str], change_col: Optional[str], year, include_state: bool = True,
+                  first: str = 'Metric') -> List[str]:
+    """Columns in the shared order, keeping only those present."""
+    order = [first] + ([change_col] if change_col else []) + \
+        [column(a, year) for a in AREAS if include_state or a != 'State']
+    return [c for c in order if c in columns]
+
+
+def comparison_wording(dc: bool, metro: Optional[Dict], place_text: str = 'the county') -> Dict[str, str]:
+    """Section title (without its number), the areas compared, the metro column
+    label and the note naming the metro. NCRC style: no Oxford comma."""
+    kind = (metro or {}).get('kind')
+    label = 'Micro area' if kind == 'micro' else 'Metro'
+    parts = ['DC' if dc else 'County'] + (['Micro Area' if kind == 'micro' else 'Metro'] if metro else []) + \
+            ([] if dc else ['State']) + ['National']
+    title = ', '.join(parts[:-1]) + ' and ' + parts[-1] + ' Comparison'
+    areas = ([f"the rest of its {'micropolitan' if kind == 'micro' else 'metro'} area"] if metro else []) + \
+            ([] if dc else ['the state']) + ['the nation']
+    areas_text = areas[0] if len(areas) == 1 else ', '.join(areas[:-1]) + ' and ' + areas[-1]
+    note = ''
+    if metro:
+        n = metro.get('other_counties') or 0
+        others = 'the one other county' if n == 1 else f'the other {n} counties'
+        area = 'micropolitan area' if kind == 'micro' else 'metro area'
+        note = f"{label}: {others} of the {metro.get('name')} {area}, not counting {place_text}."
+    return {'title': title, 'areas': areas_text, 'metro_label': label, 'metro_note': note}
+
+
+def metro_phrase(metro: Optional[Dict]) -> str:
+    """The metro as sentences name it: "the rest of the Tampa-St.
+    Petersburg-Clearwater, FL metro area"."""
+    if not metro:
+        return ''
+    area = 'micropolitan area' if metro.get('kind') == 'micro' else 'metro area'
+    return f"the rest of the {metro.get('name')} {area}"
