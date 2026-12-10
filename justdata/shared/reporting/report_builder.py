@@ -659,20 +659,21 @@ def save_excel_report(report_data: Dict[str, pd.DataFrame], output_path: str, me
         if 'summary' in report_data and not report_data['summary'].empty:
             dash_missing(report_data['summary']).to_excel(writer, sheet_name=sanitize_sheet_name('Section 1: Yearly Breakdown'), index=False)
         
-        # Section 2: Analysis by Bank. Branch counts are for the last year of
+        # Section 3: Analysis by Bank (Section 2 is the county comparison,
+        # added by branchsight/comparison.py). Branch counts are for the last year of
         # the run, which the sheet name states (Jay round 2 #11); the name
         # stays within Excel's 31 characters.
         if 'by_bank' in report_data and not report_data['by_bank'].empty:
             run_years = (metadata or {}).get('years') or []
             bank_year = max((str(y) for y in run_years), default='') if isinstance(run_years, (list, tuple)) else str(run_years)
-            bank_sheet = f'Section 2: Banks ({bank_year})' if bank_year else 'Section 2: Analysis by Bank'
+            bank_sheet = f'Section 3: Banks ({bank_year})' if bank_year else 'Section 3: Analysis by Bank'
             bank_sheet = sanitize_sheet_name(bank_sheet)
             dash_missing(report_data['by_bank']).to_excel(writer, sheet_name=bank_sheet, index=False)
             if 'Acquired' in report_data['by_bank'].columns:
                 # The one-line note under the table (T4).
                 writer.sheets[bank_sheet].cell(row=len(report_data['by_bank']) + 3, column=1, value=BANK_CHANGE_NOTE)
         
-        # Section 3: County by County Analysis (only if multiple counties)
+        # County by County Analysis (only if multiple counties)
         if 'by_county' in report_data and not report_data['by_county'].empty:
             # Check if multiple counties were selected
             multiple_counties = False
@@ -682,14 +683,14 @@ def save_excel_report(report_data: Dict[str, pd.DataFrame], output_path: str, me
                     multiple_counties = True
             
             if multiple_counties:
-                dash_missing(report_data['by_county']).to_excel(writer, sheet_name=sanitize_sheet_name('Section 3: County by County'), index=False)
+                dash_missing(report_data['by_county']).to_excel(writer, sheet_name=sanitize_sheet_name('County by County'), index=False)
 
         # Market Concentration: HHI by year, the figures the page's chart draws
         hhi_rows = report_data.get('hhi_by_year')
         if isinstance(hhi_rows, list) and hhi_rows:
             hhi_df = pd.DataFrame([{'Year': r.get('year'), 'HHI (deposits)': r.get('hhi_value', r.get('hhi'))}
                                    for r in hhi_rows])
-            dash_missing(hhi_df).to_excel(writer, sheet_name=sanitize_sheet_name('Market Concentration (HHI)'), index=False)
+            dash_missing(hhi_df).to_excel(writer, sheet_name=sanitize_sheet_name('Section 4: Market Concentration'), index=False)
 
         # Raw Data sheet
         if 'raw_data' in report_data and not report_data['raw_data'].empty:

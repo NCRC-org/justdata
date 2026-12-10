@@ -6,6 +6,10 @@
  * Summary strip: latest-year total, LMI only, MMCT only and both, from
  * Table 1's latest column, each with its net change since the first year.
  *
+ * Section 2: the county beside the rest of its metro, its state and the
+ * nation, drawn by the shared area_comparison.js (Jay, 2026-12-10). The
+ * lead-in and caption are code's fixed text from the server (comparison.py).
+ *
  * Geography Context: tract counts and population from /geography-context
  * (FFIEC census data, data_utils.tract_context), on the branch flags'
  * definitions. The county comes from the branch rows' geoid5.
@@ -72,15 +76,17 @@
 
   /* Washington, DC in titles and on first mention; DC in later sentences (Jay, 2026-12-09). */
   function inText(p) { return p === 'Washington, DC' ? 'DC' : p; }
-  function executiveSummary(place, years) {
+  function executiveSummary(place, years, comp) {
     var first = years[0], last = years[years.length - 1];
+    var compared = comp && (comp.rows || []).length ? window.AreaComparison.wording(!!comp.dc, comp.metro || null, '').areas : '';
     $('brExecutiveSummary').innerHTML = '<p>' + esc(
       'This report provides an analysis of bank branch locations and distribution patterns in ' + place + '. ' +
       'The analysis covers the period from ' + first + ' through ' + last + ' and examines branch distribution patterns, ' +
       'including the location of branches in Low-to-Moderate Income (LMI) census tracts and Majority-Minority Census Tracts (MMCT). ' +
       'The data for this report comes from the Federal Deposit Insurance Corporation (FDIC) Summary of Deposits (SOD), ' +
       'which is compiled annually by the FDIC and maintained in NCRC\'s curated databases. ' +
-      'The report presents data in tables showing yearly breakdowns and analysis by bank.') + '</p>';
+      'The report presents data in tables showing yearly breakdowns, ' +
+      (compared ? 'a comparison with ' + compared + ', ' : '') + 'and analysis by bank.') + '</p>';
     $('brCensusNote').hidden = !(years.indexOf('2021') >= 0 && years.indexOf('2022') >= 0);
   }
 
@@ -128,7 +134,29 @@
     $('brSummaryCaption').textContent = 'Source: FDIC Summary of Deposits. County: ' + place + '. Years: ' + first + '-' + last + '.';
   }
 
-  // ---- Section 2: bank networks ---------------------------------------------
+  // ---- Section 2: county, metro, state and national comparison --------------
+
+  function comparisonValue(metric, v) {
+    var n = num(v);
+    if (n === null) return NO_DATA;
+    return metric.indexOf('%') >= 0 ? n.toFixed(1) + '%' : fmtInt(n);
+  }
+
+  function comparison(comp) {
+    var rows = (comp && comp.rows) || [];
+    if (!rows.length) { $('brSection2').hidden = true; return; }
+    var words = window.AreaComparison.wording(!!comp.dc, window.AreaComparison.hasMetro(rows) ? comp.metro : null,
+                                              comp.dc ? 'DC' : 'this county');
+    $('brComparisonTitle').textContent = 'Section 2: ' + words.title;
+    fill('comparison-year', comp.year || '');
+    window.AreaComparison.renderTable($('brComparisonTable'), rows, {
+      metroLabel: words.metroLabel, format: function (m, c, v) { return comparisonValue(m, v); } });
+    $('brComparisonIntro').textContent = comp.intro || '';
+    $('brComparisonCaption').textContent = comp.caption || '';
+    $('brSection2').hidden = false;
+  }
+
+  // ---- Section 3: bank networks ---------------------------------------------
 
   function bankTable(rows, years, place) {
     var first = years[0], last = years[years.length - 1];
@@ -161,12 +189,12 @@
       ', with banks matched across years on their FDIC RSSD ID. ' + BANK_CHANGE_NOTE;
   }
 
-  // ---- Section 3: HHI -------------------------------------------------------
+  // ---- Section 4: HHI -------------------------------------------------------
 
   function hhi(rows) {
     var data = (rows || []).slice().sort(function (a, b) { return a.year - b.year; });
     if (!data.length) return Promise.resolve();
-    $('brSection3').hidden = false;
+    $('brSection4').hidden = false;
     var C = R.charts, blue = C.token('--ncrc-blue-500');
     var values = data.map(function (d) { return num(d.hhi_value); });   // null stays a gap
     var present = values.filter(function (v) { return v !== null; });
@@ -202,6 +230,8 @@
     R.overview($('brAiOverview'), ai);
     R.narrative($('brKeyFindings'), ai.key_findings, true);
     R.narrative($('brSummaryNarrative'), tn.table1, (data.summary || []).length > 0, R.isAi(ai, 'table1'), R.explanation(ai, 'table1'));
+    R.narrative($('brComparisonNarrative'), tn.comparison, ((data.comparison || {}).rows || []).length > 0,
+      R.isAi(ai, 'comparison'), R.explanation(ai, 'comparison'));
     R.narrative($('brBankNarrative'), tn.table2, (data.by_bank || []).length > 0, R.isAi(ai, 'table2'), R.explanation(ai, 'table2'));
     R.narrative($('brHhiNarrative'), ai.hhi_trends_discussion || ai.market_concentration_discussion, (data.hhi_by_year || []).length > 0,
       R.isAi(ai, 'hhi_trends_discussion'), R.explanation(ai, 'hhi_trends_discussion'));
@@ -216,8 +246,9 @@
     fill('place', place);
 
     summary(rows, years);
-    executiveSummary(place, years);
+    executiveSummary(place, years, data.comparison);
     summaryTable(rows, years, place);
+    comparison(data.comparison);
     bankTable(data.by_bank || [], years, place);
 
     narratives(data, md);

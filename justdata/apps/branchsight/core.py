@@ -11,6 +11,7 @@ from typing import Dict
 from datetime import datetime, timezone
 from .config import SOD_YEARS
 from .data_utils import find_exact_county_match, execute_branch_query
+from .comparison import build_comparison
 from justdata.shared.reporting.report_builder import build_report
 from justdata.shared.utils.error_ref import GENERIC_ERROR
 from justdata.shared.utils.geo_data import place_label
@@ -76,8 +77,41 @@ def rebuild_narratives(inputs: Dict) -> Dict:
     """The narratives of a stored run, written again from the inputs stored
     with its tables (shared/utils/staged_results.py)."""
     from .analysis import BranchSightAnalyzer, build_narratives
-    return build_narratives(inputs['report_data'], inputs['counties'], [int(y) for y in inputs['years']],
+    report_data = dict(inputs['report_data'])
+    if report_data.get('comparison') and 'comparison_metro' in inputs:
+        report_data['comparison'] = {**report_data['comparison'], 'metro': inputs['comparison_metro']}
+    return build_narratives(report_data, inputs['counties'], [int(y) for y in inputs['years']],
                             BranchSightAnalyzer())
+
+
+def _start_comparison(counties, years):
+    """Start Section 2's query in a thread: (future, geoid5) or None."""
+    if len(counties) != 1:
+        return None
+    from concurrent.futures import ThreadPoolExecutor
+    from .data_utils import area_comparison_sums, geoid5_for_county
+
+    def run():
+        geoid5 = geoid5_for_county(counties[0])
+        return (geoid5, area_comparison_sums(geoid5, max(int(y) for y in years))) if geoid5 else (geoid5, {})
+    pool = ThreadPoolExecutor(max_workers=1)
+    future = pool.submit(run)
+    pool.shutdown(wait=False)
+    return future
+
+
+def _finish_comparison(future, report_data, counties, years):
+    """The comparison for report_data['comparison'], or None."""
+    if future is None:
+        return None
+    try:
+        geoid5, sums = future.result(timeout=120)
+        summary = report_data.get('summary')
+        rows = summary.to_dict('records') if hasattr(summary, 'to_dict') else list(summary or [])
+        return build_comparison(sums, rows, years, counties[0], geoid5)
+    except Exception as e:
+        print(f"[WARNING] County comparison left out: {type(e).__name__}: {e}")
+        return None
 
 
 def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress_tracker=None,
@@ -135,6 +169,11 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
 
         # One job per county covers every year (branchsight.sod for the latest
         # year, sod_legacy before it).
+        # Section 2's county comparison (one county only) runs beside the
+        # branch query, so it adds no wait (Jay, 2026-12-10). It never stops
+        # the report: on failure the section is left out.
+        comparison_future = _start_comparison(clarified_counties, years)
+
         all_results = []
         try:
             with timed('bq:branch_report'):
@@ -161,6 +200,8 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
         print(f"\nBuilding report with {len(all_results)} records...")
         with timed('build_report'):
             report_data = build_report(all_results, clarified_counties, years)
+        with timed('bq:area_comparison'):
+            report_data['comparison'] = _finish_comparison(comparison_future, report_data, clarified_counties, years)
 
         # The workbook is built on download from the stored result.
         if progress_tracker:
@@ -190,7 +231,9 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
                 lambda a: build_narratives(report_data, clarified_counties, years, a),
                 analyzer, 'narrative:all', defer_narratives,
                 inputs=lambda: json_inputs({'report_data': {k: v for k, v in report_data.items() if k != 'raw_data'},
-                                            'counties': clarified_counties, 'years': years}))
+                                            'counties': clarified_counties, 'years': years,
+                                            # Section 2's metro, as BizSight's narrative_input carries it.
+                                            'comparison_metro': (report_data.get('comparison') or {}).get('metro')}))
         except Exception as e:
             import traceback
             print(f"[ERROR] Narrative failed: {type(e).__name__}")
@@ -212,6 +255,7 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
                 'counties': [place_label(c) for c in clarified_counties],  # display names; queries used the stored keys
                 'years': years,
                 'total_records': len(all_results),
+                'comparison_metro': (report_data.get('comparison') or {}).get('metro'),
                 'generated_at': datetime.now(timezone.utc).isoformat(),
                 'perf': perf_stages(),
                 'perf_ref': perf_ref,
