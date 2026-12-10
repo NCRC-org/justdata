@@ -115,7 +115,7 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # BizSight 29, LendSight 30, BranchSight 20: low- and moderate-income defined in dollars (the
 # FFIEC area figure and cutoffs) in the lead-ins and Methods, with the comparison metro's
 # counties listed in Methods (2026-12-10).
-REPORT_REVISIONS = {'bizsight': 29, 'lendsight': 30, 'branchsight': 20, 'mergermeter': 5,
+REPORT_REVISIONS = {'bizsight': 29, 'lendsight': 30, 'branchsight': 21, 'mergermeter': 5,
                     'dataexplorer': 8}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
@@ -486,6 +486,20 @@ def extract_sections(app_name: str, result_data: Dict[str, Any]) -> List[Dict[st
                 'section_category': 'tables',
                 'section_data': sanitize_nan_values(report_data['comparison']),
                 'section_metadata': {'row_count': len(report_data['comparison']['rows'])},
+                'display_order': display_order
+            })
+            display_order += 1
+
+        # Low- and moderate-income in dollars and the metro's counties
+        # (2026-12-10). BranchSight stores only named sections, so without this
+        # the texts were computed and then lost when the report was stored.
+        if isinstance(report_data.get('lmi_definition'), dict) and report_data['lmi_definition']:
+            sections.append({
+                'section_name': 'lmi_definition',
+                'section_type': 'data_table',
+                'section_category': 'tables',
+                'section_data': sanitize_nan_values(report_data['lmi_definition']),
+                'section_metadata': {},
                 'display_order': display_order
             })
             display_order += 1
