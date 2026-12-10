@@ -93,3 +93,16 @@ def test_narrative_gets_the_area_figure_in_dollars():
     fs = build_facts(report_data(), ['Montgomery County, Maryland'], YEARS)
     f = fs.get('lmi.area_mfi')
     assert f.unit == 'dollars' and f.display == '$177,400'
+
+
+def test_the_texts_survive_storing_the_report():
+    """Found on testing, 2026-12-10: BranchSight stores only named sections, so
+    report_data['lmi_definition'] was computed and then lost. It is stored as
+    its own section and comes back under the same key."""
+    from justdata.shared.utils.analysis_cache import extract_sections
+    sections = extract_sections('branchsight', {'report_data': report_data()})
+    stored = {s['section_name']: s for s in sections}
+    assert 'lmi_definition' in stored and stored['lmi_definition']['section_type'] == 'data_table'
+    assert stored['lmi_definition']['section_data']['tract'] == TEXTS['tract']
+    # No texts (failed query): no section.
+    assert 'lmi_definition' not in {s['section_name'] for s in extract_sections('branchsight', {'report_data': {}})}
