@@ -37,10 +37,8 @@ def metro_ctes(project_id: str, geoid5: str) -> str:
     """WITH clause naming the subject county's CBSA (`subject`) and the other
     counties in it (`members`, one `geoid5` per county, five digits).
 
-    The caller appends its own aggregate, joined to `members` and cross joined
-    to `subject`, and selects ANY_VALUE(s.cbsa_code) AS cbsa_code,
-    ANY_VALUE(s.cbsa) AS cbsa_name, ANY_VALUE(s.omb_metro_micro) AS metro_micro
-    and COUNT(DISTINCT m.geoid5) AS other_counties for metro_info()."""
+    The caller appends its own aggregate over the counties in `members` and
+    selects METRO_SELECT's columns, so metro_info() can read the row."""
     g5 = str(geoid5).zfill(5)
     if not g5.isdigit():
         raise ValueError(f'geoid5 must be digits: {geoid5!r}')
@@ -60,11 +58,14 @@ def metro_ctes(project_id: str, geoid5: str) -> str:
         )"""
 
 
+# The metro described in the app's aggregate row. other_counties counts every
+# other county in the CBSA, with data or not, so the metro note names the same
+# metro in all three apps (Jay, 2026-12-10).
 METRO_SELECT = """
-            ANY_VALUE(s.cbsa_code) AS cbsa_code,
-            ANY_VALUE(s.cbsa) AS cbsa_name,
-            ANY_VALUE(s.omb_metro_micro) AS metro_micro,
-            COUNT(DISTINCT m.geoid5) AS other_counties"""
+            (SELECT cbsa_code FROM subject) AS cbsa_code,
+            (SELECT cbsa FROM subject) AS cbsa_name,
+            (SELECT omb_metro_micro FROM subject) AS metro_micro,
+            (SELECT COUNT(*) FROM members) AS other_counties"""
 
 
 def metro_info(row, total_key: str) -> Optional[Dict]:
