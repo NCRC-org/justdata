@@ -62,9 +62,9 @@ def test_page_workbook_and_methods_show_the_state_figure(tmp_path):
 def test_pdf_sections_match_the_page_and_lmi_findings_name_their_measure():
     src = (ROOT / "justdata/apps/bizsight/pdf_report.py").read_text()
     for heading in ("Section 1: Introduction", "Section 2: County Summary",
-                    "Section 3: County, State, and National Comparison",
+                    "Section 3: County, State, and National Comparison",  # DC: "DC and National"
                     "Section 5: Market Concentration"):
-        assert f"_h1('{heading}')" in src, heading
+        assert f"_h1('{heading}'" in src, heading
     # The lender heading carries the year the table covers (Jay round 2 #11)
     assert "_h1(f'Section 4: Top Lenders ({lender_year})'" in src
     assert "Section 6" not in src

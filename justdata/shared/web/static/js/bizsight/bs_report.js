@@ -160,12 +160,21 @@
   function comparisonTable(table, rows) {
     if (!rows.length) return;
     var keys = Object.keys(rows[0]);
-    var cols = ['County', 'State', 'National'].map(function (p) { return keys.filter(function (k) { return k.indexOf(p + ' (') === 0; })[0]; })
+    // Change, then the county, then wider areas nearest to farthest (Jay, 2026-12-10).
+    // DC has no State column: it is its own state.
+    var cols = ['% Change', 'County', 'State', 'National'].map(function (p) { return keys.filter(function (k) { return k.indexOf(p) === 0; })[0]; })
       .filter(Boolean);
-    table.tHead.innerHTML = '<tr><th scope="col">Metric</th>' + cols.map(function (c) { return '<th scope="col" class="num">' + esc(c) + '</th>'; }).join('') + '</tr>';
+    var label = function (c) { return c.indexOf('% Change') === 0 ? c.replace('% Change', 'Change') : c; };
+    var cell = function (m, c, v) {
+      if (c.indexOf('% Change') !== 0) return comparisonValue(m, v);
+      var n = num(v);
+      if (n === null) return NO_DATA;
+      return (n > 0 ? '+' : '') + n.toFixed(1) + (m.indexOf('%') >= 0 ? 'pp' : '%');
+    };
+    table.tHead.innerHTML = '<tr><th scope="col">Metric</th>' + cols.map(function (c) { return '<th scope="col" class="num">' + esc(label(c)) + '</th>'; }).join('') + '</tr>';
     table.tBodies[0].innerHTML = rows.map(function (r) {
       var m = r.Metric || r.metric || '';
-      return '<tr><th scope="row">' + esc(m) + '</th>' + cols.map(function (c) { return '<td class="num">' + esc(comparisonValue(m, r[c])) + '</td>'; }).join('') + '</tr>';
+      return '<tr><th scope="row">' + esc(m) + '</th>' + cols.map(function (c) { return '<td class="num">' + esc(cell(m, c, r[c])) + '</td>'; }).join('') + '</tr>';
     }).join('');
   }
 
@@ -284,7 +293,8 @@
       $('bsUnclassifiedNote').textContent = 'Excludes ' + fmtInt(unclassified) + ' loan' + (unclassified === 1 ? '' : 's') + ' with no tract classification.';
       $('bsUnclassifiedNote').hidden = false;
     }
-    $('bsComparisonAmountIntro').textContent = 'Table 2 compares the dollar amount of small business lending in ' + inText(place) + ' with state and national figures for ' + last + '. Loan amounts reveal how local lending volume compares to broader geographic benchmarks.';
+    if (md.county_name === 'Washington, DC') $('bsComparisonTitle').textContent = 'Section 3: DC and National Comparison';
+    $('bsComparisonAmountIntro').textContent = 'Table 2 compares the dollar amount of small business lending in ' + inText(place) + (md.county_name === 'Washington, DC' ? ' with national figures for ' : ' with state and national figures for ') + last + '. Loan amounts reveal how local lending volume compares to broader geographic benchmarks.';
 
     var lenders = res.top_lenders_table || [];
     var byLoans = function (a, b) { return (num(b['Num Total']) || 0) - (num(a['Num Total']) || 0); };

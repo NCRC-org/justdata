@@ -83,9 +83,13 @@ def test_comparison_columns_are_named_for_the_run_years():
         {"year": 2025, "num_under_100k": 90, "num_100k_250k": 10, "num_250k_1m": 20, "amt_under_100k": 1, "amt_100k_250k": 1, "amt_250k_1m": 1},
     ])
     table = create_comparison_table(county, {}, {}, {"total_loans": 100}, year=2025, baseline_year=2021)
-    assert list(table.columns) == ["Metric", "County (2025)", "State (2025)", "National (2025)", "% Change Since 2021"]
+    # Change first, then the county, then wider areas nearest to farthest (Jay, 2026-12-10).
+    assert list(table.columns) == ["Metric", "% Change Since 2021", "County (2025)", "State (2025)", "National (2025)"]
     first = table.iloc[0]
     assert first["County (2025)"] == 120 and first["% Change Since 2021"] == pytest.approx(20.0)
+    # DC is its own state: no State column.
+    dc = create_comparison_table(county, {}, {}, {"total_loans": 100}, year=2025, baseline_year=2021, include_state=False)
+    assert list(dc.columns) == ["Metric", "% Change Since 2021", "County (2025)", "National (2025)"]
 
 
 def test_narrative_names_the_run_years():

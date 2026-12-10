@@ -614,15 +614,17 @@ def overview_intro(fs: FactSet, state_name: str) -> str:
     """What the report covers and its sources. Fixed text, so always true."""
     first, last = fs.first_year, fs.last_year
     span = f"from {first} through {last}" if first != last else f"in {last}"
-    place = _place(fs, state_name)
+    dc = fs.place == 'DC'
+    # Washington, DC on first mention (Jay, 2026-12-09); DC has no state comparison.
+    place = 'Washington, DC' if dc else _place(fs, state_name)
+    compares = "how DC compares with the nation" if dc else "how the county compares with the state and the nation"
     return (f"This report describes small business lending in {place}, {span}. It counts business loans of "
             "$1 million or less that banks reported under the Community Reinvestment Act (CRA), data the "
             "Federal Financial Institutions Examination Council (FFIEC) publishes each year. Only banks above a "
             "size set by regulators must report, so the data leave out loans from smaller banks, credit unions "
             "and lenders that are not banks. The report shows how many loans were made and for how much, how "
             "much went to businesses with revenue under $1 million and to low- and moderate-income "
-            "neighborhoods, how the county compares with the state and the nation, and which lenders made the "
-            "most loans.")
+            f"neighborhoods, {compares}, and which lenders made the most loans.")
 
 
 def overview_total_claim(fs: FactSet, state_name: str) -> Optional[Claim]:

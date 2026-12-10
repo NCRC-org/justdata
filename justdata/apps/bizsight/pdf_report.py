@@ -868,14 +868,19 @@ def generate_bizsight_pdf(result_data, metadata):
     # SECTION 4: GEOGRAPHIC COMPARISON
     # ==================================================================
     s4_table, s4_has = _build_comparison_table(comparison_data)
+    s4_state = not comparison_data or any(str(k).startswith('State (') for k in comparison_data[0])
     s3_narratives = _narratives(ai, ['comparison_number_discussion', 'comparison_amount_discussion'])
     if s4_has:
         story.append(Spacer(1, 24))
         story.extend(_nb.on_one_page([
-            _h1('Section 3: County, State, and National Comparison'),
+            _h1('Section 3: County, State, and National Comparison' if s4_state
+                else 'Section 3: DC and National Comparison'),
             Paragraph(
-                'This table compares the county\u2019s small business lending metrics against '
-                'state and national benchmarks for the most recent year. It shows how the local '
+                ('This table compares the county\u2019s small business lending metrics against '
+                 'state and national benchmarks' if s4_state else
+                 'This table compares DC\u2019s small business lending metrics against national '
+                 'benchmarks (DC is its own state)') +
+                ' for the most recent year. It shows how the local '
                 'market compares in terms of loan sizes, lending to small businesses, and lending '
                 'in low-to-moderate income census tracts.',
                 _TABLE_INTRO,

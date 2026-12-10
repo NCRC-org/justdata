@@ -205,7 +205,7 @@ def create_county_summary_table(df: pd.DataFrame, years: List[int]) -> pd.DataFr
 
 def create_comparison_table(county_df: pd.DataFrame, state_benchmarks: Dict, national_benchmarks: Dict,
                            county_baseline_data: Optional[Dict] = None, year: Optional[int] = None,
-                           baseline_year: Optional[int] = None) -> pd.DataFrame:
+                           baseline_year: Optional[int] = None, include_state: bool = True) -> pd.DataFrame:
     """
     Create County, State, and National Comparison table for Section 3.
 
@@ -549,6 +549,12 @@ def create_comparison_table(county_df: pd.DataFrame, state_benchmarks: Dict, nat
         print(f"DEBUG: create_comparison_table: First row sample: {comparison_data[0]}")
     
     result_df = pd.DataFrame(comparison_data)
+    # Column order (Jay, 2026-12-10): change, then the subject county, then the
+    # wider areas from nearest to farthest. DC is its own state, so it has no
+    # State column (include_state=False).
+    if not result_df.empty:
+        order = ['Metric', change_col, county_col] + ([state_col] if include_state else []) + [national_col]
+        result_df = result_df[[c for c in order if c in result_df.columns]]
     print(f"DEBUG: create_comparison_table: Returning DataFrame with {len(result_df)} rows, {len(result_df.columns)} columns")
     if not result_df.empty:
         print(f"DEBUG: create_comparison_table: DataFrame columns: {result_df.columns.tolist()}")

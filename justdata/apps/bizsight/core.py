@@ -469,7 +469,8 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             print(f"DEBUG: County baseline data available: {bool(county_baseline_data)}")
             try:
                 comparison_df = create_comparison_table(aggregate_df, state_benchmarks, national_benchmarks, county_baseline_data,
-                                                        year=latest_year, baseline_year=baseline_year)
+                                                        year=latest_year, baseline_year=baseline_year,
+                                                        include_state=not str(geoid5).zfill(5).startswith('11'))
                 print(f"DEBUG: Comparison table created: {len(comparison_df)} rows")
                 if not comparison_df.empty:
                     print(f"DEBUG: Comparison table columns: {comparison_df.columns.tolist()}")
