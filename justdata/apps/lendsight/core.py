@@ -17,6 +17,7 @@ from justdata.apps.lendsight.data_utils import (
 )
 from justdata.apps.lendsight.report_builder import build_mortgage_report
 from justdata.apps.lendsight.report_builder.sections.concentration import statewide_market_concentration
+from justdata.apps.lendsight.comparison import finish_comparison, start_comparison
 from justdata.apps.lendsight.hud_processor import get_hud_data_for_counties
 from justdata.apps.lendsight.version import __version__
 from justdata.shared.analysis.narrative.deferred import attach_deferred, json_inputs, narratives_now_or_later
@@ -292,7 +293,11 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
         if too_few:
             print(f"[INFO] {too_few}", flush=True)
             return {'success': False, 'error': too_few, 'too_little_data': True}
-        
+
+        # Section 3 comparison (Jay, 2026-12-10): one BigQuery scan, run while
+        # the Census and HUD data load. One county only.
+        comparison_job = start_comparison(clarified_counties, all_results, last_year, loan_purpose)
+
         print("[DEBUG] Moving to Census data fetch...", flush=True)
         print(f"[DEBUG] counties_with_fips provided: {counties_with_fips is not None}, length: {len(counties_with_fips) if counties_with_fips else 0}", flush=True)
         print(f"[DEBUG] state_code: {state_code}", flush=True)
@@ -498,12 +503,15 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
         report_data['census_data'] = census_data
 
         # Statewide HHI from the same table, filters and years as the county
-        # figure, shown beside it in Section 4 and the exports.
+        # figure, shown beside it in Section 5 and the exports.
         with timed('bq:state_hhi'):
             # DC is its own state: a statewide comparison would set DC beside itself.
             report_data['market_concentration_state'] = [] if all(is_dc(c) for c in clarified_counties) else \
                 statewide_market_concentration(all_results, years, loan_purpose)
-        
+        with timed('bq:area_comparison'):
+            report_data.update(finish_comparison(comparison_job, report_data.get('raw_data'),
+                                                 clarified_counties, years, loan_purpose))
+
         # Note: Excel report is now generated on-demand when user requests download
         # This improves performance and prevents timeouts during analysis
         

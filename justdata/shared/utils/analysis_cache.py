@@ -108,7 +108,9 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # purposes chosen (2026-12-08). Stored reports from revision 1 are rebuilt when opened.
 # DataExplorer 4: the Excel downloads cover the latest 5 HMDA years (2021 to 2025) while the
 # pages keep the latest 3. Stored reports are rebuilt so their downloads get the extra years.
-REPORT_REVISIONS = {'bizsight': 27, 'lendsight': 25, 'branchsight': 16, 'mergermeter': 5,
+# LendSight 26: new Section 3, the county beside the rest of its metro, its state and the
+# nation; top lenders and market concentration become Sections 4 and 5 (2026-12-10).
+REPORT_REVISIONS = {'bizsight': 27, 'lendsight': 26, 'branchsight': 16, 'mergermeter': 5,
                     'dataexplorer': 8}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 

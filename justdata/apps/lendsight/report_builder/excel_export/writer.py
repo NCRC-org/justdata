@@ -13,6 +13,7 @@ from openpyxl.utils import get_column_letter
 from justdata.shared.core.hmda_years import is_valid_hmda_year
 from justdata.apps.lendsight.report_builder.formatting import sanitize_sheet_name
 from justdata.apps.lendsight.report_builder.income_base import INCOME_METHOD_SENTENCE
+from justdata.apps.lendsight.comparison import COMPARISON_METHOD, write_comparison_sheet
 from justdata.apps.lendsight.report_builder.sections.concentration import HHI_METHOD_SENTENCE, hhi_comparison_rows
 from justdata.shared.utils.no_data import dash_missing
 from justdata.shared.utils.report_time import analysis_date, analysis_stamp
@@ -34,9 +35,10 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
     2. Population Demographics (Census data across time periods)
     3. Section 1: Demographic Overview (with ALL categories and No Data)
     4. Section 2: Income and Neighborhood Indicators
-    5. Section 3: Top Lenders (with ALL categories and No Data)
-    6. Section 4: Market Concentration (county and statewide HHI)
-    7. Raw Data (all raw data used in the report)
+    5. Section 3: County, Metro, State and National Comparison (one county)
+    6. Section 4: Top Lenders (with ALL categories and No Data)
+    7. Section 5: Market Concentration (county and statewide HHI)
+    8. Raw Data (all raw data used in the report)
     """
     from openpyxl import Workbook
     from openpyxl.styles import Font, Alignment, PatternFill
@@ -122,6 +124,14 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
                 methods_content.append(('', _row['note']))
         methods_content.append(('', ''))
         
+        if report_data.get('comparison'):
+            _cmp = report_data.get('comparison_info') or {}
+            methods_content.append(('County Comparison (Section 3)', ''))
+            methods_content.append(('', COMPARISON_METHOD))
+            if _cmp.get('metro_note'):
+                methods_content.append(('', _cmp['metro_note']))
+            methods_content.append(('', ''))
+
         methods_content.append(('Market Concentration (HHI)', ''))
         methods_content.append(('', HHI_METHOD_SENTENCE))
         methods_content.append(('', 'HHI below 1,500 = low concentration; 1,500 to 2,500 = moderate; above 2,500 = high.'))
@@ -219,14 +229,14 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
         if not minority_tracts.empty:
             minority_tracts.to_excel(writer, sheet_name=sanitize_sheet_name('Section 2c - Minority Tracts'), index=False)
         
-        # Section 3: Top Lenders (with ALL categories and No Data)
+        # Section 4: Top Lenders (with ALL categories and No Data)
         # This matches the report table exactly but includes ALL categories
         if raw_df is not None:
             top_lenders_table = create_top_lenders_table_for_excel(raw_df, years)
             if not top_lenders_table.empty:
-                dash_missing(top_lenders_table).to_excel(writer, sheet_name=sanitize_sheet_name(f'Section 3 - Top Lenders ({max(years)})'), index=False)
+                dash_missing(top_lenders_table).to_excel(writer, sheet_name=sanitize_sheet_name(f'Section 4 - Top Lenders ({max(years)})'), index=False)
 
-            # Section 3b: Top 10 Lenders Over Time - Excel Export Only
+            # Section 4b: Top 10 Lenders Over Time - Excel Export Only
             # Guard to the exposed HMDA year range (see shared/core/hmda_years.py).
             export_years = [y for y in years if is_valid_hmda_year(y)]
             if export_years:
@@ -244,9 +254,9 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
             if isinstance(top_lenders_detailed, list):
                 top_lenders_detailed = pd.DataFrame(top_lenders_detailed)
             if not top_lenders_detailed.empty:
-                top_lenders_detailed.to_excel(writer, sheet_name=sanitize_sheet_name(f'Section 3 - Top Lenders ({max(years)})'), index=False)
+                top_lenders_detailed.to_excel(writer, sheet_name=sanitize_sheet_name(f'Section 4 - Top Lenders ({max(years)})'), index=False)
         
-        # Section 4: county and statewide HHI by year and loan purpose
+        # Section 5: county and statewide HHI by year and loan purpose
         counties_meta = (metadata or {}).get('counties') or []
         area = counties_meta[0] if len(counties_meta) == 1 else 'Selected counties'
         market_concentration = report_data.get('market_concentration', [])
@@ -255,7 +265,7 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
         hhi_rows = hhi_comparison_rows(market_concentration, report_data.get('market_concentration_state') or [],
                                        years, area)
         if hhi_rows:
-            dash_missing(pd.DataFrame(hhi_rows)).to_excel(writer, sheet_name=sanitize_sheet_name('Section 4 - Concentration (HHI)'), index=False)
+            dash_missing(pd.DataFrame(hhi_rows)).to_excel(writer, sheet_name=sanitize_sheet_name('Section 5 - Concentration (HHI)'), index=False)
 
         # Style the header row for all data sheets (not Methods sheet)
         from openpyxl.styles import NamedStyle
@@ -353,6 +363,12 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
                                     # Integer value
                                     cell.number_format = integer_format
         
+        # Section 3: the county comparison, after Section 2, with its own
+        # number formats (written after the generic formatting above).
+        _after = [i for i, n in enumerate(workbook.sheetnames) if n.startswith(('Section 1', 'Section 2'))]
+        write_comparison_sheet(workbook, report_data, (_after[-1] + 1) if _after else len(workbook.sheetnames),
+                               sanitize_sheet_name('Section 3 - Comparison'))
+
         # Auto-adjust column widths
         for sheet_name in writer.sheets:
             worksheet = writer.sheets[sheet_name]

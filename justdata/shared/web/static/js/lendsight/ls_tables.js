@@ -1,6 +1,6 @@
 /**
  * LendSight tables (spec 04 Part B item 5): the year-by-year "unified"
- * tables (Section 1 and 2) and the top-lenders table (Section 3, on
+ * tables (Section 1 and 2) and the top-lenders table (Section 4, on
  * AppReport.sortableTable). All values are escaped; dynamic sizes
  * (share-bar widths, heat-map strength) are CSS custom properties, styled in
  * lendsight.css.

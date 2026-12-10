@@ -700,3 +700,59 @@ def lender_headquarters(leis) -> Dict[str, str]:
         except Exception as e:
             print(f"[WARNING] Lender headquarters lookup failed for {len(missing)} LEIs: {type(e).__name__}")
     return {l: _HQ_CACHE[l] for l in wanted if l in _HQ_CACHE}
+
+
+# ---- Section 3: county, metro, state and national comparison (Jay, 2026-12-10)
+
+# The template columns the comparison sums for each area (report_sql.measures).
+COMPARISON_MEASURES = (
+    'hispanic_originations', 'black_originations', 'asian_originations', 'white_originations',
+    'native_american_originations', 'hopi_originations', 'multi_racial_originations',
+    'loans_with_demographic_data',
+    'income_reported_originations', 'low_income_borrower_reported_originations',
+    'moderate_income_borrower_reported_originations',
+    'low_income_tract_originations', 'moderate_income_tract_originations', 'mmct_originations',
+)
+COMPARISON_AREAS = ('county', 'metro', 'state', 'national')
+
+
+def comparison_sql(county_state: str, geoid5: str, year: int, loan_purpose: list = None) -> str:
+    """One query, one scan of the latest year: loan counts for the county,
+    the rest of its metro or micro area, its state and the nation, each a
+    conditional sum over the same loans and with the same conditions as
+    mortgage_report.sql (report_sql), so the county column is Sections 1 and
+    2's latest year. Metro members come from the shared metro_ctes; the
+    METRO_SELECT columns feed the shared metro_info()."""
+    from justdata.apps.lendsight import report_sql
+    from justdata.shared.reporting.area_comparison import METRO_SELECT, metro_ctes
+    template = report_sql.report_template()
+    conds = report_sql.measures(template)
+    g5 = str(geoid5).zfill(5)
+    areas = {
+        # The report's own county condition (mortgage_report.sql: county_state = @county).
+        'county': f"h.county_state = '{escape_sql_string(county_state)}'",
+        'metro': 'm.geoid5 IS NOT NULL',
+        # The state as the statewide HHI takes it (state_hhi_lender_amounts.sql).
+        'state': f"SUBSTR(h.geoid5, 1, 2) = '{g5[:2]}'",
+        'national': 'TRUE',
+    }
+    cols = []
+    for area, where in areas.items():
+        cols.append(f"COUNTIF({where}) AS {area}_total")
+        cols += [f"COUNTIF(({where}) AND ({conds[alias]})) AS {area}_{alias}" for alias in COMPARISON_MEASURES]
+    body = ',\n            '.join(cols)
+    return metro_ctes(PROJECT_ID, g5) + f"""
+        SELECT{METRO_SELECT},
+            {body}
+        FROM {report_sql.source(template)}
+        LEFT JOIN members m ON h.geoid5 = m.geoid5
+        LEFT JOIN subject s ON TRUE
+        WHERE {report_sql.loan_filter(template, year, loan_purpose_param(loan_purpose))}
+        """
+
+
+def execute_comparison_query(county_state: str, geoid5: str, year: int, loan_purpose: list = None) -> Dict[str, Any]:
+    """The comparison sums as one dict (comparison_sql). One BigQuery job."""
+    client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
+    rows = execute_query(client, comparison_sql(county_state, geoid5, year, loan_purpose))
+    return dict(rows[0]) if rows else {}

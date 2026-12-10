@@ -71,7 +71,7 @@ def test_page_workbook_and_methods_show_the_state_figure(tmp_path):
         {"market_concentration": [{"Loan Purpose": "All Loans", "2024": 304.87}],
          "market_concentration_state": [{"state": "Illinois", "rows": [{"Loan Purpose": "All Loans", "2024": 199.81}]}]},
         str(path), {"years": [2024], "counties": ["Cook County, Illinois"]})
-    ws = load_workbook(path)["Section 4 - Concentration (HHI)"]
+    ws = load_workbook(path)["Section 5 - Concentration (HHI)"]
     values = [[c.value for c in row] for row in ws.iter_rows()]
     assert values[1] == ["Cook County, Illinois", "All Loans", 305]
     assert values[2] == ["Illinois (statewide)", "All Loans", 200]

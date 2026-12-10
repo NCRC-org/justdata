@@ -15,8 +15,9 @@ Font sizes target readability for a 78-year-old on printed letter paper:
 
 Generates a 10-13 page PDF with:
   Cover → Team → Demographics/Key Findings/Charts → Section 1 table + AI →
-  Section 2 tables + AI → [landscape] Section 3 lenders → [portrait]
-  Lender AI → Section 4 HHI → Trends → Methodology → About
+  Section 2 tables + AI → Section 3 county comparison + AI → [landscape]
+  Section 4 lenders → [portrait] Lender AI → Section 5 HHI → Trends →
+  Methodology → About
 """
 
 import os
@@ -64,6 +65,9 @@ from justdata.apps.lendsight.report_builder.income_base import INCOME_METHOD_SEN
 from justdata.apps.lendsight.report_builder.sections.concentration import HHI_METHOD_SENTENCE, hhi_comparison_rows
 from justdata.shared.utils.no_data import NO_DATA, is_missing
 from justdata.shared.utils.report_time import analysis_date, analysis_stamp
+from justdata.shared.pdf.area_comparison_table import build_area_comparison_table
+from justdata.apps.lendsight.comparison import COMPARISON_METHOD, format_cell as comparison_cell
+from xml.sax.saxutils import escape as _esc
 
 
 # ---------------------------------------------------------------------------
@@ -879,7 +883,7 @@ def _build_section2_minority_tracts_table(data):
 
 
 def _build_top_lenders_table(data, max_rows=20):
-    """Build Section 3: Top Lenders table (landscape, one page).
+    """Build Section 4: Top Lenders table (landscape, one page).
 
     Uses abbreviated headers and compact styling to fit on a single
     landscape page.  *max_rows* is dynamically lowered if the table
@@ -1017,7 +1021,7 @@ def _build_top_lenders_table(data, max_rows=20):
 
 
 def _build_hhi_table(data):
-    """Build Section 4: HHI table. Filters out rows with all-zero values."""
+    """Build Section 5: HHI table. Filters out rows with all-zero values."""
     rows = _df_to_dicts(data)
     if not rows:
         return Spacer(1, 0), False
@@ -1351,7 +1355,25 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
         story.extend(_narrative_for('income_neighborhood_discussion'))
 
     # ==================================================================
-    # SECTION 3: TOP LENDERS (LANDSCAPE) — PageBreak #3 and #4
+    # SECTION 3: COUNTY, METRO, STATE AND NATIONAL COMPARISON (Jay, 2026-12-10)
+    # ==================================================================
+    cmp_rows = _df_to_dicts(report_data.get('comparison'))
+    cmp_info = report_data.get('comparison_info') or {}
+    cmp_table, cmp_has = build_area_comparison_table(cmp_rows, comparison_cell,
+                                                     cmp_info.get('metro_label') or 'Metro')
+    if cmp_has:
+        story.append(Spacer(1, 24))
+        story.extend(_on_one_page([
+            _h1(_esc(cmp_info.get('title') or 'Section 3: County, State and National Comparison')),
+            Paragraph(_esc(cmp_info.get('intro', '')), _TABLE_INTRO),
+            cmp_table, _caption(_esc(('Source: HMDA data and FFIEC census tract data. '
+                                      + (cmp_info.get('metro_note') or '')).strip())),
+        ] + _narrative_for('comparison_discussion'), cmp_table))
+    else:
+        story.extend(_narrative_for('comparison_discussion'))
+
+    # ==================================================================
+    # SECTION 4: TOP LENDERS (LANDSCAPE) — PageBreak #3 and #4
     # ==================================================================
     lenders_df = report_data.get('top_lenders_detailed')
     lender_rows = _df_to_dicts(lenders_df)
@@ -1362,8 +1384,8 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
         story.append(NextPageTemplate('landscape'))
         story.append(PageBreak())                          # PageBreak #3
         lender_year = latest_year(metadata.get('years', ''))
-        story.append(_h1(f'Section 3: Top Mortgage Lenders ({lender_year})' if lender_year
-                         else 'Section 3: Top Mortgage Lenders'))
+        story.append(_h1(f'Section 4: Top Mortgage Lenders ({lender_year})' if lender_year
+                         else 'Section 4: Top Mortgage Lenders'))
         story.append(Paragraph(
             f'Top {lender_count} lenders by total loan volume'
             + (f' in {lender_year}, the most recent year in this report' if lender_year else '')
@@ -1388,11 +1410,11 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
         story.extend(_nb.section_block(ai, 'top_lenders_detailed_discussion', lender_narrative))
 
     # ==================================================================
-    # SECTION 4: MARKET CONCENTRATION (flows naturally)
+    # SECTION 5: MARKET CONCENTRATION (flows naturally)
     # ==================================================================
     story.append(Spacer(1, 12))
 
-    story.append(_h1('Section 4: Market Concentration'))
+    story.append(_h1('Section 5: Market Concentration'))
 
     # HHI info box + chart side by side
     hhi_info_text = (
@@ -1466,7 +1488,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
         story.extend(_nb.section_block(ai, 'market_concentration_discussion', hhi_narrative))
 
     # ==================================================================
-    # TRENDS ANALYSIS (flows naturally after Section 4)
+    # TRENDS ANALYSIS (flows naturally after Section 5)
     # ==================================================================
     trends_text = ai.get('trends_analysis', '')
     if trends_text and isinstance(trends_text, str) and trends_text.strip():
@@ -1587,6 +1609,9 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
         'percentage points (pp). For counts: ((Last \u2212 First) / First) \u00d7 100. '
         'Positive changes shown in blue; negative in red.',
         _METHODS_COMPACT))
+
+    meth_elements.append(Paragraph('<b>County comparison (Section 3):</b> ' + _esc(COMPARISON_METHOD),
+                                   _METHODS_COMPACT))
 
     meth_elements.append(Paragraph('Herfindahl-Hirschman Index (HHI)', _meth_h4))
     meth_elements.append(Paragraph(
