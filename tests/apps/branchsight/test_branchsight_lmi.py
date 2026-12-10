@@ -4,6 +4,8 @@ the page, in the PDF and in the Excel Methods sheet; a failed query leaves the
 text out."""
 
 import io
+
+import pytest
 from pathlib import Path
 
 from justdata.apps.branchsight import lmi
@@ -52,7 +54,7 @@ def test_texts_read_from_report_data_or_the_stored_metadata():
 
 
 def test_pdf_lead_in_and_methods_carry_the_text():
-    from pypdf import PdfReader
+    PdfReader = pytest.importorskip("pypdf").PdfReader
     from justdata.apps.branchsight.pdf_report import generate_branchsight_pdf
     buf = generate_branchsight_pdf(report_data(), {'counties': ['Montgomery County, MD'], 'years': YEARS}, {})
     text = ' '.join((p.extract_text() or '') for p in PdfReader(io.BytesIO(buf.getvalue())).pages)
