@@ -222,7 +222,7 @@ def _overview_subset(fs: FactSet) -> FactSet:
         if f.id.startswith('race.') and f.id.endswith(f'.{last}'):
             return f.id in lead or f.id == f'race.total.{last}'
         return any(f.id == f'{p}.{last}' for p in keep_prefix)
-    lead = set(gap_leaders(fs, 'race', last))
+    lead = set([i for i in gap_leaders(fs, 'race', last, top=7) if narrated_race(fs, i.split('.')[1])][:2])
     return fs.subset(keep)
 
 
@@ -293,7 +293,7 @@ def demographic_text(fs: FactSet) -> str:
     blocks = [_total_sentence(fs)]
     for key in _rows_of(fs, 'race'):
         label = fs.get(f'{key}.{fs.last_year}')
-        if label is None:
+        if label is None or not narrated_race(fs, key[len('race.'):]):
             continue
         group = label.label.split(',')[0]
         holder = RACE_HOLDERS.get(group, f"{group} borrowers")
@@ -466,6 +466,18 @@ LENDER_TYPE_PLURAL = {"Mortgage Company": ("mortgage company", "mortgage compani
                       "Credit Union": ("credit union", "credit unions")}
 
 
+# The narrative names a racial or ethnic group only when it is at least 1% of the
+# county's population, from the census figures the report already pulls (Jay,
+# 2026-12-10). The tables still show every group.
+MIN_NARRATIVE_POPULATION = 1.0
+
+
+def narrated_race(fs: FactSet, group_slug: str) -> bool:
+    """Whether the narrative may name a race group (its slug, e.g. "black")."""
+    pop = fs.get(f'race.{group_slug}.population')
+    return pop is not None and (parse_number(pop.value) or 0) >= MIN_NARRATIVE_POPULATION
+
+
 def _groups(fs: FactSet, prefix: str, nouns: Dict[str, str]) -> Dict[str, str]:
     """{fact slug: row name} for a share table's rows that have a noun."""
     out = {}
@@ -573,7 +585,7 @@ def report_claims(fs: FactSet, report_data: Optional[Dict[str, Any]] = None) -> 
     """Every section's claim pool. Code writes each sentence; the model picks."""
     last = fs.last_year
     note = T.census_note(fs.years)
-    race_groups = _groups(fs, 'race', RACE_NOUNS)
+    race_groups = {k: v for k, v in _groups(fs, 'race', RACE_NOUNS).items() if narrated_race(fs, k)}
     race = (share_claims(fs, 'race', race_groups, RACE_NOUNS.get, base='loans with race or ethnicity data')
             + ratio_claims(fs, 'race', race_groups, RACE_NOUNS.get))
     income_groups = _groups(fs, 'borrower_income', INCOME_NOUNS)
