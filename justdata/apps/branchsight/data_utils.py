@@ -384,6 +384,89 @@ def ct_branch_sql(sql_template: str, ct_geo: str) -> str:
             f"{sep}{order}")
 
 
+def area_comparison_sql(geoid5: str, year: int, ct_members: List[str] = None, project: str = PROJECT_ID) -> str:
+    """Section 2's one query (Jay, 2026-12-10): branch counts for the county,
+    the rest of its metro, its state and the nation in one year, in a single
+    scan of the year's SOD table with conditional sums.
+
+    Branches are unique uninumbr, and the tract types are Table 1's flags
+    (br_lmi, br_minority), so the county figures equal Table 1's. The metro is
+    the other counties of the county's CBSA (shared metro_ctes); the subject
+    columns match METRO_SELECT's names so shared metro_info() reads the row.
+    other_counties counts every county in `members`, with branches or not.
+    A Connecticut geography is placed by tract, as in branch_report.sql;
+    ct_members are the other geographies of its CBSA (see area_comparison)."""
+    from justdata.shared.core.sod_years import SOD_LATEST_YEAR
+    from justdata.shared.reporting.area_comparison import metro_ctes
+    g5 = str(geoid5).zfill(5)
+    table = 'sod' if int(year) == SOD_LATEST_YEAR else 'sod_legacy'
+    if ct_geography.is_ct(g5):
+        in_county = ct_geography.sod_predicate([g5], 'b')
+        in_metro = ct_geography.sod_predicate(ct_members, 'b') if ct_members else 'FALSE'
+    else:
+        in_county = f"b.geoid5 = '{g5}'"
+        in_metro = "b.geoid5 IN (SELECT geoid5 FROM members)"
+
+    def sums(area: str, flag: str) -> str:
+        return (f"SUM(IF({flag}, 1, 0)) AS {area}_total,\n"
+                f"            SUM(IF({flag} AND b.lmi = 1 AND b.mmct = 0, 1, 0)) AS {area}_lmi_only,\n"
+                f"            SUM(IF({flag} AND b.lmi = 0 AND b.mmct = 1, 1, 0)) AS {area}_mmct_only,\n"
+                f"            SUM(IF({flag} AND b.lmi = 1 AND b.mmct = 1, 1, 0)) AS {area}_both")
+    return metro_ctes(project, g5) + f""",
+        branches AS (
+            SELECT uninumbr, ANY_VALUE(geoid5) AS geoid5, ANY_VALUE(geoid) AS geoid,
+                   MAX(br_lmi) AS lmi, MAX(br_minority) AS mmct
+            FROM `{project}.branchsight.{table}`
+            WHERE year = '{int(year)}'
+            GROUP BY uninumbr
+        ),
+        b AS (
+            SELECT lmi, mmct, {in_county} AS in_county, {in_metro} AS in_metro,
+                   SUBSTR(geoid5, 1, 2) = '{g5[:2]}' AS in_state
+            FROM branches b
+        )
+        SELECT
+            (SELECT cbsa_code FROM subject) AS cbsa_code,
+            (SELECT cbsa FROM subject) AS cbsa_name,
+            (SELECT omb_metro_micro FROM subject) AS metro_micro,
+            (SELECT COUNT(*) FROM members) AS other_counties,
+            {sums('county', 'b.in_county')},
+            {sums('metro', 'b.in_metro')},
+            {sums('state', 'b.in_state')},
+            {sums('national', 'TRUE')}
+        FROM b"""
+
+
+def geoid5_for_county(county_state: str) -> str:
+    """The five-digit geoid5 of an exact county_state ('' when not found)."""
+    ct_geo = ct_geography.geoid5_for_county_state(county_state)
+    if ct_geo:
+        return ct_geo
+    from google.cloud.bigquery import QueryJobConfig, ScalarQueryParameter
+    client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
+    rows = list(client.query(
+        "SELECT LPAD(CAST(geoid5 AS STRING), 5, '0') AS geoid5 FROM shared.cbsa_to_county "
+        "WHERE county_state = @county ORDER BY IFNULL(antiquated, 0), geoid5 LIMIT 1",
+        job_config=QueryJobConfig(query_parameters=[ScalarQueryParameter('county', 'STRING', county_state)])
+    ).result(timeout=60))
+    return rows[0].geoid5 if rows else ''
+
+
+def area_comparison_sums(geoid5: str, year: int) -> Dict:
+    """Run area_comparison_sql and return its one row as a dict. A Connecticut
+    geography first reads the other geographies of its CBSA (a small lookup),
+    since SOD codes its branches by tract, not by the CBSA's county codes."""
+    from justdata.shared.reporting.area_comparison import metro_ctes
+    client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
+    g5 = str(geoid5).zfill(5)
+    members = None
+    if ct_geography.is_ct(g5):
+        members = [r.geoid5 for r in client.query(
+            metro_ctes(PROJECT_ID, g5) + "\nSELECT geoid5 FROM members ORDER BY geoid5").result(timeout=60)]
+    rows = list(client.query(area_comparison_sql(g5, year, members)).result(timeout=120))
+    return dict(rows[0].items()) if rows else {}
+
+
 def get_available_years() -> List[int]:
     """
     Get list of available years from the FDIC SOD data.

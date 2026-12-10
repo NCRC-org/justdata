@@ -100,7 +100,7 @@ def test_excel_has_an_hhi_sheet(tmp_path):
     path = tmp_path / 'br.xlsx'
     save_excel_report({'summary': create_summary_table(_branches(), ['x'], YEARS), 'hhi_by_year': hhi},
                       str(path), metadata={})
-    sheet = load_workbook(path)['Market Concentration (HHI)']
+    sheet = load_workbook(path)['Section 4- Market Concentration']
     rows = list(sheet.iter_rows(min_row=2, values_only=True))
     assert [r[0] for r in rows] == YEARS
     assert dict(rows)[2023] == NO_DATA and round(dict(rows)[2024]) == 5556

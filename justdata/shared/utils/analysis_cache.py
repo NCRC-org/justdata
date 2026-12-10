@@ -108,7 +108,9 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # purposes chosen (2026-12-08). Stored reports from revision 1 are rebuilt when opened.
 # DataExplorer 4: the Excel downloads cover the latest 5 HMDA years (2021 to 2025) while the
 # pages keep the latest 3. Stored reports are rebuilt so their downloads get the extra years.
-REPORT_REVISIONS = {'bizsight': 27, 'lendsight': 25, 'branchsight': 16, 'mergermeter': 5,
+# BranchSight 17: Section 2, the county beside the rest of its metro, its state and the nation
+# (branch total and tract-type shares); Bank Networks and Market Concentration renumbered 3 and 4.
+REPORT_REVISIONS = {'bizsight': 27, 'lendsight': 25, 'branchsight': 17, 'mergermeter': 5,
                     'dataexplorer': 8}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
@@ -467,6 +469,18 @@ def extract_sections(app_name: str, result_data: Dict[str, Any]) -> List[Dict[st
                 'section_category': 'metrics',
                 'section_data': sanitize_nan_values(report_data['hhi_by_year']),
                 'section_metadata': {'row_count': len(report_data['hhi_by_year'])},
+                'display_order': display_order
+            })
+            display_order += 1
+
+        # Section 2 county comparison: rows, metro and fixed text (2026-12-10)
+        if isinstance(report_data.get('comparison'), dict) and report_data['comparison'].get('rows'):
+            sections.append({
+                'section_name': 'comparison',
+                'section_type': 'data_table',
+                'section_category': 'tables',
+                'section_data': sanitize_nan_values(report_data['comparison']),
+                'section_metadata': {'row_count': len(report_data['comparison']['rows'])},
                 'display_order': display_order
             })
             display_order += 1

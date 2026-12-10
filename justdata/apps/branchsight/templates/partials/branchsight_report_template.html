@@ -33,8 +33,19 @@
     {% with id="brSummaryNarrative", ai=True %}{% include "partials/branchsight_narrative.html" %}{% endwith %}
   </section>
 
-  <section class="app-result-section" id="brSection2">
-    <h3>Section 2: Bank Networks</h3>
+  {# Section 2 (Jay, 2026-12-10): the county beside the rest of its metro, its state and the
+     nation, drawn by the shared area_comparison.js; the lead-in is code's fixed text. #}
+  <section class="app-result-section" id="brSection2" hidden>
+    <h3 id="brComparisonTitle">Section 2: County, Metro, State and National Comparison</h3>
+    <h4 class="app-table-title">Table 1: Geographic Comparison - Branches (<span data-br="comparison-year"></span>)</h4>
+    <p class="app-table-intro" id="brComparisonIntro"></p>
+    <div class="app-table-wrap"><table class="app-table br-table" id="brComparisonTable"><thead></thead><tbody></tbody></table></div>
+    <p class="app-caption" id="brComparisonCaption"></p>
+    {% with id="brComparisonNarrative", ai=True %}{% include "partials/branchsight_narrative.html" %}{% endwith %}
+  </section>
+
+  <section class="app-result-section" id="brSection3">
+    <h3>Section 3: Bank Networks</h3>
     <h4 class="app-table-title">Table 1: Top Banks by Branch Count (<span data-br="bank-year"></span>)</h4>
     <div class="report-prose" id="brBankIntro"></div>
     <div class="app-table-tools">
@@ -46,8 +57,8 @@
     {% with id="brBankNarrative", ai=True %}{% include "partials/branchsight_narrative.html" %}{% endwith %}
   </section>
 
-  <section class="app-result-section" id="brSection3" hidden>
-    <h3>Section 3: Market Concentration</h3>
+  <section class="app-result-section" id="brSection4" hidden>
+    <h3>Section 4: Market Concentration</h3>
     <div class="report-prose">
       <p>The Herfindahl-Hirschman Index (HHI) is a common measure of market concentration and is used to determine market competitiveness. It is calculated by squaring the market share of each firm in the market and then summing the resulting numbers. The HHI can range from 0 to 10,000. A higher HHI indicates greater market concentration and less competition.</p>
       <p>HHI for bank branch deposits in <span data-br="place"></span> across the years analyzed:</p>

@@ -141,7 +141,7 @@ def test_note_is_on_screen_in_excel_and_in_the_pdf(tmp_path, counties):
               "raw_data": pd.DataFrame(), "trends": pd.DataFrame()}
     out = tmp_path / "t.xlsx"
     save_excel_report(report, str(out), metadata={"years": YEARS, "counties": ["Grainger County, Tennessee"]})
-    sheet = next(ws for ws in load_workbook(out).worksheets if ws.title.startswith("Section 2"))
+    sheet = next(ws for ws in load_workbook(out).worksheets if ws.title.startswith("Section 3"))
     values = [c.value for row in sheet.iter_rows() for c in row]
     assert "Acquired" in values and "Transferred Out" in values and BANK_CHANGE_NOTE in values
     assert "Acquired and transferred show branches that moved between institutions." in BANK_CHANGE_NOTE
