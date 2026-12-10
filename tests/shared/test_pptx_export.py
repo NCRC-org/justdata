@@ -31,14 +31,14 @@ def test_powerpoint_permission_and_pptx_alias():
     assert formats_needed('pptx') == ('powerpoint',)
     member, tester = FEATURE_PERMISSIONS['member'], FEATURE_PERMISSIONS['tester']
     assert export_refusal(member, 'powerpoint') is None and export_refusal(member, 'pptx') is None
-    assert export_refusal(tester, 'powerpoint') and export_refusal(tester, 'pptx')
+    assert export_refusal(tester, 'powerpoint') is None and export_refusal(tester, 'pptx') is None
     assert export_refusal(FEATURE_PERMISSIONS['public_registered'], 'pptx')
 
 
 def test_button_shows_only_for_roles_that_may_take_it():
     assert report_exports(FEATURE_PERMISSIONS['member']) == ('xlsx', 'pdf', 'pptx')
     assert report_exports(FEATURE_PERMISSIONS['staff']) == ('xlsx', 'pdf', 'pptx')
-    assert report_exports(FEATURE_PERMISSIONS['tester']) == ('xlsx', 'pdf')
+    assert report_exports(FEATURE_PERMISSIONS['tester']) == ('xlsx', 'pdf', 'pptx')
     assert report_exports(FEATURE_PERMISSIONS['public_registered']) == ()
     assert report_exports(FEATURE_PERMISSIONS['staff'], public_base='/s/abc') == ()
 
