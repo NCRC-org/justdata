@@ -59,7 +59,9 @@ def staff_label(slack_user_id, looked_up=None):
     return f"{first}, {STAFF_LABEL}" if first else STAFF_LABEL
 RATE_LIMIT_MESSAGES = 20          # user messages per user per rolling hour
 RATE_LIMIT_WINDOW_SECONDS = 3600
-NOTICE_THROTTLE_SECONDS = 3600    # at most one notice email per conversation per hour
+# Notice email to a user about a staff reply (Jay, 2026-12-11: not one for every reply):
+PRESENCE_SECONDS = 150            # the page checked in (tab visible) this recently: the user is here, so no email
+NOTICE_REPEAT_SECONDS = 86400     # one email per absence; if they never come back, remind at most once a day
 CONVERSATION_IDLE_DAYS = 7        # after a week of quiet, the next message starts a new thread
 SLACK_MAX_AGE_SECONDS = 300       # reject Slack requests older than five minutes
 

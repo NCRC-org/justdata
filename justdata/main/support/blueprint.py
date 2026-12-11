@@ -79,6 +79,8 @@ def chat_get():
     if err:
         return err
     conv = store.latest_conversation(user["uid"])
+    if conv and request.args.get("v") == "1":      # the widget adds ?v=1 only while the tab is visible: the user is here
+        store.mark_seen(conv)
     msgs = store.messages(conv["id"]) if conv else []
     return jsonify({
         "messages": _public_messages(msgs),
@@ -154,6 +156,7 @@ def chat_post():
         return jsonify({"error": "Your message didn't go through. Please try again in a minute."}), 502
 
     store.add_user_message(conv_id, name, text)
+    store.touch(conv_id, last_seen_at=utcnow())    # sending a message means the user is here
     return jsonify({"ok": True, "messages": _public_messages(store.messages(conv_id))})
 
 

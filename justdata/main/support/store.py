@@ -9,7 +9,7 @@ deletion clears the person's conversations in all of them.
 Conversation document (auto ID):
   uid, user_email, user_name, organization, user_type, page_url,
   slack_channel, slack_thread_ts, status ("open"), env,
-  created_at, updated_at, last_notice_at
+  created_at, updated_at, last_seen_at, last_notice_at
 Messages subcollection "messages", one document per message:
   sender ("user" or "staff"), name, text, at, slack_ts
   Document IDs: "u-<uuid>" for user messages, "s-<slack ts>" for staff replies.
@@ -104,7 +104,7 @@ class SupportStore:
         now = utcnow()
         conv_id = uuid.uuid4().hex
         record = {"status": "open", "created_at": now, "updated_at": now,
-                  "last_notice_at": None, **fields}
+                  "last_seen_at": now, "last_notice_at": None, **fields}
         self._coll().document(conv_id).set(record)
         return conv_id
 
@@ -168,17 +168,38 @@ class SupportStore:
                     count += 1
         return count
 
-    def claim_notice(self, conv_id: str, throttle_seconds: int) -> bool:
-        """True (and records the time) when a notice email may go out now."""
+    def mark_seen(self, conv: dict, min_gap_seconds: int = 30) -> None:
+        """The user's page just checked in (tab visible). Written at most every min_gap_seconds, so the 3 to 8 second
+        polling of an open chat window costs a write only now and then."""
+        now = utcnow()
+        last = aware(conv.get("last_seen_at"))
+        if last and (now - last).total_seconds() < min_gap_seconds:
+            return
+        self._coll().document(conv["id"]).update({"last_seen_at": now})
+
+    @staticmethod
+    def notice_skip_reason(conv: dict, presence_seconds: int, repeat_seconds: int, now=None) -> Optional[str]:
+        """Why a notice email should NOT go out now, or None when it may. Two rules: no email while the user is here
+        (their page checked in within presence_seconds), and one email per absence (none if one went out after they last
+        looked), except a reminder after repeat_seconds if they never came back."""
+        now = now or utcnow()
+        seen, noticed = aware(conv.get("last_seen_at")), aware(conv.get("last_notice_at"))
+        if seen and (now - seen).total_seconds() < presence_seconds:
+            return "the user is on the page"
+        if noticed and (not seen or noticed >= seen) and (now - noticed).total_seconds() < repeat_seconds:
+            return "already emailed since they last looked"
+        return None
+
+    def claim_notice(self, conv_id: str, presence_seconds: int, repeat_seconds: int):
+        """(True, None) and the time is recorded when a notice email may go out now, else (False, reason)."""
         conv = self.get_conversation(conv_id)
         if not conv:
-            return False
-        last = aware(conv.get("last_notice_at"))
-        now = utcnow()
-        if last and (now - last).total_seconds() < throttle_seconds:
-            return False
-        self._coll().document(conv_id).update({"last_notice_at": now})
-        return True
+            return False, "no conversation"
+        reason = self.notice_skip_reason(conv, presence_seconds, repeat_seconds)
+        if reason:
+            return False, reason
+        self._coll().document(conv_id).update({"last_notice_at": utcnow()})
+        return True, None
 
 
 def delete_user_conversations(db, uid: str) -> Dict[str, int]:
