@@ -188,14 +188,16 @@
     return later || tours.filter(function (t) { return !t.waitFor; })[0] || tours[0];
   }
 
+  // Every Tour control (the header button and the account menu item) replays the page's tour.
   function revealLink() {
-    var link = document.querySelector('[data-tour-start]');
-    if (!link || link.dataset.tourBound) return;
-    link.dataset.tourBound = '1';
-    link.hidden = false;
-    link.addEventListener('click', function () {
-      var t = replayTour();
-      if (t) run(t, false, false, false);
+    Array.prototype.forEach.call(document.querySelectorAll('[data-tour-start]'), function (link) {
+      if (link.dataset.tourBound) return;
+      link.dataset.tourBound = '1';
+      link.hidden = false;
+      link.addEventListener('click', function () {
+        var t = replayTour();
+        if (t) run(t, false, false, false);
+      });
     });
   }
 

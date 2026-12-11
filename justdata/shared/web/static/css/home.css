@@ -163,3 +163,16 @@
     .home-band { padding: var(--s-8) 0; }
     .home-app { padding: var(--s-5); }
 }
+
+/* Phones and tablets: the lead line and the early access note stack under the headline, so the cards
+   overlap the hero only a little instead of covering them (Jay, 2026-12-11). */
+@media (max-width: 1099px) {
+    .home-hero { padding-bottom: var(--s-8); }
+    .home-apps { margin-top: calc(-1 * var(--s-5)); }
+}
+
+/* Phones: each card keeps its name, one-line purpose, data sources and button. The longer question is hidden so
+   the page is much shorter to scroll (Jay, 2026-12-11). */
+@media (max-width: 640px) {
+    .home-app-q { display: none; }
+}

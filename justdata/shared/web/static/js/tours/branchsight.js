@@ -6,8 +6,8 @@ JustDataTour.register({
   offerTitle: 'Take a one-minute tour?',
   offerText: 'We will point out where things are on this page.',
   steps: [
-    { target: '.app-controls', side: 'right', align: 'start', title: 'Set up on the left',
-      text: 'Everything you choose is in this panel, and your report opens on the right. Each report covers the five most recent years of FDIC Summary of Deposits data.' },
+    { target: '.app-controls', side: 'right', align: 'start', title: 'Set up your analysis',
+      text: 'Everything you choose is in this panel, and your report appears after you run it. Each report covers the five most recent years of FDIC Summary of Deposits data.' },
     { target: '.app-controls fieldset.app-step', side: 'right', align: 'start', title: 'Choose a place',
       text: 'Pick a state first. The county list opens after that. Each report covers one county.' },
     { target: '#runBtn', side: 'top', align: 'start', title: 'Run your report',
