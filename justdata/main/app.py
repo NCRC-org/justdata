@@ -113,6 +113,9 @@ def create_app():
     # address while this is on.
     app.register_blueprint(contact_bp)
     app.jinja_env.globals['support_contact_enabled'] = contact_enabled
+    # Holidays and temporary closures for the chat window's hours notice (main/support/hours.py).
+    from justdata.main.support.hours import closures_json
+    app.jinja_env.globals['support_closures_json'] = closures_json
     # The early access note and badge (shared/web/static/js/early-access.js) show on the
     # testing deploy only.
     from justdata.main.auth.access_overlay import is_testing_env

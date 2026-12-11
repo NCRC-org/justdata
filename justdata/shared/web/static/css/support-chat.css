@@ -169,3 +169,9 @@
 @media print {
     .support-chat { display: none; }
 }
+
+.support-chat-notes { display: flex; flex-direction: column; gap: var(--s-2); }
+.support-chat-notes[hidden], .support-chat-away[hidden], #supportChatHours[hidden] { display: none; }
+.support-chat-away { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); padding: var(--s-3); background: var(--color-bg-subtle, #f4f6fa); border-left: 3px solid var(--ncrc-gold); border-radius: var(--r-sm); }
+.support-chat-away .support-chat-note { color: var(--color-fg); }
+@media (pointer: coarse) { .support-chat-away .btn { min-height: 44px; } }
