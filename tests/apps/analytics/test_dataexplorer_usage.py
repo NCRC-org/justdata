@@ -220,3 +220,35 @@ def test_page_shows_the_cost_section(platform_app, monkeypatch):
     assert "$0.65" in body                                  # the average of the two measured reports
     assert "Lender, metros with 1% of loans" in body and "Area, 2 to 5 counties" in body
     assert "Not measured" in body                           # the third report was logged without a cost
+
+
+def _many_rows():
+    rows = []
+    for i in range(13):
+        rows.append(_lender(f"EXAMPLE BANK {i:02d}", f"LEI{i:017d}", "Example Org", f"u{i}@example.org", T(1 + i % 28, 9 + i % 10)))
+        rows.append(_area(f"{30000 + i}", f"Example Metro {i:02d}, XX", ["00001"], "Example Org", f"u{i}@example.org",
+                          T(1 + i % 28, 8 + i % 10)))
+    return rows
+
+
+def test_recent_lists_are_capped_at_10_and_newest_first():
+    s = deu.summarize(_many_rows())
+    assert len(s["recent"]) == 10 and len(s["feed"]) == 26
+    assert len(s["recent_lenders"]) == 10 and len(s["recent_places"]) == 10
+    assert set(s["recent_lenders"][0]) == {"name", "pulls", "last"}      # basic information only
+    stamps = [f["_ts"] for f in s["recent"]]
+    assert stamps == sorted(stamps, reverse=True)
+    assert len(s["lenders"]) == 13                                       # full ranking is untouched
+
+
+def test_page_collapsible_tables_and_cost_first(platform_app, monkeypatch):
+    monkeypatch.setattr(deu, "load", lambda since, groups, org="": deu.summarize(_many_rows(), org))
+    body = _client(platform_app, "admin").get("/analytics/dataexplorer").get_data(as_text=True)
+    feed = body[body.index('id="h-feed"'):body.index('id="h-lenders"')]
+    assert feed.count("@example.org") == 10 and "10 of 26 reports" in feed
+    assert "<details" in feed and "<summary>" in feed
+    lenders = body[body.index('id="h-lenders"'):body.index('id="h-places"')]
+    places = body[body.index('id="h-places"'):body.index('id="h-orgs"')]
+    assert lenders.count("EXAMPLE BANK") == 10 and "<details" in lenders and "<summary>" in lenders
+    assert places.count("Example Metro") == 10 and "<details" in places and "<summary>" in places
+    assert body.index('id="h-cost"') < body.index('id="h-summary"') < body.index('id="h-feed"')

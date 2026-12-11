@@ -276,7 +276,8 @@ def test_stored_pages_and_export(platform_app, monkeypatch):
 
 def test_monitor_shows_the_stored_summary_collapsed_at_the_bottom(platform_app):
     body = _client(platform_app, "admin").get("/analytics/").get_data(as_text=True)
-    assert '<details class="tm-details">' in body and "<details class=\"tm-details\" open" not in body
+    cache = body[body.index('id="h-cache"'):]
+    assert '<details class="tm-details">' in cache and 'tm-details" open' not in cache
     assert body.index("What it costs") < body.index("Stored reports (the cache)")
     assert "search all" in body
 
@@ -322,3 +323,21 @@ def test_costs_show_a_dash_until_a_measured_build_exists():
     for app in ("LendSight", "BizSight", "BranchSight", "All three"):
         assert (costs[app]["bq"], costs[app]["ai"], costs[app]["total"], costs[app]["per"]) == ("—",) * 4
     assert costs["LendSight"]["estimated"] == 1 and costs["LendSight"]["cached"] == 1
+
+
+# ---- Simple view: 10 newest reports, collapsible, cost first ----
+
+def test_page_shows_only_the_10_newest_reports_in_a_collapsible_with_cost_first(platform_app, monkeypatch):
+    from datetime import timedelta
+    rows = [_row("lendsight", LS, email=f"user{i:02d}@example.org", ts=T_MEASURED + timedelta(minutes=i))
+            for i in range(14)]
+    rows.reverse()   # order in the input must not matter
+    monkeypatch.setattr(monitor, "load_monitor", lambda since, groups, apps: summarize(rows, [], 0, {}))
+    body = _client(platform_app, "admin").get("/analytics/").get_data(as_text=True)
+    feed = body[body.index('id="h-feed"'):body.index('id="h-people"')]
+    assert feed.count("@example.org") == 10
+    assert "user13@example.org" in feed and "user04@example.org" in feed and "user03@example.org" not in feed
+    assert "<details" in feed and "<summary>" in feed and "10 of 14 reports" in feed
+    assert body.index('id="h-cost"') < body.index('id="h-health"') < body.index('id="h-feed"')
+    # The CSV and the counts still cover every report.
+    assert len(summarize(rows, [], 0, {})["feed"]) == 14

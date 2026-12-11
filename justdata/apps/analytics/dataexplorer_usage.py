@@ -17,7 +17,7 @@ from collections import defaultdict
 from datetime import date, datetime, timezone
 from typing import Dict, Iterable, List, Optional
 
-from .monitor import GROUP_LABELS, _county_index, _when, dataset, group_of, user_types_for
+from .monitor import GROUP_LABELS, RECENT_LIMIT, _EPOCH, _county_index, _when, dataset, group_of, user_types_for
 
 # Logging started with this page (2026-12-04); nothing earlier exists.
 DEFAULT_SINCE = date(2026, 12, 4)
@@ -251,6 +251,7 @@ def summarize(rows: List[dict], org: str = "") -> dict:
             "type": "Lender" if i["kind"] == "lender" else "Area",
             "subject": subject, "sub": sub, "tags": filter_tags(p) or ["Default filters"],
             "result": result, "result_class": result_class,
+            "_ts": ts,
             "size": size, "cost": money(m["cost"]) if m else "Not measured",
             "run_time": run_time(m["seconds"]) if m else "—",
             "scanned": scanned(m["bytes"]) if m else "—",
@@ -264,6 +265,11 @@ def summarize(rows: List[dict], org: str = "") -> dict:
                         "pulls": e["pulls"], "who": ", ".join(sorted(e["orgs"].values())), "last": _when(e["last"])})
         out.sort(key=lambda e: (-e["orgs"], -e["pulls"], e["name"]))
         return out
+
+    def newest(table: Dict[str, dict]) -> List[dict]:
+        """The few most recently pulled, with the basics only: name, reports, last pulled."""
+        top = sorted(table.values(), key=lambda e: e["last"] or _EPOCH, reverse=True)[:RECENT_LIMIT]
+        return [{"name": e["name"], "pulls": e["pulls"], "last": _when(e["last"])} for e in top]
 
     lender_rows, place_rows = ranked(lenders), ranked(places)
     org_rows = sorted(({"org": o["org"], "people": len(o["people"]), "reports": o["reports"],
@@ -284,6 +290,8 @@ def summarize(rows: List[dict], org: str = "") -> dict:
     ]
     return {"summary": summary, "costs": cost_summary(runs, len(feed)),
             "feed": feed, "lenders": lender_rows, "places": place_rows,
+            "recent": sorted(feed, key=lambda f: f["_ts"] or _EPOCH, reverse=True)[:RECENT_LIMIT],
+            "recent_lenders": newest(lenders), "recent_places": newest(places),
             "shared_lenders": [r for r in lender_rows if r["orgs"] >= 2],
             "shared_places": [r for r in place_rows if r["orgs"] >= 2],
             "orgs": org_rows, "org_names": [n for n in org_names if n != NO_ORG], "org": org}
