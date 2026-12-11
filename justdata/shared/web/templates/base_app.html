@@ -4,6 +4,7 @@
 <title>{% block title %}{{ app_name }} - JustData{% endblock %}</title>
 {% include 'partials/_head.html' %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+{% if not public_share and early_access_enabled is defined and early_access_enabled() %}<link rel="stylesheet" href="{{ url_for('static', filename='css/early-access.css') }}">{% endif %}
 {# Share links (shared/sharing): public_share is set only on a public /s/<token> page, which
    draws no account UI and loads no sign-in scripts. share_admin shows admins the Share menu. #}
 {% if public_share %}{% include 'partials/_share_meta.html' %}{% endif %}
@@ -35,6 +36,7 @@
     {% if support_chat_enabled and not public_share %}{% include 'partials/_support_chat.html' %}{% endif %}
     {% if not public_share %}
     {% include 'partials/_auth_modal.html' %}
+    {% include 'partials/_early_access.html' %}
     {% include 'member_request_modal.html' %}
 
     <!-- Firebase SDK -->
@@ -64,6 +66,7 @@
     <script src="{{ url_for('static', filename='js/forgot-password.js') }}"></script>
     {% endif %}
     {% if public_share or share_admin %}<script src="{{ url_for('static', filename='js/share.js') }}"></script>{% endif %}
+    {% if not public_share and early_access_enabled is defined and early_access_enabled() %}<script src="{{ url_for('static', filename='js/early-access.js') }}"></script>{% endif %}
 
     {% block extra_js %}{% endblock %}
 </body>

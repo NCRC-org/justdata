@@ -11,6 +11,9 @@
             <a href="/" class="shell-brand">
                 <img src="{{ url_for('static', filename='img/justdata-logo-white.png') }}" alt="JustData" class="shell-brand-logo">
             </a>
+            {% if early_access_enabled is defined and early_access_enabled() %}
+            <button type="button" id="eaBadge" class="ea-badge" aria-expanded="false" aria-controls="eaNote">Early access</button>
+            {% endif %}
             {% if app_name and app_name != 'JustData' %}
             <span class="shell-header-divider" aria-hidden="true"></span>
             <span class="shell-header-app">{{ app_name }}</span>
