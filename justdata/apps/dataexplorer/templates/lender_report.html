@@ -106,4 +106,5 @@
 <script src="{{ url_for('dataexplorer.static', filename='js/de_time.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_lender_export.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_lender_report.js') }}"></script>
+{% if shell_header_user and early_access_enabled is defined and early_access_enabled() %}<script src="{{ url_for('static', filename='js/tours/dataexplorer-report.js') }}"></script>{% endif %}
 {% endblock %}

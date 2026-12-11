@@ -21,6 +21,10 @@
         </div>
 
         <div class="shell-header-right">
+            {# Replays the tour for the page (js/tour.js shows it once a tour is registered). #}
+            {% if early_access_enabled is defined and early_access_enabled() and shell_header_user %}
+            <button type="button" class="tour-link" data-tour-start hidden>Tour</button>
+            {% endif %}
             <!-- User menu (shown when logged in) -->
             <div id="userMenuContainer" class="user-menu-container"{% if not shell_header_user %} hidden{% endif %}>
                 <button type="button" id="userMenuToggle" class="user-menu-toggle" onclick="toggleUserMenu()">

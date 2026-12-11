@@ -8,6 +8,10 @@
 
 {% block main_class %} home-main{% endblock %}
 
+{% block extra_js %}
+{% if shell_header_user and early_access_enabled is defined and early_access_enabled() %}<script src="{{ url_for('static', filename='js/tours/home.js') }}"></script>{% endif %}
+{% endblock %}
+
 {% block content %}
 {% include "partials/home_hero.html" %}
 {% include "partials/home_apps.html" %}

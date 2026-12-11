@@ -30,4 +30,5 @@
 <script src="{{ url_for('static', filename='js/area_comparison.js') }}"></script>
 <script src="{{ url_for('static', filename='js/branchsight/br_report.js') }}"></script>
 <script src="{{ url_for('static', filename='js/branchsight/br_page.js') }}"></script>
+{% if shell_header_user and early_access_enabled is defined and early_access_enabled() %}<script src="{{ url_for('static', filename='js/tours/branchsight.js') }}"></script>{% endif %}
 {% endblock %}

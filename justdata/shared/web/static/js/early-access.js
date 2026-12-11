@@ -1,11 +1,11 @@
 /* Early access note (partials/_early_access.html). Testing deploy only.
  *
- * The gold badge in the header opens and closes the note. The note opens by itself on a
+ * The gold badge in the header opens and closes the note. On the home page the note opens by itself on a
  * user's first visit, and again when VERSION changes (change it when the wording changes),
  * then collapses on its own after AUTO_CLOSE_MS. The timer pauses while the pointer or
  * keyboard focus is in the note, never takes focus, and applies only to the automatic
  * opening: a note the user opens stays open until they close it. On the home page the note
- * moves into the empty hero space (#eaHeroSlot). The FAQ and feedback open as dialogs.
+ * takes the place of the lead line beside the headline (#homeHeroSide); closed, the lead line returns. The FAQ and feedback open as dialogs.
  */
 (function () {
   'use strict';
@@ -26,11 +26,14 @@
     try { window.localStorage.setItem(STORE_KEY, VERSION); } catch (e) { /* ignore */ }
   }
 
-  // ---- on the home page, the note lives in the hero's empty space
-  var slot = document.getElementById('eaHeroSlot');
+  // ---- on the home page, the note takes the place of the lead line in the hero's side column
+  var slot = document.getElementById('homeHeroSide');
   if (slot) {
-    slot.appendChild(note);
+    slot.insertBefore(note, slot.firstChild);
     note.classList.add('ea-note--hero');
+  }
+  function syncSlot() {
+    if (slot) slot.classList.toggle('has-note', !note.hidden);
   }
 
   // ---- open, close and the automatic collapse
@@ -56,6 +59,7 @@
 
   function openNote(auto) {
     note.hidden = false;
+    syncSlot();
     badge.setAttribute('aria-expanded', 'true');
     autoOpened = !!auto;
     clearTimeout(timer);
@@ -69,6 +73,7 @@
     timer = null;
     autoOpened = false;
     note.hidden = true;
+    syncSlot();
     badge.setAttribute('aria-expanded', 'false');
     if (returnFocus) badge.focus();
   }
@@ -87,7 +92,19 @@
     if (e.key === 'Escape') closeNote(true);
   });
 
-  if (seenVersion() !== VERSION) openNote(true);
+  // On a first visit a tour offer goes first (js/tour.js); the note waits until it is answered.
+  // It opens by itself on the home page only (Jay, 2026-12-11). Inside the apps it stays closed; the badge opens it.
+  function openIfNew() {
+    if (slot && seenVersion() !== VERSION) openNote(true);
+  }
+  function decide() {
+    if (window.JustDataTour && window.JustDataTour.pending()) {
+      document.addEventListener('justdata:tour-done', openIfNew, { once: true });
+    } else {
+      openIfNew();
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', decide); else decide();
 
   // ---- dialogs
   var faq = document.getElementById('eaFaq');

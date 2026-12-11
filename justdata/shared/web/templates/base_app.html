@@ -4,7 +4,7 @@
 <title>{% block title %}{{ app_name }} - JustData{% endblock %}</title>
 {% include 'partials/_head.html' %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
-{% if not public_share and early_access_enabled is defined and early_access_enabled() %}<link rel="stylesheet" href="{{ url_for('static', filename='css/early-access.css') }}">{% endif %}
+{% if not public_share and early_access_enabled is defined and early_access_enabled() %}<link rel="stylesheet" href="{{ url_for('static', filename='css/early-access.css') }}">{% if shell_header_user %}<link rel="stylesheet" href="{{ url_for('static', filename='vendor/driver/driver.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='css/tour.css') }}">{% endif %}{% endif %}
 {# Share links (shared/sharing): public_share is set only on a public /s/<token> page, which
    draws no account UI and loads no sign-in scripts. share_admin shows admins the Share menu. #}
 {% if public_share %}{% include 'partials/_share_meta.html' %}{% endif %}
@@ -66,6 +66,8 @@
     <script src="{{ url_for('static', filename='js/forgot-password.js') }}"></script>
     {% endif %}
     {% if public_share or share_admin %}<script src="{{ url_for('static', filename='js/share.js') }}"></script>{% endif %}
+    {# Tours (js/tour.js, js/tours/<page>.js, driver.js in static/vendor/driver): signed-in users on the testing deploy. #}
+    {% if not public_share and shell_header_user and early_access_enabled is defined and early_access_enabled() %}<script src="{{ url_for('static', filename='vendor/driver/driver.js.iife.js') }}"></script><script src="{{ url_for('static', filename='js/tour.js') }}"></script>{% endif %}
     {% if not public_share and early_access_enabled is defined and early_access_enabled() %}<script src="{{ url_for('static', filename='js/early-access.js') }}"></script>{% endif %}
 
     {% block extra_js %}{% endblock %}

@@ -43,10 +43,22 @@
 .home-hero { padding: var(--s-6) 0 calc(var(--s-11) + var(--s-6)); }
 /* One line at 54px so four cards fit a 1366 by 768 screen on first load. */
 .home-hero-h {
-    font-family: var(--font-display); font-size: clamp(36px, 4vw, 54px); font-weight: var(--fw-black);
+    font-family: var(--font-display); font-size: clamp(40px, 4.4vw, 60px); font-weight: var(--fw-black);
     line-height: var(--lh-tight); letter-spacing: var(--ls-tight); text-transform: uppercase; margin: 0 0 var(--s-4);
 }
 .home-hero .home-lead { margin-bottom: 0; }
+/* Headline only (Jay, 2026-12-11). The band keeps its height so the early access note beside the
+   headline ends above the gold Premium tab, and the headline sits in the middle of it. */
+.home-hero .home-container { min-height: calc(2 * var(--s-10) + var(--s-8)); display: flex; flex-direction: column; justify-content: center; }
+.home-hero .home-hero-h { margin-bottom: 0; }
+/* The lead line beside the headline (Jay, 2026-12-11). Under 1100px it stacks below the headline. */
+.home-hero .home-container { position: relative; }
+.home-hero-side { margin-top: var(--s-4); }
+.home-hero-side .home-lead { margin: 0; }
+@media (min-width: 1100px) {
+    .home-hero-side { position: absolute; top: 0; bottom: 0; right: var(--container-pad); width: min(400px, 33%); display: flex; align-items: center; margin-top: 0; z-index: 2; }
+}
+.home-hero .home-ctas { margin-top: var(--s-4); }
 .home-hero .home-ctas { margin-top: var(--s-5); }
 
 /* B: app cards, pulled up over the hero. Left group: the three county

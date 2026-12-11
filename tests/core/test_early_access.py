@@ -17,7 +17,7 @@ def test_testing_deploy_shows_badge_note_and_hero_slot_signed_out(client, doors)
     doors.patch.setenv("JUSTDATA_ENV", "testing")
     html = home(client)
     assert 'id="eaBadge"' in html and 'aria-controls="eaNote"' in html
-    assert 'id="eaNote"' in html and 'id="eaHeroSlot"' in html
+    assert 'id="eaNote"' in html and 'id="homeHeroSide"' in html
     assert "css/early-access.css" in html and "js/early-access.js" in html
     assert "JustData is in early access" in html
     assert "Questions about early access" in html and "What is early access?" in html
@@ -49,9 +49,11 @@ def test_no_feedback_form_while_the_contact_doors_are_off(client, doors):
 def test_nothing_shows_outside_the_testing_deploy(client, doors, env_value):
     if env_value:
         doors.patch.setenv("JUSTDATA_ENV", env_value)
+    sign_in(client, user_type="admin")                     # staff see the home page on every deploy
     html = home(client)
-    for marker in ("eaBadge", "eaNote", "early-access.css", "early-access.js", "eaHeroSlot"):
+    for marker in ("eaBadge", "eaNote", "early-access.css", "early-access.js"):
         assert marker not in html
+    assert "Pick a report, choose a county and years" in html   # the lead line still shows
 
 
 def test_assets_are_served_and_small(client, doors):

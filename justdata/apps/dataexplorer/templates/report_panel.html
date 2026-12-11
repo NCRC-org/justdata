@@ -164,4 +164,5 @@
 <script src="{{ url_for('dataexplorer.static', filename='js/de_panel_util.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_panel_payload.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_panel.js') }}"></script>
+{% if shell_header_user and early_access_enabled is defined and early_access_enabled() %}<script src="{{ url_for('static', filename='js/tours/dataexplorer.js') }}"></script>{% endif %}
 {% endblock %}
