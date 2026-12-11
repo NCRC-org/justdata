@@ -37,6 +37,24 @@
 </div>
 {% endmacro %}
 
+{% macro recent_table(rows, first_col, empty) %}
+<details class="tm-details">
+  <summary><strong>{{ rows|length }} shown</strong> <span class="tm-muted">(select to show or hide)</span></summary>
+  <div class="tm-table-wrap">
+    <table class="tm-table">
+      <thead><tr><th>{{ first_col }}</th><th class="num">Reports</th><th>Last pulled</th></tr></thead>
+      <tbody>
+        {% for r in rows %}
+        <tr><td><strong>{{ r.name }}</strong></td><td class="num">{{ r.pulls }}</td><td class="tm-muted tm-nowrap">{{ r.last }}</td></tr>
+        {% else %}
+        <tr><td colspan="3" class="tm-empty">{{ empty }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</details>
+{% endmacro %}
+
 {% block content %}
 <div class="tm">
   {% set active = 'dataexplorer' %}{% include "analytics/_tabs.html" %}
@@ -82,19 +100,6 @@
   </div>
   {% endif %}
 
-  <section aria-labelledby="h-summary" class="tm-section">
-    <h2 id="h-summary" class="tm-h2 visually-hidden">Summary</h2>
-    <div class="tm-cards">
-      {% for s in data.summary %}
-      <div class="tm-card">
-        <div class="tm-card-label">{{ s.label }}</div>
-        <div class="tm-card-value">{{ s.value }}</div>
-        <div class="tm-card-detail">{{ s.detail }}</div>
-      </div>
-      {% endfor %}
-    </div>
-  </section>
-
   <section aria-labelledby="h-cost" class="tm-section">
     <div class="tm-head"><h2 id="h-cost" class="tm-h2">What reports cost</h2>
       <span class="tm-note">BigQuery cost per report, measured from the data each report scanned at the on-demand price. Server time is not included; the run time is shown so it can be priced separately. Reports logged before 2026-12-07 were not measured.</span></div>
@@ -109,6 +114,8 @@
         <div class="tm-card-value">{{ data.costs.not_measured }}</div>
         <div class="tm-card-detail">Logged before cost was recorded</div></div>
     </div>
+    <details class="tm-details">
+      <summary><strong>Cost by report size</strong> <span class="tm-muted">(select to show)</span></summary>
     <div class="tm-table-wrap">
       <table class="tm-table">
         <thead><tr><th>Report size</th><th class="num">Reports</th><th class="num">Average cost</th><th class="num">Highest</th><th class="num">Total</th><th class="num">Average run time</th><th class="num">Average data scanned</th><th class="num">Average queries</th></tr></thead>
@@ -125,6 +132,20 @@
         </tbody>
       </table>
     </div>
+    </details>
+  </section>
+
+  <section aria-labelledby="h-summary" class="tm-section">
+    <h2 id="h-summary" class="tm-h2 visually-hidden">Summary</h2>
+    <div class="tm-cards">
+      {% for s in data.summary %}
+      <div class="tm-card">
+        <div class="tm-card-label">{{ s.label }}</div>
+        <div class="tm-card-value">{{ s.value }}</div>
+        <div class="tm-card-detail">{{ s.detail }}</div>
+      </div>
+      {% endfor %}
+    </div>
   </section>
 
   {% if not org %}
@@ -139,41 +160,44 @@
   {% endif %}
 
   <section aria-labelledby="h-feed" class="tm-section">
-    <div class="tm-head"><h2 id="h-feed" class="tm-h2">Every report, newest first</h2>
-      <span class="tm-note">Filters show only where they differ from the panel's defaults.</span></div>
-    <div class="tm-table-wrap">
-      <table class="tm-table">
-        <thead><tr><th>Time (ET)</th><th>Who</th><th>Report</th><th>Lender or place</th><th>Filters</th><th>Result</th><th class="num">Cost</th><th class="num">Run time</th></tr></thead>
-        <tbody>
-          {% for r in data.feed %}
-          <tr>
-            <td class="tm-muted tm-nowrap">{{ r.when }}</td>
-            <td><strong>{{ r.email }}</strong><div class="tm-sub">{{ org_link(r.org) }} · {{ r.role }}</div></td>
-            <td class="tm-nowrap">{{ r.type }}</td>
-            <td><strong>{{ r.subject }}</strong>{% if r.sub %}<div class="tm-sub">{{ r.sub }}</div>{% endif %}</td>
-            <td><div class="tm-tags">{% for t in r.tags %}<span class="tm-tag{% if t == 'Default filters' %} is-default{% endif %}">{{ t }}</span>{% endfor %}</div></td>
-            <td><span class="tm-badge {{ r.result_class }}">{{ r.result }}</span></td>
-            <td class="num tm-nowrap"><strong>{{ r.cost }}</strong>{% if r.queries is not none %}<div class="tm-sub">{{ r.scanned }} · {{ r.queries }} queries</div>{% endif %}<div class="tm-sub">{{ r.size }}</div></td>
-            <td class="num tm-nowrap">{{ r.run_time }}</td>
-          </tr>
-          {% else %}
-          <tr><td colspan="8" class="tm-empty">No DataExplorer reports for these filters yet.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
+    <div class="tm-head"><h2 id="h-feed" class="tm-h2">10 most recent reports</h2>
+      <span class="tm-note">Filters show only where they differ from the panel's defaults. The CSV download has every report.</span></div>
+    <details class="tm-details" open>
+      <summary><strong>{{ data.recent|length }} of {{ data.feed|length }} reports</strong> <span class="tm-muted">(select to hide or show)</span></summary>
+      <div class="tm-table-wrap">
+        <table class="tm-table">
+          <thead><tr><th>Time (ET)</th><th>Who</th><th>Report</th><th>Lender or place</th><th>Filters</th><th>Result</th><th class="num">Cost</th><th class="num">Run time</th></tr></thead>
+          <tbody>
+            {% for r in data.recent %}
+            <tr>
+              <td class="tm-muted tm-nowrap">{{ r.when }}</td>
+              <td><strong>{{ r.email }}</strong><div class="tm-sub">{{ org_link(r.org) }} · {{ r.role }}</div></td>
+              <td class="tm-nowrap">{{ r.type }}</td>
+              <td><strong>{{ r.subject }}</strong>{% if r.sub %}<div class="tm-sub">{{ r.sub }}</div>{% endif %}</td>
+              <td><div class="tm-tags">{% for t in r.tags %}<span class="tm-tag{% if t == 'Default filters' %} is-default{% endif %}">{{ t }}</span>{% endfor %}</div></td>
+              <td><span class="tm-badge {{ r.result_class }}">{{ r.result }}</span></td>
+              <td class="num tm-nowrap"><strong>{{ r.cost }}</strong>{% if r.queries is not none %}<div class="tm-sub">{{ r.scanned }} · {{ r.queries }} queries</div>{% endif %}<div class="tm-sub">{{ r.size }}</div></td>
+              <td class="num tm-nowrap">{{ r.run_time }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="8" class="tm-empty">No DataExplorer reports for these filters yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
   </section>
 
   <section aria-labelledby="h-lenders" class="tm-section">
     <div class="tm-head"><h2 id="h-lenders" class="tm-h2">Lenders</h2>
-      <span class="tm-note">Ranked by how many organizations pulled them, then by reports.</span></div>
-    {{ ranked_table(data.lenders, 'Lender', true, 'No Lender Reports yet.') }}
+      <span class="tm-note">The 10 most recently pulled.</span></div>
+    {{ recent_table(data.recent_lenders, 'Lender', 'No Lender Reports yet.') }}
   </section>
 
   <section aria-labelledby="h-places" class="tm-section">
     <div class="tm-head"><h2 id="h-places" class="tm-h2">Places</h2>
-      <span class="tm-note">Area Reports, by metro (or by the counties chosen when there is no metro).</span></div>
-    {{ ranked_table(data.places, 'Place', false, 'No Area Reports yet.') }}
+      <span class="tm-note">Area Reports, by metro (or by the counties chosen when there is no metro). The 10 most recently pulled.</span></div>
+    {{ recent_table(data.recent_places, 'Place', 'No Area Reports yet.') }}
   </section>
 
   <section aria-labelledby="h-orgs" class="tm-section">

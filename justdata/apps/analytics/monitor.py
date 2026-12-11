@@ -234,6 +234,10 @@ def cache_row(row: dict, built_by: Dict[str, str]) -> Optional[dict]:
     }
 
 
+RECENT_LIMIT = 10
+_EPOCH = datetime.min.replace(tzinfo=timezone.utc)
+
+
 def summarize(usage: List[dict], cache: List[dict], refusals: int, built_by: Dict[str, str],
               stored: Optional[dict] = None) -> dict:
     """Everything the page shows, from plain rows.
@@ -287,6 +291,7 @@ def summarize(usage: List[dict], cache: List[dict], refusals: int, built_by: Dic
             "result_class": {"Failed": "is-failed", "From cache": "is-cached", "Built new": "is-built"}[result],
             "note": (row.get("error_message") or "")[:120] if failed else "",
             "load": "—" if failed else _seconds(row.get("response_time_ms")),
+            "_ts": row.get("timestamp"),
         })
         person = people.setdefault(email, {
             "email": email, "role": GROUP_LABELS.get(group, ""), "n": 0, "last": row.get("timestamp"),
@@ -364,7 +369,9 @@ def summarize(usage: List[dict], cache: List[dict], refusals: int, built_by: Dic
          "unit": APP_LABELS.get((slowest[1] or {}).get("app_name"), ""),
          "detail": ("Median: " + " · ".join(medians)) if medians else "No reports yet."},
     ]
-    return {"health": health, "feed": feed, "people": people_rows, "counties": county_rows,
+    # The page shows only the newest few reports; the CSV keeps the whole feed.
+    recent = sorted(feed, key=lambda f: f["_ts"] or _EPOCH, reverse=True)[:RECENT_LIMIT]
+    return {"health": health, "feed": feed, "recent": recent, "people": people_rows, "counties": county_rows,
             "cache": cache_rows, "cache_stale": stale, "costs": costs,
             "stored": stored or {"total": len(cache_rows), "stale": stale, "apps": [], "oldest": "", "newest": ""}}
 

@@ -48,6 +48,26 @@
   <p class="tm-error" role="alert">{{ error }}</p>
   {% else %}
 
+  <section aria-labelledby="h-cost" class="tm-section">
+    <div class="tm-head"><h2 id="h-cost" class="tm-h2">What it costs</h2>
+      <span class="tm-note">This site only. Each new report logs its measured BigQuery cost (bytes billed at the on-demand price) and AI cost (tokens used). A cached report costs nothing.
+        {% if data.costs[-1].estimated %}{{ data.costs[-1].estimated }} new report{{ '' if data.costs[-1].estimated == 1 else 's' }} in this period ran before costs were measured and {{ 'is' if data.costs[-1].estimated == 1 else 'are' }} left out of the cost columns.{% endif %}</span></div>
+    <div class="tm-table-wrap">
+      <table class="tm-table">
+        <thead><tr><th>App</th><th class="num">Built new</th><th class="num">From cache</th><th class="num">BigQuery</th><th class="num">AI</th><th class="num">Total</th><th class="num">Per new report</th></tr></thead>
+        <tbody>
+          {% for x in data.costs %}
+          <tr{% if x.is_total %} class="tm-total"{% endif %}>
+            <td><strong>{{ x.app }}</strong></td>
+            <td class="num">{{ x.built }}</td><td class="num">{{ x.cached }}</td>
+            <td class="num">{{ x.bq }}</td><td class="num">{{ x.ai }}</td>
+            <td class="num"><strong>{{ x.total }}</strong></td><td class="num">{{ x.per }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
   <section aria-labelledby="h-health" class="tm-section">
     <h2 id="h-health" class="tm-h2">Is anything wrong?</h2>
     <div class="tm-cards">
@@ -62,28 +82,31 @@
   </section>
 
   <section aria-labelledby="h-feed" class="tm-section">
-    <div class="tm-head"><h2 id="h-feed" class="tm-h2">Every report, newest first</h2>
-      <span class="tm-note">One row per report request.</span></div>
-    <div class="tm-table-wrap">
-      <table class="tm-table">
-        <thead><tr><th>Time (ET)</th><th>Who</th><th>App</th><th>County</th><th>Years</th><th>Result</th><th class="num">Load time</th></tr></thead>
-        <tbody>
-          {% for r in data.feed %}
-          <tr>
-            <td class="tm-muted tm-nowrap">{{ r.when }}</td>
-            <td><strong>{{ r.email }}</strong><div class="tm-sub">{{ r.role }}</div></td>
-            <td class="tm-nowrap">{{ r.app }}</td>
-            <td>{{ r.county }}</td>
-            <td class="tm-nowrap">{{ r.years }}</td>
-            <td><span class="tm-badge {{ r.result_class }}">{{ r.result }}</span>{% if r.note %}<div class="tm-sub">{{ r.note }}</div>{% endif %}</td>
-            <td class="num">{{ r.load }}</td>
-          </tr>
-          {% else %}
-          <tr><td colspan="7" class="tm-empty">No reports for these filters yet.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
+    <div class="tm-head"><h2 id="h-feed" class="tm-h2">10 most recent reports</h2>
+      <span class="tm-note">One row per report request. The CSV download has every report.</span></div>
+    <details class="tm-details" open>
+      <summary><strong>{{ data.recent|length }} of {{ data.feed|length }} reports</strong> <span class="tm-muted">(select to hide or show)</span></summary>
+      <div class="tm-table-wrap">
+        <table class="tm-table">
+          <thead><tr><th>Time (ET)</th><th>Who</th><th>App</th><th>County</th><th>Years</th><th>Result</th><th class="num">Load time</th></tr></thead>
+          <tbody>
+            {% for r in data.recent %}
+            <tr>
+              <td class="tm-muted tm-nowrap">{{ r.when }}</td>
+              <td><strong>{{ r.email }}</strong><div class="tm-sub">{{ r.role }}</div></td>
+              <td class="tm-nowrap">{{ r.app }}</td>
+              <td>{{ r.county }}</td>
+              <td class="tm-nowrap">{{ r.years }}</td>
+              <td><span class="tm-badge {{ r.result_class }}">{{ r.result }}</span>{% if r.note %}<div class="tm-sub">{{ r.note }}</div>{% endif %}</td>
+              <td class="num">{{ r.load }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="7" class="tm-empty">No reports for these filters yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
   </section>
 
   <section aria-labelledby="h-people" class="tm-section">
@@ -129,26 +152,6 @@
     </div>
   </section>
 
-  <section aria-labelledby="h-cost" class="tm-section">
-    <div class="tm-head"><h2 id="h-cost" class="tm-h2">What it costs</h2>
-      <span class="tm-note">This site only. Each new report logs its measured BigQuery cost (bytes billed at the on-demand price) and AI cost (tokens used). A cached report costs nothing.
-        {% if data.costs[-1].estimated %}{{ data.costs[-1].estimated }} new report{{ '' if data.costs[-1].estimated == 1 else 's' }} in this period ran before costs were measured and {{ 'is' if data.costs[-1].estimated == 1 else 'are' }} left out of the cost columns.{% endif %}</span></div>
-    <div class="tm-table-wrap">
-      <table class="tm-table">
-        <thead><tr><th>App</th><th class="num">Built new</th><th class="num">From cache</th><th class="num">BigQuery</th><th class="num">AI</th><th class="num">Total</th><th class="num">Per new report</th></tr></thead>
-        <tbody>
-          {% for x in data.costs %}
-          <tr{% if x.is_total %} class="tm-total"{% endif %}>
-            <td><strong>{{ x.app }}</strong></td>
-            <td class="num">{{ x.built }}</td><td class="num">{{ x.cached }}</td>
-            <td class="num">{{ x.bq }}</td><td class="num">{{ x.ai }}</td>
-            <td class="num"><strong>{{ x.total }}</strong></td><td class="num">{{ x.per }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </section>
   <section aria-labelledby="h-cache" class="tm-section">
     <div class="tm-head"><h2 id="h-cache" class="tm-h2">Stored reports (the cache)</h2>
       <span class="tm-note">All dates, not just since {{ since }}.</span></div>
