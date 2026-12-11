@@ -105,8 +105,14 @@ def create_app():
     from justdata.shared.sharing.blueprint import share_bp
     app.register_blueprint(share_bp)
     # Support chat with NCRC staff through Slack (main/support)
-    from justdata.main.support import support_bp
+    from justdata.main.support import contact_bp, support_bp
+    from justdata.main.support.contact import contact_enabled
     app.register_blueprint(support_bp)
+    # Contact doors that email #justdata-support: the Contact page form and Send feedback.
+    # The footer and the sign-in pages show "Contact JustData" instead of the research
+    # address while this is on.
+    app.register_blueprint(contact_bp)
+    app.jinja_env.globals['support_contact_enabled'] = contact_enabled
     print("[INFO] Auth blueprint registered at /api/auth")
 
     # NCRC report links for templates, from the one shared list
@@ -366,6 +372,7 @@ def create_app():
         return render_template(
             'contact.html',
             error_ref=ref if CONTACT_REF_RE.fullmatch(ref) else None,
+            form_enabled=contact_enabled(),
             app_description=(
                 'Contact JustData and the National Community Reinvestment Coalition '
                 'for questions, support, or partnership opportunities.'

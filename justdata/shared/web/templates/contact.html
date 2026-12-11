@@ -15,7 +15,7 @@
             {% if error_ref %}
             <p class="contact-ref" id="contactRef">Reference: <span>{{ error_ref }}</span></p>
             {% endif %}
-            <form id="contactForm" class="contact-form" data-to="{{ ncrc_contact.email }}"{% if error_ref %} data-ref="{{ error_ref }}"{% endif %}>
+            <form id="contactForm" class="contact-form" data-to="{{ ncrc_contact.email }}"{% if error_ref %} data-ref="{{ error_ref }}"{% endif %}{% if form_enabled %} data-api="/support/contact"{% endif %}>
                 <div class="form-group">
                     <label for="name">Name <span class="required">*</span></label>
                     <input type="text" id="name" name="name" required placeholder="Your full name">
@@ -40,6 +40,12 @@
                     <label for="message">Message <span class="required">*</span></label>
                     <textarea id="message" name="message" rows="6" required placeholder="Tell us how we can help..."></textarea>
                 </div>
+                {% if form_enabled %}
+                <div class="form-group" style="position: absolute; left: -9999px;" aria-hidden="true">
+                    <label for="website">Leave this field empty</label>
+                    <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
+                </div>
+                {% endif %}
                 <button type="submit" class="submit-btn">
                     <i data-lucide="send" aria-hidden="true"></i> Send Message
                 </button>
@@ -56,6 +62,7 @@
                         <p>{{ ncrc_contact.address_lines|join('<br>'|safe) }}</p>
                     </div>
                 </div>
+                {% if not form_enabled %}
                 <div class="info-item">
                     <i data-lucide="mail" aria-hidden="true"></i>
                     <div>
@@ -63,6 +70,7 @@
                         <p><a href="mailto:{{ ncrc_contact.email }}">{{ ncrc_contact.email }}</a></p>
                     </div>
                 </div>
+                {% endif %}
                 <div class="info-item">
                     <i data-lucide="phone" aria-hidden="true"></i>
                     <div>
@@ -114,8 +122,47 @@
     }
     window.buildContactMailto = buildContactMailto;
 
+    // When the contact doors are on, the form posts to JustData, which emails the team's
+    // Slack channel. No email app opens.
+    function submitToApi(form) {
+        const box = document.getElementById('formMessage');
+        const button = form.querySelector('button[type="submit"]');
+        const subjectSelect = form.elements.subject;
+        const payload = {
+            name: form.elements.name.value,
+            email: form.elements.email.value,
+            topic: subjectSelect.value,
+            message: form.elements.message.value,
+            website: form.elements.website ? form.elements.website.value : '',
+            ref: form.dataset.ref || ''
+        };
+        button.disabled = true;
+        fetch(form.dataset.api, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        }).then(function(resp) {
+            return resp.json().catch(function() { return {}; }).then(function(data) {
+                return { ok: resp.ok, data: data };
+            });
+        }).then(function(result) {
+            if (result.ok) {
+                box.textContent = 'Thanks. Your message reached the JustData team. We will reply by email.';
+                form.reset();
+            } else {
+                box.textContent = (result.data && result.data.error) || 'Your message didn\'t go through. Please try again in a minute.';
+            }
+        }).catch(function() {
+            box.textContent = 'Your message didn\'t go through. Please check your connection and try again.';
+        }).then(function() {
+            box.hidden = false;
+            button.disabled = false;
+        });
+    }
+
     document.getElementById('contactForm').addEventListener('submit', function(e) {
         e.preventDefault();
+        if (this.dataset.api) { return submitToApi(this); }
         const to = this.dataset.to;
         const ref = this.dataset.ref || '';
         window.location.href = buildContactMailto(this);

@@ -203,6 +203,9 @@ def get_unified_config(load_env: bool = True, verbose: bool = False) -> Dict[str
         'GRAPH_CERT_THUMBPRINT': os.getenv('GRAPH_CERT_THUMBPRINT'),
         'GRAPH_PRIVATE_KEY': os.getenv('GRAPH_PRIVATE_KEY'),
         'GRAPH_CLIENT_SECRET': os.getenv('GRAPH_CLIENT_SECRET'),  # fallback only
+        # Contact doors that email #justdata-support (main/support/contact.py)
+        'SUPPORT_CHANNEL_EMAIL': os.getenv('SUPPORT_CHANNEL_EMAIL'),
+        'SUPPORT_FALLBACK_EMAIL': os.getenv('SUPPORT_FALLBACK_EMAIL'),
 
         # Environment info
         'IS_LOCAL': is_local_development(),

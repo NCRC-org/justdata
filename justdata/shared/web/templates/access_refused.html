@@ -22,16 +22,18 @@
 <section class="about-section">
     <div class="about-card" id="accessRefused" data-reason="{{ reason }}">
         {% if reason == 'unavailable' %}
-        <p>Please try signing in again in a few minutes. If it keeps happening, email
-            <a href="mailto:{{ ncrc_contact.email }}">{{ ncrc_contact.email }}</a>.</p>
+        <p>Please try signing in again in a few minutes. If it keeps happening,
+            {% if support_contact_enabled is defined and support_contact_enabled() %}<a href="/contact">contact JustData</a>{% else %}email
+            <a href="mailto:{{ ncrc_contact.email }}">{{ ncrc_contact.email }}</a>{% endif %}.</p>
         {% elif staff %}
         <p>The testing site admits NCRC staff through the tester list. Ask the JustData
             team to add you, then sign in again the same way. Your access on justdata.org
             doesn't change.</p>
         {% else %}
-        <p>If you were invited to test JustData, email
+        <p>If you were invited to test JustData,
+            {% if support_contact_enabled is defined and support_contact_enabled() %}<a href="/contact">contact JustData</a> and give the address you signed in with{% else %}email
             <a href="mailto:{{ ncrc_contact.email }}">{{ ncrc_contact.email }}</a>
-            from the address you signed in with, and we'll check your invitation.
+            from the address you signed in with{% endif %}, and we'll check your invitation.
             You won't need to sign up again: once you're added, sign in the same way.</p>
         {% endif %}
         <p><a href="/">Back to the JustData home page</a></p>

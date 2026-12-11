@@ -145,6 +145,22 @@ printf 'unset' | gcloud secrets versions add support-slack-bot-token --project "
 ```
 This turns the chat button off. Slack's events endpoint stays on as long as the signing secret is real, and it ignores threads the site didn't start.
 
+## Contact doors: feedback form and Contact page
+
+Besides the chat, two doors email the same channel (`justdata/main/support/contact.py`). Both work without the chat or the Slack bot.
+
+- `POST /support/feedback` is for signed-in users (the Send feedback form in the early access banner).
+- `POST /support/contact` is for anyone and is what the Contact page form now posts to. The footer, the sign-in window and the "not authorized" page link to the Contact page instead of showing research@ncrc.org.
+
+Each one emails the channel's Slack address through the same Graph app as the notice email. The post is titled `JustData feedback from <name>` or `JustData contact from <name>`, opens with a staff note that a Slack thread reply does not reach the user, and ends with a `Reply to <name>` link. The link opens a draft to the user with the channel address in Bcc, so the staff member's reply is logged in the channel.
+
+| Env var | Secret Manager name | Value |
+|---|---|---|
+| `SUPPORT_CHANNEL_EMAIL` | `support-channel-email` | #justdata-support's Slack email address. Treat it like a password: anyone who has it can post to the channel |
+| `SUPPORT_FALLBACK_EMAIL` | `support-fallback-email` | Address or addresses (comma separated) that get the message only if the send to the channel fails |
+
+Both secrets must exist before the next deploy of justdata-testing, because the workflow mounts them. `unset` is a valid placeholder for either. With `SUPPORT_CHANNEL_EMAIL` empty or a placeholder, both routes return 404 and the Contact page keeps its old mailto form. Spam guards: JSON only, a 2,000 character cap, address validation, a hidden `website` field that bots fill in, and a rate limit of 5 messages per hour per IP address when signed out and 20 per hour per user when signed in. A failed send to the channel goes to the fallback address marked `NOT POSTED TO SLACK`; if that fails too, the user sees a try-again message.
+
 ## Other environments
 
 The secret mounts are in the `justdata-testing` block of the workflow only. Staging and production get no Slack or Graph values, so chat stays off there. Two things to settle before turning it on elsewhere:

@@ -128,7 +128,7 @@ def thread_header(*, name: str, organization: str, email: str, user_type: str,
         "",
         quote(text),
         "",
-        "_Reply in this thread to answer. Start a reply with // to keep it internal._",
+        "*STAFF:* This is a live chat. Reply in this thread and your reply goes straight to the user's chat window. Start a reply with // to keep it internal.",
     ]
     return "\n".join(lines)
 
