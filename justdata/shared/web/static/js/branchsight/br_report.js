@@ -184,7 +184,7 @@
     ];
     R.sortableTable($('brBankTable'), rows, columns, {
       topN: 10, expandButton: $('brBankExpand'),
-      labels: { more: 'Show all banks', fewer: 'Show top 10 only' },
+      labels: { noun: 'banks' },
       defaultSort: function (a, b) { return num(b['Total Branches']) - num(a['Total Branches']); }
     });
     $('brBankIntro').innerHTML = '<p>' + esc(

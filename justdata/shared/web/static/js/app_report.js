@@ -184,10 +184,17 @@
     return isNaN(n) ? 0 : n;
   }
 
+  // With opts.topN, rows are ranked (opts.defaultSort) and cut to the chosen size (top N, top 50 or all) FIRST; a click on a
+  // header then reorders only those rows, so sorting can never pull a tiny lender into a top-10 table. A Show menu is built
+  // beside opts.expandButton (which it replaces); labels.noun names the rows. Without a document the old toggle remains.
   function sortableTable(table, rows, columns, opts) {
     opts = opts || {};
-    var labels = opts.labels || { more: 'Show all lenders', fewer: 'Show top 10 only' };
-    var state = { key: null, dir: 1, expanded: false };
+    var labels = opts.labels || {};
+    var noun = labels.noun || 'lenders';
+    var more = labels.more || 'Show all ' + noun, fewer = labels.fewer || 'Show top ' + (opts.topN || 10) + ' only';
+    var BIG = 50;                                   // the middle size offered between the default and all
+    var state = { key: null, dir: 1, limit: opts.topN || 0 };   // limit 0 means every row
+    var menu = null;                                // {wrap, select} once built
 
     table.tHead.innerHTML = '<tr>' + columns.map(function (c, i) {
       return '<th scope="col" class="' + (c.numeric ? 'num' : '') + '" aria-sort="none">' +
@@ -199,26 +206,55 @@
       return c.numeric ? sortNumber(v) : String(v || '').toLowerCase();
     }
 
+    function buildMenu() {      // once, in front of the old toggle button
+      var btn = opts.expandButton, doc = root.document;
+      if (!opts.topN || !btn || !btn.parentNode || !doc || !doc.createElement) return;
+      var wrap = doc.createElement('label');
+      wrap.className = 'app-field app-inline-field app-size-field';
+      wrap.innerHTML = '<span>Show</span> <select class="app-size-select"></select>';
+      var select = wrap.querySelector('select');
+      if (!select) return;
+      btn.parentNode.insertBefore(wrap, btn);
+      btn.hidden = true;
+      select.addEventListener('change', function () {
+        state.limit = select.value === 'all' ? 0 : Number(select.value);
+        render();
+      });
+      menu = { wrap: wrap, select: select };
+    }
+
+    function fillMenu(total) {
+      var sizes = [opts.topN, BIG].filter(function (n, i, a) { return n < total && a.indexOf(n) === i; });
+      var html = sizes.map(function (n) { return '<option value="' + n + '">Top ' + n + ' ' + esc(noun) + '</option>'; }).join('') +
+        '<option value="all">All ' + esc(noun) + ' (' + total + ')</option>';
+      menu.select.innerHTML = html;
+      menu.wrap.hidden = total <= opts.topN;
+      var current = state.limit === 0 || state.limit >= total ? 'all' : String(state.limit);
+      menu.select.value = sizes.indexOf(Number(current)) >= 0 || current === 'all' ? current : 'all';
+    }
+
     function render() {
       var list = rows.filter(opts.filter || function () { return true; });
+      if (opts.defaultSort) list.sort(opts.defaultSort);
+      // The view is fixed first; the user's sort reorders only that view.
+      var view = (!state.limit || state.limit >= list.length) ? list : list.slice(0, state.limit);
       if (state.key !== null) {
         var col = columns[state.key];
-        list.sort(function (a, b) { var x = sortValue(a, col), y = sortValue(b, col); return x < y ? -state.dir : x > y ? state.dir : 0; });
-      } else if (opts.defaultSort) {
-        list.sort(opts.defaultSort);
+        view = view.slice().sort(function (a, b) { var x = sortValue(a, col), y = sortValue(b, col); return x < y ? -state.dir : x > y ? state.dir : 0; });
       }
-      var shown = (state.expanded || !opts.topN) ? list : list.slice(0, opts.topN);
-      table.tBodies[0].innerHTML = shown.map(function (row) {
+      table.tBodies[0].innerHTML = view.map(function (row) {
         return '<tr>' + columns.map(function (c, i) {
           var v = esc(c.format ? c.format(row[c.key], row) : row[c.key]);
           return i === 0 ? '<th scope="row">' + v + '</th>' : '<td class="' + (c.numeric ? 'num' : '') + '">' + v + '</td>';
         }).join('') + '</tr>';
       }).join('');
-      var btn = opts.expandButton;
-      if (btn) {
+      if (menu) {
+        fillMenu(list.length);
+      } else if (opts.expandButton) {
+        var btn = opts.expandButton, expanded = state.limit === 0;
         btn.hidden = !opts.topN || list.length <= opts.topN;
-        btn.textContent = state.expanded ? labels.fewer : labels.more;
-        btn.setAttribute('aria-expanded', state.expanded ? 'true' : 'false');
+        btn.textContent = expanded ? fewer : more;
+        btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
       }
     }
 
@@ -233,8 +269,9 @@
       });
       render();
     });
-    if (opts.expandButton) {
-      opts.expandButton.addEventListener('click', function () { state.expanded = !state.expanded; render(); });
+    buildMenu();
+    if (!menu && opts.expandButton) {
+      opts.expandButton.addEventListener('click', function () { state.limit = state.limit === 0 ? (opts.topN || 0) : 0; render(); });
     }
     render();
     return { render: function () { state.key = null; render(); } };
