@@ -1,11 +1,13 @@
 /* Support chat widget (partials/_support_chat.html, main/support/blueprint.py).
- * Polls GET /support/chat every 20 seconds while the panel is open and every
- * 2 minutes while it is closed; a dot on the button marks a staff reply the
- * user hasn't seen. No websockets. Text is set with textContent, never HTML. */
+ * Polls GET /support/chat while the panel is open: every 3 seconds while the user is waiting for an answer (their
+ * message is the last one), every 8 seconds otherwise, and every 2 minutes while the panel is closed or the tab is in
+ * the background. A dot on the button marks a staff reply the user hasn't seen. No websockets. Text is set with
+ * textContent, never HTML. */
 (function () {
     'use strict';
 
-    var OPEN_POLL_MS = 20000;
+    var WAITING_POLL_MS = 3000;   // panel open and the last message is the user's
+    var OPEN_POLL_MS = 8000;      // panel open, nothing pending
     var CLOSED_POLL_MS = 120000;
     var SEEN_KEY = 'jdSupportChatSeen';
 
@@ -26,6 +28,7 @@
     var timer = null;
     var lastRendered = '';
     var latestStaffAt = '';
+    var waitingForStaff = false;
 
     function isOpen() { return !panel.hidden; }
 
@@ -41,12 +44,13 @@
         var nodes = log.querySelectorAll('.support-chat-msg');
         for (var i = 0; i < nodes.length; i++) { nodes[i].remove(); }
         latestStaffAt = '';
+        waitingForStaff = messages.length > 0 && messages[messages.length - 1].sender !== 'staff';
         messages.forEach(function (m) {
             var div = document.createElement('div');
             div.className = 'support-chat-msg support-chat-msg--' + (m.sender === 'staff' ? 'staff' : 'user');
             var who = document.createElement('span');
             who.className = 'support-chat-who';
-            who.textContent = m.sender === 'staff' ? 'NCRC staff' : 'You';
+            who.textContent = m.sender === 'staff' ? (m.name || 'NCRC staff') : 'You';
             div.appendChild(who);
             div.appendChild(document.createTextNode(m.text));
             log.appendChild(div);
@@ -67,7 +71,8 @@
 
     function schedule() {
         if (timer) { clearTimeout(timer); }
-        timer = setTimeout(poll, isOpen() ? OPEN_POLL_MS : CLOSED_POLL_MS);
+        var fast = isOpen() && !document.hidden;
+        timer = setTimeout(poll, fast ? (waitingForStaff ? WAITING_POLL_MS : OPEN_POLL_MS) : CLOSED_POLL_MS);
     }
 
     function poll() {
@@ -97,6 +102,9 @@
         schedule();
     }
 
+    // Coming back to the tab: check right away instead of waiting out the slow interval.
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && isOpen()) { poll(); } });
+
     toggle.addEventListener('click', function () { if (isOpen()) { close(); } else { open(); } });
     closeBtn.addEventListener('click', close);
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && isOpen()) { close(); } });
@@ -123,6 +131,7 @@
                 input.value = '';
                 setStatus('Sent. We will reply here.');
                 render(res.data.messages || []);
+                schedule();
             })
             .catch(function () { setStatus('Your message did not go through. Check your connection.', true); })
             .then(function () { sendBtn.disabled = false; });

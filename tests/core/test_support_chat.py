@@ -3,6 +3,7 @@ endpoint, the Graph notice email and account deletion. Slack, Microsoft Graph an
 Firestore are faked; nothing here reaches the network. The secrets below are
 test placeholders, not real credentials."""
 import json
+from pathlib import Path
 import time
 from datetime import timedelta
 from types import SimpleNamespace
@@ -122,6 +123,7 @@ class FakeSlack:
     def __init__(self):
         self.posts, self.lookups, self.n = [], [], 0
         self.fail = False
+        self.profiles = {}      # Slack user ID -> profile dict; an ID not in here answers missing_scope
 
     def __call__(self, url, headers=None, json=None, data=None, timeout=None):
         assert url.startswith("https://slack.com/api/")
@@ -133,6 +135,11 @@ class FakeSlack:
             ts = f"1700000000.{self.n:06d}"
             self.posts.append({**json, "ts": ts})
             return FakeResp({"ok": True, "ts": ts})
+        if method == "users.info":
+            self.lookups.append(data["user"])
+            if data["user"] in self.profiles:
+                return FakeResp({"ok": True, "user": self.profiles[data["user"]]})
+            return FakeResp({"ok": False, "error": "missing_scope"})
         raise AssertionError(method)
 
 
@@ -388,7 +395,7 @@ def test_human_reply_forwarded_as_ncrc_staff(client, env):
     assert staff[0]["name"] == "NCRC staff"
     assert staff[0]["text"] == "Use the help page (https://example.org/help)."
     assert all(not p.get("user") for p in env.slack.posts)
-    assert env.slack.lookups == []   # no users.info call: the app needs no users:read
+    assert env.slack.lookups == ["U123"]   # asked Slack who this is; missing_scope fell back to the generic label
 
 
 def test_bot_reply_not_forwarded(client, env):
@@ -587,14 +594,47 @@ def test_graph_settings_validation(monkeypatch):
     assert s["mailbox"] == "research-notifications@ncrc.org"
 
 
-def test_no_users_read_anywhere():
-    """users:read would force a reinstall of JustData Bot; the code and manifest must not need it."""
-    from pathlib import Path
+def test_manifest_lists_users_read_for_staff_names():
     root = Path(__file__).resolve().parents[2]
-    for rel in ("justdata/main/support/slack.py", "justdata/main/support/blueprint.py",
-                "docs/support-chat/slack-app-manifest.yaml"):
-        text = (root / rel).read_text(encoding="utf-8")
-        assert "users.info" not in text and "- users:read" not in text, rel
+    assert "- users:read" in (root / "docs/support-chat/slack-app-manifest.yaml").read_text(encoding="utf-8")
+
+
+def test_staff_name_comes_from_slack_when_the_scope_works(client, env):
+    from justdata.main.support import slack
+    slack._NAME_CACHE.clear()
+    env.slack.profiles["U9"] = {"profile": {"display_name": "Dana Whitfield", "real_name": "Dana W"}}
+    thread = _thread(client, env)
+    event = reply_event(thread, text="On it.")
+    event["event"]["user"] = "U9"
+    assert slack_post(client, event).status_code == 200
+    assert [m["name"] for m in messages(client) if m["sender"] == "staff"] == ["Dana, NCRC staff"]
+    # a second reply from the same person reuses the cached name: no second lookup
+    event2 = reply_event(thread, ts="1700000200.000001", text="More soon.", event_id="Ev2")
+    event2["event"]["user"] = "U9"
+    assert slack_post(client, event2).status_code == 200
+    assert env.slack.lookups.count("U9") == 1
+
+
+def test_slack_lookup_wins_over_the_built_in_list_and_falls_back_to_it(client, env):
+    from justdata.main.support import slack
+    slack._NAME_CACHE.clear()
+    thread = _thread(client, env)
+    event = reply_event(thread, text="Hello.")
+    event["event"]["user"] = "U7X3KCV1N"               # listed as Jay, but Slack has no scope yet: the list answers
+    slack_post(client, event)
+    assert [m["name"] for m in messages(client) if m["sender"] == "staff"] == ["Jay, NCRC staff"]
+
+
+def test_bots_and_failed_lookups_never_block_a_reply(client, env, monkeypatch):
+    from justdata.main.support import slack
+    slack._NAME_CACHE.clear()
+    env.slack.profiles["UBOT"] = {"is_bot": True, "profile": {"display_name": "Some App"}}
+    assert slack.user_first_name("UBOT") is None and slack.user_first_name("") is None and slack.user_first_name(None) is None
+    def boom(*a, **k):
+        raise RuntimeError("network down")
+    monkeypatch.setattr(slack, "http_post", boom)
+    slack._NAME_CACHE.clear()
+    assert slack.user_first_name("U1") is None
 
 
 def test_certificate_client_assertion(client, env, monkeypatch):
@@ -632,3 +672,28 @@ def test_client_secret_fallback(client, env, monkeypatch):
     form = env.graph.token_forms[0]
     assert form["client_secret"] == "secret-placeholder" and "client_assertion" not in form
     assert len(env.graph.sends) == 1
+
+
+def test_staff_reply_shows_the_first_name_of_listed_staff(client, env):
+    thread = _thread(client, env)
+    event = reply_event(thread, text="Happy to help.")
+    event["event"]["user"] = "U7X3KCV1N"
+    assert slack_post(client, event).status_code == 200
+    staff = [m for m in messages(client) if m["sender"] == "staff"]
+    assert staff[0]["name"] == "Jay, NCRC staff"
+
+
+def test_staff_label_list_can_be_extended_and_unknown_people_stay_generic(monkeypatch):
+    from justdata.main.support import config
+    assert config.staff_label("UJMPJK01E") == "Jad, NCRC staff"
+    assert config.staff_label("U_NOT_LISTED") == "NCRC staff" and config.staff_label(None) == "NCRC staff"
+    monkeypatch.setenv("SUPPORT_STAFF_NAMES", "U_NEW: Dana ,bad-entry,U7X3KCV1N:Jason")
+    assert config.staff_label("U_NEW") == "Dana, NCRC staff"
+    assert config.staff_label("U7X3KCV1N") == "Jason, NCRC staff"     # the env list overrides the built-in one
+
+
+def test_chat_window_polls_fast_while_waiting_and_slow_when_hidden():
+    js = (Path(__file__).resolve().parents[2] / "justdata/shared/web/static/js/support-chat.js").read_text(encoding="utf-8")
+    assert "WAITING_POLL_MS = 3000" in js and "OPEN_POLL_MS = 8000" in js and "CLOSED_POLL_MS = 120000" in js
+    assert "!document.hidden" in js and "visibilitychange" in js
+    assert "m.name || 'NCRC staff'" in js

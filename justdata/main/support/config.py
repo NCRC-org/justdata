@@ -35,9 +35,28 @@ import os
 import re
 
 DEFAULT_CHANNEL = "C0AAHCK98A0"   # #justdata-support
+STAFF_LABEL = "NCRC staff"        # shown when the replying person is not in the list below
+
+# Fallback list, Slack user ID -> first name, used only when the users.info lookup is not available (the users:read
+# scope not granted yet, or Slack failing). SUPPORT_STAFF_NAMES ("U123:Name,U456:Name") adds to it or overrides it.
+DEFAULT_STAFF_NAMES = {"U7X3KCV1N": "Jay", "U083KJC2TRS": "Michael", "UJMPJK01E": "Jad"}
 DEFAULT_MAILBOX = "research-notifications@ncrc.org"
 
 MAX_MESSAGE_CHARS = 2000
+
+
+def staff_label(slack_user_id, looked_up=None):
+    """How a staff reply is labeled in the chat window: "Jay, NCRC staff". The name comes from Slack (looked_up) when that
+    worked, else from the list below, else the label is just "NCRC staff"."""
+    if looked_up:
+        return f"{looked_up}, {STAFF_LABEL}"
+    names = dict(DEFAULT_STAFF_NAMES)
+    for pair in (os.environ.get("SUPPORT_STAFF_NAMES") or "").split(","):
+        uid, _, name = pair.partition(":")
+        if uid.strip() and name.strip():
+            names[uid.strip()] = name.strip()
+    first = names.get((slack_user_id or "").strip())
+    return f"{first}, {STAFF_LABEL}" if first else STAFF_LABEL
 RATE_LIMIT_MESSAGES = 20          # user messages per user per rolling hour
 RATE_LIMIT_WINDOW_SECONDS = 3600
 NOTICE_THROTTLE_SECONDS = 3600    # at most one notice email per conversation per hour

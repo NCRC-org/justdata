@@ -106,6 +106,44 @@ def _call(method: str, payload: dict, timeout: float = HTTP_TIMEOUT) -> dict:
     return data
 
 
+_NAME_CACHE: dict = {}          # Slack user ID -> (first name or None, expires at)
+NAME_CACHE_SECONDS = 3600       # a found name is reused for an hour
+NAME_MISS_SECONDS = 300         # a failed lookup (for example scope not granted yet) is not retried for 5 minutes
+
+
+def user_first_name(user_id) -> Optional[str]:
+    """The first name of a Slack user, from users.info (needs the users:read scope), or None.
+
+    None means "use the fallback": the scope is not granted yet, Slack failed, the user is a bot, or the profile has no
+    name. It never raises, so a failed lookup can never block a staff reply from reaching the user."""
+    uid = (user_id or "").strip()
+    if not uid:
+        return None
+    now = time.time()
+    hit = _NAME_CACHE.get(uid)
+    if hit and hit[1] > now:
+        return hit[0]
+    name = None
+    try:
+        token = config.slack_bot_token()
+        if token:
+            resp = http_post(API + "users.info", headers={"Authorization": f"Bearer {token}"},
+                             data={"user": uid}, timeout=HTTP_TIMEOUT)
+            data = resp.json()
+            if data.get("ok") and not (data.get("user") or {}).get("is_bot"):
+                user = data["user"]
+                profile = user.get("profile") or {}
+                full = (profile.get("display_name") or profile.get("real_name") or user.get("real_name") or "").strip()
+                first = full.split()[0] if full else ""
+                name = first[:30] if first and not first.startswith("@") else None
+            else:
+                logger.info("support chat: users.info for a staff reply failed: %s", data.get("error", "unknown"))
+    except Exception:
+        logger.info("support chat: users.info for a staff reply failed")
+    _NAME_CACHE[uid] = (name, now + (NAME_CACHE_SECONDS if name else NAME_MISS_SECONDS))
+    return name
+
+
 def post_message(text: str, thread_ts: Optional[str] = None) -> str:
     """Post to the support channel. Returns the new message's ts."""
     payload = {"channel": config.slack_channel(), "text": text,

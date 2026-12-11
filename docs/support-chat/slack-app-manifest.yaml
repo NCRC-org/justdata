@@ -1,9 +1,10 @@
 # JustData support chat: the Slack settings it needs.
 #
 # This is a reference, not a new app. Support chat runs on the existing installed
-# "JustData Bot", which already has the two scopes it uses (chat:write,
-# channels:history). No new scope is added, so no reinstall or admin approval is
-# needed. The only change on JustData Bot is Event Subscriptions:
+# "JustData Bot". It uses chat:write and channels:history, plus users:read so a staff
+# reply can show the replier's first name ("Jay, NCRC staff"). Adding users:read needs a
+# reinstall of the app, approved by a Slack admin if NCRC requires that. The other change
+# on JustData Bot is Event Subscriptions:
 #   - turn Event Subscriptions on
 #   - request URL: the request_url below
 #   - subscribe to the bot event message.channels
@@ -24,6 +25,7 @@ oauth_config:
     bot:
       - chat:write
       - channels:history
+      - users:read
 settings:
   event_subscriptions:
     request_url: https://justdata-testing-854699313651.us-east1.run.app/support/slack/events

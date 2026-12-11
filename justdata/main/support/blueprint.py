@@ -200,7 +200,7 @@ def slack_events():
     text = slack.slack_to_plain(event.get("text") or "")
     if not text:
         return "", 200
-    stored = store.add_staff_message(conv["id"], event["ts"], slack.STAFF_NAME, text)
+    stored = store.add_staff_message(conv["id"], event["ts"], config.staff_label(event.get("user"), slack.user_first_name(event.get("user"))), text)
     if stored is None:
         logger.info("support chat: repeated delivery ignored")
         return "", 200
