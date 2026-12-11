@@ -426,6 +426,7 @@ def test_edits_deletes_joins_not_forwarded(client, env):
 def test_duplicate_delivery_ignored(client, env, monkeypatch):
     _graph_env(monkeypatch)
     thread = _thread(client, env)
+    _away(env)       # the notice email only goes out when the user is away
     ev = reply_event(thread)
     assert slack_post(client, ev).status_code == 200
     assert slack_post(client, ev).status_code == 200   # Slack retry, same message
@@ -492,13 +493,24 @@ def test_email_off_with_placeholder_graph_settings(client, env, monkeypatch, cap
     assert "missing Graph setting" in caplog.text
 
 
-def test_email_sent_without_reply_text_and_throttled(client, env, monkeypatch):
+def _conv_docs(env):
+    return [doc for path, doc in env.db.docs.items() if path[0].startswith("support_conversations_") and len(path) == 2]
+
+
+def _away(env, minutes=10):
+    """The user's page last checked in this long ago."""
+    for doc in _conv_docs(env):
+        doc["last_seen_at"] = store_mod.utcnow() - timedelta(minutes=minutes)
+
+
+def test_email_sent_without_reply_text_only_when_away_and_once(client, env, monkeypatch):
     monkeypatch.setenv("SUPPORT_SITE_URL", "https://justdata.example/")
     _graph_env(monkeypatch)
     thread = _thread(client, env)
+    _away(env)
     slack_post(client, reply_event(thread, text="Secret answer text"))
     slack_post(client, reply_event(thread, ts="1700000100.000002", event_id="Ev2", text="Second reply"))
-    assert len(env.graph.sends) == 1                       # one per conversation per hour
+    assert len(env.graph.sends) == 1                       # one per absence, not one per reply
     msg = env.graph.sends[0]["message"]
     assert msg["subject"] == "NCRC staff replied to your JustData question"
     assert msg["toRecipients"][0]["emailAddress"]["address"] == "u1@example.org"
@@ -508,12 +520,60 @@ def test_email_sent_without_reply_text_and_throttled(client, env, monkeypatch):
     assert "from" not in msg
     assert len([m for m in messages(client) if m["sender"] == "staff"]) == 2
 
-    # An hour later the next reply sends again.
-    for path, doc in env.db.docs.items():
-        if path[0].startswith("support_conversations_") and len(path) == 2:
-            doc["last_notice_at"] = store_mod.utcnow() - timedelta(minutes=61)
+    # A day later, if they never came back, one reminder goes out.
+    for doc in _conv_docs(env):
+        doc["last_notice_at"] = store_mod.utcnow() - timedelta(hours=25)
     slack_post(client, reply_event(thread, ts="1700000100.000003", event_id="Ev3", text="Third"))
     assert len(env.graph.sends) == 2
+
+
+def test_no_email_while_the_user_is_on_the_page(client, env, monkeypatch):
+    _graph_env(monkeypatch)
+    thread = _thread(client, env)                          # sending a message counts as being here
+    slack_post(client, reply_event(thread, text="Right away"))
+    assert env.graph.sends == []
+    _away(env)                                              # they step away...
+    assert client.get("/support/chat?v=1").status_code == 200   # ...and the visible page checks in again
+    slack_post(client, reply_event(thread, ts="1700000100.000002", event_id="Ev2", text="Another"))
+    assert env.graph.sends == []
+
+
+def test_a_background_tab_does_not_count_as_being_here(client, env, monkeypatch):
+    _graph_env(monkeypatch)
+    thread = _thread(client, env)
+    _away(env)
+    client.get("/support/chat")                             # no ?v=1: the widget sends it only while the tab is visible
+    slack_post(client, reply_event(thread, text="Reply"))
+    assert len(env.graph.sends) == 1
+
+
+def test_a_new_email_goes_out_after_the_user_looks_and_leaves_again(client, env, monkeypatch):
+    _graph_env(monkeypatch)
+    thread = _thread(client, env)
+    _away(env)
+    slack_post(client, reply_event(thread, text="First"))
+    assert len(env.graph.sends) == 1
+    for doc in _conv_docs(env):                             # they came back after that email, then left again
+        doc["last_notice_at"] = store_mod.utcnow() - timedelta(minutes=20)
+        doc["last_seen_at"] = store_mod.utcnow() - timedelta(minutes=10)
+    slack_post(client, reply_event(thread, ts="1700000100.000002", event_id="Ev2", text="Second"))
+    assert len(env.graph.sends) == 2
+
+
+def test_notice_skip_reason_rules():
+    now = store_mod.utcnow()
+    skip = lambda **c: store_mod.SupportStore.notice_skip_reason(c, 150, 86400, now=now)
+    assert skip(last_seen_at=now - timedelta(seconds=60)) == "the user is on the page"
+    assert skip(last_seen_at=now - timedelta(minutes=10)) is None
+    assert skip(last_seen_at=now - timedelta(minutes=10), last_notice_at=now - timedelta(minutes=5)) == "already emailed since they last looked"
+    assert skip(last_seen_at=now - timedelta(minutes=10), last_notice_at=now - timedelta(minutes=20)) is None
+    assert skip(last_seen_at=now - timedelta(days=3), last_notice_at=now - timedelta(days=2)) is None      # reminder after a day
+    assert skip(last_notice_at=now - timedelta(minutes=5)) == "already emailed since they last looked"       # never seen: the same rule
+
+
+def test_widget_tells_the_server_when_the_tab_is_visible():
+    js = (Path(__file__).resolve().parents[2] / "justdata/shared/web/static/js/support-chat.js").read_text(encoding="utf-8")
+    assert "document.hidden ? '' : '?v=1'" in js
 
 
 # ------------------------------------------------------------------ account deletion
@@ -645,6 +705,7 @@ def test_certificate_client_assertion(client, env, monkeypatch):
     _graph_env(monkeypatch)
     monkeypatch.setenv("SUPPORT_FROM_ADDRESS", "research@ncrc.example")
     thread = _thread(client, env)
+    _away(env)       # the notice email only goes out when the user is away
     slack_post(client, reply_event(thread))
     form = env.graph.token_forms[0]
     assert "client_secret" not in form
@@ -668,6 +729,7 @@ def test_certificate_client_assertion(client, env, monkeypatch):
 def test_client_secret_fallback(client, env, monkeypatch):
     _graph_env(monkeypatch, cert=False)
     thread = _thread(client, env)
+    _away(env)       # the notice email only goes out when the user is away
     slack_post(client, reply_event(thread))
     form = env.graph.token_forms[0]
     assert form["client_secret"] == "secret-placeholder" and "client_assertion" not in form

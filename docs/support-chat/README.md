@@ -6,7 +6,7 @@ Jay does everything else. The go-live runbook is below.
 
 ## What it does
 
-Signed-in JustData users can open a small chat window on any page that uses the shared layout (`base_app.html`). Their messages go to the NCRC Slack channel #justdata-support (`C0AAHCK98A0`), one thread per conversation. Staff answer in the thread, and the reply shows up in the user's chat window within about 3 seconds while they are waiting for an answer (8 seconds otherwise, and a couple of minutes if the window is closed or the tab is in the background), labeled with the staff member's first name, for example "Jay, NCRC staff." People not in the staff list show as "NCRC staff." When the email settings are present, the user also gets a short email saying staff replied, with a link back to the site. The email never includes the reply text.
+Signed-in JustData users can open a small chat window on any page that uses the shared layout (`base_app.html`). Their messages go to the NCRC Slack channel #justdata-support (`C0AAHCK98A0`), one thread per conversation. Staff answer in the thread, and the reply shows up in the user's chat window within about 3 seconds while they are waiting for an answer (8 seconds otherwise, and a couple of minutes if the window is closed or the tab is in the background), labeled with the staff member's first name, for example "Jay, NCRC staff." People not in the staff list show as "NCRC staff." When the email settings are present, a user who is away also gets a short email saying staff replied, with a link back to the site. It is not sent while they are on the page (their page checked in within 150 seconds, which the widget does only while the tab is visible), and only one goes out per absence: no second email until they look again (a reminder after a day if they never do). The email never includes the reply text.
 
 There are no on/off flags. Each part turns on when its real credentials are present and stays off while they are empty or the placeholder `unset`:
 
@@ -135,7 +135,7 @@ SECRETS="support-slack-bot-token support-slack-signing-secret support-graph-tena
    - [ ] Reply in the thread as a person. Within a few seconds it appears in the chat window as "<first name>, NCRC staff."
    - [ ] Reply starting with `//`. It does not appear on the site.
    - [ ] A reply from the Claude on-call bot in that thread does not appear on the site.
-   - [ ] Within a minute of the first staff reply, the test account gets the email "NCRC staff replied to your JustData question" from the expected sender, with a link and without the reply text. A second reply within the hour sends no second email.
+   - [ ] Within a minute of the first staff reply, the test account gets the email "NCRC staff replied to your JustData question" from the expected sender, with a link and without the reply text. Close or leave the tab for a few minutes first, since there is no email while the page is open and visible. A second reply sends no second email until the user has looked at the chat again.
    - [ ] On Your account, the Your data section mentions the Slack copy.
    - [ ] Delete the test account. Its conversation no longer appears in Firestore (`support_conversations_testing`). The Slack thread stays.
 

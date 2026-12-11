@@ -14,7 +14,7 @@ certificate is set.
 The email says staff replied and links back to the site. It never includes the
 reply text. Off until the Graph settings hold real values (config.py); empty or
 placeholder values log a line naming the missing settings and send nothing. At most one
-notice per conversation per hour (SupportStore.claim_notice).
+notice per absence: none while the user is on the page, one until they look again (SupportStore.claim_notice).
 
 Separate from, and never shares code with, the codebot VM's MS365 refresh-token flow.
 """
@@ -161,13 +161,14 @@ def send_notice(to_address: str, site_link: str) -> bool:
 
 
 def notify_staff_reply(store, conv: dict, site_link: str) -> bool:
-    """Throttled notice for one conversation. Returns True if an email went out."""
+    """Notice for one conversation, only when the user is away and has not already been emailed. True if one went out."""
     why_not = configured()
     if why_not:
         logger.info("support chat: notice email skipped (%s)", why_not)
         return False
-    if not store.claim_notice(conv["id"], config.NOTICE_THROTTLE_SECONDS):
-        logger.info("support chat: notice email skipped (sent within the hour)")
+    ok, reason = store.claim_notice(conv["id"], config.PRESENCE_SECONDS, config.NOTICE_REPEAT_SECONDS)
+    if not ok:
+        logger.info("support chat: notice email skipped (%s)", reason)
         return False
     return send_notice(conv.get("user_email") or "", site_link)
 

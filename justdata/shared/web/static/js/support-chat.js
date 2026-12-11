@@ -124,7 +124,8 @@
     }
 
     function poll() {
-        fetch(endpoint, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+        // ?v=1 tells the server this page is being looked at (tab visible), so it does not email about a reply.
+        fetch(endpoint + (document.hidden ? '' : '?v=1'), { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
             .then(function (r) {
                 if (r.status === 401 || r.status === 404) { root.hidden = true; return null; }
                 return r.ok ? r.json() : null;
