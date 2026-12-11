@@ -113,6 +113,10 @@ def create_app():
     # address while this is on.
     app.register_blueprint(contact_bp)
     app.jinja_env.globals['support_contact_enabled'] = contact_enabled
+    # The early access note and badge (shared/web/static/js/early-access.js) show on the
+    # testing deploy only.
+    from justdata.main.auth.access_overlay import is_testing_env
+    app.jinja_env.globals['early_access_enabled'] = is_testing_env
     print("[INFO] Auth blueprint registered at /api/auth")
 
     # NCRC report links for templates, from the one shared list

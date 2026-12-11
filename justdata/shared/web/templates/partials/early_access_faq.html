@@ -1,0 +1,71 @@
+{# Questions about early access (the FAQ dialog opened from the early access note).
+   Plain words, no promises about dates or features. Entries that need a decision from
+   Jay before they go in (cost after early access, how long reports are stored, what
+   account deletion removes, whether staff can see what users pull) are not here yet. #}
+<h3>Where do I start?</h3>
+<details>
+  <summary>How do I pull my first report?</summary>
+  <p>Pick a report on the home page, choose a state and county, and select Run analysis. Each report shows its sources and methods at the bottom.</p>
+</details>
+
+<h3>About early access</h3>
+<details>
+  <summary>What is early access?</summary>
+  <p>JustData is open to a small group of people while we are still building it. You can use the reports now, but layouts, wording and features will keep changing, and we are still checking numbers.</p>
+</details>
+<details>
+  <summary>Why is it early access?</summary>
+  <p>We want people who work on lending in their communities to try it and tell us what is useful, confusing or missing before we open it more widely.</p>
+</details>
+<details>
+  <summary>How long will it last?</summary>
+  <p>We have not set an end date. We will tell you what comes next before early access ends.</p>
+</details>
+
+<h3>Getting in</h3>
+<details>
+  <summary>Why can't I sign in?</summary>
+  <p>Early access is limited to invited people. Sign in with the email address we have on file for you. If you see "not authorized," {% if support_contact_enabled is defined and support_contact_enabled() %}<a href="/contact">contact us</a>{% else %}contact us{% endif %} with the email you used and we will check.</p>
+</details>
+<details>
+  <summary>I forgot my password.</summary>
+  <p>Use "Forgot password?" in the sign-in window. The message comes from a Google address that ends in firebaseapp.com, so check your spam folder. NCRC never sees your password.</p>
+</details>
+
+<h3>Reports</h3>
+<details>
+  <summary>What do I get?</summary>
+  <p>Three county reports. LendSight covers mortgage lending, BizSight covers small business lending and BranchSight covers bank branches. DataExplorer, a deeper tool for lender and area reports, is also open to early access users.</p>
+</details>
+<details>
+  <summary>Why only counties, and why so few options?</summary>
+  <p>The three county reports are built for people new to this data. Each covers one county, with home purchase loans selected by default. The other filters are fixed and explained in plain words. DataExplorer covers a metro area or a lender and gives you more control.</p>
+</details>
+<details>
+  <summary>What can I download, and how do I cite a report?</summary>
+  <p>The county reports download as PDF, Excel and PowerPoint. Use Copy citation to cite a report, and read the Methods section for its sources, definitions and calculations.</p>
+</details>
+<details>
+  <summary>Can I share what I download?</summary>
+  <p>Your tester agreement sets the rules. If you are not sure, ask us first.</p>
+</details>
+
+<h3>AI-generated text</h3>
+<details>
+  <summary>What does "AI-generated text" mean?</summary>
+  <p>Most of what you read is written by code. NCRC's code calculates every figure and writes most sentences from a fixed pattern, like filling in blanks. AI arranges those sentences so they read smoothly and writes a short "What this means" paragraph. The mark shows where AI wrote or arranged text. The Methods section explains how.</p>
+</details>
+<details>
+  <summary>Could AI get a number wrong?</summary>
+  <p>The numbers come from code, not AI. We are still testing, so tell us if anything looks wrong.</p>
+</details>
+<details>
+  <summary>Can I paste a report into my own AI tool?</summary>
+  <p>Yes. AI tools do not know how these figures are defined, so check anything they say against the Methods section before you use it.</p>
+</details>
+
+<h3>Help</h3>
+<details>
+  <summary>How do I give feedback or report a problem?</summary>
+  <p>Use Send feedback in the early access note{% if support_contact_enabled is defined and support_contact_enabled() %}, or the <a href="/contact">Contact page</a>{% endif %}. Tell us the page, the county and what you expected to see.</p>
+</details>

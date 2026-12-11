@@ -1,0 +1,60 @@
+{# Early access note and its two dialogs (early-access.js). Shown on the testing deploy only
+   (early_access_enabled). The note opens on a user's first visit and again when the wording
+   changes; the gold badge in the header (partials/_header.html) reopens it. On the home page the
+   script moves the note into the empty space in the hero (#eaHeroSlot). #}
+{% if early_access_enabled is defined and early_access_enabled() %}
+{% set ea_form = support_contact_enabled is defined and support_contact_enabled() %}
+{% set ea_signed_in = shell_header_user is defined and shell_header_user %}
+<section id="eaNote" class="ea-note" role="region" aria-labelledby="eaNoteH" hidden>
+  <div class="ea-note-head">
+    <h2 id="eaNoteH" class="ea-note-h">JustData is in early access</h2>
+    <button type="button" class="ea-close" id="eaNoteClose" aria-label="Collapse the early access note">&times;</button>
+  </div>
+  <p>You are using JustData while we are still building it. Reports and layouts can change, and we are still checking numbers and wording. Read Methods before you cite a report. If something looks wrong, tell us.</p>
+  <p class="ea-note-links">
+    <button type="button" class="ea-link" data-ea-faq>What early access means</button>
+    {% if ea_form and ea_signed_in %}<button type="button" class="ea-link" data-ea-feedback>Send feedback</button>
+    {% elif ea_form %}<a class="ea-link" href="/contact">Contact us</a>{% endif %}
+  </p>
+</section>
+
+<dialog id="eaFaq" class="ea-dialog" aria-labelledby="eaFaqH">
+  <div class="ea-dialog-head">
+    <h2 id="eaFaqH">Questions about early access</h2>
+    <button type="button" class="ea-close" data-ea-close-dialog aria-label="Close">&times;</button>
+  </div>
+  <div class="ea-dialog-body">
+    {% include "partials/early_access_faq.html" %}
+  </div>
+  <div class="ea-dialog-foot">
+    {% if ea_form and ea_signed_in %}<button type="button" class="btn btn-primary btn-sm" data-ea-feedback>Send feedback</button>
+    {% elif ea_form %}<a class="btn btn-primary btn-sm" href="/contact">Contact us</a>{% endif %}
+    <button type="button" class="btn btn-ghost btn-sm" data-ea-close-dialog>Close</button>
+  </div>
+</dialog>
+
+{% if ea_form and ea_signed_in %}
+<dialog id="eaFeedback" class="ea-dialog ea-dialog--narrow" aria-labelledby="eaFeedbackH">
+  <form id="eaFeedbackForm" novalidate>
+    <div class="ea-dialog-head">
+      <h2 id="eaFeedbackH">Send feedback</h2>
+      <button type="button" class="ea-close" data-ea-close-dialog aria-label="Close">&times;</button>
+    </div>
+    <div class="ea-dialog-body">
+      <label for="eaFeedbackText">Tell us what you think, what looks wrong or what is missing.</label>
+      <textarea id="eaFeedbackText" name="message" rows="6" maxlength="2000" required></textarea>
+      <p class="ea-hint">We include the page you are on. To send a screenshot, mention it and we will reply with an address.</p>
+      <div class="ea-trap" aria-hidden="true">
+        <label for="eaFeedbackWebsite">Leave this field empty</label>
+        <input type="text" id="eaFeedbackWebsite" name="website" tabindex="-1" autocomplete="off">
+      </div>
+      <p id="eaFeedbackStatus" class="ea-status" role="status" aria-live="polite" hidden></p>
+    </div>
+    <div class="ea-dialog-foot">
+      <button type="submit" class="btn btn-primary btn-sm" id="eaFeedbackSend">Send</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-ea-close-dialog>Cancel</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
+{% endif %}

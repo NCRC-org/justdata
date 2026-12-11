@@ -3,6 +3,7 @@
    everyone else keeps the sign-in or request buttons here. #}
 <section class="home-band home-band--blue home-hero" aria-labelledby="home-hero-h">
     <div class="home-container">
+        {% if early_access_enabled is defined and early_access_enabled() %}<div id="eaHeroSlot" class="ea-hero-slot"></div>{% endif %}
         <p class="home-eyebrow">JustData, a research platform from NCRC</p>
         <h1 id="home-hero-h" class="home-hero-h">See who lends, where and to whom.</h1>
         <p class="home-lead">Pick a report, choose a county and years, and get analysis you can cite in a hearing, a newsroom or a negotiation.</p>
