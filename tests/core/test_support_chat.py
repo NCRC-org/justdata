@@ -697,3 +697,56 @@ def test_chat_window_polls_fast_while_waiting_and_slow_when_hidden():
     assert "WAITING_POLL_MS = 3000" in js and "OPEN_POLL_MS = 8000" in js and "CLOSED_POLL_MS = 120000" in js
     assert "!document.hidden" in js and "visibilitychange" in js
     assert "m.name || 'NCRC staff'" in js
+
+
+def test_chat_window_states_the_staffed_hours_and_offers_feedback_when_away():
+    root = Path(__file__).resolve().parents[2]
+    html = (root / "justdata/shared/web/templates/partials/_support_chat.html").read_text(encoding="utf-8")
+    flat = " ".join(html.split())
+    assert "Staff answer questions 9 am to 5 pm ET, Monday through Friday, except holidays." in flat
+    assert "Staff are away right now." in flat and "Chat is staffed 9 am to 5 pm ET, Monday through Friday, except holidays." in flat
+    assert 'id="supportChatFeedback"' in html and "sensitive personal or financial information" in flat
+    js = (root / "justdata/shared/web/static/js/support-chat.js").read_text(encoding="utf-8")
+    assert "America/New_York" in js and "STAFFED_FROM = 9 * 60" in js and "STAFFED_UNTIL = 17 * 60" in js
+    assert "'Sat'" in js and "'Sun'" in js and "getElementById('eaFeedback')" in js
+
+
+def test_holidays_follow_the_handbook_names_and_the_usual_weekend_rule():
+    from datetime import date
+    from justdata.main.support import hours
+    h26, h27 = hours.holidays_for_year(2026), hours.holidays_for_year(2027)
+    assert h26[date(2026, 1, 19)] == "Martin Luther King Jr. Day" and date(2026, 2, 16) in h26 and date(2026, 5, 25) in h26
+    assert h26[date(2026, 7, 3)] == "Independence Day (observed)"        # July 4, 2026 is a Saturday
+    assert h26[date(2026, 10, 12)] == "Indigenous Peoples' Day" and h26[date(2026, 11, 3)] == "Election Day"
+    assert date(2026, 11, 26) in h26 and h26[date(2026, 11, 27)] == "the day after Thanksgiving"
+    assert h26[date(2026, 12, 25)] == "Christmas Day"
+    assert [d.day for d in sorted(d for d in h26 if d.month == 12 and d.day > 25)] == [28, 29, 30, 31]   # weekdays only
+    assert h27[date(2027, 6, 18)] == "Juneteenth (observed)"             # June 19, 2027 is a Saturday
+    assert h27[date(2027, 7, 5)] == "Independence Day (observed)"        # July 4, 2027 is a Sunday
+    assert h27[date(2027, 12, 24)] == "Christmas Day (observed)"         # December 25, 2027 is a Saturday
+    assert all(d.weekday() < 5 for d in list(h26) + list(h27))           # never a weekend day
+
+
+def test_temporary_closures_parse_ranges_win_over_holidays_and_bad_entries_are_skipped(monkeypatch):
+    from datetime import date
+    from justdata.main.support import hours
+    raw = "2026-12-28..2026-12-30=Staff are at a conference.; 2027-01-05=Team meeting. ;nonsense;2026-13-45=bad;2026-12-02..2026-12-01=backwards"
+    got = hours.temporary_closures(raw)
+    assert sorted(got) == [date(2026, 12, 28), date(2026, 12, 29), date(2026, 12, 30), date(2027, 1, 5)]
+    assert got[date(2026, 12, 29)] == "Staff are at a conference." and got[date(2027, 1, 5)] == "Team meeting."
+    assert hours.temporary_closures("2026-12-02") == {date(2026, 12, 2): "Staff are away."}   # no note: a default
+    monkeypatch.setenv("SUPPORT_CLOSED_DATES", "2026-12-25=Everyone is at the annual meeting.")
+    c = hours.closures(today=date(2026, 12, 11))
+    assert c["2026-12-25"] == "Everyone is at the annual meeting."        # temporary beats the holiday
+    assert c["2026-12-28"] == "Staff are out for the year-end closure." and "2026-12-10" not in c
+
+
+def test_chat_window_gets_the_closed_days_and_reads_them():
+    import json as _json
+    from justdata.main.support import hours
+    assert isinstance(_json.loads(hours.closures_json()), dict)
+    root = Path(__file__).resolve().parents[2]
+    html = (root / "justdata/shared/web/templates/partials/_support_chat.html").read_text(encoding="utf-8")
+    assert "data-closures=" in html and "support_closures_json" in html and "except holidays" in " ".join(html.split())
+    js = (root / "justdata/shared/web/static/js/support-chat.js").read_text(encoding="utf-8")
+    assert "data-closures" in js and "closures[key]" in js and "supportChatAwayWhy" in js

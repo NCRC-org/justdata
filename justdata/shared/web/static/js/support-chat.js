@@ -10,6 +10,10 @@
     var OPEN_POLL_MS = 8000;      // panel open, nothing pending
     var CLOSED_POLL_MS = 120000;
     var SEEN_KEY = 'jdSupportChatSeen';
+    // Staff answer 9 am to 5 pm Eastern, Monday through Friday. The check uses the visitor's clock converted to
+    // Eastern time, so it is right wherever they are. Holidays are not tracked.
+    var STAFFED_FROM = 9 * 60;
+    var STAFFED_UNTIL = 17 * 60;
 
     var root = document.getElementById('supportChat');
     if (!root) { return; }
@@ -24,6 +28,10 @@
     var sendBtn = document.getElementById('supportChatSend');
     var statusEl = document.getElementById('supportChatStatus');
     var dot = document.getElementById('supportChatDot');
+    var hoursLine = document.getElementById('supportChatHours');
+    var awayBox = document.getElementById('supportChatAway');
+    var awayWhy = document.getElementById('supportChatAwayWhy');
+    var feedbackBtn = document.getElementById('supportChatFeedback');
 
     var timer = null;
     var lastRendered = '';
@@ -31,6 +39,46 @@
     var waitingForStaff = false;
 
     function isOpen() { return !panel.hidden; }
+
+    // Closed days (holidays and temporary closures) come from the server as {"2026-12-25": "Staff are out for ..."}.
+    var closures = {};
+    try { closures = JSON.parse(root.getAttribute('data-closures') || '{}') || {}; } catch (e) { closures = {}; }
+    var DEFAULT_AWAY = 'Staff are away right now.';
+
+    // {staffed: true} from 9:00 to 16:59 Eastern, Monday through Friday except closed days; otherwise {staffed: false, why: sentence}.
+    function hoursState(now) {
+        try {
+            var parts = new Intl.DateTimeFormat('en-US', {
+                timeZone: 'America/New_York', weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit',
+                hour: 'numeric', minute: 'numeric', hourCycle: 'h23'
+            }).formatToParts(now || new Date());
+            var got = {};
+            parts.forEach(function (p) { got[p.type] = p.value; });
+            var key = got.year + '-' + got.month + '-' + got.day;
+            if (closures[key]) { return { staffed: false, why: closures[key] }; }
+            if (got.weekday === 'Sat' || got.weekday === 'Sun') { return { staffed: false, why: DEFAULT_AWAY }; }
+            var minutes = (parseInt(got.hour, 10) % 24) * 60 + parseInt(got.minute, 10);
+            return { staffed: minutes >= STAFFED_FROM && minutes < STAFFED_UNTIL, why: DEFAULT_AWAY };
+        } catch (e) {
+            return { staffed: true };   // if the browser can't tell, show the ordinary hours line and do not claim staff are away
+        }
+    }
+
+    function showHours() {
+        var state = hoursState();
+        var away = !state.staffed;
+        if (awayWhy) { awayWhy.textContent = away ? state.why : DEFAULT_AWAY; }
+        if (hoursLine) { hoursLine.hidden = away; }
+        if (awayBox) { awayBox.hidden = !away; }
+        if (feedbackBtn) { feedbackBtn.hidden = !(away && document.getElementById('eaFeedback')); }
+    }
+
+    if (feedbackBtn) {
+        feedbackBtn.addEventListener('click', function () {
+            var dlg = document.getElementById('eaFeedback');
+            if (dlg && typeof dlg.showModal === 'function' && !dlg.open) { dlg.showModal(); }
+        });
+    }
 
     function setStatus(text, isError) {
         statusEl.textContent = text || '';
@@ -91,6 +139,7 @@
     function open() {
         panel.hidden = false;
         toggle.setAttribute('aria-expanded', 'true');
+        showHours();
         updateDot();
         input.focus();
         poll();
@@ -137,6 +186,7 @@
             .then(function () { sendBtn.disabled = false; });
     });
 
+    showHours();
     if (note) { note.hidden = false; }
     if (window.lucide && window.lucide.createIcons) { window.lucide.createIcons(); }
     poll();

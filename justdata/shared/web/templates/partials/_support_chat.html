@@ -2,7 +2,8 @@
    is signed in (support_chat_enabled, set in main/app.py inject_auth). Messages go to
    NCRC staff in Slack; replies come back through GET /support/chat. #}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/support-chat.css') }}">
-<div class="support-chat" id="supportChat" data-endpoint="/support/chat">
+<div class="support-chat" id="supportChat" data-endpoint="/support/chat"
+     data-closures="{{ support_closures_json() if support_closures_json is defined else '{}' }}">
     <button type="button" class="support-chat-toggle" id="supportChatToggle" aria-expanded="false"
             aria-controls="supportChatPanel">
         <i data-lucide="message-circle" aria-hidden="true"></i>
@@ -17,9 +18,18 @@
             </button>
         </header>
         <div class="support-chat-log" id="supportChatLog" aria-live="polite">
-            <p class="support-chat-note" id="supportChatNote">Your messages go to NCRC staff, and replies come
-                during business hours. Please don't share sensitive personal or financial information, such
-                as account numbers or Social Security numbers.</p>
+            <div class="support-chat-notes" id="supportChatNote" hidden>
+                <p class="support-chat-note" id="supportChatHours">Staff answer questions 9 am to 5 pm ET,
+                    Monday through Friday, except holidays. Meetings and other work can delay a reply.</p>
+                <div class="support-chat-away" id="supportChatAway" hidden>
+                    <p class="support-chat-note"><strong id="supportChatAwayWhy">Staff are away right now.</strong> Chat is staffed
+                        9 am to 5 pm ET, Monday through Friday, except holidays. You can leave a question and we will
+                        answer when we are back, or send feedback.</p>
+                    <button type="button" class="btn btn-ghost btn-sm" id="supportChatFeedback" hidden>Send feedback</button>
+                </div>
+                <p class="support-chat-note">Please don't share sensitive personal or financial information,
+                    such as account numbers or Social Security numbers.</p>
+            </div>
         </div>
         <form class="support-chat-form" id="supportChatForm">
             <label for="supportChatInput" class="visually-hidden">Your message</label>
