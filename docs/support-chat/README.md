@@ -6,7 +6,7 @@ Jay does everything else. The go-live runbook is below.
 
 ## What it does
 
-Signed-in JustData users can open a small chat window on any page that uses the shared layout (`base_app.html`). Their messages go to the NCRC Slack channel #justdata-support (`C0AAHCK98A0`), one thread per conversation. Staff answer in the thread, and the reply shows up in the user's chat window within about 20 seconds, labeled "NCRC staff." When the email settings are present, the user also gets a short email saying staff replied, with a link back to the site. The email never includes the reply text.
+Signed-in JustData users can open a small chat window on any page that uses the shared layout (`base_app.html`). Their messages go to the NCRC Slack channel #justdata-support (`C0AAHCK98A0`), one thread per conversation. Staff answer in the thread, and the reply shows up in the user's chat window within about 3 seconds while they are waiting for an answer (8 seconds otherwise, and a couple of minutes if the window is closed or the tab is in the background), labeled with the staff member's first name, for example "Jay, NCRC staff." People not in the staff list show as "NCRC staff." When the email settings are present, the user also gets a short email saying staff replied, with a link back to the site. The email never includes the reply text.
 
 There are no on/off flags. Each part turns on when its real credentials are present and stays off while they are empty or the placeholder `unset`:
 
@@ -33,7 +33,7 @@ While a part is off, its routes return 404 and the button is not drawn.
 
 - The first message of a conversation starts a thread with a header: name, organization, email, user type, the page the user was on and the environment. Later messages are thread replies. After seven days with no activity, the next message starts a new thread.
 - Only thread replies written by people come back to the site. Skipped: anything with `bot_id` or `bot_profile`, any subtype except `thread_broadcast` (edits, deletes, joins, `bot_message`), and replies that start with `//`, which are internal staff notes. The Claude on-call bot's replies never reach users.
-- Slack calls one method, `chat.postMessage`. JustData Bot already has the scopes this needs (`chat:write`, `channels:history`), so it needs no new scope and no reinstall. No Slack profile is looked up.
+- Slack calls: `chat.postMessage` (scope `chat:write`), reading thread replies (`channels:history`) and `users.info` (scope `users:read`), which gives the replier's first name for the label "Jay, NCRC staff". Until `users:read` is granted (it needs a reinstall of JustData Bot, approved by a Slack admin if NCRC requires it), the lookup fails quietly and the label falls back to the built-in list in `main/support/config.py`, then to "NCRC staff." A found name is cached for an hour, a failed lookup for five minutes.
 - Slack retries are ignored: each staff reply is stored under its Slack message `ts` with a create-only write, so a repeated delivery is dropped and sends no second email.
 - Users can send at most 20 messages an hour, up to 2,000 characters each.
 - Storage is Firestore collection `support_conversations_<JUSTDATA_ENV>` (`_testing`, `_staging`, `_production`, or `_dev` when unset) with a `messages` subcollection, the same per-environment pattern as `report_jobs_<env>` and `report_shares_<env>`.
@@ -54,7 +54,7 @@ The six secrets are mounted from Secret Manager as env vars with `:latest` by th
 | `GRAPH_CERT_THUMBPRINT` | `support-graph-cert-thumbprint` | SHA-1 thumbprint of that app's certificate, hex |
 | `GRAPH_PRIVATE_KEY` | `support-graph-private-key` | The certificate's private key, PEM |
 
-Optional plain env vars, all with working defaults: `SUPPORT_SLACK_CHANNEL` (default `C0AAHCK98A0`), `SUPPORT_MAILBOX` (default `research-notifications@ncrc.org`), `SUPPORT_FROM_ADDRESS` (Send-As address such as `research@ncrc.org`; unset sends as the mailbox) and `SUPPORT_SITE_URL` (the link in the email; defaults to the service's own URL). `GRAPH_CLIENT_SECRET` works as a fallback in place of the certificate, but isn't needed.
+Optional plain env vars, all with working defaults: `SUPPORT_STAFF_NAMES` (Slack user IDs and first names, `U123:Jay,U456:Michael`, added to the built-in list in `main/support/config.py`; the Slack app has no scope to look names up, so a new staff member needs an entry before their replies show a name), `SUPPORT_SLACK_CHANNEL` (default `C0AAHCK98A0`), `SUPPORT_MAILBOX` (default `research-notifications@ncrc.org`), `SUPPORT_FROM_ADDRESS` (Send-As address such as `research@ncrc.org`; unset sends as the mailbox) and `SUPPORT_SITE_URL` (the link in the email; defaults to the service's own URL). `GRAPH_CLIENT_SECRET` works as a fallback in place of the certificate, but isn't needed.
 
 When an email setting is missing, the site logs one line that names the setting, never its value, and skips the email.
 
@@ -132,7 +132,7 @@ SECRETS="support-slack-bot-token support-slack-signing-secret support-graph-tena
    - [ ] Signed in: the "Ask NCRC" button appears, and the panel shows the note about NCRC staff, business hours and not sharing sensitive information.
    - [ ] Send a message. A new thread appears in #justdata-support with name, organization, email, user type, page and `testing`.
    - [ ] Send a second message. It appears as a reply in the same thread.
-   - [ ] Reply in the thread as a person. Within about 20 seconds it appears in the chat window as "NCRC staff."
+   - [ ] Reply in the thread as a person. Within a few seconds it appears in the chat window as "<first name>, NCRC staff."
    - [ ] Reply starting with `//`. It does not appear on the site.
    - [ ] A reply from the Claude on-call bot in that thread does not appear on the site.
    - [ ] Within a minute of the first staff reply, the test account gets the email "NCRC staff replied to your JustData question" from the expected sender, with a link and without the reply text. A second reply within the hour sends no second email.
