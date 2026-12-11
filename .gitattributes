@@ -21,3 +21,6 @@
 *.pdf binary
 *.xlsx binary
 *.xls binary
+
+# Vendored libraries are kept byte for byte (tests/core/test_tour.py checks their size and hash)
+justdata/shared/web/static/vendor/** -text
