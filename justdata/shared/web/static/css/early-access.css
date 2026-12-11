@@ -123,3 +123,65 @@
     .ea-note { animation: ea-in 160ms ease-out; }
     @keyframes ea-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 }
+
+/* Question-mark hints beside things in a report (js/hints.js). The card is positioned in the viewport by the script. */
+.jd-hint-wrap { display: inline-block; margin-left: var(--s-2); vertical-align: middle; font-family: var(--font-body); font-weight: var(--fw-regular); letter-spacing: normal; text-transform: none; }
+.jd-hint {
+    font: inherit;
+    font-size: var(--fs-caption);
+    font-weight: var(--fw-bold);
+    line-height: 1;
+    color: var(--ncrc-blue-500);
+    background: var(--color-bg);
+    border: 1.5px solid var(--ncrc-blue-500);
+    border-radius: 50%;
+    min-width: 24px;
+    min-height: 24px;
+    padding: 0;
+    cursor: pointer;
+}
+.jd-hint:hover, .jd-hint[aria-expanded="true"] { background: var(--ncrc-blue-500); color: var(--color-fg-on-dark); }
+.jd-hint:focus-visible, .jd-hint-more:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
+.jd-hint-pop {
+    position: fixed;
+    z-index: 1003;
+    width: min(300px, calc(100vw - 2 * var(--s-4)));
+    box-sizing: border-box;
+    background: var(--color-bg);
+    color: var(--color-fg);
+    border: 1px solid var(--color-border);
+    border-top: 3px solid var(--ncrc-gold);
+    border-radius: var(--r-md);
+    box-shadow: var(--sh-3);
+    padding: var(--s-3);
+    font-size: var(--fs-body-sm);
+    line-height: var(--lh-normal);
+    text-align: left;
+    max-height: 70vh;
+    max-height: 70dvh;
+    overflow-y: auto;
+}
+.jd-hint-pop[hidden] { display: none; }
+.jd-hint-more { display: block; margin-top: var(--s-2); font: inherit; font-weight: var(--fw-semibold); color: var(--color-link); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-align: left; }
+.jd-hint-more[hidden] { display: none; }
+
+/* Narrow screens: keep the logo whole and make the badge smaller so the header does not crowd. */
+.shell-brand { flex-shrink: 0; }
+@media (max-width: 560px) {
+    .ea-badge { font-size: 10px; padding: 2px var(--s-2); min-height: 24px; }
+}
+
+/* Touch screens (pointer: coarse): larger targets, per WCAG 2.5.8 (24 px floor) and the 44 to 48 px that Apple, Google and
+   WCAG 2.5.5 recommend for important controls. Text boxes use 16 px so iPhones do not zoom in when one gets focus. */
+@media (pointer: coarse) {
+    .jd-hint { min-width: 44px; min-height: 44px; font-size: var(--fs-body-sm); }
+    .jd-hint-wrap { margin-left: 0; }
+    .jd-hint-more { min-height: 44px; display: flex; align-items: center; }
+    .ea-badge { min-height: 44px; display: inline-flex; align-items: center; }
+    .ea-close { min-width: 44px; min-height: 44px; }
+    .ea-dialog .btn, .ea-note .ea-link, .ea-note-links a, .ea-note-links button { min-height: 44px; }
+    .ea-dialog summary { min-height: 44px; display: flex; align-items: center; }
+}
+@media (max-width: 640px) {
+    .ea-dialog textarea, .ea-dialog input, #message, .contact-form input, .contact-form textarea { font-size: 16px; }
+}

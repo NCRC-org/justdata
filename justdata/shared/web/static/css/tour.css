@@ -83,3 +83,25 @@
 @media (prefers-reduced-motion: reduce) {
     .driver-popover.jd-tour, .driver-overlay, .driver-popover-arrow { transition: none; animation: none; }
 }
+
+/* The Tour item in the account menu shows only where the header button is hidden (narrow screens). */
+.tour-menu-item { display: none; width: 100%; text-align: left; }
+.tour-menu-item[hidden] { display: none; }
+@media (max-width: 560px) {
+    .tour-link { display: none; }
+    .tour-menu-item:not([hidden]) { display: flex; }
+}
+
+/* Touch screens: 44 px targets for the offer card, the tour card and the Tour control. */
+@media (pointer: coarse) {
+    .tour-link { min-height: 44px; min-width: 44px; }
+    .jd-tour-offer .btn, .driver-popover .driver-popover-footer button { min-height: 44px; min-width: 44px; }
+    .driver-popover .driver-popover-close-btn { min-width: 44px; min-height: 44px; }
+    .jd-tour-opt { min-height: 44px; display: flex; align-items: center; gap: var(--s-2); }
+    .jd-tour-opt input { width: 24px; height: 24px; }
+}
+/* Small screens: keep the tour card inside the screen and never taller than it, so the page can still be reached. */
+@media (max-width: 560px) {
+    .driver-popover.jd-tour { max-width: calc(100vw - 2 * var(--s-4)); max-height: 60vh; max-height: 60dvh; overflow-y: auto; }
+    .jd-tour-offer { left: var(--s-3); right: var(--s-3); bottom: calc(var(--s-3) + env(safe-area-inset-bottom, 0px)); width: auto; max-width: none; }
+}

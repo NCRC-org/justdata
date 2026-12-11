@@ -10,7 +10,7 @@ JustDataTour.register({
     { target: '#deInfo', side: 'bottom', align: 'start', title: 'What you asked for',
       text: 'The filters you chose and the markets analyzed are recorded here, so you always know what the numbers cover.' },
     { target: '#deSection2', side: 'top', align: 'start', title: 'Compare with peers',
-      text: 'Switch tabs to change the loans shown. An asterisk marks a difference large enough to count as statistically meaningful.' },
+      text: 'Switch tabs to change the loans shown. An asterisk marks a share lower than peers by more than chance would explain.' },
     { target: '#deExportXlsx', side: 'bottom', align: 'end', title: 'Take the data with you',
       text: 'The Excel file holds more years and every market, with methods and definitions.' },
     { target: '#deMethods', side: 'top', align: 'start', title: 'Check how it was built',

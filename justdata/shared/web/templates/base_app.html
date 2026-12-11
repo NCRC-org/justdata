@@ -68,7 +68,7 @@
     {% if public_share or share_admin %}<script src="{{ url_for('static', filename='js/share.js') }}"></script>{% endif %}
     {# Tours (js/tour.js, js/tours/<page>.js, driver.js in static/vendor/driver): signed-in users on the testing deploy. #}
     {% if not public_share and shell_header_user and early_access_enabled is defined and early_access_enabled() %}<script src="{{ url_for('static', filename='vendor/driver/driver.js.iife.js') }}"></script><script src="{{ url_for('static', filename='js/tour.js') }}"></script>{% endif %}
-    {% if not public_share and early_access_enabled is defined and early_access_enabled() %}<script src="{{ url_for('static', filename='js/early-access.js') }}"></script>{% endif %}
+    {% if not public_share and early_access_enabled is defined and early_access_enabled() %}<script src="{{ url_for('static', filename='js/hints.js') }}"></script><script src="{{ url_for('static', filename='js/early-access.js') }}"></script>{% endif %}
 
     {% block extra_js %}{% endblock %}
 </body>

@@ -5,7 +5,7 @@
   <div class="report-prose" data-narrative-text></div>
   {# "What this means": the model's plain-words paragraph, shown only when code's checks passed it (2026-12-06). #}
   <div class="app-explain" data-narrative-explain hidden>
-    <p class="app-explain-label">AI-generated text</p>
+    <p class="app-explain-label">AI-generated text {% with hint_text='Code writes most of this text from the data. AI arranged the sentences or wrote the short explanation. It did not calculate any figure.' %}{% include "partials/app_hint.html" %}{% endwith %}</p>
     <div class="report-prose" data-explain-text></div>
   </div>
 </div>

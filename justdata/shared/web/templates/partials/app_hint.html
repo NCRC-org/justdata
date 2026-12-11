@@ -1,0 +1,4 @@
+{# A small question-mark hint beside something in a report (js/hints.js, css in early-access.css).
+   Include with {% with hint_text='...' %}{% include "partials/app_hint.html" %}{% endwith %}. Testing deploy only,
+   like the early access note whose questions and answers its "Read more" button opens. #}
+{% if early_access_enabled is defined and early_access_enabled() %}<span class="jd-hint-wrap"><button type="button" class="jd-hint" aria-expanded="false" aria-label="What does this mean?">?</button><span class="jd-hint-pop" role="note" hidden>{{ hint_text }} <button type="button" class="jd-hint-more">Read more in the questions and answers</button></span></span>{% endif %}
