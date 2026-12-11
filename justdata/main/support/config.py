@@ -126,3 +126,43 @@ def graph_settings() -> dict:
 def environment() -> str:
     """Label for the Slack header and the Firestore collection suffix."""
     return (os.getenv("JUSTDATA_ENV") or "").strip() or "dev"
+
+
+# ------------------------------------------------------------------ contact doors
+# The feedback form and the public Contact page email #justdata-support (main/support/contact.py).
+#
+#   SUPPORT_CHANNEL_EMAIL  The channel's Slack email address (a secret: anyone who has it
+#                          can post to the channel). The contact routes are off while it
+#                          is empty or a placeholder.
+#   SUPPORT_FALLBACK_EMAIL One or more addresses, comma separated. Used only when the
+#                          send to the channel fails.
+
+CONTACT_RATE_LIMIT_PUBLIC = 5      # messages per IP address per rolling hour, signed out
+CONTACT_RATE_LIMIT_SIGNED_IN = 20  # feedback messages per user per rolling hour
+CONTACT_RATE_WINDOW_SECONDS = 3600
+CONTACT_NAME_MAX = 100
+CONTACT_TOPICS = {
+    "general": "General inquiry",
+    "support": "Technical support",
+    "partnership": "Partnership opportunity",
+    "data": "Data question",
+    "feedback": "Feedback",
+    "other": "Other",
+}
+
+_EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
+
+
+def valid_email(value) -> str:
+    """The address stripped, or "" when it is not a plain single email address."""
+    value = (value or "").strip()
+    return value if len(value) <= 254 and _EMAIL_RE.match(value) else ""
+
+
+def channel_email() -> str:
+    return valid_email(_real(os.getenv("SUPPORT_CHANNEL_EMAIL")))
+
+
+def fallback_emails() -> list:
+    parts = (os.getenv("SUPPORT_FALLBACK_EMAIL") or "").split(",")
+    return [e for e in (valid_email(_real(p)) for p in parts) if e]

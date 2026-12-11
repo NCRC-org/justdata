@@ -628,3 +628,10 @@
         transition: none;
     }
 }
+
+/* "Trouble signing in?" line under the sign-in form (shown when the contact doors are on) */
+.auth-help {
+    margin: var(--s-3) 0 0;
+    font-size: var(--fs-body-sm);
+    text-align: center;
+}

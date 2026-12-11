@@ -212,6 +212,6 @@ def test_download_powerpoint_without_waiting_for_narratives(client, fmt):
 def test_a_role_without_powerpoint_is_refused(client, monkeypatch):
     import justdata.apps.bizsight.blueprint as bp
     from justdata.main.auth import FEATURE_PERMISSIONS
-    monkeypatch.setattr(bp, "get_user_permissions", lambda: FEATURE_PERMISSIONS["tester"])
+    monkeypatch.setattr(bp, "get_user_permissions", lambda: FEATURE_PERMISSIONS["public_registered"])
     assert client.get("/bizsight/download?format=powerpoint&job_id=x").status_code == 403
     assert client.get("/bizsight/download?format=pptx&job_id=x").status_code == 403

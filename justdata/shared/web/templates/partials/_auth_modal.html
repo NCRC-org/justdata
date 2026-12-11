@@ -27,6 +27,9 @@
                     <span id="emailLoginSpinner" style="display: none;"><i data-lucide="loader-circle" class="is-spinning" aria-hidden="true"></i> Signing in...</span>
                 </button>
             </form>
+            {% if support_contact_enabled is defined and support_contact_enabled() %}
+            <p class="auth-help"><a href="/contact">Trouble signing in? Contact JustData</a></p>
+            {% endif %}
 
             <!-- Forgot password (forgot-password.js). The message never says
                  whether an account exists for the address. -->
