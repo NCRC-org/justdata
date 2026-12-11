@@ -164,4 +164,5 @@
 <script src="{{ url_for('dataexplorer.static', filename='js/de_panel_util.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_panel_payload.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_panel.js') }}"></script>
+{% with tour_name='dataexplorer' %}{% include "partials/tour_script.html" %}{% endwith %}
 {% endblock %}

@@ -75,19 +75,15 @@
 }
 .ea-close:hover { color: var(--color-fg); }
 
-/* Home page: the open space to the right of the headline, above the DataExplorer card. */
-.ea-hero-slot { display: none; }
-.home-hero .home-container { position: relative; }
-.ea-note--hero { position: static; width: auto; box-shadow: var(--sh-2); margin-top: var(--s-4); padding: var(--s-3) var(--s-4); line-height: var(--lh-snug); }
+/* Home page: while the note is open it takes the place of the lead line in the hero's side column
+   (.home-hero-side, home.css), beside the headline and above the DataExplorer card. */
+.ea-note--hero { position: static; width: auto; box-shadow: var(--sh-2); margin: 0; padding: var(--s-3) var(--s-4); line-height: var(--lh-snug); }
 .ea-note--hero .ea-note-h { margin-bottom: var(--s-1); }
 .ea-note--hero p { margin-bottom: var(--s-1); }
-/* From 1100px up the note sits beside the headline and ends above the gold Premium tab. */
+.home-hero-side.has-note .home-lead { display: none; }
+/* From 1100px up the note starts a little above the headline's row and ends above the gold Premium tab. */
 @media (min-width: 1100px) {
-    .ea-hero-slot { display: block; position: absolute; top: calc(-1 * var(--s-4)); right: var(--container-pad); width: min(400px, 33%); z-index: 2; }
-    .ea-note--hero { margin-top: 0; }
-}
-@media (max-width: 1099px) {
-    .ea-hero-slot { display: block; }
+    .home-hero-side.has-note { top: calc(-1 * var(--s-4)); align-items: flex-start; }
 }
 
 /* Dialogs (native <dialog>: focus stays inside, Esc closes) */

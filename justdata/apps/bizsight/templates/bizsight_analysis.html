@@ -31,4 +31,5 @@
 <script src="{{ url_for('static', filename='js/area_comparison.js') }}"></script>
 <script src="{{ url_for('static', filename='js/bizsight/bs_report.js') }}"></script>
 <script src="{{ url_for('static', filename='js/bizsight/bs_page.js') }}"></script>
+{% with tour_name='bizsight' %}{% include "partials/tour_script.html" %}{% endwith %}
 {% endblock %}

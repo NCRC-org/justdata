@@ -1,12 +1,13 @@
-{# Short hero (Jay, 2026-12-01): the app cards below it must sit on the first
+{# Headline only (Jay, 2026-12-11): no eyebrow and no lead line, to keep the top quiet.
+   Short hero (Jay, 2026-12-01): the app cards below it must sit on the first
    screen. Viewers who can open apps get their call to action on the cards;
    everyone else keeps the sign-in or request buttons here. #}
 <section class="home-band home-band--blue home-hero" aria-labelledby="home-hero-h">
     <div class="home-container">
-        {% if early_access_enabled is defined and early_access_enabled() %}<div id="eaHeroSlot" class="ea-hero-slot"></div>{% endif %}
-        <p class="home-eyebrow">JustData, a research platform from NCRC</p>
-        <h1 id="home-hero-h" class="home-hero-h">See who lends, where and to whom.</h1>
-        <p class="home-lead">Pick a report, choose a county and years, and get analysis you can cite in a hearing, a newsroom or a negotiation.</p>
+        <h1 id="home-hero-h" class="home-hero-h">See who lends,<br>where and to whom.</h1>
+        {# The lead line sits to the right of the headline. While the early access note is open it takes this
+           place (early-access.js moves the note into #homeHeroSide). Under 1100px it stacks below the headline. #}
+        <div id="homeHeroSide" class="home-hero-side"><p class="home-lead">Pick a report, choose a county and years, and get analysis you can cite in a hearing, a newsroom or a negotiation.</p></div>
         {% if hero_cta != 'apps' %}
         <div class="home-ctas">{% with register_only = true %}{% include "partials/home_ctas.html" %}{% endwith %}</div>
         {% endif %}

@@ -8,6 +8,10 @@
 
 {% block main_class %} home-main{% endblock %}
 
+{% block extra_js %}
+{% with tour_name='home' %}{% include "partials/tour_script.html" %}{% endwith %}
+{% endblock %}
+
 {% block content %}
 {% include "partials/home_hero.html" %}
 {% include "partials/home_apps.html" %}

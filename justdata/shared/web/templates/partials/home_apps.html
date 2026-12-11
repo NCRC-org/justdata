@@ -11,8 +11,8 @@
 <section id="apps" class="home-apps" aria-label="Reports">
     <div class="home-container">
         <div class="home-app-row">
-            <div class="home-app-group home-app-group--reports">
-                <p class="home-app-label">County reports</p>
+            <div class="home-app-group home-app-group--reports" data-tour="home-reports">
+                <p class="home-app-label"><span class="visually-hidden">County reports</span></p>
                 <div class="home-app-grid">
                     {% for item in ns.cards %}
                     {% include "partials/home_app_card.html" %}
@@ -20,7 +20,7 @@
                 </div>
             </div>
             {% for item in ns.premium %}
-            <div class="home-app-group home-app-group--premium">
+            <div class="home-app-group home-app-group--premium" data-tour="home-explorer">
                 <p class="home-app-tab"><svg class="home-app-tab-icon" aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>Premium</p>
                 {% include "partials/home_app_card.html" %}
             </div>
