@@ -170,7 +170,7 @@ def test_a_role_without_powerpoint_is_refused(client, monkeypatch, fmt):
     passes and export_gate refuses the PowerPoint."""
     import justdata.apps.lendsight.blueprint as bp
     from justdata.main.auth import FEATURE_PERMISSIONS
-    monkeypatch.setattr(bp, 'get_user_permissions', lambda: FEATURE_PERMISSIONS['tester'])
+    monkeypatch.setattr(bp, 'get_user_permissions', lambda: FEATURE_PERMISSIONS['public_registered'])
     client.login('staff')
     resp = client.get(f'/lendsight/download?format={fmt}&job_id=x')
     assert resp.status_code == 403 and 'not available' in resp.get_json()['error']
