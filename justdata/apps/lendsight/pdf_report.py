@@ -68,6 +68,7 @@ from justdata.apps.lendsight.report_builder.income_base import INCOME_METHOD_SEN
 from justdata.apps.lendsight.method_notes import CENSUS_FILES, CONNECTICUT_NOTE, LOAN_PURPOSE_RULE, POPULATION_WHO, is_connecticut
 from justdata.apps.lendsight.report_builder.sections.concentration import HHI_METHOD_SENTENCE, hhi_comparison_rows
 from justdata.shared.utils.no_data import NO_DATA, is_missing
+from justdata.shared.utils import race_disclosure as _race_data
 from justdata.shared.utils.report_time import analysis_date, analysis_stamp
 from justdata.shared.pdf.area_comparison_table import build_area_comparison_table
 from justdata.apps.lendsight.comparison import COMPARISON_METHOD, format_cell as comparison_cell
@@ -225,6 +226,15 @@ def _income_note(report_data):
 def _caption(text):
     """Compact caption."""
     return Paragraph(text, _COMPACT_CAPTION)
+
+
+def _race_text(report_data, latest=False):
+    """The sentence under a race and ethnicity table: shares are of loans with race
+    and ethnicity data, with the count left out (stored by the report; the rule
+    alone when an older stored report has no count)."""
+    info = report_data.get('race_disclosure') or {}
+    text = info.get('latest_text' if latest else 'text')
+    return text or _race_data.disclosure_sentence(None, None)
 
 
 def _ai_tag():
@@ -1278,7 +1288,8 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
                 'report, with positive changes displayed in blue and negative changes in red.',
                 _TABLE_INTRO,
             ),
-            s1_table, _caption('Source: Home Mortgage Disclosure Act (HMDA) data'),
+            s1_table, _caption('Source: Home Mortgage Disclosure Act (HMDA) data. '
+                               + _esc(_race_text(report_data))),
         ]
         story.extend(_on_one_page(s1_block + _narrative_for('demographic_overview_discussion'), s1_table))
     else:
@@ -1300,7 +1311,8 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
                 'the area median family income (AMFI) for the Metropolitan Statistical Area (MSA) or '
                 'Metropolitan Division (MD) in which the property is located. Income thresholds are '
                 'determined using FFIEC median family income data.') + ' Population share refers to the percentage '
-                'of the county residents that are in each income bracket as of 2020.',
+                'of the county residents that are in each income bracket. For borrower income, it comes from HUD '
+                'Low-Mod Summary Data (ACS 2016 to 2020). HUD sets its own income limits by household size, so these shares are not measured against the FFIEC area median used for the lending shares. Compare them with care in high-income areas.',
                 _TABLE_INTRO,
             ),
             s2t1, _caption(' '.join(x for x in ('Source: HMDA data.', _income_note(report_data)) if x)),
@@ -1404,7 +1416,8 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
             _TABLE_INTRO,
         ))
         story.append(Spacer(1, 4))
-        story.append(KeepTogether([s3_table, _caption('Source: HMDA data. LMIB is the share of the lender’s '
+        story.append(KeepTogether([s3_table, _caption('Source: HMDA data. ' + _esc(_race_text(report_data, latest=True)) + ' '
+                                                      'LMIB is the share of the lender’s '
                                                       'loans with reported income above zero, and shows a dash '
                                                       'for a lender with fewer than 30 such loans. Complete '
                                                       'lender list available in Excel export.')]))
@@ -1554,7 +1567,8 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     meth_elements.append(Paragraph(
         '<b>HUD Data:</b> Income category population shares are sourced from the U.S. '
         'Department of Housing and Urban Development (HUD) Low-Mod Summary Data, which shows '
-        'the percentage of county residents in each income bracket based on 2020 ACS data.',
+        'the percentage of county residents in each income bracket based on ACS 2016 to 2020 data. '
+        'HUD sets its own income limits by household size, so these shares are not measured against the FFIEC area median used for the lending shares. Compare them with care in high-income areas.',
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(_esc(CENSUS_FILES + ' ' + POPULATION_WHO), _METHODS_COMPACT))
     if is_connecticut(metadata):
@@ -1616,6 +1630,10 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
         '\u00d7 100. Neighborhood indicators use total loans as the denominator. '
         'Only groups representing \u22651% of loans are displayed.',
         _METHODS_COMPACT))
+    meth_elements.append(Paragraph(_race_data.METHODS_HEADING, _meth_h4))
+    for _paragraph in _race_data.METHODS_PARAGRAPHS:
+        meth_elements.append(Paragraph(_esc(_paragraph), _METHODS_COMPACT))
+    meth_elements.append(Paragraph(_esc(_race_text(report_data)), _METHODS_COMPACT))
     meth_elements.append(Paragraph('<b>Borrower income:</b> ' + INCOME_METHOD_SENTENCE, _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>Change Over Time:</b> For shares: Last Year \u2212 First Year, expressed in '

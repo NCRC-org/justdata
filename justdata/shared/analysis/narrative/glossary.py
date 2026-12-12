@@ -20,8 +20,10 @@ class Term:
     aliases: Tuple[str, ...] = field(default_factory=tuple)
 
 
-# HHI bands, DOJ/FTC: under 1,500 unconcentrated, 1,500 to 2,500 moderately
-# concentrated, over 2,500 highly concentrated.
+# HHI bands, DOJ/FTC: under 1,500 low concentration, 1,500 to 2,500 moderate
+# concentration, over 2,500 high concentration. hhi_band() keeps the older
+# DOJ/FTC words as its return values (callers use them as keys); hhi_band_name()
+# gives the words the report and the narrative use.
 HHI_MODERATE = 1500
 HHI_HIGH = 2500
 
@@ -39,8 +41,8 @@ TERMS: Dict[str, Term] = {t.term: t for t in (
     Term("MMCT", "Majority-minority census tract: a tract whose population is 50% or more minority.",
          "majority-minority census tract", ("majority-minority census tracts",)),
     Term("HHI", "Herfindahl-Hirschman Index of market concentration, 0 to 10,000. Under the DOJ/FTC bands, "
-                "under 1,500 is unconcentrated, 1,500 to 2,500 is moderately concentrated and over 2,500 is "
-                "highly concentrated.", "Herfindahl-Hirschman Index"),
+                "under 1,500 is low concentration, 1,500 to 2,500 is moderate concentration and over 2,500 is "
+                "high concentration. Use these names, not unconcentrated or highly concentrated.", "Herfindahl-Hirschman Index"),
     Term("DOJ", "U.S. Department of Justice.", "Department of Justice"),
     Term("FTC", "Federal Trade Commission.", "Federal Trade Commission"),
     Term("PPP", "The Paycheck Protection Program, federal small business loans made in 2020 and 2021.",
@@ -139,6 +141,18 @@ def hhi_band(value) -> str:
     if v <= HHI_HIGH:
         return "moderately concentrated"
     return "highly concentrated"
+
+
+# The words the report and the narrative use for each band.
+HHI_BAND_NAMES = {"unconcentrated": "low concentration", "moderately concentrated": "moderate concentration",
+                  "highly concentrated": "high concentration"}
+
+
+def hhi_band_name(value) -> str:
+    """The band for an HHI value as "low concentration", "moderate
+    concentration" or "high concentration". Same boundaries as hhi_band."""
+    band = hhi_band(value)
+    return HHI_BAND_NAMES.get(band, band)
 
 
 def glossary_lines(terms: Iterable[str]) -> str:

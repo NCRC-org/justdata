@@ -46,6 +46,7 @@ from justdata.apps.dataexplorer.report_builder.sections.section2 import (
     purpose_over_time,
 )
 from justdata.apps.dataexplorer.excel_years import EXCEL_KEY, page_rows_frame
+from justdata.shared.utils.race_disclosure import disclosure as race_disclosure, year_rows as race_year_rows
 from justdata.apps.dataexplorer.shared.filters import filter_df_by_loan_purpose, purpose_views
 
 # Import LendSight's proven table building functions
@@ -105,7 +106,8 @@ def _build_area_report(
     progress_tracker=None,
     action_taken: List[str] = None,  # Track whether this is originations or applications
     loan_purposes: List[str] = None,  # Chosen purposes ('purchase', 'refinance', 'equity'); None means all three
-    export_years: List[int] = None  # Years for the Excel download (the page years and earlier ones); rows must hold them
+    export_years: List[int] = None,  # Years for the Excel download (the page years and earlier ones); rows must hold them
+    housing_prefetch=None  # housing_overlap.HousingPrefetch started before the loan queries
 ) -> Dict[str, Any]:
     """
     Build area analysis report data structure.
@@ -249,7 +251,12 @@ def _build_area_report(
     
     try:
         logger.info(f"[DEBUG] Starting housing data fetch for {len(geoids)} geoids: {geoids[:3]}...")
-        housing_data = fetch_acs_housing_data(geoids)
+        if housing_prefetch is not None and housing_prefetch.matches(geoids):
+            # Started before the loan queries; an empty result (failed fetch) leaves the
+            # housing tables at their blank values, as a Census table that does not answer.
+            housing_data = housing_prefetch.result()
+        else:
+            housing_data = fetch_acs_housing_data(geoids)
         logger.info(f"[DEBUG] Fetched housing data for {len(housing_data)} counties")
         logger.info(f"[DEBUG] Housing data keys: {list(housing_data.keys())}")
         if housing_data:
@@ -479,6 +486,7 @@ def _build_area_report(
                     top_lenders_df = top_lenders_df.rename(columns={lender_col: 'lender_name'})
             
             # Create lender-focused tables
+            race_note_top = race_disclosure([], "these lenders' loans", 'in this table')
             if top_lenders_df.empty:
                 loans_by_race_ethnicity_lenders = pd.DataFrame()
                 loans_by_borrower_income_lenders = pd.DataFrame()
@@ -491,6 +499,8 @@ def _build_area_report(
                 loans_by_race_ethnicity_lenders = create_lender_race_ethnicity_table(
                     top_lenders_df, years, census_data=census_data_for_lenders
                 )
+                race_note_top = race_disclosure(race_year_rows(top_lenders_df, years),
+                                                "these lenders' loans", 'in this table')
                 loans_by_borrower_income_lenders = create_lender_borrower_income_table(
                     top_lenders_df, years, hud_data=hud_data
                 )
@@ -590,7 +600,10 @@ def _build_area_report(
             census_for_all = historical_census_data if historical_census_data else census_data
             try:
                 all_lenders_tables[purpose] = {
-                    'loans_by_race_ethnicity': create_lender_race_ethnicity_table(purpose_df, years, census_data=census_for_all),
+                    # Every race group, however small, for the Excel download.
+                    'loans_by_race_ethnicity': create_lender_race_ethnicity_table(purpose_df, years, census_data=census_for_all,
+                                                                                  all_groups=True),
+                    'race_disclosure': race_disclosure(race_year_rows(purpose_df, years), 'loans', 'in this table'),
                     'loans_by_borrower_income': create_lender_borrower_income_table(purpose_df, years, hud_data=hud_data),
                     'loans_by_neighborhood_income': create_lender_neighborhood_income_table(
                         purpose_df, years, hud_data=hud_data, census_data=census_for_all),
@@ -603,6 +616,7 @@ def _build_area_report(
 
             section3_tables[purpose] = {
                 'top_lender_names': top_lender_names,
+                'race_disclosure': race_note_top,
                 'loans_by_race_ethnicity': loans_by_race_ethnicity_lenders,
                 'loans_by_borrower_income': loans_by_borrower_income_lenders,
                 'loans_by_neighborhood_income': loans_by_neighborhood_income_lenders,

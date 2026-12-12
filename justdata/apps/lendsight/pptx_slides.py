@@ -22,6 +22,7 @@ from justdata.shared.reporting.pptx import theme as T
 from justdata.shared.reporting.pptx.places import describe
 from justdata.shared.analysis.narrative.claims import ap
 from justdata.shared.reporting.pptx.spec import DeckSpec, SlideSpec, join, mid, num, parse, pct, subtitle, years_text
+from justdata.shared.utils.race_disclosure import disclosure_sentence
 from justdata.shared.utils.report_time import analysis_date
 
 LMI_BORROWERS = 'Low to Moderate Income Borrowers'
@@ -146,6 +147,16 @@ class _Builder:
                 if isinstance(r, dict) and r.get('year') is not None}
         return {y: base.get(y, self.totals.get(y)) for y in self.years}
 
+    def race_note(self) -> str:
+        """Shares are of loans with race and ethnicity data, with the latest year's loans left out
+        (the rule alone when this report holds no count)."""
+        rows = [r for r in (self.rd.get('race_disclosure') or {}).get('rows') or []
+                if isinstance(r, dict) and r.get('year') == self.ctx.last]
+        if rows:
+            return disclosure_sentence(rows[0].get('total_loans'), rows[0].get('loans_with_race_data'),
+                                       'loans', f'in {self.ctx.last}')
+        return disclosure_sentence(None, None)
+
     def income_note(self) -> str:
         rows = [r for r in (self.rd.get('income_exclusions') or []) if isinstance(r, dict)]
         last = next((r for r in rows if r.get('year') == self.ctx.last and r.get('note')), None)
@@ -194,8 +205,8 @@ class _Builder:
         what.append(f'The chart shows the {ap(len(drawn))} largest groups that are at least 1% of the population.'
                     + (f' {join(off)} appear only below.' if off else ''))
         small = [_GROUP_TEXT.get(n, n) for n, loan, _ in drawn if loan is not None and base * loan / 100 < T.SMALL_BASE]
-        caveats = [f'Loan shares use loans with race or ethnicity data ({num(base)} loans in {last}). Loans with '
-                   'no race or ethnicity reported are left out of the base.']
+        caveats = [f'Loan shares use loans with race or ethnicity data ({num(base)} loans in {last}).',
+                   self.race_note()]
         if self.pop_vintage:
             caveats.append(f'Population shares come from the {self.pop_vintage}.')
         if small:

@@ -54,9 +54,9 @@ def test_hhi_claims_take_the_band_from_the_value():
     fs.add(Fact("hhi.2025", "HHI, 2025", 901, "901", "hhi", (2025,)))
     fs.add(Fact("hhi.state.2025", "Statewide HHI for Arizona, 2025", 619, "619", "hhi", (2025,)))
     by_id = {c.id: c for c in hhi_claims(fs, "small business lending")}
-    assert "901 in 2025, which is unconcentrated" in by_id["hhi.level"].text()
+    assert "901 in 2025, which falls in the low concentration band" in by_id["hhi.level"].text()
     assert "fell from 1,625 in 2021 to 901 in 2025" in by_id["hhi.change"].text()
-    assert "from moderately concentrated in 2021 to unconcentrated in 2025" in by_id["hhi.band_change"].text()
+    assert "from moderate concentration in 2021 to low concentration in 2025" in by_id["hhi.band_change"].text()
     assert "higher than the Arizona statewide HHI of 619" in by_id["hhi.state"].text()
 
 

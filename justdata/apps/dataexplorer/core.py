@@ -208,6 +208,11 @@ def run_area_analysis(
             load_hud_data, save_hud_data
         )
         
+        # Start the Census housing fetch now, so its wait overlaps the census, HUD and BigQuery
+        # work below. The report builder joins it where the housing tables are built.
+        from justdata.apps.dataexplorer.report_builder.housing_overlap import start_housing_prefetch
+        housing_prefetch = start_housing_prefetch(validated_geoids)
+
         # Get census demographics data (check cache first)
         if progress_tracker:
             progress_tracker.update_progress('querying_data', 20, 'Fetching population demographics...')
@@ -660,7 +665,8 @@ def run_area_analysis(
             progress_tracker=progress_tracker,
             action_taken=action_taken_filter,  # Pass action_taken to track data type
             loan_purposes=filters.get('loan_purpose'),  # Build only the purpose views that will be shown
-            export_years=query_years if query_years != validated_years else None  # Excel download years
+            export_years=query_years if query_years != validated_years else None,  # Excel download years
+            housing_prefetch=housing_prefetch
         )
         
         # Convert all DataFrames to JSON-serializable format for template rendering

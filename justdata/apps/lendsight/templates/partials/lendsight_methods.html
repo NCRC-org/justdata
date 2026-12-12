@@ -11,6 +11,7 @@
         <li><a href="#methods-income">Income data (area median income and HUD)</a></li>
         <li><a href="#methods-neighborhoods">Neighborhood data (census tracts)</a></li>
         <li><a href="#methods-race-ethnicity">Race and ethnicity</a></li>
+        <li><a href="#methods-race-data">Race and ethnicity data</a></li>
         <li><a href="#methods-lenders">Lenders and market concentration</a></li>
         <li><a href="#methods-comparisons">Comparisons and change over time</a></li>
         <li id="lsGeographyNavItem"><a href="#methods-geography">Geography notes (Connecticut)</a></li>
@@ -43,13 +44,13 @@
       <h5>Definitions</h5>
       <h6 id="methods-population-who">Who is counted in the population figures</h6>
       <p>The population figures in this report count all persons of all ages who live in the area.</p>
-    <p><strong>Population Share:</strong> The percentage of the population in each category. For borrower income it comes from HUD Low-Mod Summary Data; for tract income and minority categories it is the share of the county’s people living in tracts of that category, from FFIEC census tract populations. A tract without a population figure is left out. Tracts with no income level on the FFIEC record are placed by the tract income ratio in the latest year&rsquo;s loan records, and a tract with neither is left out of the income shares.</p>
+    <p><strong>Population Share:</strong> The percentage of the population in each category. For borrower income it comes from HUD Low-Mod Summary Data; for tract income and minority categories it is the share of the county’s people living in tracts of that category, from FFIEC census tract populations. A tract without a population figure is left out. Tracts with no income level on the FFIEC record are placed by the tract income ratio in the latest year&rsquo;s loan records, and a tract with neither is left out of the income shares. For borrower income, the population share comes from HUD Low-Mod Summary Data (ACS 2016 to 2020). HUD sets its own income limits by household size, so these shares are not measured against the FFIEC area median used for the lending shares. Compare them with care in high-income areas.</p>
     </section>
 
     <section class="app-methods-topic" id="methods-income">
       <h4>Income data (area median income and HUD)</h4>
       <h5>Sources</h5>
-    <p><strong>HUD Data:</strong> Income category population shares are sourced from the U.S. Department of Housing and Urban Development (HUD) Low-Mod Summary Data, which shows the percentage of county residents in each income bracket based on 2020 ACS data.</p>
+    <p><strong>HUD Data:</strong> Income category population shares are sourced from the U.S. Department of Housing and Urban Development (HUD) Low-Mod Summary Data, which shows the percentage of county residents in each income bracket based on ACS 2016 to 2020 data. HUD sets its own income limits by household size, so these shares are not measured against the FFIEC area median used for the lending shares. Compare them with care in high-income areas.</p>
       <h5>Definitions</h5>
     <p><strong>Low-to-Moderate Income Borrower (LMIB):</strong> Borrowers whose reported income is at or below 80% of Area Median Family Income (AMFI) for the Metropolitan Statistical Area (MSA) or Metropolitan Division (MD) where the property is located.</p>
     <h6 id="methods-borrower-income">Borrower Income Categories</h6>
@@ -113,6 +114,10 @@
         </ul>
       </li>
     </ul>
+    <h6 id="methods-race-data">Race and ethnicity data</h6>
+    <p>Loans with race and ethnicity data are counted. Loans with none are left out of the base for race and ethnicity shares and are never shown as a group. Each share is the loans in a group divided by loans with race and ethnicity data.</p>
+    <p>The lending shares and the population shares must describe the same group of people. A lending share computed over all loans, including those with no race and ethnicity data, is lower for every group and cannot be compared with the population.</p>
+    <p>The share of loans with no race and ethnicity data varies by lender and by year. A lender with a high excluded share has a less reliable race and ethnicity share.</p>
     <p><strong>Percentage Calculations:</strong> Race/ethnicity percentages are calculated as: (group loans / loans with demographic data) × 100. Loans without race/ethnicity data are excluded from the denominator. Income and neighborhood indicator percentages use total loans as the denominator. Only groups representing ≥1% of loans are displayed in tables.</p>
     </section>
 

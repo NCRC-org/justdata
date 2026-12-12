@@ -130,8 +130,11 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # BizSight 33, LendSight 33, BranchSight 24, DataExplorer 12: tract income fallback uses only the latest
 # year's loan rows; medians for several DataExplorer counties come from the combined distribution; HHI
 # band names and loan purpose wording in code-written text (2026-12-12).
-REPORT_REVISIONS = {'bizsight': 33, 'lendsight': 33, 'branchsight': 24, 'mergermeter': 5,
-                    'dataexplorer': 12}
+# BizSight 34, LendSight 34, BranchSight 25, DataExplorer 13: AI narratives say low, moderate and high
+# concentration for HHI; HUD borrower income note; race and ethnicity disclosure and Excel groups;
+# DataExplorer medians for several counties from batched, cached Census brackets (2026-12-12).
+REPORT_REVISIONS = {'bizsight': 34, 'lendsight': 34, 'branchsight': 25, 'mergermeter': 5,
+                    'dataexplorer': 13}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 # analysis_results.status. A run whose tables are stored while its narratives

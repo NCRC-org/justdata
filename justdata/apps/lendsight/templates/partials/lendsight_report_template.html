@@ -35,7 +35,7 @@
     <div class="app-table-wrap"><table class="app-table ls-table" id="lsDemographicTable"><thead></thead><tbody></tbody></table></div>
     <p class="ls-legend"><span class="ls-swatch ls-swatch--population"></span> Population share <span class="ls-swatch ls-swatch--lending"></span> Lending share</p>
     <p class="app-caption" id="lsDemographicCaption"></p>
-    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-race-ethnicity">Race and ethnicity</a> <span aria-hidden="true">&middot;</span> <a href="#methods-population-who">Population shares: who is counted</a> <span aria-hidden="true">&middot;</span> <a href="#methods-loan-data">Mortgage loan data and filters</a></p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-race-data">Race and ethnicity data</a> <span aria-hidden="true">&middot;</span> <a href="#methods-race-ethnicity">Race and ethnicity</a> <span aria-hidden="true">&middot;</span> <a href="#methods-population-who">Population shares: who is counted</a> <span aria-hidden="true">&middot;</span> <a href="#methods-loan-data">Mortgage loan data and filters</a></p>
     {% with id="lsDemographicNarrative", ai=True %}{% include "partials/lendsight_narrative.html" %}{% endwith %}
   </section>
 
@@ -61,7 +61,7 @@
     <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-neighborhoods">Majority-minority tracts</a> <span aria-hidden="true">&middot;</span> <a href="#methods-tract-quartiles">How minority quartiles are calculated</a></p>
     {% with id="lsMinorityTractsNarrative", ai=True %}{% include "partials/lendsight_narrative.html" %}{% endwith %}
 
-    <p class="app-caption"><strong>Source:</strong> Home Mortgage Disclosure Act (HMDA) data, compiled and maintained in NCRC's curated databases. Census tract income classifications from FFIEC census tract data. <strong>Methodology:</strong> Borrower income is compared to FFIEC median family income for the MSA/MD. Census tract income is compared to area median family income. Minority quartiles are calculated from the distribution of minority population percentages across all census tracts in the CBSA. <strong>Note:</strong> The Change column indicates the change over time since <span data-ls="first-year"></span> through <span data-ls="last-year"></span>. The Population Share (%) column shows the percentage of the population in each category: HUD Low-Mod Summary Data for borrower income, FFIEC tract populations for tract income and minority. <span id="lsAsteriskNote" hidden></span></p>
+    <p class="app-caption"><strong>Source:</strong> Home Mortgage Disclosure Act (HMDA) data, compiled and maintained in NCRC's curated databases. Census tract income classifications from FFIEC census tract data. <strong>Methodology:</strong> Borrower income is compared to FFIEC median family income for the MSA/MD. Census tract income is compared to area median family income. Minority quartiles are calculated from the distribution of minority population percentages across all census tracts in the CBSA. <strong>Note:</strong> The Change column indicates the change over time since <span data-ls="first-year"></span> through <span data-ls="last-year"></span>. The Population Share (%) column shows the percentage of the population in each category: HUD Low-Mod Summary Data (ACS 2016 to 2020) for borrower income, FFIEC tract populations for tract income and minority. For borrower income, HUD sets its own income limits by household size, so these shares are not measured against the FFIEC area median used for the lending shares. Compare them with care in high-income areas. <span id="lsAsteriskNote" hidden></span></p>
 
     <div class="ls-overview" id="lsNeighborhoodOverview" hidden>
       <h4 class="app-table-title">Neighborhood overview</h4>
@@ -98,7 +98,7 @@
     <p class="app-hint">Select a column header to sort the lenders shown. Use Show to see more lenders. All data columns are percentages.</p>
     <div class="app-table-wrap"><table class="app-table ls-table ls-lenders" id="lsLendersTable"><thead></thead><tbody></tbody></table></div>
     <p class="app-caption" id="lsLendersCaption"></p>
-    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-lenders">Top lenders and lender identity</a></p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-race-data">Race and ethnicity data</a> <span aria-hidden="true">&middot;</span> <a href="#methods-lenders">Top lenders and lender identity</a></p>
     <p class="app-hint">For the complete lender list, download the Excel export.</p>
     {% with id="lsLendersNarrative", ai=True %}{% include "partials/lendsight_narrative.html" %}{% endwith %}
   </section>

@@ -16,6 +16,7 @@
   'use strict';
 
   var U = root.DEUnits || (typeof require === 'function' ? require('./de_units.js') : null);
+  var RD = root.DERaceDisclosure || (typeof require === 'function' ? require('./de_race_disclosure.js') : null);
   // Sheets follow the loan purposes chosen (DEUnits.purposeViews): no empty or repeated purpose sheets.
   var SHORT = { purchase: 'HP', refinance: 'Refi', equity: 'HE' };
   var WORDS = { purchase: 'home purchase', refinance: 'refinance', equity: 'home equity' };
@@ -191,7 +192,7 @@
     return ys.length ? ys[0] + (ys.length > 1 ? ' to ' + ys[ys.length - 1] : '') : '';
   }
 
-  function notesAoa(md, geoLine, census, s3Scope) {
+  function notesAoa(md, geoLine, census, s3Scope, raceNote) {
     var ys = (md.years || []).slice().sort();
     var f = md.filters || {};
     APPS = U.isApplications(null, md);
@@ -217,7 +218,7 @@
       ['Mortgage lending', 'Home Mortgage Disclosure Act (HMDA) loan records, ' + hmdaYears + ', from NCRC’s curated HMDA database. Tract income and minority fields are the FFIEC census tract values that come with the HMDA records.'],
       ['Population', 'U.S. Census Bureau, 2010 Census (Summary File 1) and 2020 Census (redistricting data file, PL 94-171, tables P1 and P2), all persons of all ages; American Community Survey (ACS) 5-year estimates, ' + acs + '.'],
       ['Housing', 'ACS 5-year estimates for 2006 to 2010, 2016 to 2020 and ' + acs + '. Medians for one county are the published Census medians. For several counties they are calculated from the combined distribution of households, homes or rents across the selected counties.'],
-      ['Income benchmarks', 'Borrower income bands use the FFIEC area median family income (AMFI). Population shares by income band use HUD low and moderate income summary data (based on ACS 2016 to 2020).'],
+      ['Income benchmarks', 'Borrower income bands use the FFIEC area median family income (AMFI). Population shares by income band use HUD low and moderate income summary data (based on ACS 2016 to 2020). HUD sets its own income limits by household size, so these shares are not measured against the FFIEC area median used for the lending shares. Compare them with care in high-income areas.'],
       ['Tract population', 'FFIEC census tract file (total persons and minority share by tract).'],
       ['Lender type', 'NCRC’s reviewed HMDA lender table (one label per lender, revised November 2026).'],
       [],
@@ -240,7 +241,8 @@
       ['Mortgage Company', 'Any other lender, including builder-owned and independent lenders.'],
       [],
       ['METHODS'],
-      ['Section 2', 'Every lender in the selected counties, by year. Race and ethnicity shares are of loans with race and ethnicity data. Groups under 1% of loans are not shown.'],
+      ['Section 2', 'Every lender in the selected counties, by year. Race and ethnicity shares are of loans with race and ethnicity data.'],
+      ['Race and ethnicity data', RD.METHODS],
       ['Section 3', s3Scope + ' Lenders are identified by LEI, so a lender that changed its name is counted under its latest name for every year. Loans and shares add up ' + (longer ? 'the years on the web page, ' + pageYears : 'all years shown') + '. Loan costs use the latest year.'],
       ['Small numbers', 'The web page does not show a share based on fewer than 30 loans. This workbook keeps every figure so it can be checked. Use small counts with care.'],
       ['Loan costs', 'Averages weighted by loans, counting only loans that report each value. Down payment or equity is averaged over loans that report both property value and loan amount. A blank means no loans reported the value. When either end year of the change rests on fewer than 50 loans, the Costs sheet says so, because a few large loans can move these averages a lot. The Nationally column is the same average for the whole nation with the same filters in the latest year.'],
@@ -261,6 +263,10 @@
     var at = rows.map(function (r) { return r[0]; }).indexOf('Home equity') + 1;
     rows.splice(at, 0,
       ['Loan purpose 5', 'Loans with no applicable loan purpose (HMDA code 5) are not included. There were about 1,100 such originations nationwide in 2025, under 0.02% of the total.']);
+    if (raceNote) {
+      var g = rows.map(function (r) { return r[0]; }).indexOf('Race and ethnicity data');
+      rows.splice(g + 1, 0, ['Groups shown', unitText(raceNote)]);
+    }
     var m = rows.map(function (r) { return r[0]; }).indexOf('Section 2');
     rows.splice(m + 1, 0, [unitText('Loan purpose sheets'), 'Sheets for loan purposes follow the purposes chosen for the report. A report for one purpose has no separate sheet for each purpose.']);
     if (longer) {
@@ -360,8 +366,17 @@
       var d = s2[p];
       if (!d) return;
       S2.forEach(function (t) {
-        if (d[t[0]] && d[t[0]].length) push('S2 ' + viewShort(p, chosen) + ' ' + t[1], 'Section 2, ' + viewWords(p, chosen) + ': ' + t[2] + ', by year.',
-          t[0] === 'loans_by_loan_costs' ? costsAoa(d, rd.section2 || {}, p) : rowsToAoa(d[t[0]]));
+        // The race sheet holds every group, however small; the page hides groups under 1% of loans.
+        var rows = t[0] === 'loans_by_race_ethnicity' && d.loans_by_race_ethnicity_all && d.loans_by_race_ethnicity_all.length ? d.loans_by_race_ethnicity_all : d[t[0]];
+        if (rows && rows.length) {
+          var aoa = t[0] === 'loans_by_loan_costs' ? costsAoa(d, rd.section2 || {}, p) : rowsToAoa(rows);
+          if (t[0] === 'loans_by_race_ethnicity' && d.race_disclosure && d.race_disclosure.text) aoa.push([], [unitText(d.race_disclosure.text)]);
+          push('S2 ' + viewShort(p, chosen) + ' ' + t[1], 'Section 2, ' + viewWords(p, chosen) + ': ' + t[2] + ', by year.', aoa);
+        }
+        if (t[0] === 'loans_by_race_ethnicity') {
+          var block = RD.block(d.race_disclosure, unitText);
+          if (block) push('S2 ' + viewShort(p, chosen) + ' No Race Data', 'Section 2, ' + viewWords(p, chosen) + ': loans without race and ethnicity data, by year.', block);
+        }
       });
     });
 
@@ -386,7 +401,11 @@
       });
       S3.forEach(function (t) {
         var rows = src[t[0]];
-        if (rows && rows.length) push('S3 ' + viewShort(p, chosen) + ' ' + t[1], 'Section 3, ' + viewWords(p, chosen) + ': ' + scope + ' (' + rows.length.toLocaleString('en-US') + '), ' + t[2] + '.', rowsToAoa(rows));
+        if (rows && rows.length) {
+          var s3aoa = rowsToAoa(rows);
+          if (t[0] === 'loans_by_race_ethnicity' && src.race_disclosure && src.race_disclosure.text) s3aoa.push([], [unitText(src.race_disclosure.text)]);
+          push('S3 ' + viewShort(p, chosen) + ' ' + t[1], 'Section 3, ' + viewWords(p, chosen) + ': ' + scope + ' (' + rows.length.toLocaleString('en-US') + '), ' + t[2] + '.', s3aoa);
+        }
       });
       var costs = all ? all.loans_by_loan_costs : ((top || {}).loans_by_loan_costs || {}).All;
       if (costs && costs.length) {
@@ -417,7 +436,12 @@
     cws['!cols'] = [{ wch: 26 }, { wch: 110 }];
     X.utils.book_append_sheet(wb, cws, 'Contents');
 
-    var naoa = notesAoa(md, geoLine, census, s3Scope);
+    // Every race and ethnicity group is in the workbook when the report stored the full tables.
+    var allS2 = VIEWS.every(function (p) { var d = s2[p]; return !d || !d.loans_by_race_ethnicity || !d.loans_by_race_ethnicity.length || (d.loans_by_race_ethnicity_all && d.loans_by_race_ethnicity_all.length); });
+    var raceNote = allS2
+      ? 'The web report and PDF hide groups under 1% of loans. This workbook includes every group.' + (gotAll ? '' : ' The Section 3 race sheet lists the 10 largest lenders only, and only the groups at or above 1% of loans.')
+      : 'This report was stored before the workbook held every group, so the race sheets show only the groups at or above 1% of loans, as the web page does. Run the report again to include every group.';
+    var naoa = notesAoa(md, geoLine, census, s3Scope, raceNote);
     var nws = X.utils.aoa_to_sheet(naoa);
     nws['!cols'] = [{ wch: 28 }, { wch: 120 }];
     addBackLink(nws, naoa.map(function (r) { return r.slice(0, 2); }));

@@ -30,6 +30,11 @@ from justdata.apps.lendsight.report_builder.sections.summaries import (
 from justdata.apps.lendsight.report_builder.sections.top_lenders import (
     create_top_lenders_detailed_table,
 )
+from justdata.shared.utils.race_disclosure import (
+    disclosure as race_disclosure,
+    latest_year_sentence as race_latest_sentence,
+    year_rows as race_year_rows,
+)
 
 
 def build_mortgage_report(
@@ -105,5 +110,12 @@ def build_mortgage_report(
     report_data['raw_data'] = df
     report_data['hhi'] = hhi_data
     report_data['income_exclusions'] = income_exclusions
+    # Loans with no race and ethnicity data, left out of every race share, from
+    # the same rows as the race tables. Stored so the page, PDF, PowerPoint and
+    # Excel say how many, and so a cached report can still write every group.
+    _race_rows = race_year_rows(df, years)
+    report_data['race_disclosure'] = dict(
+        race_disclosure(_race_rows),
+        latest_text=race_latest_sentence(_race_rows))
 
     return report_data

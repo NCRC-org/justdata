@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from justdata.shared.analysis.narrative.facts import SMALL_SAMPLE, Fact, FactSet, parse_number
-from justdata.shared.analysis.narrative.glossary import hhi_band
+from justdata.shared.analysis.narrative.glossary import hhi_band, hhi_band_name
 
 CLAIMS_MAX_TOKENS = 2500
 MAX_PERCENTAGES = 6
@@ -295,11 +295,11 @@ def hhi_claims(fs: FactSet, market: str, prefix: str = "hhi") -> List[Claim]:
     lf = fs.get(f"{prefix}.{last}")
     if not isinstance(lf.value, (int, float)) or not 0 < float(lf.value) <= 10000:
         return []                  # zero means no lending, not a competitive market
-    band = hhi_band(lf.value)
+    band = hhi_band_name(lf.value)
     area = area_word(fs.place)
     out = [Claim(f"{prefix}.level", (
-        f"The HHI for {market} was {lf.display} in {last}, which is {band} under the DOJ/FTC bands.",
-        f"In {last}, the market for {market} in {fs.place} was {band} under the DOJ/FTC bands, with an HHI of "
+        f"The HHI for {market} was {lf.display} in {last}, which falls in the {band} band of the DOJ/FTC bands.",
+        f"In {last}, the market for {market} in {fs.place} fell in the {band} band of the DOJ/FTC bands, with an HHI of "
         f"{lf.display}.",
     ), priority=12, lead=True)]
     if first != last:
@@ -313,9 +313,9 @@ def hhi_claims(fs: FactSet, market: str, prefix: str = "hhi") -> List[Claim]:
                 f"The HHI {word} from {ff.display} in {first} to {lf.display} in {last}.",
                 f"Between {first} and {last}, the HHI {word} from {ff.display} to {lf.display}.",
             ), priority=6))
-        b0 = hhi_band(a)
+        b0 = hhi_band_name(a)
         out.append(Claim(f"{prefix}.band_change", (
-            (f"The market was {band} in both {first} and {last}." if b0 == band else
+            (f"The market had {band} in both {first} and {last}." if b0 == band else
              f"The market went from {b0} in {first} to {band} in {last}."),
         ), priority=5 if b0 == band else 9))
     states = [f for f in fs.facts if f.id.startswith(f"{prefix}.state.") and f.years and f.years[0] == last
