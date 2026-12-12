@@ -14,6 +14,7 @@ from justdata.shared.core.hmda_years import is_valid_hmda_year
 from justdata.apps.lendsight.report_builder.formatting import sanitize_sheet_name
 from justdata.apps.lendsight.report_builder.income_base import INCOME_METHOD_SENTENCE
 from justdata.apps.lendsight.comparison import COMPARISON_METHOD, write_comparison_sheet
+from justdata.apps.lendsight.census_utils import acs_product_label
 from justdata.apps.lendsight.lmi_text import texts as lmi_texts
 from justdata.apps.lendsight.method_notes import CENSUS_FILES, CONNECTICUT_NOTE, LOAN_PURPOSE_RULE, POPULATION_WHO, is_connecticut
 from justdata.apps.lendsight.report_builder.sections.concentration import HHI_METHOD_SENTENCE, hhi_comparison_rows
@@ -113,7 +114,9 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
         
         methods_content.append(('Data Sources', ''))
         methods_content.append(('', 'Home Mortgage Disclosure Act (HMDA) via FFIEC, accessed through NCRC\'s BigQuery data warehouse'))
-        methods_content.append(('', 'U.S. Census Bureau American Community Survey (ACS) 5-Year Estimates for demographic context'))
+        methods_content.append(('', 'U.S. Census Bureau American Community Survey (ACS) '
+                               + acs_product_label((metadata or {}).get('census_data')).replace('ACS ', '', 1).replace('year', 'Year').replace('estimates', 'Estimates')
+                               + ' for demographic context'))
         methods_content.append(('', 'Census data retrieved via U.S. Census Bureau API (https://api.census.gov)'))
         methods_content.append(('', 'Census tract income and minority classifications and tract populations: FFIEC census tract data'))
         methods_content.append(('', 'Borrower income population shares: U.S. Department of Housing and Urban Development (HUD) Low-Mod Summary Data (ACS 2016 to 2020)'))
@@ -168,6 +171,8 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
         methods_content.append(('', 'Neighborhood percentages are calculated as: (category loans / total loans) × 100'))
         methods_content.append(('', 'Borrower income percentages are calculated as: (category loans / loans with reported income above zero) × 100'))
         methods_content.append(('', INCOME_METHOD_SENTENCE))
+        if report_data.get('tract_universe_note'):
+            methods_content.append(('', report_data['tract_universe_note']))
         for _row in (report_data.get('income_exclusions') or []):
             if isinstance(_row, dict) and _row.get('note'):
                 methods_content.append(('', _row['note']))
@@ -203,7 +208,7 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
             loan_purpose = metadata['loan_purpose']
             if isinstance(loan_purpose, list):
                 if len(loan_purpose) == 0 or set(loan_purpose) == {'purchase', 'refinance', 'equity'} or 'all' in loan_purpose:
-                    methods_content.append(('', 'Loan Purpose: All loan purposes'))
+                    methods_content.append(('', 'Loan Purpose: All report purpose groups: home purchase, refinance and cash-out refinance, and home equity'))
                 else:
                     purpose_map = {
                         'purchase': 'Home Purchase (code 1)',
@@ -475,6 +480,13 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
         for _sheet, _frame in post_formats:
             if _sheet in writer.sheets:
                 apply_text_number_formats(writer.sheets[_sheet], _frame)
+        if s1_all_groups and s1_name in writer.sheets:
+            # (After the generic formats.) The Total Loans row's change is a percent change (the share rows
+            # are percentage-point differences): one decimal and a % sign.
+            _s1 = writer.sheets[s1_name]
+            for _c in range(1, _s1.max_column + 1):
+                if str(_s1.cell(row=1, column=_c).value or '').startswith('Change Over Time'):
+                    _s1.cell(row=2, column=_c).number_format = '0.0"%"'
         if block_name in writer.sheets:
             _ws = writer.sheets[block_name]
             for _r in range(2, len(block) + 2):

@@ -113,8 +113,8 @@ def test_shares_use_section_one_and_two_denominators():
     assert lmib["County (2025)"] == pytest.approx(2850 / 9500 * 100)      # low + moderate over reported income
     assert rows["Low to Moderate Income Census Tracts (% of Loans)"]["County (2025)"] == pytest.approx(20.0)
     assert rows["Majority Minority Census Tracts (% of Loans)"]["County (2025)"] == pytest.approx(40.0)
-    # No loan with race or ethnicity data: Section 1 divides by all loans.
-    assert C.shares(dict(counts(100, demo=0, black=10)))["Black (% of Loans with Demographic Data)"] == 10.0
+    # No loan with race or ethnicity data: no share (a dash), never a share of all loans.
+    assert C.shares(dict(counts(100, demo=0, black=10)))["Black (% of Loans with Demographic Data)"] is None
 
 
 def test_report_sql_reads_the_template_conditions():

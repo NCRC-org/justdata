@@ -9,7 +9,7 @@ Program"). Add a term here before a template or prompt uses it.
 
 import re
 from dataclasses import dataclass, field
-from typing import Dict, Iterable, List, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 
 
 @dataclass(frozen=True)
@@ -80,7 +80,22 @@ _SPELLED_OUT = re.compile(r"((?:[A-Za-z][\w-]*\s+){1,6}[A-Za-z][\w-]*)\s+\(([A-Z
 _ACRONYM_FIRST = re.compile(r"\b([A-Z]{2,6})\s+\(((?:[A-Za-z][\w-]*\s*){1,7})\)")
 
 
-def definition(term: str) -> str:
+# Definitions that differ for one app, keyed by app name. LendSight classes an
+# income at exactly 80% of the area median as LMI ("at or below 80%"); BizSight
+# and BranchSight keep the shared "below 80%".
+APP_DEFINITIONS: Dict[str, Dict[str, str]] = {
+    "lendsight": {
+        "LMI": "Low- or moderate-income: income at or below 80% of the area median family income.",
+        "LMI borrower": "A borrower whose income is at or below 80% of the area median family income.",
+        "LMI tract": "A census tract whose median family income is at or below 80% of the area median family income.",
+    },
+}
+
+
+def definition(term: str, app: Optional[str] = None) -> str:
+    override = APP_DEFINITIONS.get(app or "", {}).get(term)
+    if override:
+        return override
     t = TERMS.get(term)
     return t.definition if t else ""
 
@@ -155,6 +170,6 @@ def hhi_band_name(value) -> str:
     return HHI_BAND_NAMES.get(band, band)
 
 
-def glossary_lines(terms: Iterable[str]) -> str:
-    """Definitions for a prompt, one per line."""
-    return "\n".join(f"- {t}: {definition(t)}" for t in terms if t in TERMS)
+def glossary_lines(terms: Iterable[str], app: Optional[str] = None) -> str:
+    """Definitions for a prompt, one per line (the app's own wording where it has one)."""
+    return "\n".join(f"- {t}: {definition(t, app)}" for t in terms if t in TERMS)

@@ -63,6 +63,7 @@ from justdata.apps.lendsight.pdf_charts import (
     render_lender_bars_chart, render_income_share_chart,
     render_sparkline, chart_to_image,
 )
+from justdata.apps.lendsight.census_utils import acs_product_label
 from justdata.apps.lendsight.version import __version__
 from justdata.apps.lendsight.report_builder.income_base import INCOME_METHOD_SENTENCE
 from justdata.apps.lendsight.method_notes import CENSUS_FILES, CONNECTICUT_NOTE, LOAN_PURPOSE_RULE, POPULATION_WHO, is_connecticut
@@ -221,6 +222,12 @@ def _income_note(report_data):
     """The loans left out of the borrower income shares, latest year (2026-12-07)."""
     rows = [r for r in (report_data.get('income_exclusions') or []) if isinstance(r, dict) and r.get('note')]
     return ('Note: ' + rows[-1]['note']) if rows else ''
+
+
+def _tract_note(report_data):
+    """' <sentence>' when the quartile cutoffs used a smaller universe than the CBSA, else ''."""
+    note = (report_data or {}).get('tract_universe_note')
+    return ' ' + _esc(note) if note else ''
 
 
 def _caption(text):
@@ -1341,7 +1348,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
                 'AMFI) census tracts.',
                 _TABLE_INTRO,
             ),
-            s2t2, _caption('Source: HMDA data'),
+            s2t2, _caption('Source: HMDA data and FFIEC census tract data.' + _tract_note(report_data)),
         ] + _narrative_for('income_tracts_discussion'), s2t2))
     tracts_said = s2t2_has and bool(_narrative_for('income_tracts_discussion'))
 
@@ -1366,7 +1373,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
                    if _spans_2022(metadata.get('years')) else ''),
                 _TABLE_INTRO,
             ),
-            s2t3, _caption('Source: HMDA data'),
+            s2t3, _caption('Source: HMDA data and FFIEC census tract data.' + _tract_note(report_data)),
         ] + _narrative_for('minority_tracts_discussion'), s2t3))
     minority_said = s2t3_has and bool(_narrative_for('minority_tracts_discussion'))
     # Older reports carry one combined Section 2 narrative instead.
@@ -1562,7 +1569,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     meth_elements.append(Paragraph(
         '<b>Census Data:</b> Population demographic data is sourced from the U.S. Census '
         'Bureau, including the 2010 Decennial Census, 2020 Decennial Census, and American '
-        'Community Survey (ACS) 5-year estimates.',
+        'Community Survey (ACS) ' + acs_product_label(census_data).replace('ACS ', '', 1) + '.',
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>HUD Data:</b> Income category population shares are sourced from the U.S. '
@@ -1627,8 +1634,9 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>Percentages:</b> Race/ethnicity = group loans / loans with demographic data '
-        '\u00d7 100. Neighborhood indicators use total loans as the denominator. '
-        'Only groups representing \u22651% of loans are displayed.',
+        '\u00d7 100. The LMIB share uses the lender\u2019s loans with reported income above zero '
+        '(a dash below 30 such loans); LMICT and MMCT use total loans. '
+        'A group is displayed if it is at least 1% of loans with race and ethnicity data in any one year.',
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(_race_data.METHODS_HEADING, _meth_h4))
     for _paragraph in _race_data.METHODS_PARAGRAPHS:

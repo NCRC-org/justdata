@@ -5,6 +5,18 @@ from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 import numpy as np
 
+def _county_demographics(county_census: Dict) -> Dict:
+    """One county's demographics as census_utils stores them: under
+    time_periods, the most recent ACS first, then the 2020 Census. A legacy
+    top-level 'demographics' entry is still read. Same choice as the web table."""
+    periods = (county_census or {}).get('time_periods') or {}
+    for key in ('acs', 'census2020'):
+        demographics = (periods.get(key) or {}).get('demographics')
+        if demographics:
+            return demographics
+    return (county_census or {}).get('demographics') or {}
+
+
 def create_demographic_overview_table_for_excel(df: pd.DataFrame, years: List[int], census_data: Dict = None) -> pd.DataFrame:
     """
     Create demographic overview table for Excel export with ALL race/ethnic categories.
@@ -74,7 +86,7 @@ def create_demographic_overview_table_for_excel(df: pd.DataFrame, years: List[in
         
         # Aggregate across all counties by calculating weighted averages
         for county, county_census in census_data.items():
-            demographics = county_census.get('demographics', {})
+            demographics = _county_demographics(county_census)
             if demographics:
                 county_pop = demographics.get('total_population', 0)
                 if county_pop and county_pop > 0:
@@ -137,7 +149,11 @@ def create_demographic_overview_table_for_excel(df: pd.DataFrame, years: List[in
         first_year_data = next((d for d in yearly_data if d['year'] == min(years)), None)
         last_year_data = next((d for d in yearly_data if d['year'] == max(years)), None)
         if first_year_data and last_year_data:
-            count_change = last_year_data['total_originations'] - first_year_data['total_originations']
+            # Percent change, as the Methods say: (last - first) / first x 100.
+            # Blank when the first year has no loans.
+            first_total = first_year_data['total_originations']
+            count_change = ((last_year_data['total_originations'] - first_total) / first_total * 100
+                            if first_total else None)
             result_data[f'Change Over Time ({time_span})'].append(count_change)
         else:
             result_data[f'Change Over Time ({time_span})'].append(None)
