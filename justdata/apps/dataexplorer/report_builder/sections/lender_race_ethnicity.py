@@ -9,12 +9,15 @@ import pandas as pd
 logger = logging.getLogger(__name__)
 
 
-def create_lender_race_ethnicity_table(df: pd.DataFrame, years: List[int], census_data: Dict = None) -> pd.DataFrame:
+def create_lender_race_ethnicity_table(df: pd.DataFrame, years: List[int], census_data: Dict = None,
+                                       all_groups: bool = False) -> pd.DataFrame:
     """
     Create loans by race and ethnicity table with lenders as rows.
     
     Structure: Rows = Lenders, Columns = Race/Ethnicity percentages
-    Only includes race/ethnicity categories that are >= 1% of total loans across all lenders.
+    Only includes race/ethnicity categories that are >= 1% of total loans across all lenders
+    (the web page rule). With all_groups=True every group is included, however small: the
+    Excel download uses that.
     """
     if df.empty or 'lender_name' not in df.columns:
         return pd.DataFrame()
@@ -45,7 +48,7 @@ def create_lender_race_ethnicity_table(df: pd.DataFrame, years: List[int], censu
     }
     
     # Filter to only include races >= 1%
-    included_races = {k: v for k, v in race_percentages.items() if v >= 1.0}
+    included_races = {k: v for k, v in race_percentages.items() if all_groups or v >= 1.0}
     
     # Aggregate across all years for each lender
     lender_data = []
@@ -79,7 +82,9 @@ def create_lender_race_ethnicity_table(df: pd.DataFrame, years: List[int], censu
             'Lender': lender_name,
             'Total Loans': f"{total:,}",
             'Lender Type': lender_type,
-            '_share_base': denominator  # loans with race and ethnicity data, for the page's small-number rule
+            '_share_base': denominator,  # loans with race and ethnicity data, for the page's small-number rule
+            # False when the rows carry no with-data count (the base above is then all loans)
+            '_has_race_count': 'loans_with_demographic_data' in lender_df.columns,
         }
         
         # Add only races that are >= 1% of total loans

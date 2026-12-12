@@ -73,6 +73,8 @@ def test_lender_page_keeps_three_years_and_export_has_five_for_the_same_peers(fa
     assert excel['top_metros'] == [] and page['top_metros']
     for purpose, tables in page['section2']['by_purpose'].items():
         for name, rows in tables.items():
+            if not isinstance(rows, list):
+                continue   # race_disclosure holds counts of loans with no race data, not a table of rows
             xrows = {r['Metric']: r for r in excel['section2']['by_purpose'][purpose][name]}
             for r in rows:
                 assert any(k.startswith('2021_') for k in xrows[r['Metric']]), (purpose, name)
@@ -135,6 +137,8 @@ def test_area_page_unchanged_and_export_has_five_years(area_offline):
     assert [r['year'] for r in excel['section4']['hhi_by_year_purpose']] == FIVE
     for purpose, tables in after['section2']['by_purpose'].items():
         for name, frame in tables.items():
+            if not isinstance(frame, list):
+                continue   # race_disclosure holds counts of loans with no race data, not a table of rows
             page_rows = frame
             xrows = {r['Metric']: r for r in excel['section2']['by_purpose'][purpose][name]}
             # Same rows and quartile labels (the race table orders its groups by share over its own years)

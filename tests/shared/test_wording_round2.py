@@ -244,7 +244,9 @@ def test_text_numbers_become_numbers_and_everything_else_stays():
     assert list(out['Total Loans']) == [1234, 56] and all(isinstance(v, int) for v in out['Total Loans'])
     assert out['LMIB (%)'][0] == 12.3 and isinstance(out['LMIB (%)'][0], float) and out['LMIB (%)'][1] == NO_DATA
     assert out['Lender Name'][1] == '1ST BANK'          # a name that starts with a digit is not a plain number
-    assert out['Change'][0] == '+1.2%' and out['Change'][1] == -3
+    # A percent or signed change becomes a number; the format that shows it the same way comes with it.
+    assert out['Change'][0] == 1.2 and out['Change'][1] == -3
+    assert out.attrs['number_formats'][(0, 'Change')] == '+0.0"%";-0.0"%";0.0"%"'
 
 
 def test_lendsight_excel_section_4_cells_are_numbers(tmp_path):

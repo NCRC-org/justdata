@@ -91,21 +91,58 @@ def fmt_pct_change(first, last, digits: int = 1) -> str:
 # ---- Excel: preformatted text back to numbers ---------------------------------
 
 _PLAIN_NUMBER = re.compile(r'^-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$')
+# A share or change as shown on the page: "47.3%", "+1.2%", "-0.4pp".
+_SUFFIXED_NUMBER = re.compile(r'^([+-]?)((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?)(%|pp)$')
+
+
+def _suffix_format(sign: str, decimals: int, suffix: str) -> str:
+    """The Excel number format that shows a number the way the page showed the
+    text: "0.0\"%\"" for 47.3, "+0.0\"pp\";-0.0\"pp\";0.0\"pp\"" for +1.2pp."""
+    base = '0' + ('.' + '0' * decimals if decimals else '')
+    unit = '"%s"' % suffix
+    if sign == '+':
+        return f'+{base}{unit};-{base}{unit};{base}{unit}'
+    return f'{base}{unit}'
 
 
 def text_numbers_to_numbers(df):
-    """A copy of a table of preformatted text cells ("1,234", "12.3") with each
-    plain number turned into a real number for Excel: a whole number becomes an
-    int, a decimal a float. The em dash and any other text stay as they are.
-    Cells with a sign or a percent sign ("+1.2%") are left alone, since the
-    sign and the percent sign carry meaning a bare number would lose."""
+    """A copy of a table of preformatted text cells ("1,234", "12.3", "47.3%",
+    "+1.2pp") with each number turned into a real number for Excel: a whole
+    number becomes an int, a decimal or a percent a float ("47.3%" is 47.3).
+    The em dash, N/A and any other text stay as they are.
+
+    The percent sign and the "+" or "pp" are not lost: the number formats that
+    give the same look are returned in out.attrs['number_formats'] as
+    {(row position, column name): format}, for apply_text_number_formats() to
+    write after the sheet's own formatting. Cells with a comma ("14,754") get
+    "#,##0". Plain numbers get no special format."""
     out = df.astype(object).copy()
+    formats = {}
     for col in out.columns:
         values = []
-        for v in out[col]:
-            if isinstance(v, str) and _PLAIN_NUMBER.match(v.strip()):
-                s = v.strip().replace(',', '')
-                v = float(s) if '.' in s else int(s)
+        for i, v in enumerate(out[col]):
+            if isinstance(v, str):
+                s = v.strip()
+                m = _SUFFIXED_NUMBER.match(s)
+                if m:
+                    sign, number, decimals, suffix = m.groups()
+                    n = float(number.replace(',', ''))
+                    v = -n if sign == '-' else n
+                    formats[(i, col)] = _suffix_format('+' if sign == '+' else '', len(decimals or ''), suffix)
+                elif _PLAIN_NUMBER.match(s):
+                    plain = s.replace(',', '')
+                    v = float(plain) if '.' in plain else int(plain)
+                    if ',' in s:
+                        formats[(i, col)] = '#,##0' if '.' not in plain else '#,##0.' + '0' * len(plain.split('.')[1])
             values.append(v)
         out[col] = values
+    out.attrs['number_formats'] = formats
     return out
+
+
+def apply_text_number_formats(worksheet, df) -> None:
+    """Write the number formats text_numbers_to_numbers() returned onto a sheet
+    written from that table with index=False (the header is row 1)."""
+    positions = {c: j for j, c in enumerate(df.columns, start=1)}
+    for (i, col), fmt in (df.attrs.get('number_formats') or {}).items():
+        worksheet.cell(row=i + 2, column=positions[col]).number_format = fmt

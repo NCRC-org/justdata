@@ -18,7 +18,8 @@ from justdata.apps.lendsight.lmi_text import texts as lmi_texts
 from justdata.apps.lendsight.method_notes import CENSUS_FILES, CONNECTICUT_NOTE, LOAN_PURPOSE_RULE, POPULATION_WHO, is_connecticut
 from justdata.apps.lendsight.report_builder.sections.concentration import HHI_METHOD_SENTENCE, hhi_comparison_rows
 from justdata.shared.utils.hhi import SOURCE_SENTENCE
-from justdata.shared.utils.no_data import dash_missing, text_numbers_to_numbers
+from justdata.shared.utils.no_data import apply_text_number_formats, dash_missing, text_numbers_to_numbers
+from justdata.shared.utils import race_disclosure as race_data
 from justdata.shared.utils.report_time import analysis_date, analysis_stamp
 from justdata.apps.lendsight.report_builder.excel_export.demographic import (
     create_demographic_overview_table_for_excel,
@@ -69,6 +70,9 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
     if not years:
         raise ValueError("Cannot create Excel report: missing years information")
     
+    post_formats = []   # (sheet name, table) pairs whose text numbers need their page formats
+    block_name = ''
+
     # Create Excel writer
     with pd.ExcelWriter(output_path, engine='openpyxl') as writer:
         
@@ -126,6 +130,15 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
         methods_content.append(('', 'Hispanic classification takes precedence (if any ethnicity field indicates Hispanic, the borrower is classified as Hispanic).'))
         methods_content.append(('', 'For non-Hispanic borrowers, the first valid race code (excluding codes 6, 7, 8 which indicate "Not Provided", "Not Applicable", or "Information not provided") is used from race_1 through race_5.'))
         methods_content.append(('', 'Percentages are calculated as: (group loans / loans with demographic data) × 100, where loans with demographic data = all loans minus loans lacking race/ethnicity data.'))
+        methods_content.append(('', ''))
+
+        race_info = report_data.get('race_disclosure') or {}
+        race_rows = race_info.get('rows') or []
+        race_text = race_info.get('text') or race_data.disclosure_sentence(None, None)
+        methods_content.append((race_data.METHODS_HEADING, ''))
+        for _paragraph in race_data.METHODS_PARAGRAPHS:
+            methods_content.append(('', _paragraph))
+        methods_content.append(('', race_text))
         methods_content.append(('', ''))
         
         methods_content.append(('Income and Neighborhood Indicators', ''))
@@ -218,17 +231,46 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
         
         # Section 1: Demographic Overview (with ALL categories and No Data)
         # Pass census_data if available for population share column
+        # The workbook holds EVERY race and ethnicity group, however small (the web
+        # report and PDF hide groups under 1% of loans). With the raw rows the table
+        # is built from them; a stored report has no raw rows, so it is built from
+        # the per-year group counts the report stored (race_disclosure rows).
+        s1_name = sanitize_sheet_name('Section 1 - Demographic Overview')
+        demo_table = pd.DataFrame()
         if raw_df is not None:
             demo_table = create_demographic_overview_table_for_excel(raw_df, years, census_data=census_data_for_excel)
-            if not demo_table.empty:
-                dash_missing(demo_table).to_excel(writer, sheet_name=sanitize_sheet_name('Section 1 - Demographic Overview'), index=False)
+            if not race_rows:
+                race_rows = race_data.year_rows(raw_df, years)
+                race_text = race_data.report_sentence(race_rows)
+        elif race_rows:
+            demo_table = create_demographic_overview_table_for_excel(
+                race_data.rows_to_frame(race_rows), years, census_data=census_data_for_excel)
+        s1_all_groups = not demo_table.empty
+        if s1_all_groups:
+            dash_missing(demo_table).to_excel(writer, sheet_name=s1_name, index=False)
         else:
-            # Use pre-computed demographic_overview table from report_data
+            # Older stored report: only the page's table, which hides groups under 1% of loans.
             demographic_overview = report_data.get('demographic_overview', pd.DataFrame())
             if isinstance(demographic_overview, list):
                 demographic_overview = pd.DataFrame(demographic_overview)
             if not demographic_overview.empty:
-                demographic_overview.to_excel(writer, sheet_name=sanitize_sheet_name('Section 1 - Demographic Overview'), index=False)
+                demo_table = text_numbers_to_numbers(demographic_overview)
+                demo_table.to_excel(writer, sheet_name=s1_name, index=False)
+                post_formats.append((s1_name, demo_table))
+        if not demo_table.empty:
+            _add_note(writer.sheets[s1_name], len(demo_table), race_text)
+            writer.sheets[s1_name].cell(row=len(demo_table) + 4, column=1, value='Note: ' + (
+                race_data.EXCEL_HIDE_NOTE if s1_all_groups else
+                'This sheet comes from the stored report table, which hides groups under 1% of loans. '
+                'Run the report again to get every group.'))
+
+        # Loans without race and ethnicity data, by year, as real numbers.
+        block = race_data.excluded_block_frame(race_rows)
+        block_name = sanitize_sheet_name('Section 1b - No Race Data')
+        if not block.empty:
+            block.to_excel(writer, sheet_name=block_name, index=False)
+            writer.sheets[block_name].cell(row=len(block) + 3, column=1, value=(
+                race_data.EXCEL_BLOCK_TITLE + '. ' + race_text))
 
         # Section 2: Income and Neighborhood Indicators (3 tables)
         # Table 1: Lending to Income Borrowers
@@ -236,7 +278,10 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
         if isinstance(income_borrowers, list):
             income_borrowers = pd.DataFrame(income_borrowers)
         if not income_borrowers.empty:
+            # The page holds these cells as text ("14,754", "47.3%"); Excel gets real numbers.
+            income_borrowers = text_numbers_to_numbers(income_borrowers)
             income_borrowers.to_excel(writer, sheet_name=sanitize_sheet_name('Section 2a - Income Borrowers'), index=False)
+            post_formats.append((sanitize_sheet_name('Section 2a - Income Borrowers'), income_borrowers))
             _add_note(writer.sheets[sanitize_sheet_name('Section 2a - Income Borrowers')], len(income_borrowers),
                       lmi_texts(report_data)['borrower'])
 
@@ -245,7 +290,9 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
         if isinstance(income_tracts, list):
             income_tracts = pd.DataFrame(income_tracts)
         if not income_tracts.empty:
+            income_tracts = text_numbers_to_numbers(income_tracts)
             income_tracts.to_excel(writer, sheet_name=sanitize_sheet_name('Section 2b - Income Tracts'), index=False)
+            post_formats.append((sanitize_sheet_name('Section 2b - Income Tracts'), income_tracts))
             _add_note(writer.sheets[sanitize_sheet_name('Section 2b - Income Tracts')], len(income_tracts),
                       lmi_texts(report_data)['tract'])
 
@@ -254,7 +301,9 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
         if isinstance(minority_tracts, list):
             minority_tracts = pd.DataFrame(minority_tracts)
         if not minority_tracts.empty:
+            minority_tracts = text_numbers_to_numbers(minority_tracts)
             minority_tracts.to_excel(writer, sheet_name=sanitize_sheet_name('Section 2c - Minority Tracts'), index=False)
+            post_formats.append((sanitize_sheet_name('Section 2c - Minority Tracts'), minority_tracts))
         
         # Section 4: Top Lenders (with ALL categories and No Data)
         # This matches the report table exactly but includes ALL categories
@@ -282,7 +331,9 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
                 top_lenders_detailed = pd.DataFrame(top_lenders_detailed)
             if not top_lenders_detailed.empty:
                 # The report holds these cells as text ("1,234", "12.3"); Excel gets real numbers.
-                text_numbers_to_numbers(top_lenders_detailed).to_excel(writer, sheet_name=sanitize_sheet_name(f'Section 4 - Top Lenders ({max(years)})'), index=False)
+                top_lenders_numbers = text_numbers_to_numbers(top_lenders_detailed)
+                top_lenders_numbers.to_excel(writer, sheet_name=sanitize_sheet_name(f'Section 4 - Top Lenders ({max(years)})'), index=False)
+                post_formats.append((sanitize_sheet_name(f'Section 4 - Top Lenders ({max(years)})'), top_lenders_numbers))
         
         # Section 5: county and statewide HHI by year and loan purpose
         counties_meta = (metadata or {}).get('counties') or []
@@ -391,6 +442,18 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
                                     # Integer value
                                     cell.number_format = integer_format
         
+        # Number formats that keep the page's look for cells written as numbers
+        # ("47.3%" shows as 47.3%), written after the generic formatting above.
+        for _sheet, _frame in post_formats:
+            if _sheet in writer.sheets:
+                apply_text_number_formats(writer.sheets[_sheet], _frame)
+        if block_name in writer.sheets:
+            _ws = writer.sheets[block_name]
+            for _r in range(2, len(block) + 2):
+                for _c in (2, 3, 4):
+                    _ws.cell(row=_r, column=_c).number_format = '#,##0'
+                _ws.cell(row=_r, column=5).number_format = '0.0"%"'
+
         # Section 3: the county comparison, after Section 2, with its own
         # number formats (written after the generic formatting above).
         _after = [i for i, n in enumerate(workbook.sheetnames) if n.startswith(('Section 1', 'Section 2'))]

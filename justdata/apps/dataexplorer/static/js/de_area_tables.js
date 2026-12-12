@@ -15,6 +15,8 @@
   var R = root.AppReport, esc = R.esc;
   var U = root.DEUnits || (typeof require === 'function' ? require('./de_units.js') : null);
   var DASH = '—';
+  // Shown when a report holds no count of the loans left out (an older stored report).
+  var RACE_RULE = 'Shares are of loans with race and ethnicity data. Loans with none are excluded.';
   var MIN_BASE = 30;
   // Loan cost averages resting on fewer loans than this in either end year get a caution (Jay, 2026-12-08).
   var CAUTION_BASE = 50;
@@ -80,7 +82,7 @@
 
   var S2_TABLES = [
     { key: 'loans_by_race_ethnicity', title: 'Loans by race and ethnicity', pop: 'Population share',
-      note: 'Shares are of loans with race and ethnicity data. Population share is the share of all persons in the latest Census data.' },
+      note: 'Population share is the share of all persons in the latest Census data.', race: true },
     { key: 'loans_by_borrower_income', title: 'Loans by borrower income', pop: 'Population share',
       note: 'Shares are of loans that reported an income above zero. Loans with income left blank or reported as zero or less are left out of these shares and stay in Total Loans. Population share is the share of the area’s people in each income band, from HUD Low-Mod Summary Data (ACS 2016 to 2020). HUD sets its own income limits by household size, so these shares are not measured against the FFIEC area median used for the lending shares. Compare them with care in high-income areas.' },
     { key: 'loans_by_neighborhood_income', title: 'Loans by neighborhood income', pop: 'Population share',
@@ -107,7 +109,7 @@
    * national (loan costs only): {year, loans, values: {Metric: '$X'}} for the whole nation with the
    * report's filters, from section2.national_costs. Shown as a muted reference column.
    */
-  function s2Table(def, rows, years, bases, apps, n, national) {
+  function s2Table(def, rows, years, bases, apps, n, national, raceText) {
     var title = U.t(apps, def.title);
     if (!rows || !rows.length) {
       return '<h4 class="app-table-title">Table ' + n + ': ' + esc(title) + '</h4><p class="app-empty">No data for this loan purpose.</p>';
@@ -146,7 +148,7 @@
     var smallNote = hidden ? U.t(apps, ' A dash marks a year with fewer than ' + MIN_BASE + ' loans for this loan purpose, too few to report shares.') : '';
     return '<h4 class="app-table-title">Table ' + n + ': ' + esc(title) + '</h4>' +
       '<div class="app-table-wrap"><table class="app-table de-area-table"><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>' +
-      '<p class="app-caption"><strong>Source:</strong> HMDA, ' + esc(yearsLabel(years)) + '. ' + esc(U.t(apps, def.note)) + esc(smallNote) +
+      '<p class="app-caption">' + (def.race ? esc(U.t(apps, raceText || RACE_RULE)) + ' ' : '') + '<strong>Source:</strong> HMDA, ' + esc(yearsLabel(years)) + '. ' + esc(U.t(apps, def.note)) + esc(smallNote) +
       (def.costs ? esc(costNotes(apps, caution, nat)) : '') + (apps && def.costs ? ' ' + esc(COSTS_APPS_NOTE) : '') + '</p>';
   }
 
@@ -214,7 +216,8 @@
         var x = num(v);
         return x === null ? DASH : x.toFixed(1) + '%';
       };
-      var caption = '<strong>Source:</strong> HMDA, ' + esc(yearsLabel(years)) + '. ' + esc(U.t(apps, 'The 10 lenders with the most loans in ' + latest + ' for ' + purposeLabel + '. Loans and shares add up ' + yearsLabel(years) + '. ' + def.note));
+      var note = def.base && (purposeData || {}).race_disclosure && purposeData.race_disclosure.text ? purposeData.race_disclosure.text : def.note;
+      var caption = '<strong>Source:</strong> HMDA, ' + esc(yearsLabel(years)) + '. ' + esc(U.t(apps, 'The 10 lenders with the most loans in ' + latest + ' for ' + purposeLabel + '. Loans and shares add up ' + yearsLabel(years) + '. ' + note));
       var b = sortableBlock(apps, 'deS3_' + def.key, n, def.title, rows, columnsFor(rows), fmt, caption);
       container.appendChild(b.el);
       b.draw();
@@ -289,7 +292,7 @@
       var p = (s2.by_purpose || {})[purpose] || {};
       var bases = basesFrom(p.loans_by_race_ethnicity, y2);
       document.getElementById('deSection2Tables').innerHTML = S2_TABLES.map(function (def, i) {
-        return s2Table(def, p[def.key], y2, bases, apps, i + 1, nationalFor(s2.national_costs, purpose));
+        return s2Table(def, p[def.key], y2, bases, apps, i + 1, nationalFor(s2.national_costs, purpose), (p.race_disclosure || {}).text);
       }).join('');
     }
     function drawS3(purpose) {

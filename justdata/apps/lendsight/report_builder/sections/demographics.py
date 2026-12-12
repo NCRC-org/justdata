@@ -6,12 +6,15 @@ import pandas as pd
 import numpy as np
 from justdata.shared.utils.no_data import NO_DATA, fmt_pp_change, fmt_share
 
-def create_demographic_overview_table(df: pd.DataFrame, years: List[int], census_data: Dict = None) -> pd.DataFrame:
+def create_demographic_overview_table(df: pd.DataFrame, years: List[int], census_data: Dict = None,
+                                      all_groups: bool = False) -> pd.DataFrame:
     """
     Create demographic overview table showing lending activity by race/ethnicity.
     
     Shows number of loans and percent for each race/ethnic group over time.
-    Only includes groups that are >= 1% of all loans.
+    Only includes groups that are >= 1% of all loans (the web and PDF display
+    rule). With all_groups=True every group is included, however small: the Excel
+    workbooks and the stored copy the Excel falls back to use that.
     Denominator = loans with demographic data (total loans minus loans without race/ethnicity data).
     
     Table structure:
@@ -117,7 +120,7 @@ def create_demographic_overview_table(df: pd.DataFrame, years: List[int], census
         group_total_share[group] = avg_share
     
     # Filter groups >= 1% and sort by total share (descending), then maintain standard order for ties
-    included_groups = [group for group in standard_order if group_max_pct.get(group, 0) >= 1.0]
+    included_groups = [group for group in standard_order if all_groups or group_max_pct.get(group, 0) >= 1.0]
     # Sort by total share descending, but maintain standard order for groups with same share
     included_groups.sort(key=lambda g: (-group_total_share.get(g, 0), standard_order.index(g)))
     

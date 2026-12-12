@@ -79,7 +79,7 @@
     <div id="deSection2Tables" role="tabpanel"></div>
     <p class="de-y-note">On this screen size each table shows the most recent year. Earlier years are in the Excel download and on larger screens.</p>
     <p class="de-legend"><span class="de-change is-up">&#9650; higher than peers</span> <span class="de-change is-down">&#9660; lower than peers</span> <span>* lower than peers and statistically significant (chi-squared, p &lt; 0.05)</span> <span>&dagger; too few loans to test</span> {% with hint_text='An asterisk marks a share that is lower than peers by more than chance would explain, given the number of loans. A dagger means there were too few loans to test.' %}{% include "partials/app_hint.html" %}{% endwith %}</p>
-    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-peers">How peers are selected</a> <span aria-hidden="true">&middot;</span> <a href="#methods-significance">Statistical significance</a> <span aria-hidden="true">&middot;</span> <a href="#methods-peer-calcs">How percentages and differences are calculated</a> <span aria-hidden="true">&middot;</span> <a href="#methods-race-ethnicity">Race and ethnicity</a> <span aria-hidden="true">&middot;</span> <a href="#methods-borrower-income">Borrower income</a> <span aria-hidden="true">&middot;</span> <a href="#methods-tract-income">Neighborhood income</a></p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-peers">How peers are selected</a> <span aria-hidden="true">&middot;</span> <a href="#methods-significance">Statistical significance</a> <span aria-hidden="true">&middot;</span> <a href="#methods-peer-calcs">How percentages and differences are calculated</a> <span aria-hidden="true">&middot;</span> <a href="#methods-race-data">Race and ethnicity data</a> <span aria-hidden="true">&middot;</span> <a href="#methods-borrower-income">Borrower income</a> <span aria-hidden="true">&middot;</span> <a href="#methods-tract-income">Neighborhood income</a></p>
   </section>
 
   <section class="app-result-section de-methods" id="deMethods">
@@ -107,6 +107,7 @@
 <script src="{{ url_for('dataexplorer.static', filename='js/de_lender_background.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_lender_tables.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_time.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_race_disclosure.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_lender_export.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_lender_report.js') }}"></script>
 {% with tour_name='dataexplorer-report' %}{% include "partials/tour_script.html" %}{% endwith %}
