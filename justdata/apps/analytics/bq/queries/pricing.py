@@ -42,13 +42,12 @@ LABELS = {
 WINDOWS = [30, 60, 90]
 # Apps whose report run writes AI narratives. A complete report from these has
 # AI cost; a run without it (AI off, narratives that never finished) is not complete.
-# MergerMeter calls the AI provider only for an optional summary a user asks for
-# after the run (api_generate_ai_summary), so its run is complete without AI.
-APPS_WITH_AI = ["lendsight", "bizsight", "branchsight"]
+# MergerMeter is an AI app too (Jay, 2026-12-12): its run is complete once the AI summary is
+# added to the run (api_generate_ai_summary credits its cost to the run's row).
+APPS_WITH_AI = ["lendsight", "bizsight", "branchsight", "mergermeter"]
 COMPLETE_NOTES = {
     "dataexplorer": "no AI narratives",
     "branchmapper": "no AI narratives",
-    "mergermeter": "no AI narratives in the run (the AI summary is optional and added when requested)",
 }
 ENVS = ("all", "production", "testing")
 # usage_log lives in the dataset of the deploy that wrote it.
@@ -494,9 +493,9 @@ def build_notes(runs: List[dict], recon: dict, logged_models: Iterable[str]) -> 
     notes = [
         "An original run is a report built new. Cache hits and failed runs are left out.",
         ESTIMATED_NOTE,
-        "The headline figures are complete reports: for LendSight, BizSight and BranchSight, original "
-        "runs with AI narratives (AI cost above zero). DataExplorer, BranchMapper and MergerMeter have no "
-        "AI narratives in the run, so every original run counts. The all-runs figures, which include runs "
+        "The headline figures are complete reports: for LendSight, BizSight, BranchSight and MergerMeter, "
+        "original runs with AI (AI cost above zero). DataExplorer and BranchMapper have no AI "
+        "narratives, so every original run counts. The all-runs figures, which include runs "
         "without AI (AI switched off or narratives that did not finish), are shown separately.",
         "BigQuery cost is bytes billed at $6.25 per TiB, the list price. The first TiB each month is "
         "free at the account level, so Google bills less than these figures.",
