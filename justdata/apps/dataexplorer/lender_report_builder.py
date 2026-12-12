@@ -126,6 +126,23 @@ def calculate_peer_average(df: pd.DataFrame, metric_col: str, total_col: str = '
     return 0.0
 
 
+
+def _cost_averages(year_df: pd.DataFrame):
+    """Loan cost averages for one set of rows. Each average counts only the loans that
+    report that value, and down payment or equity only loans that report both property
+    value and loan amount. Missing values come back as 0.0, as before."""
+    from justdata.apps.dataexplorer.report_builder.sections.loan_costs import (
+        _wmean, cost_weights, weighted_downpayment)
+
+    def mean(field):
+        value = _wmean(year_df[f'avg_{field}'], cost_weights(year_df, field))
+        return 0.0 if pd.isna(value) else float(value)
+
+    downpayment = weighted_downpayment(year_df)
+    return (mean('property_value'), mean('loan_amount'), 0.0 if pd.isna(downpayment) else float(downpayment),
+            mean('interest_rate'), mean('total_loan_costs'), mean('origination_charges'))
+
+
 def create_lender_comparison_table(
     subject_df: pd.DataFrame,
     peer_df: pd.DataFrame,
@@ -875,23 +892,15 @@ def create_lender_loan_costs_comparison_table(
         if subject_total_loans == 0:
             continue
         
-        subject_property_value = (subject_year_df['avg_property_value'] * subject_year_df['total_originations']).sum() / subject_total_loans
-        subject_loan_amount = (subject_year_df['avg_loan_amount'] * subject_year_df['total_originations']).sum() / subject_total_loans
-        subject_downpayment_equity = subject_property_value - subject_loan_amount
-        subject_interest_rate = (subject_year_df['avg_interest_rate'] * subject_year_df['total_originations']).sum() / subject_total_loans
-        subject_closing_costs = (subject_year_df['avg_total_loan_costs'] * subject_year_df['total_originations']).sum() / subject_total_loans
-        subject_origination_fees = (subject_year_df['avg_origination_charges'] * subject_year_df['total_originations']).sum() / subject_total_loans
+        (subject_property_value, subject_loan_amount, subject_downpayment_equity,
+         subject_interest_rate, subject_closing_costs, subject_origination_fees) = _cost_averages(subject_year_df)
         
         # Calculate peer weighted averages
         if not peer_year_df.empty and 'total_originations' in peer_year_df.columns:
             peer_total_loans = peer_year_df['total_originations'].sum()
             if peer_total_loans > 0:
-                peer_property_value = (peer_year_df['avg_property_value'] * peer_year_df['total_originations']).sum() / peer_total_loans
-                peer_loan_amount = (peer_year_df['avg_loan_amount'] * peer_year_df['total_originations']).sum() / peer_total_loans
-                peer_downpayment_equity = peer_property_value - peer_loan_amount
-                peer_interest_rate = (peer_year_df['avg_interest_rate'] * peer_year_df['total_originations']).sum() / peer_total_loans
-                peer_closing_costs = (peer_year_df['avg_total_loan_costs'] * peer_year_df['total_originations']).sum() / peer_total_loans
-                peer_origination_fees = (peer_year_df['avg_origination_charges'] * peer_year_df['total_originations']).sum() / peer_total_loans
+                (peer_property_value, peer_loan_amount, peer_downpayment_equity,
+                 peer_interest_rate, peer_closing_costs, peer_origination_fees) = _cost_averages(peer_year_df)
             else:
                 peer_property_value = peer_loan_amount = peer_downpayment_equity = 0.0
                 peer_interest_rate = peer_closing_costs = peer_origination_fees = 0.0

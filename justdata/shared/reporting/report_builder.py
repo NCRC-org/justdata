@@ -17,6 +17,7 @@ from justdata.shared.utils.report_time import analysis_date, analysis_stamp
 from justdata.shared.utils.no_data import NO_DATA, dash_missing, is_missing
 from justdata.shared.utils import fdic_institutions
 from justdata.shared.utils.geo_data import place_label
+from justdata.shared.utils.hhi import hhi_concentration_label
 
 
 def _share_text(pct) -> str:
@@ -205,12 +206,7 @@ def calculate_hhi(df: pd.DataFrame, names: Optional[Dict[str, str]] = None) -> D
     hhi = (bank_deposits['market_share'] ** 2).sum()
     
     # Determine concentration level
-    if hhi < 1500:
-        concentration_level = 'Low concentration (competitive market)'
-    elif hhi < 2500:
-        concentration_level = 'Moderate concentration'
-    else:
-        concentration_level = 'High concentration'
+    concentration_level = hhi_concentration_label(hhi)
     
     # Get top banks by deposits
     top_cols = [c for c in ('rssd', 'bank_name', 'total_deposits', 'market_share') if c in bank_deposits.columns]

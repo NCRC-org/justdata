@@ -23,7 +23,7 @@ def test_the_bigquery_path_builds_the_share_for_state_and_national():
     source = Path(core.__file__).read_text()
     for who in ("state", "national"):
         assert f"{who}_amt_100k_250k = safe_float(row.get('amt_100k_250k'" in source
-        assert re.search(rf"'pct_amount_100k_250k': \({who}_amt_100k_250k / {who}_amount \* 100\)", source)
+        assert re.search(rf"'pct_amount_100k_250k': share\({who}_amt_100k_250k, {who}_amount\)", source)
 
 
 def test_amount_shares_sum_to_100():

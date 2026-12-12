@@ -6,6 +6,7 @@ import pandas as pd
 import numpy as np
 
 from justdata.apps.lendsight.report_builder.formatting import lender_key
+from justdata.shared.utils.hhi import hhi_concentration_label
 
 def _amounts_by_lender(df: pd.DataFrame) -> pd.DataFrame:
     """total_loan_amount summed per lender (LEI), with the name to show."""
@@ -64,12 +65,7 @@ def calculate_mortgage_hhi(df: pd.DataFrame) -> Dict[str, Any]:
     hhi = (lender_loans['market_share'] ** 2).sum()
     
     # Determine concentration level
-    if hhi < 1500:
-        concentration_level = 'Low concentration (competitive market)'
-    elif hhi < 2500:
-        concentration_level = 'Moderate concentration'
-    else:
-        concentration_level = 'High concentration'
+    concentration_level = hhi_concentration_label(hhi)
     
     # Get top lenders by loan amount
     top_lenders = lender_loans.nlargest(10, 'total_loan_amount').copy()
@@ -197,12 +193,7 @@ def calculate_mortgage_hhi_for_year(df: pd.DataFrame, year: int) -> Dict[str, An
     hhi = (lender_loans['market_share'] ** 2).sum()
     
     # Determine concentration level
-    if hhi < 1500:
-        concentration_level = 'Low concentration (competitive market)'
-    elif hhi < 2500:
-        concentration_level = 'Moderate concentration'
-    else:
-        concentration_level = 'High concentration'
+    concentration_level = hhi_concentration_label(hhi)
     
     return {
         'hhi': float(hhi),

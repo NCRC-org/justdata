@@ -14,6 +14,9 @@ from justdata.shared.utils.ct_census import census_get
 
 logger = logging.getLogger(__name__)
 
+# ACS B25091 rows holding owners paying 30 percent or more of income: with a mortgage then without.
+OWNER_BURDEN_ROWS = (8, 9, 10, 11, 19, 20, 21, 22)
+
 
 def _census_api_request_with_retry(
     url: str,
@@ -208,6 +211,10 @@ def fetch_acs_housing_data(geoids: List[str], api_key: Optional[str] = None) -> 
         'B25024_003E',  # 1-unit, attached
         'B25024_004E',  # 2 units
         'B25024_005E',  # 3-4 units
+        'B25024_006E',  # 5-9 units
+        'B25024_007E',  # 10-19 units
+        'B25024_008E',  # 20-49 units
+        'B25024_009E',  # 50 or more units
         'B25024_010E',  # Mobile home
         # Owner occupied by race/ethnicity
         'B25003B_002E',  # Black or African American alone - Owner-occupied
@@ -244,13 +251,10 @@ def fetch_acs_housing_data(geoids: List[str], api_key: Optional[str] = None) -> 
     
     # Owner cost burden variables (B25091): Selected monthly owner costs as percentage of income
     # We need categories to calculate % of owners who are burdened (30%+)
-    owner_burden_vars = [
-        'B25091_001E',  # Total owners
-        'B25091_007E',  # 30.0 to 34.9 percent
-        'B25091_008E',  # 35.0 to 39.9 percent
-        'B25091_009E',  # 40.0 to 49.9 percent
-        'B25091_010E',  # 50.0 percent or more
-    ]
+    # B25091 rows: _001 total owners; with a mortgage _008 to _011 (30.0 to 34.9, 35.0 to 39.9,
+    # 40.0 to 49.9, 50.0 or more); without a mortgage _019 to _022 (same bands). _007 and _018 are
+    # 25.0 to 29.9 percent, which is not burdened.
+    owner_burden_vars = ['B25091_001E'] + [f'B25091_{n:03d}E' for n in OWNER_BURDEN_ROWS]
     
     
     # Time periods to fetch: 2006-2010, 2016-2020, most recent
@@ -349,6 +353,10 @@ def fetch_acs_housing_data(geoids: List[str], api_key: Optional[str] = None) -> 
                                 'units_1_attached': safe_int(record.get('B25024_003E', 0)),
                                 'units_2': safe_int(record.get('B25024_004E', 0)),
                                 'units_3_4': safe_int(record.get('B25024_005E', 0)),
+                                'units_5_9': safe_int(record.get('B25024_006E', 0)),
+                                'units_10_19': safe_int(record.get('B25024_007E', 0)),
+                                'units_20_49': safe_int(record.get('B25024_008E', 0)),
+                                'units_50_plus': safe_int(record.get('B25024_009E', 0)),
                                 'units_mobile': safe_int(record.get('B25024_010E', 0)),
                                 # Owner-occupied by structure type (from B25032) - will be 0 if not fetched
                                 'owner_occupied_1_detached': 0,  # Will fetch separately if needed
@@ -382,15 +390,11 @@ def fetch_acs_housing_data(geoids: List[str], api_key: Optional[str] = None) -> 
                             
                             # Fetch B25032 variables separately (occupied units by structure type)
                             # These are needed for calculating % of 1-4 units that are owner-occupied
+                            # B25032 rows: _003.._006 owner 1 detached, 1 attached, 2, 3-4;
+                            # _014.._017 renter in the same order. Occupied = owner + renter.
                             b25032_vars = [
-                                'B25032_001E',  # Total occupied: 1-unit, detached
-                                'B25032_002E',  # Owner-occupied: 1-unit, detached
-                                'B25032_004E',  # Total occupied: 1-unit, attached
-                                'B25032_005E',  # Owner-occupied: 1-unit, attached
-                                'B25032_007E',  # Total occupied: 2 units
-                                'B25032_008E',  # Owner-occupied: 2 units
-                                'B25032_010E',  # Total occupied: 3-4 units
-                                'B25032_011E',  # Owner-occupied: 3-4 units
+                                'B25032_003E', 'B25032_004E', 'B25032_005E', 'B25032_006E',
+                                'B25032_014E', 'B25032_015E', 'B25032_016E', 'B25032_017E',
                             ]
 
                             try:
@@ -418,15 +422,18 @@ def fetch_acs_housing_data(geoids: List[str], api_key: Optional[str] = None) -> 
                                     b25032_row = b25032_data[1]
                                     b25032_record = dict(zip(b25032_headers, b25032_row))
 
+                                    def _b(code):
+                                        return safe_int(b25032_record.get(code, 0))
+
                                     period_data.update({
-                                        'owner_occupied_1_detached': safe_int(b25032_record.get('B25032_002E', 0)),
-                                        'owner_occupied_1_attached': safe_int(b25032_record.get('B25032_005E', 0)),
-                                        'owner_occupied_2': safe_int(b25032_record.get('B25032_008E', 0)),
-                                        'owner_occupied_3_4': safe_int(b25032_record.get('B25032_011E', 0)),
-                                        'occupied_1_detached': safe_int(b25032_record.get('B25032_001E', 0)),
-                                        'occupied_1_attached': safe_int(b25032_record.get('B25032_004E', 0)),
-                                        'occupied_2': safe_int(b25032_record.get('B25032_007E', 0)),
-                                        'occupied_3_4': safe_int(b25032_record.get('B25032_010E', 0)),
+                                        'owner_occupied_1_detached': _b('B25032_003E'),
+                                        'owner_occupied_1_attached': _b('B25032_004E'),
+                                        'owner_occupied_2': _b('B25032_005E'),
+                                        'owner_occupied_3_4': _b('B25032_006E'),
+                                        'occupied_1_detached': _b('B25032_003E') + _b('B25032_014E'),
+                                        'occupied_1_attached': _b('B25032_004E') + _b('B25032_015E'),
+                                        'occupied_2': _b('B25032_005E') + _b('B25032_016E'),
+                                        'occupied_3_4': _b('B25032_006E') + _b('B25032_017E'),
                                     })
                                     logger.info(f"Successfully fetched B25032 data for {geoid5} ({attempt_year})")
                             except Exception as e:
@@ -466,6 +473,9 @@ def fetch_acs_housing_data(geoids: List[str], api_key: Optional[str] = None) -> 
                                         safe_int(rent_burden_record.get('B25070_010E', 0))    # 50.0%+
                                     )
 
+                                    # Keep the counts so several counties can be pooled (sum, then divide).
+                                    period_data['renter_burdened_households'] = burdened_renters
+                                    period_data['renter_burden_base'] = total_renters
                                     if total_renters > 0:
                                         period_data['rental_burden_pct'] = (burdened_renters / total_renters) * 100
                                     logger.info(f"Calculated rental burden for {geoid5} ({attempt_year}): {period_data['rental_burden_pct']:.1f}%")
@@ -499,13 +509,12 @@ def fetch_acs_housing_data(geoids: List[str], api_key: Optional[str] = None) -> 
                                     owner_burden_record = dict(zip(owner_burden_headers, owner_burden_row))
 
                                     total_owners = safe_int(owner_burden_record.get('B25091_001E', 0))
-                                    burdened_owners = (
-                                        safe_int(owner_burden_record.get('B25091_007E', 0)) +  # 30.0-34.9%
-                                        safe_int(owner_burden_record.get('B25091_008E', 0)) +  # 35.0-39.9%
-                                        safe_int(owner_burden_record.get('B25091_009E', 0)) +  # 40.0-49.9%
-                                        safe_int(owner_burden_record.get('B25091_010E', 0))    # 50.0%+
-                                    )
+                                    burdened_owners = sum(
+                                        safe_int(owner_burden_record.get(f'B25091_{n:03d}E', 0))
+                                        for n in OWNER_BURDEN_ROWS)  # 30% or more, with and without a mortgage
 
+                                    period_data['owner_burdened_households'] = burdened_owners
+                                    period_data['owner_burden_base'] = total_owners
                                     if total_owners > 0:
                                         period_data['owner_cost_burden_pct'] = (burdened_owners / total_owners) * 100
                                     logger.info(f"Calculated owner cost burden for {geoid5} ({attempt_year}): {period_data['owner_cost_burden_pct']:.1f}%")

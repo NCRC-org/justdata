@@ -17,9 +17,9 @@ stays in the repo as the reference the tests compare against:
 
   * every ``*_originations`` column, total_loan_amount and
     loans_with_demographic_data is summed;
-  * every ``avg_*`` column is SUM(IFNULL(avg, 0) * total_originations) divided
-    by SUM(total_originations). A missing average adds nothing to the numerator
-    but its loans stay in the denominator, as they do for the raw rows.
+  * every ``avg_*`` column is SUM(IFNULL(avg, 0) * w) divided by SUM(w), where w is
+    the matching ``*_count`` column (loans that report the value) when the template
+    has one, else total_originations.
 """
 import logging
 import re
@@ -27,7 +27,7 @@ import time
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from justdata.apps.dataexplorer.lender_analysis.filters import apply_filters_to_sql_template
-from justdata.apps.dataexplorer.lender_analysis.peer_rows import column_kind
+from justdata.apps.dataexplorer.lender_analysis.peer_rows import column_kind, weight_column_for
 
 logger = logging.getLogger(__name__)
 
@@ -213,8 +213,11 @@ def _wrap(inner_sql: str, dims: Sequence[str], sums: Sequence[str], averages: Se
         select.append(f"{MINORITY_BAND_SQL} AS tract_minority_population_percent")
     select.append("SUM(total_originations) AS total_originations")
     select += [f"SUM({c}) AS {c}" for c in sums]
-    select += [f"SAFE_DIVIDE(SUM(IFNULL({c}, 0) * total_originations), SUM(total_originations)) AS {c}"
-               for c in averages]
+    for c in averages:
+        # Weight by the loans that report the value (X_count) when the template has it;
+        # a row with no average counts on neither side.
+        w = weight_column_for(c, sums)
+        select.append(f"SAFE_DIVIDE(SUM(IFNULL({c}, 0) * {w}), SUM(IF({c} IS NULL, 0, {w}))) AS {c}")
     group_by = ', '.join(str(i) for i in range(1, len(dims) + (1 if band else 0) + 1))
     return ("WITH tract_rows AS (\n" + inner + "\n)\nSELECT\n  "
             + ",\n  ".join(select)

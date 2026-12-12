@@ -432,7 +432,7 @@ def execute_county_summary_query(county: str, year: int, loan_purpose: list = No
         
         # Build loan purpose filter
         if loan_purpose_str == 'all':
-            purpose_filter = "1=1"  # No filter
+            purpose_filter = "loan_purpose IN ('1','31','32','2','4')"  # all three groups, no code 5
         else:
             purpose_conditions = []
             if 'purchase' in loan_purpose_str:
@@ -530,7 +530,7 @@ def execute_tract_summary_query(county: str, year: int, loan_purpose: list = Non
         
         # Build loan purpose filter
         if loan_purpose_str == 'all':
-            purpose_filter = "1=1"
+            purpose_filter = "loan_purpose IN ('1','31','32','2','4')"
         else:
             purpose_conditions = []
             if 'purchase' in loan_purpose_str:

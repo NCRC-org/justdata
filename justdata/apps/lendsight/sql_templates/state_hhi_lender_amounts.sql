@@ -25,7 +25,7 @@ WHERE SUBSTR(h.geoid5, 1, 2) = @state_fips
     AND h.construction_method = '1'  -- Site-built
     AND (h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')  -- Not reverse mortgages
     AND (
-        @loan_purpose = 'all'
+        (@loan_purpose = 'all' AND h.loan_purpose IN ('1','31','32','2','4'))
         OR (
             (REGEXP_CONTAINS(@loan_purpose, r'purchase') AND h.loan_purpose = '1')
             OR (REGEXP_CONTAINS(@loan_purpose, r'refinance') AND h.loan_purpose IN ('31','32'))

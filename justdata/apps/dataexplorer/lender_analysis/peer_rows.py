@@ -40,9 +40,17 @@ def column_kind(name: str) -> Optional[str]:
         return 'drop'
     if name.startswith('avg_'):
         return 'avg'
-    if name.endswith('_originations') or name in _EXTRA_SUMMED:
+    if name.endswith('_originations') or name.endswith('_count') or name in _EXTRA_SUMMED:
         return 'sum'
     return None
+
+
+def weight_column_for(avg_column: str, columns: Iterable[str]) -> str:
+    """The column that weights ``avg_X``: ``X_count`` (loans that report X) when the
+    rows carry it, else ``total_originations``. The SQL averages skip loans with no
+    value, so the loans that report it are the right weights."""
+    count = avg_column[len('avg_'):] + '_count'
+    return count if count in set(columns) else 'total_originations'
 
 
 def _number(value: Any) -> Optional[float]:
@@ -105,10 +113,11 @@ class PeerRowFolder:
             )
             group = self._groups.get(key)
             if group is None:
-                group = {'loans': 0, 'sums': {}, 'weighted': {}}
+                group = {'loans': 0, 'sums': {}, 'weighted': {}, 'weights': {}}
                 self._groups[key] = group
             loans = _count(row.get('total_originations'))
             group['loans'] += loans
+            names = list(row.keys())
             for column, value in row.items():
                 if column in _DROPPED or column in _GROUP_COLUMNS or column == 'total_originations':
                     continue
@@ -116,9 +125,14 @@ class PeerRowFolder:
                     # The report averages these weighted by loans. A missing value adds
                     # nothing to the numerator, as it does for the raw rows.
                     number = _number(value)
+                    wcol = weight_column_for(column, names)
+                    weight = loans if wcol == 'total_originations' else _count(row.get(wcol))
+                    # A missing average adds nothing to either side.
                     group['weighted'][column] = group['weighted'].get(column, 0.0) + (
-                        number * loans if number is not None else 0.0)
-                elif column.endswith('_originations') or column in _EXTRA_SUMMED:
+                        number * weight if number is not None else 0.0)
+                    group['weights'][column] = group['weights'].get(column, 0) + (
+                        weight if number is not None else 0)
+                elif column.endswith('_originations') or column.endswith('_count') or column in _EXTRA_SUMMED:
                     group['sums'][column] = group['sums'].get(column, 0) + _count(value)
 
     def rows(self) -> List[Dict[str, Any]]:
@@ -135,6 +149,7 @@ class PeerRowFolder:
             for column, total in group['sums'].items():
                 out[column] = total
             for column, numerator in group['weighted'].items():
-                out[column] = numerator / loans if loans else None
+                wsum = group['weights'].get(column, loans)
+                out[column] = numerator / wsum if wsum else None
             folded.append(out)
         return folded

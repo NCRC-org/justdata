@@ -74,14 +74,16 @@ def test_every_aggregate_column_is_in_every_peer_and_subject_query(template):
                    'total_loan_amount', 'loans_with_demographic_data']:
         assert column in sums, column
     assert avgs == ['avg_loan_amount', 'avg_property_value', 'avg_interest_rate',
-                    'avg_total_loan_costs', 'avg_origination_charges', 'avg_income']
+                    'avg_total_loan_costs', 'avg_origination_charges', 'avg_downpayment_equity', 'avg_income']
     for sql in (pushdown.peer_query(template, FILTERS), pushdown.subject_query(template, FILTERS),
                 pushdown.subject_query(template, FILTERS, by_county=True)):
         for column in sums:
             assert f'SUM({column}) AS {column}' in sql, column
         for column in avgs:
-            assert (f'SAFE_DIVIDE(SUM(IFNULL({column}, 0) * total_originations), '
-                    f'SUM(total_originations)) AS {column}') in sql, column
+            w = column[len('avg_'):] + '_count'
+            w = w if w in sums else 'total_originations'
+            assert (f'SAFE_DIVIDE(SUM(IFNULL({column}, 0) * {w}), '
+                    f'SUM(IF({column} IS NULL, 0, {w}))) AS {column}') in sql, column
         assert 'SUM(total_originations) AS total_originations' in sql
         assert 'ORDER BY lender_name' not in sql
         assert sql.startswith('WITH tract_rows AS (')
@@ -227,9 +229,9 @@ def test_a_missing_group_column_or_unknown_column_raises():
         pushdown.aggregate_columns(_sel(BASE_LIST + ",\n    SUM(h.x) as mystery_total"))
 
 
-def test_todays_template_parses_to_29_summed_and_6_averaged_columns(template):
+def test_todays_template_parses_to_35_summed_and_7_averaged_columns(template):
     sums, avgs = pushdown.aggregate_columns(template)
-    assert (len(sums), len(avgs)) == (29, 6)
+    assert (len(sums), len(avgs)) == (35, 7)
 
 
 def test_column_kind_is_the_rule_the_folder_uses(template):
@@ -295,7 +297,7 @@ COUNT_COLUMNS = [
     'zero_income_originations', 'income_reported_originations', 'loans_with_demographic_data',
 ]
 AVG_COLUMNS = ['avg_loan_amount', 'avg_property_value', 'avg_interest_rate',
-               'avg_total_loan_costs', 'avg_origination_charges', 'avg_income']
+               'avg_total_loan_costs', 'avg_origination_charges', 'avg_downpayment_equity', 'avg_income']
 PERCENTS = [None, float('nan'), 0.0, 5.0, 19.99, 20.0, 35.0, 49.99, 50.0, 64.0, 79.99, 80.0, 99.0, 100.0, 104.0, -1.0]
 GEOIDS = ['01001', '01003', '01005', '09110', '09120', '13121']
 
@@ -314,6 +316,9 @@ def _raw_rows(seed, n):
             row[c] = rng.randint(0, total)
         for c in AVG_COLUMNS:
             row[c] = None if rng.random() < 0.25 else rng.uniform(1, 500000)
+            if c != 'avg_income':
+                # loans that report the value: none when the average is missing
+                row[c[len('avg_'):] + '_count'] = 0 if row[c] is None else rng.randint(1, total)
         rows.append(row)
     return rows
 
@@ -324,14 +329,18 @@ def sql_fold(rows, dims):
     if 'tract_minority_population_percent' in dims:
         df['tract_minority_population_percent'] = df['tract_minority_population_percent'].map(minority_band_value)
     sums = [c for c in df.columns if (c.endswith('_originations') and c != 'total_originations')
-            or c in ('total_loan_amount', 'loans_with_demographic_data')]
+            or c.endswith('_count') or c in ('total_loan_amount', 'loans_with_demographic_data')]
+    weight = {c: (c[len('avg_'):] + '_count' if c[len('avg_'):] + '_count' in df.columns else 'total_originations')
+              for c in AVG_COLUMNS}
     for c in AVG_COLUMNS:
-        df[c + '_w'] = df[c].fillna(0) * df['total_originations']
-    agg = {'total_originations': 'sum', **{c: 'sum' for c in sums}, **{c + '_w': 'sum' for c in AVG_COLUMNS}}
+        df[c + '_w'] = df[c].fillna(0) * df[weight[c]]
+        df[c + '_d'] = df[weight[c]].where(df[c].notna(), 0)
+    agg = {'total_originations': 'sum', **{c: 'sum' for c in sums}, **{c + '_w': 'sum' for c in AVG_COLUMNS},
+           **{c + '_d': 'sum' for c in AVG_COLUMNS}}
     grouped = df.groupby(dims, dropna=False).agg(agg).reset_index()
     for c in AVG_COLUMNS:
-        grouped[c] = grouped[c + '_w'] / grouped['total_originations']
-        del grouped[c + '_w']
+        grouped[c] = grouped[c + '_w'] / grouped[c + '_d'].where(grouped[c + '_d'] != 0)
+        del grouped[c + '_w'], grouped[c + '_d']
     return grouped.to_dict('records')
 
 
