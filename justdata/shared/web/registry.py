@@ -65,7 +65,7 @@ NAV_GROUPS = (
                  "Which lenders are making home loans to Black and Latino borrowers in my county?"),
         AppEntry("bizsight", "BizSight", "/bizsight",
                  "Small business lending under CRA.",
-                 ("CRA small business", "Census ACS"),
+                 ("FFIEC CRA",),
                  "How much small business credit reaches low- and moderate-income neighborhoods in a county?"),
         AppEntry("branchsight", "BranchSight", "/branchsight",
                  "Branch openings, closures and deposit share over time.",

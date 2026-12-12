@@ -108,3 +108,40 @@ def test_tract_without_an_income_level_is_not_low_income():
     assert income_band(0) is None and income_band(0.0) is None and income_band(None) is None
     assert income_band(0.1) == 'low' and income_band(50) == 'low' and income_band(50.01) == 'moderate'
     assert income_band(80) == 'moderate' and income_band(120) == 'middle' and income_band(120.01) == 'upper'
+
+
+def test_income_fallback_reads_only_the_latest_year():
+    # The 2021 row carries a 2010-boundary ratio (150, upper) for a tract the latest year reports as 0 (unusable):
+    # that tract is left out of the shares, never placed by the older year's ratio.
+    df = pd.DataFrame([
+        {"year": 2021, "tract_code": "24031000100", "tract_to_msa_income_percentage": 150.0},
+        {"year": 2021, "tract_code": "24031000200", "tract_to_msa_income_percentage": 100.0},
+        {"year": 2025, "tract_code": "24031000100", "tract_to_msa_income_percentage": 0.0},
+        {"year": 2025, "tract_code": "24031000200", "tract_to_msa_income_percentage": 100.0},
+        {"year": 2025, "tract_code": "24031000300", "tract_to_msa_income_percentage": 45.0},
+    ])
+    s = tract_income_population_shares(df, POP)
+    # Tract 100 is out; 200 (3,000) is middle, 300 (6,000) is low: shares of 9,000.
+    assert round(s["middle"], 1) == 33.3 and round(s["low"], 1) == 66.7 and s["upper"] == 0.0
+
+
+def test_income_fallback_without_the_latest_year_value_is_left_out():
+    df = pd.DataFrame([
+        {"year": 2021, "tract_code": "24031000100", "tract_to_msa_income_percentage": 150.0},
+        {"year": 2025, "tract_code": "24031000200", "tract_to_msa_income_percentage": None},
+    ])
+    assert tract_income_population_shares(df, POP) == {}
+
+
+def test_minority_fallback_reads_only_the_latest_year():
+    df = pd.DataFrame([
+        {"year": 2021, "tract_code": "24031000100", "tract_minority_population_percent": 90.0},
+        {"year": 2025, "tract_code": "24031000100", "tract_minority_population_percent": 10.0},
+    ])
+    s = minority_population_shares(df, {"24031000100": {"total_population": 100.0}}, QUARTILES)
+    assert s["mmct"] == 0.0 and s["low"] == 100.0
+
+
+def test_loan_values_without_a_year_column_still_reads_every_row():
+    df = pd.DataFrame([{"tract_code": "24031000100", "tract_to_msa_income_percentage": 45.0}])
+    assert tract_income_population_shares(df, {"24031000100": {"total_population": 10.0}})["low"] == 100.0
