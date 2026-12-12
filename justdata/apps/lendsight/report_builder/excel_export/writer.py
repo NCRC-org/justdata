@@ -13,7 +13,7 @@ from openpyxl.utils import get_column_letter
 from justdata.shared.core.hmda_years import is_valid_hmda_year
 from justdata.apps.lendsight.report_builder.formatting import sanitize_sheet_name
 from justdata.apps.lendsight.report_builder.income_base import INCOME_METHOD_SENTENCE
-from justdata.apps.lendsight.comparison import COMPARISON_METHOD, write_comparison_sheet
+from justdata.apps.lendsight.comparison import COMPARISON_METHOD, PP_FORMAT, write_comparison_sheet
 from justdata.apps.lendsight.census_utils import acs_product_label
 from justdata.apps.lendsight.lmi_text import texts as lmi_texts
 from justdata.apps.lendsight.method_notes import CENSUS_FILES, CONNECTICUT_NOTE, LOAN_PURPOSE_RULE, POPULATION_WHO, is_connecticut
@@ -481,12 +481,23 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
             if _sheet in writer.sheets:
                 apply_text_number_formats(writer.sheets[_sheet], _frame)
         if s1_all_groups and s1_name in writer.sheets:
-            # (After the generic formats.) The Total Loans row's change is a percent change (the share rows
-            # are percentage-point differences): one decimal and a % sign.
+            # (After the generic formats.) Same look as the income sheets: shares and population share as
+            # 0.0"%", a share's change in percentage points as +0.0"pp", the Total Loans row as a whole number
+            # with its change as a percent change.
             _s1 = writer.sheets[s1_name]
             for _c in range(1, _s1.max_column + 1):
-                if str(_s1.cell(row=1, column=_c).value or '').startswith('Change Over Time'):
-                    _s1.cell(row=2, column=_c).number_format = '0.0"%"'
+                _h = str(_s1.cell(row=1, column=_c).value or '')
+                for _r in range(2, len(demo_table) + 2):
+                    _cell = _s1.cell(row=_r, column=_c)
+                    if _c == 1 or not isinstance(_cell.value, (int, float)):
+                        continue
+                    _total = str(_s1.cell(row=_r, column=1).value or '').startswith('Total Loans')
+                    if _h.startswith('Change Over Time'):
+                        _cell.number_format = '0.0"%"' if _total else PP_FORMAT
+                    elif _h == 'Year':
+                        continue
+                    else:
+                        _cell.number_format = '#,##0' if _total else '0.0"%"'
         if block_name in writer.sheets:
             _ws = writer.sheets[block_name]
             for _r in range(2, len(block) + 2):

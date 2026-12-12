@@ -212,7 +212,7 @@ def apply_lender_names(df: pd.DataFrame, headquarters=None) -> pd.DataFrame:
         from justdata.apps.lendsight.data_utils import lender_headquarters as headquarters
     df = df.copy()
     df['lei'] = df['lei'].astype(str)
-    names = display_names(df, 'lei', headquarters=headquarters, id_label='LEI')
+    names = display_names(df, 'lei', headquarters=headquarters, id_label=None)
     df['lender_name'] = df['lei'].map(names).fillna(df['lender_name'])
     return df
 
