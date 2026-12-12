@@ -43,7 +43,7 @@
       <h5>Definitions</h5>
       <h6 id="methods-population-who">Who is counted in the population figures</h6>
       <p>The population figures in this report count all persons of all ages who live in the area.</p>
-    <p><strong>Population Share:</strong> The percentage of the population in each category. For borrower income it comes from HUD Low-Mod Summary Data; for tract income and minority categories it is the share of the county’s people living in tracts of that category, from FFIEC census tract populations. A tract without a population figure is left out. Tracts with no income level on the FFIEC record are placed by the tract income ratio in the loan records, and a tract with neither is left out of the income shares.</p>
+    <p><strong>Population Share:</strong> The percentage of the population in each category. For borrower income it comes from HUD Low-Mod Summary Data; for tract income and minority categories it is the share of the county’s people living in tracts of that category, from FFIEC census tract populations. A tract without a population figure is left out. Tracts with no income level on the FFIEC record are placed by the tract income ratio in the latest year&rsquo;s loan records, and a tract with neither is left out of the income shares.</p>
     </section>
 
     <section class="app-methods-topic" id="methods-income">
@@ -125,11 +125,11 @@
     <h6 id="methods-hhi">Herfindahl-Hirschman Index (HHI)</h6>
     <p>A standard measure of market concentration used by regulators including the Department of Justice and Federal Trade Commission. HHI is calculated as the sum of squared market shares of all lenders in a market:</p>
     <p class="app-formula">HHI = Σ(market share<sub>i</sub>)<sup>2</sup></p>
-    <p>Market shares are based on total loan origination amounts (not count). The sum includes all lenders in the market. Market shares are expressed as percentages (0-100), so HHI ranges from 0 to 10,000. Lower values indicate more competitive markets with many lenders. Higher values indicate concentrated markets dominated by few lenders.</p>
+    <p>Market shares are based on total loan origination amounts (not count). The sum includes all lenders in the market. Market shares are expressed as percentages (0-100), so HHI ranges from 0 to 10,000. Lower values mean lending is spread across many lenders. Higher values mean a few lenders hold most of the lending.</p>
     <p><strong>County and statewide:</strong> The county HHI is computed from the selected counties' loans; the statewide HHI applies the same calculation to the same kind of loans (same filters, loan purposes and years) across every county in the state.</p>
     <p><strong>Concentration Levels:</strong></p>
     <ul>
-      <li>HHI &lt; 1,500: Low concentration (competitive market)</li>
+      <li>HHI &lt; 1,500: Low concentration</li>
       <li>HHI 1,500-2,500: Moderate concentration</li>
       <li>HHI &gt; 2,500: High concentration</li>
     </ul>

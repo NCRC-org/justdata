@@ -224,7 +224,7 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         notes_content.append(('Market Concentration (HHI)', ''))
         notes_content.append(('', 'Herfindahl-Hirschman Index (HHI): Market concentration measured using the sum of squared market shares.'))
         notes_content.append(('', 'HHI scale ranges from 0 to 10,000:'))
-        notes_content.append(('', '  - HHI < 1,500: Low concentration (competitive market)'))
+        notes_content.append(('', '  - HHI < 1,500: Low concentration'))
         notes_content.append(('', '  - HHI 1,500-2,500: Moderate concentration'))
         notes_content.append(('', '  - HHI > 2,500: High concentration'))
         notes_content.append(('', 'These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines.'))

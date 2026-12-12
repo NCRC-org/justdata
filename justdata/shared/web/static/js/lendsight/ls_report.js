@@ -18,9 +18,9 @@
     equity: 'home equity lending'
   };
   var PURPOSE_CODES = {
-    purchase: 'home purchase loans (loan purpose = 1)',
-    refinance: 'refinance and cash-out refinance loans (loan purpose IN (31, 32))',
-    equity: 'home equity lending (loan purpose IN (2, 4))'
+    purchase: 'home purchase loans (code 1)',
+    refinance: 'refinance and cash-out refinance loans (codes 31 and 32)',
+    equity: 'home equity lending (codes 2 and 4)'
   };
   var PURPOSE_ROWS = { purchase: 'Home Purchase', refinance: 'Refinance', equity: 'Home Equity' };
 
@@ -241,7 +241,7 @@
   function methods(metadata, p) {
     $('lsLoanPurposeCoverage').textContent = 'The analysis covers the loan purposes selected for the report. The default is home purchase only. This report includes ' +
       (p.all
-        ? 'all three: home purchase loans (loan purpose = 1), refinance and cash-out refinance loans (loan purpose IN (31, 32)) and home equity lending (loan purpose IN (2, 4)).'
+        ? 'all three: home purchase loans (code 1), refinance and cash-out refinance loans (codes 31 and 32) and home equity lending (codes 2 and 4).'
         : list(p.selected.map(function (x) { return PURPOSE_CODES[x] || x; })) + '.');
     // The Connecticut geography note is for Connecticut areas only.
     var ctArea = (metadata.counties || []).some(function (c) { return /,\s*Connecticut\s*$/.test(String(c)); });

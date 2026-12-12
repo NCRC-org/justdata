@@ -445,6 +445,10 @@ def _loan_values(df: pd.DataFrame, column: str) -> Dict[str, Any]:
     cols = [c for c in ('tract_code', 'geoid5', 'state_fips', 'county_fips', column) if c in df.columns]
     if 'tract_code' not in cols or column not in cols:
         return {}
+    # Loan rows of the latest year share the census vintage of the FFIEC tract
+    # file the universe reads; older years can use other tract boundaries.
+    if 'year' in df.columns and df['year'].notna().any():
+        df = df[df['year'] == df['year'].max()]
     out = {}
     for row in df[cols].drop_duplicates().itertuples(index=False):
         key = loan_tract_key(row)

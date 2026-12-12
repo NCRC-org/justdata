@@ -184,10 +184,10 @@ def test_census_note_only_when_2021_and_2022_are_in_range(years, shown):
 
 
 def test_hhi_band_wording():
-    assert "1,234, which is unconcentrated under the DOJ/FTC bands" in T.hhi(2024, 1234.4, "X County", "mortgage lending")
-    assert "moderately concentrated" in T.hhi(2024, 2000, "X County", "mortgage lending")
+    assert "1,234, which falls in the low concentration band" in T.hhi(2024, 1234.4, "X County", "mortgage lending")
+    assert "moderate concentration" in T.hhi(2024, 2000, "X County", "mortgage lending")
     text = T.hhi(2024, 4455.48, "X County", "deposits", show_value=False)
-    assert "highly concentrated" in text and "4,455" not in text
+    assert "high concentration" in text and "4,455" not in text
     assert T.hhi(2024, 420.5, "X", "m").count("421")      # rounds half up, as the page does
 
 

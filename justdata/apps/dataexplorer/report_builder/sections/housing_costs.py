@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import pandas as pd
 
+from justdata.apps.dataexplorer.report_builder.pooled_medians import pooled_median
 from justdata.apps.dataexplorer.report_builder.sections._coverage import period_rows
 
 logger = logging.getLogger(__name__)
@@ -60,21 +61,16 @@ def create_housing_costs_table(housing_data: Dict[str, Dict[str, Any]], geoids: 
         if not rows:
             result.append(period_data)
             continue
-        # A median that any selected area lacks is left empty. A weighted median of only
+        # A median that any selected area lacks is left empty. A median of only
         # some of the areas would describe a different place.
         has_none = {k: any(r.get(k, 0) is None for r in rows) for k in (
             'median_home_value', 'median_owner_costs', 'median_rent', 'median_household_income')}
         
         counties_with_data = 0
-        # Use weighted medians - weight by number of households/units
-        home_values_weighted = []  # (value, weight) tuples
-        owner_costs_weighted = []
         # Burden rates are pooled, not medians: burdened households and the households
         # they are measured against are summed across counties, then divided.
         owner_burdened = owner_burden_base = 0.0
         rental_burdened = rental_burden_base = 0.0
-        rents_weighted = []
-        household_incomes_weighted = []  # Weight by total occupied units (households)
         
         for county_data in rows:
             if not period_data['year']:
@@ -85,55 +81,36 @@ def create_housing_costs_table(housing_data: Dict[str, Dict[str, Any]], geoids: 
             owner_occupied = county_data.get('owner_occupied_units', 0)
             renter_occupied = total_occupied - owner_occupied if total_occupied > 0 else 0
             
-            # Collect values with weights for weighted median calculation
-            if (county_data.get('median_home_value', 0) or 0) > 0 and owner_occupied > 0:
-                home_values_weighted.append((county_data['median_home_value'], owner_occupied))
-            if (county_data.get('median_owner_costs', 0) or 0) > 0 and owner_occupied > 0:
-                owner_costs_weighted.append((county_data['median_owner_costs'], owner_occupied))
             ob, obase = _pooled_counts(county_data, 'owner_burdened_households', 'owner_burden_base',
                                        'owner_cost_burden_pct', owner_occupied)
             owner_burdened += ob
             owner_burden_base += obase
-            if (county_data.get('median_rent', 0) or 0) > 0 and renter_occupied > 0:
-                rents_weighted.append((county_data['median_rent'], renter_occupied))
             rb, rbase = _pooled_counts(county_data, 'renter_burdened_households', 'renter_burden_base',
                                        'rental_burden_pct', renter_occupied)
             rental_burdened += rb
             rental_burden_base += rbase
-            if (county_data.get('median_household_income', 0) or 0) > 0 and total_occupied > 0:
-                household_incomes_weighted.append((county_data['median_household_income'], total_occupied))
             
             counties_with_data += 1
         
-        # Calculate weighted medians
-        def weighted_median(values_weights):
-            """Calculate weighted median from list of (value, weight) tuples."""
-            if not values_weights:
+        # One county keeps its published Census median. Several counties are combined from the
+        # bracket counts (see pooled_medians.py), never from the county medians. A median that
+        # cannot be found, such as one in an open-ended bracket, stays empty.
+        def area_median(item):
+            if has_none[item]:
                 return None
-            # Sort by value
-            sorted_vw = sorted(values_weights, key=lambda x: x[0])
-            total_weight = sum(w for _, w in sorted_vw)
-            cumsum = 0
-            target = total_weight / 2
-            for value, weight in sorted_vw:
-                cumsum += weight
-                if cumsum >= target:
-                    return value
-            # Fallback to last value
-            return sorted_vw[-1][0]
-        
-        if home_values_weighted and not has_none['median_home_value']:
-            period_data['median_home_value'] = int(weighted_median(home_values_weighted))
-        if owner_costs_weighted and not has_none['median_owner_costs']:
-            period_data['median_owner_costs'] = int(weighted_median(owner_costs_weighted))
+            if len(rows) == 1:
+                published = rows[0].get(item) or 0
+                return int(published) if published > 0 else None
+            return pooled_median(item, rows)
+
+        period_data['median_home_value'] = area_median('median_home_value')
+        period_data['median_owner_costs'] = area_median('median_owner_costs')
         if owner_burden_base > 0:
             period_data['owner_cost_burden_pct'] = owner_burdened / owner_burden_base * 100
-        if rents_weighted and not has_none['median_rent']:
-            period_data['median_rent'] = int(weighted_median(rents_weighted))
+        period_data['median_rent'] = area_median('median_rent')
         if rental_burden_base > 0:
             period_data['rental_burden_pct'] = rental_burdened / rental_burden_base * 100
-        if household_incomes_weighted and not has_none['median_household_income']:
-            period_data['median_household_income'] = int(weighted_median(household_incomes_weighted))
+        period_data['median_household_income'] = area_median('median_household_income')
         
         result.append(period_data)
     

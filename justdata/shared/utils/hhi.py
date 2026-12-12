@@ -8,7 +8,7 @@ from typing import Optional
 HHI_MODERATE_FLOOR = 1500
 HHI_HIGH_ABOVE = 2500
 
-LOW_LABEL = 'Low concentration (competitive market)'
+LOW_LABEL = 'Low concentration'
 SOURCE_SENTENCE = 'These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines.'
 MODERATE_LABEL = 'Moderate concentration'
 HIGH_LABEL = 'High concentration'

@@ -172,9 +172,9 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
                     methods_content.append(('', 'Loan Purpose: All loan purposes'))
                 else:
                     purpose_map = {
-                        'purchase': 'Home Purchase (loan purpose = 1)',
-                        'refinance': 'Refinance & Cash-Out (loan purpose IN (31, 32))',
-                        'equity': 'Home Equity (loan purpose IN (2, 4))'
+                        'purchase': 'Home Purchase (code 1)',
+                        'refinance': 'Refinance & Cash-Out (codes 31 and 32)',
+                        'equity': 'Home Equity (codes 2 and 4)'
                     }
                     purposes = [purpose_map.get(p, p) for p in loan_purpose if p != 'all']
                     methods_content.append(('', f'Loan Purpose: {", ".join(purposes)}'))

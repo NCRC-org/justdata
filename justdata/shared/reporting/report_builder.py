@@ -165,7 +165,7 @@ def calculate_hhi(df: pd.DataFrame, names: Optional[Dict[str, str]] = None) -> D
     Calculate Herfindahl-Hirschman Index (HHI) for bank deposits in the latest year.
     
     HHI Interpretation:
-    - HHI < 1,500: Low concentration (competitive market)
+    - HHI < 1,500: Low concentration
     - HHI 1,500-2,500: Moderate concentration
     - HHI > 2,500: High concentration
     

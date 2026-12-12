@@ -50,7 +50,7 @@ def test_loan_purpose_sentence_names_the_codes_and_the_default():
     assert 'The analysis includes home purchase loans (loan purpose = 1).' not in methods
     js = _read('justdata', 'shared', 'web', 'static', 'js', 'lendsight', 'ls_report.js')
     assert 'The analysis covers the loan purposes selected for the report. The default is home purchase only.' in js
-    assert 'loan purpose IN (31, 32)' in js and 'loan purpose IN (2, 4)' in js
+    assert '(codes 31 and 32)' in js and '(codes 2 and 4)' in js and '(code 1)' in js
     assert 'The analysis includes all loan purposes' not in js
 
 
@@ -68,8 +68,8 @@ def test_bizsight_and_branchsight_do_not_copy_the_loan_purpose_sentence():
 
 # ---- 2. tracts with no income level ----------------------------------------------------------
 
-NO_INCOME = ('Tracts with no income level on the FFIEC record are placed by the tract income ratio in the loan '
-             'records, and a tract with neither is left out of the income shares.')
+NO_INCOME = ('Tracts with no income level on the FFIEC record are placed by the tract income ratio in the latest '
+             'year\u2019s loan records, and a tract with neither is left out of the income shares.')
 
 
 def test_population_share_definitions_say_where_tracts_without_an_income_level_go():

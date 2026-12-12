@@ -10,7 +10,7 @@
 
     var FAR = 300;      // pixels away from the saved spot that count as "left it"
     var NEAR = 120;     // pixels from the saved spot that count as "back"
-    var saved = null;   // {y, link, away}
+    var saved = null;   // {y, top, link, away}
     var button = null, text = null, ticking = false;
 
     function build() {
@@ -41,9 +41,17 @@
         return found.length > 70 ? found.slice(0, 67) + '...' : found;
     }
 
-    function show(link) {
+    // Where the reader is, read before anything else reacts to the click: the page scroll and how far below the top of
+    // the screen the link sits. The link's place is what the return uses, because a page whose layout moves while the
+    // reader is in the methods (lazy charts, tables that finish rendering) makes a saved pixel count land elsewhere.
+    function spot(link) {
+        var rect = link.getBoundingClientRect ? link.getBoundingClientRect() : { top: 0 };
+        return { y: window.pageYOffset, top: rect.top };
+    }
+
+    function show(link, where) {
         if (!button) { build(); }
-        saved = { y: window.pageYOffset, link: link, away: false };
+        saved = { y: where.y, top: where.top, link: link, away: false };
         var label = labelFor(link);
         text.textContent = label ? 'Back to ' + label : 'Back to where you were';
         button.hidden = false;
@@ -58,16 +66,21 @@
         if (!saved) { return; }
         var s = saved;
         hide();
-        window.scrollTo(0, s.y);
+        var y = s.y;
+        if (s.link && s.link.isConnected !== false && s.link.getBoundingClientRect && typeof s.top === 'number') {
+            y = Math.max(0, Math.round(s.link.getBoundingClientRect().top + window.pageYOffset - s.top));
+        }
+        window.scrollTo({ top: y, left: 0, behavior: 'instant' });
         if (window.history && history.replaceState) { history.replaceState(null, '', location.pathname + location.search); }
         if (s.link && s.link.focus) { s.link.focus({ preventScroll: true }); }
     }
 
+    // Capture phase: the spot is read before any other handler on the page can move it.
     document.addEventListener('click', function (e) {
         var a = e.target.closest ? e.target.closest('a[href^="#methods-"]') : null;
         if (!a || a.closest('.app-methods-body')) { return; }   // jumps within the methods do not need a way back
-        show(a);
-    });
+        show(a, spot(a));
+    }, true);
 
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape' && saved) { hide(); }

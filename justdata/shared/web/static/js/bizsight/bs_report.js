@@ -108,6 +108,10 @@
     if (md.ct_note) {
       Array.prototype.forEach.call(document.querySelectorAll('[data-bs="years-lead"]'), function (el) { el.textContent = 'the years the data cover'; });
     }
+    // The Connecticut planning-region note in the methods is for Connecticut areas only.
+    var ctArea = /,\s*Connecticut\s*$/.test(String(md.county_name || '')) || String(md.geoid5 || '').indexOf('09') === 0;
+    var ctMethods = $('bsMethodsCt');
+    if (ctMethods) ctMethods.hidden = !ctArea;
     var ct = $('bsCtNote');
     if (ct) {
       ct.innerHTML = md.ct_note ? '<strong>Connecticut.</strong> ' + esc(md.ct_note) : '';

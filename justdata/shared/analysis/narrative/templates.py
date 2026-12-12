@@ -161,15 +161,20 @@ def ranked_list(names_values: Sequence[tuple], measure: str, year, noun: str = "
     return f"Next by {what} in {year} {'was' if len(items) == 1 else 'were'} {join(items)}."
 
 
+# The static text names the HHI bands as the Methods do.
+_BAND_NAMES = {"unconcentrated": "low concentration", "moderately concentrated": "moderate concentration",
+               "highly concentrated": "high concentration"}
+
+
 def hhi(year, value: Optional[float], place: str, market: str, show_value: bool = True) -> str:
     """The HHI band for one year. BranchSight states the band, not the value."""
     if value is None:
         return ""
-    band = hhi_band(value)
+    band = _BAND_NAMES.get(hhi_band(value), hhi_band(value))
     if show_value:
         return (f"In {year}, the HHI for {market} in {place} was {_whole(value)}, "
-                f"which is {band} under the DOJ/FTC bands.")
-    return f"In {year}, {market} in {place} was {band} under the DOJ/FTC bands."
+                f"which falls in the {band} band.")
+    return f"In {year}, {market} in {place} had {band}, by the HHI bands."
 
 
 def _whole(value) -> str:
@@ -177,8 +182,8 @@ def _whole(value) -> str:
 
 
 def hhi_bands() -> str:
-    return (f"Under those bands, an HHI under {HHI_MODERATE:,} is unconcentrated, {HHI_MODERATE:,} to "
-            f"{HHI_HIGH:,} is moderately concentrated and over {HHI_HIGH:,} is highly concentrated.")
+    return (f"Under those bands, an HHI under {HHI_MODERATE:,} is low concentration, {HHI_MODERATE:,} to "
+            f"{HHI_HIGH:,} is moderate concentration and over {HHI_HIGH:,} is high concentration.")
 
 
 def hhi_change(first_year, first: Optional[float], last_year, last: Optional[float],
@@ -186,7 +191,7 @@ def hhi_change(first_year, first: Optional[float], last_year, last: Optional[flo
     """How the HHI moved from the first to the last year."""
     if first is None or last is None or first_year == last_year:
         return ""
-    b1, b2 = hhi_band(first), hhi_band(last)
+    b1, b2 = _BAND_NAMES.get(hhi_band(first), hhi_band(first)), _BAND_NAMES.get(hhi_band(last), hhi_band(last))
     if show_value:
         verb = "rose" if last > first else "fell" if last < first else "was unchanged"
         s = (f"The HHI {verb} from {_whole(first)} in {first_year} to {_whole(last)} in {last_year}."
@@ -198,7 +203,7 @@ def hhi_change(first_year, first: Optional[float], last_year, last: Optional[flo
     if b1 != b2:
         s += f" The market moved from {b1} to {b2}."
     else:
-        s += f" The market was {b2} in both years."
+        s += f" The market had {b2} in both years."
     return s + (_direction_tail(direction, "The HHI") if direction in ("up", "down") else "")
 
 
