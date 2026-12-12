@@ -586,7 +586,7 @@ WEAVE_DEFINITIONS = {
     "def_tract": "a census tract is a neighborhood-sized area drawn by the Census Bureau",
     "def_lmi_tract": ("a low- or moderate-income census tract is one where the median family income is below "
                       "80% of the area's"),
-    "def_mmct": "a majority-minority census tract is one where people of color are more than half of residents",
+    "def_mmct": "a majority-minority census tract is one where people of color are 50% or more of residents",
 }
 WEAVE_ABOUT = {
     'table1': "The table counts bank branches by year and by the kind of census tract they are in.",

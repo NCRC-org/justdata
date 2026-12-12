@@ -106,7 +106,8 @@ def test_lendsight_key_carries_its_report_revision():
     # 25: no statewide comparison for DC, its own state (2026-12-09)
     # 30: LMI defined in dollars, metro counties listed in Methods (2026-12-10)
     # 31: tract universe, all-purposes filter and HHI boundary fixes (2026-12-11)
-    assert normalize_parameters('lendsight', params)['revision'] == 31
+    # 32: no-income tracts not counted as low income; narrative wording (2026-12-11)
+    assert normalize_parameters('lendsight', params)['revision'] == 32
 
 
 MERGERMETER_FORM = {

@@ -65,6 +65,7 @@ from justdata.apps.lendsight.pdf_charts import (
 )
 from justdata.apps.lendsight.version import __version__
 from justdata.apps.lendsight.report_builder.income_base import INCOME_METHOD_SENTENCE
+from justdata.apps.lendsight.method_notes import CENSUS_FILES, CONNECTICUT_NOTE, LOAN_PURPOSE_RULE, POPULATION_WHO, is_connecticut
 from justdata.apps.lendsight.report_builder.sections.concentration import HHI_METHOD_SENTENCE, hhi_comparison_rows
 from justdata.shared.utils.no_data import NO_DATA, is_missing
 from justdata.shared.utils.report_time import analysis_date, analysis_stamp
@@ -1431,9 +1432,9 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
         'The HHI is a standard measure of market concentration calculated by '
         'summing the squares of each lender\u2019s market share.<br/><br/>'
         '<b>How to read:</b><br/>'
-        '&bull; &lt;1,500 = Competitive market<br/>'
-        '&bull; 1,500\u20132,500 = Moderately concentrated<br/>'
-        '&bull; &gt;2,500 = Highly concentrated<br/><br/>'
+        '&bull; &lt;1,500 = Low concentration<br/>'
+        '&bull; 1,500\u20132,500 = Moderate concentration<br/>'
+        '&bull; &gt;2,500 = High concentration<br/><br/>'
         'Based on total loan origination amounts (dollars). '
         'Range: 0\u201310,000.'
     )
@@ -1479,8 +1480,8 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
         story.append(hhi_info_box)
 
     story.append(_caption(
-        'Source: HMDA data. HHI &lt;1,500 = Competitive, '
-        '1,500\u20132,500 = Moderate, &gt;2,500 = Concentrated'
+        'Source: HMDA data. HHI &lt;1,500 = low concentration, '
+        '1,500\u20132,500 = moderate concentration, &gt;2,500 = high concentration'
     ))
 
     # County beside statewide HHI, same loans and years
@@ -1543,7 +1544,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     meth_elements.append(Paragraph(
         '<b>HMDA Data Coverage:</b> This analysis includes mortgage loan originations '
         '(action taken = 1) for owner-occupied, site-built, 1\u20134 unit properties. '
-        'Reverse mortgages are excluded from the analysis.',
+        'Reverse mortgages are excluded from the analysis. ' + LOAN_PURPOSE_RULE,
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>Census Data:</b> Population demographic data is sourced from the U.S. Census '
@@ -1555,6 +1556,9 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
         'Department of Housing and Urban Development (HUD) Low-Mod Summary Data, which shows '
         'the percentage of county residents in each income bracket based on 2020 ACS data.',
         _METHODS_COMPACT))
+    meth_elements.append(Paragraph(_esc(CENSUS_FILES + ' ' + POPULATION_WHO), _METHODS_COMPACT))
+    if is_connecticut(metadata):
+        meth_elements.append(Paragraph(_esc('Connecticut: ' + CONNECTICUT_NOTE), _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>Data Filters Applied:</b> Originations only (action taken = 1); Site-built '
         'properties (construction method = 1); Owner-occupied (occupancy type = 1); '
@@ -1630,7 +1634,8 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     meth_elements.append(Paragraph(
         'A standard measure of market concentration. HHI = \u03a3(market share)<sup>2</sup>. '
         'Based on total loan origination amounts. Ranges 0\u201310,000. '
-        '&lt;1,500 = Competitive; 1,500\u20132,500 = Moderate; &gt;2,500 = Concentrated.',
+        '&lt;1,500 = low concentration; 1,500\u20132,500 = moderate concentration; &gt;2,500 = high concentration.'
+        ' These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines.',
         _METHODS_COMPACT))
 
     # Abbreviations

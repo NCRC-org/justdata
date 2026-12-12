@@ -99,3 +99,12 @@ def test_county_codes_from_lendsight_rows_without_state_and_county_fips():
     dataexplorer_rows = pd.DataFrame({"state_fips": [24], "county_fips": [31]})
     assert _county_codes(dataexplorer_rows) == ["24031"]
     assert _county_codes(pd.DataFrame({"year": [2025]})) == []
+
+
+def test_tract_without_an_income_level_is_not_low_income():
+    """HMDA reports a tract income ratio of 0 for a tract with no income data. A 0 must not become 'low'
+    (Hamilton County, OH showed 3% too many people in low-income tracts)."""
+    from justdata.apps.lendsight.report_builder.sections.income_tracts import income_band
+    assert income_band(0) is None and income_band(0.0) is None and income_band(None) is None
+    assert income_band(0.1) == 'low' and income_band(50) == 'low' and income_band(50.01) == 'moderate'
+    assert income_band(80) == 'moderate' and income_band(120) == 'middle' and income_band(120.01) == 'upper'

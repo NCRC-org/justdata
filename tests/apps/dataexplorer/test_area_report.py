@@ -227,3 +227,19 @@ def test_export_notes_and_period_labels():
     """)
     assert out['contact'] and out['acs'] and out['cite']
     assert out['periods'] == ['ACS 2006 to 2010', 'ACS 2020 to 2024', '2010 Census', 'ACS 2020 to 2024']
+
+
+def test_homeownership_sheet_has_a_column_per_group():
+    """The Excel sheet showed the raw keys owner_occupied_by_race and population_shares as empty
+    columns; it now has one column per group that is at least 1% of the population (2026-12-11)."""
+    out = _node(r"""
+      global.window = global; require('./de_area_export.js');
+      var rows = [
+        {time_period: 'acs_2006_2010', year: '2010 ACS', owner_occupied_pct_overall: 69.3, owner_occupied_by_race: {white: 75.2, black: 52.1, asian: 70}, population_shares: {white: 50, black: 20, asian: 0.5}},
+        {time_period: 'acs_recent', year: '2024 ACS', owner_occupied_pct_overall: 65.3, owner_occupied_by_race: {white: 72.4, black: 51.0, asian: 68.2}, population_shares: {white: 40, black: 18, asian: 15, hispanic: 0.2}}
+      ];
+      console.log(JSON.stringify(window.DEAreaExport.homeownershipAoa(rows)));
+    """)
+    assert out[0] == ['Period', 'All households (%)', 'White households (%)', 'Black households (%)', 'Asian households (%)']
+    assert out[2] == ['ACS 2020 to 2024', 65.3, 72.4, 51.0, 68.2]
+    assert 'owner_occupied_by_race' not in out[0] and 'population_shares' not in out[0]

@@ -15,8 +15,10 @@ from justdata.apps.lendsight.report_builder.formatting import sanitize_sheet_nam
 from justdata.apps.lendsight.report_builder.income_base import INCOME_METHOD_SENTENCE
 from justdata.apps.lendsight.comparison import COMPARISON_METHOD, write_comparison_sheet
 from justdata.apps.lendsight.lmi_text import texts as lmi_texts
+from justdata.apps.lendsight.method_notes import CENSUS_FILES, CONNECTICUT_NOTE, LOAN_PURPOSE_RULE, POPULATION_WHO, is_connecticut
 from justdata.apps.lendsight.report_builder.sections.concentration import HHI_METHOD_SENTENCE, hhi_comparison_rows
-from justdata.shared.utils.no_data import dash_missing
+from justdata.shared.utils.hhi import SOURCE_SENTENCE
+from justdata.shared.utils.no_data import dash_missing, text_numbers_to_numbers
 from justdata.shared.utils.report_time import analysis_date, analysis_stamp
 from justdata.apps.lendsight.report_builder.excel_export.demographic import (
     create_demographic_overview_table_for_excel,
@@ -91,6 +93,10 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
         methods_content.append(('', 'Census data retrieved via U.S. Census Bureau API (https://api.census.gov)'))
         methods_content.append(('', 'Census tract income and minority classifications and tract populations: FFIEC census tract data'))
         methods_content.append(('', 'Borrower income population shares: U.S. Department of Housing and Urban Development (HUD) Low-Mod Summary Data'))
+        methods_content.append(('', CENSUS_FILES))
+        methods_content.append(('', POPULATION_WHO))
+        if is_connecticut(metadata):
+            methods_content.append(('', CONNECTICUT_NOTE))
         if metadata and 'census_data' in metadata and metadata.get('census_data'):
             census_year = None
             for county_data in metadata.get('census_data', {}).values():
@@ -148,7 +154,8 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
 
         methods_content.append(('Market Concentration (HHI)', ''))
         methods_content.append(('', HHI_METHOD_SENTENCE))
-        methods_content.append(('', 'HHI below 1,500 = low concentration; 1,500 to 2,500 = moderate; above 2,500 = high.'))
+        methods_content.append(('', 'HHI below 1,500 = low concentration; 1,500 to 2,500 = moderate concentration; above 2,500 = high concentration.'))
+        methods_content.append(('', SOURCE_SENTENCE))
         methods_content.append(('', ''))
 
         methods_content.append(('Data Filters Applied', ''))
@@ -157,6 +164,7 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
         methods_content.append(('', 'Forward loans (excludes reverse mortgages)'))
         methods_content.append(('', 'Site-built properties (construction method = 1)'))
         methods_content.append(('', '1-4 unit properties (total_units IN (1, 2, 3, 4))'))
+        methods_content.append(('', LOAN_PURPOSE_RULE))
         if metadata and 'loan_purpose' in metadata:
             loan_purpose = metadata['loan_purpose']
             if isinstance(loan_purpose, list):
@@ -272,7 +280,8 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
             if isinstance(top_lenders_detailed, list):
                 top_lenders_detailed = pd.DataFrame(top_lenders_detailed)
             if not top_lenders_detailed.empty:
-                top_lenders_detailed.to_excel(writer, sheet_name=sanitize_sheet_name(f'Section 4 - Top Lenders ({max(years)})'), index=False)
+                # The report holds these cells as text ("1,234", "12.3"); Excel gets real numbers.
+                text_numbers_to_numbers(top_lenders_detailed).to_excel(writer, sheet_name=sanitize_sheet_name(f'Section 4 - Top Lenders ({max(years)})'), index=False)
         
         # Section 5: county and statewide HHI by year and loan purpose
         counties_meta = (metadata or {}).get('counties') or []

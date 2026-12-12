@@ -397,6 +397,8 @@ def income_band(pct) -> Optional[str]:
         return None
     if p != p:  # NaN
         return None
+    if p <= 0:  # HMDA reports 0 for a tract with no income data; that is not 'low'
+        return None
     if p <= 50:
         return 'low'
     if p <= 80:

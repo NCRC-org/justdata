@@ -146,6 +146,25 @@
     }));
   }
 
+  var HOME_RACES = [['white', 'White'], ['black', 'Black'], ['hispanic', 'Hispanic'], ['asian', 'Asian'],
+    ['native_american', 'Native American'], ['hopi', 'Hawaiian or Pacific Islander'], ['multi', 'Multiracial']];
+
+  /** Homeownership by race and ethnicity: one column per group (the groups the web table shows: at least 1% of the
+   *  population), read from the nested owner_occupied_by_race values. */
+  function homeownershipAoa(rows) {
+    if (!rows || !rows.length) return [['No data available']];
+    var shares = (rows[rows.length - 1] || {}).population_shares || {};
+    var races = HOME_RACES.filter(function (k) {
+      return (shares[k[0]] || 0) >= 1 && rows.some(function (r) { return (r.owner_occupied_by_race || {})[k[0]] !== undefined; });
+    });
+    return [['Period', 'All households (%)'].concat(races.map(function (k) { return k[1] + ' households (%)'; }))].concat(rows.map(function (r) {
+      return [acsPeriod(r.time_period, r.year), round(cell(r.owner_occupied_pct_overall), 1)].concat(races.map(function (k) {
+        var v = (r.owner_occupied_by_race || {})[k[0]];
+        return round(cell(v === undefined ? null : v), 1);
+      }));
+    }));
+  }
+
   function populationPeriod(label) {
     var s = String(label || '');
     if (/census/i.test(s)) return s.replace(/(\d{4}).*/, '$1 Census');
@@ -225,7 +244,7 @@
       ['Section 3', s3Scope + ' Lenders are identified by LEI, so a lender that changed its name is counted under its latest name for every year. Loans and shares add up ' + (longer ? 'the years on the web page, ' + pageYears : 'all years shown') + '. Loan costs use the latest year.'],
       ['Small numbers', 'The web page does not show a share based on fewer than 30 loans. This workbook keeps every figure so it can be checked. Use small counts with care.'],
       ['Loan costs', 'Averages weighted by loans, counting only loans that report each value. Down payment or equity is averaged over loans that report both property value and loan amount. A blank means no loans reported the value. When either end year of the change rests on fewer than 50 loans, the Costs sheet says so, because a few large loans can move these averages a lot. The Nationally column is the same average for the whole nation with the same filters in the latest year.'],
-      ['HHI', 'The sum of each lender’s squared share of the area’s loan dollar volume, from 0 to 10,000. Below 1,500 is low concentration, 1,500 to 2,500 moderate and above 2,500 high.'],
+      ['HHI', 'The sum of each lender’s squared share of the area’s loan dollar volume, from 0 to 10,000. Below 1,500 is low concentration, 1,500 to 2,500 moderate and above 2,500 high. These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines.'],
       ['Connecticut', 'This report uses Connecticut’s nine planning regions in place of its eight former counties. The Census Bureau has treated planning regions as the state’s county equivalents since 2022, and mortgage and branch data have reported them since 2024. Records from earlier years are placed in a planning region by census tract. About 0.1% of Connecticut loans from 2018 to 2023 have a census tract that cannot be placed in a planning region. Those loans are counted in nationwide totals only.'],
       ['Connecticut housing', 'Where a Connecticut planning region is in the report, a blank housing figure means the Census Bureau did not publish it for planning regions in that period. Counts for 2016 to 2020 are the sum of the region’s census tracts. Medians cannot be added up, so they are blank before 2022. The 2006 to 2010 ACS uses older census tracts that cannot be placed in a planning region, so that period is blank. No change is computed from a blank figure.'],
       [],
@@ -327,7 +346,7 @@
     if (rd.loan_purpose_over_time) push('S1 Loan Purpose', 'Section 1. Originations by loan purpose and year.', rowsToAoa(keepPurposes(rd.loan_purpose_over_time)));
     if (rd.loan_amount_purpose_over_time) push('S1 Loan Amounts', 'Section 1. Dollar volume by loan purpose and year.', rowsToAoa(keepPurposes(rd.loan_amount_purpose_over_time)));
     if (rd.housing_costs && rd.housing_costs.length) push('S1 Housing Costs', 'Section 1. Housing costs and cost burden.', section1Aoa(rd.housing_costs));
-    if (rd.owner_occupancy && rd.owner_occupancy.length) push('S1 Homeownership', 'Section 1. Homeownership by race and ethnicity.', section1Aoa(rd.owner_occupancy));
+    if (rd.owner_occupancy && rd.owner_occupancy.length) push('S1 Homeownership', 'Section 1. Homeownership by race and ethnicity.', homeownershipAoa(rd.owner_occupancy));
     if (rd.housing_units && rd.housing_units.length) push('S1 Housing Units', 'Section 1. Housing units by structure type.', section1Aoa(rd.housing_units));
 
     // Section 2
@@ -436,5 +455,5 @@
       .catch(function () { done(null); });
   }
 
-  root.DEAreaExport = { exportExcel: exportExcel, build: build, withExcelYears: withExcelYears, cell: cell, notesAoa: notesAoa, acsPeriod: acsPeriod, populationPeriod: populationPeriod };
+  root.DEAreaExport = { exportExcel: exportExcel, build: build, withExcelYears: withExcelYears, cell: cell, notesAoa: notesAoa, acsPeriod: acsPeriod, populationPeriod: populationPeriod, homeownershipAoa: homeownershipAoa };
 })(window);

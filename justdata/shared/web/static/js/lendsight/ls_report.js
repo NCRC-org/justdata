@@ -239,9 +239,13 @@
   }
 
   function methods(metadata, p) {
-    $('lsLoanPurposeCoverage').textContent = p.all
-      ? 'The analysis includes all loan purposes: home purchase loans (loan purpose = 1), refinance and cash-out refinance loans (loan purpose IN (31, 32)), and home equity lending (loan purpose IN (2, 4)).'
-      : 'The analysis includes ' + list(p.selected.map(function (x) { return PURPOSE_CODES[x] || x; })) + '.';
+    $('lsLoanPurposeCoverage').textContent = 'The analysis covers the loan purposes selected for the report. The default is home purchase only. This report includes ' +
+      (p.all
+        ? 'all three: home purchase loans (loan purpose = 1), refinance and cash-out refinance loans (loan purpose IN (31, 32)) and home equity lending (loan purpose IN (2, 4)).'
+        : list(p.selected.map(function (x) { return PURPOSE_CODES[x] || x; })) + '.');
+    // The Connecticut geography note is for Connecticut areas only.
+    var ctArea = (metadata.counties || []).some(function (c) { return /,\s*Connecticut\s*$/.test(String(c)); });
+    ['methods-geography', 'lsGeographyNavItem'].forEach(function (id) { if ($(id)) $(id).hidden = !ctArea; });
     var census = metadata.census_data || {};
     var first = census[Object.keys(census)[0]];
     if (first) {

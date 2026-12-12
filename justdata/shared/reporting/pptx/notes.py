@@ -34,8 +34,9 @@ def hhi_definition(firm: str = 'lender') -> str:
 
 
 HHI_DEFINITION = hhi_definition()
-HHI_BANDS = (f"Thresholds used here: below {HHI_MODERATE:,} is unconcentrated, {HHI_MODERATE:,} to "
-             f"{HHI_HIGH:,} is moderately concentrated and above {HHI_HIGH:,} is highly concentrated.")
+HHI_BANDS = (f"Thresholds used here: below {HHI_MODERATE:,} is low concentration, {HHI_MODERATE:,} to "
+             f"{HHI_HIGH:,} is moderate concentration and above {HHI_HIGH:,} is high concentration. "
+             "These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines.")
 SMALL_CATEGORY = "A group with fewer than 30 loans keeps its bar. These notes draw no comparison from it."
 
 

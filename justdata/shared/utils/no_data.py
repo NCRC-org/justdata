@@ -8,6 +8,7 @@
 L5: Decisions/JustData no-data display and export time zone -- 2026-11-17.
 """
 
+import re
 from typing import Optional
 
 NO_DATA = '—'
@@ -85,3 +86,26 @@ def fmt_pct_change(first, last, digits: int = 1) -> str:
     if text in (zero, f"-{zero}"):
         return f"{zero}%"
     return f"+{text}%" if change > 0 else f"{text}%"
+
+
+# ---- Excel: preformatted text back to numbers ---------------------------------
+
+_PLAIN_NUMBER = re.compile(r'^-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$')
+
+
+def text_numbers_to_numbers(df):
+    """A copy of a table of preformatted text cells ("1,234", "12.3") with each
+    plain number turned into a real number for Excel: a whole number becomes an
+    int, a decimal a float. The em dash and any other text stay as they are.
+    Cells with a sign or a percent sign ("+1.2%") are left alone, since the
+    sign and the percent sign carry meaning a bare number would lose."""
+    out = df.astype(object).copy()
+    for col in out.columns:
+        values = []
+        for v in out[col]:
+            if isinstance(v, str) and _PLAIN_NUMBER.match(v.strip()):
+                s = v.strip().replace(',', '')
+                v = float(s) if '.' in s else int(s)
+            values.append(v)
+        out[col] = values
+    return out

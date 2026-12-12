@@ -533,7 +533,7 @@ def render_hhi_chart(market_concentration_data):
     ax.axhline(y=1500, color=HHI_MODERATE_COLOR, linestyle='--', linewidth=1.0, alpha=0.7)
     ax.text(len(year_cols) - 0.5, 1530, 'Moderate (1,500)', fontsize=7, color=HHI_MODERATE_COLOR, ha='right')
     ax.axhline(y=2500, color=HHI_HIGH_COLOR, linestyle='--', linewidth=1.0, alpha=0.7)
-    ax.text(len(year_cols) - 0.5, 2530, 'Concentrated (2,500)', fontsize=7, color=HHI_HIGH_COLOR, ha='right')
+    ax.text(len(year_cols) - 0.5, 2530, 'High (2,500)', fontsize=7, color=HHI_HIGH_COLOR, ha='right')
 
     # Value labels on bars
     for i, v in enumerate(values):
