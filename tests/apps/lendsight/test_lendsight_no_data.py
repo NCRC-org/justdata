@@ -127,7 +127,8 @@ def test_excel_workbook_writes_the_dash(tmp_path):
     demo = [s for s in wb.sheetnames if s.startswith('Section 1')][0]
     rows = list(wb[demo].iter_rows(values_only=True))
     col = rows[0].index('2023')
-    assert all(r[col] == NO_DATA for r in rows[1:])
+    # The table rows; the notes under the table are not cells of the table.
+    assert all(r[col] == NO_DATA for r in rows[1:] if r[0] and not str(r[0]).startswith('Note'))
     hhi = [s for s in wb.sheetnames if 'HHI' in s][0]
     rows = list(wb[hhi].iter_rows(values_only=True))
     assert rows[1][rows[0].index('2023')] == NO_DATA

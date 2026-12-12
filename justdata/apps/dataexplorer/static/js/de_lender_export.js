@@ -7,7 +7,7 @@
 (function (root) {
   'use strict';
 
-  var U = root.DEUnits || (typeof require === 'function' ? require('./de_units.js') : null);
+  var U = root.DEUnits || (typeof require === 'function' ? require('./de_units.js') : null); var RD = root.DERaceDisclosure || (typeof require === 'function' ? require('./de_race_disclosure.js') : null);
   var APPS = false;   // set per workbook; every label goes through unitText
   function unitText(s) { return U.t(APPS, s); }
   // Spelled out as the page's HMDA filters line does (de_lender_report.js).
@@ -361,6 +361,7 @@
       ['Home Equity:', 'HMDA loan purposes 2 (home improvement) and 4 (other purpose). HMDA has no separate home equity purpose. NCRC groups these two codes under this label, the same way LendSight does. Many of these loans are home equity lines of credit or closed-end second liens, but not all of them.'],
       [], ['CALCULATIONS'],
       ['Subject Lender Percentages:', '(metric count / total ' + units + ') \u00d7 100 for each year'],
+      ['Race and Ethnicity Data:', RD.METHODS],
       ['Peer Shares:', 'Pooled across all peer lenders. The peer share is all peer loans with the characteristic divided by all peer loans, so larger peers count for more. The peer Total Loans row is the combined count for every peer lender, not the count for a typical peer.'],
       ['No Peer Data:', 'When the peer group has no loans in a year, the peer and difference cells are blank. No comparison is made for that year.'],
       ['Difference:', 'Subject percentage - Peer average percentage, shown in percentage points (pp)'],
@@ -468,7 +469,9 @@
         var p = v.key; if (!bp[p]) return;
         tables.forEach(function (t) {
           var costs = t[0] === 'loans_by_loan_costs', rows = costs ? costRows(bp[p][t[0]], bp[p].loans_by_race_ethnicity) : bp[p][t[0]], b = rows && rows.length ? s2Aoa(rows, costs) : {};
+          if (t[0] === 'loans_by_race_ethnicity' && b.aoa && (bp[p].race_disclosure || {}).text) b.aoa.push([], [unitText(bp[p].race_disclosure.text)]);
           add(wb, rows, 'S2-' + viewLabel(p) + '-' + t[1], 'Section 2, ' + viewWords(p) + ': lender compared with peers, ' + t[2] + ', by year.', b.aoa, b.cols);
+          var rd = bp[p].race_disclosure, block = t[0] === 'loans_by_race_ethnicity' && rd ? RD.block(rd, unitText, [['Lender', rd.rows], ['Peers', rd.peer_rows]]) : null; if (block) add(wb, block, 'S2-' + viewLabel(p) + '-No Race', 'Section 2, ' + viewWords(p) + ': loans without race and ethnicity data, by year, for the lender and its peers.', block, autoCols(block));
         });
       });
       add(wb, d.peer_data, 'Peers by CBSA & Year', 'Every peer lender with loan counts by metro and year. LEIs are text.');

@@ -101,7 +101,7 @@
       <button type="button" role="tab" class="de-tab" data-purpose="equity" aria-selected="false">Home equity</button>
     </div>
     <div id="deSection2Tables" role="tabpanel"></div>
-    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-borrower-income">Borrower income categories</a> <span aria-hidden="true">&middot;</span> <a href="#methods-tract-income">Neighborhood income</a> <span aria-hidden="true">&middot;</span> <a href="#methods-race-ethnicity">Race and ethnicity</a> <span aria-hidden="true">&middot;</span> <a href="#methods-neighborhood-demographics">Neighborhood demographics</a> <span aria-hidden="true">&middot;</span> <a href="#methods-small-numbers">When shares are not shown</a></p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-borrower-income">Borrower income categories</a> <span aria-hidden="true">&middot;</span> <a href="#methods-tract-income">Neighborhood income</a> <span aria-hidden="true">&middot;</span> <a href="#methods-race-data">Race and ethnicity data</a> <span aria-hidden="true">&middot;</span> <a href="#methods-neighborhood-demographics">Neighborhood demographics</a> <span aria-hidden="true">&middot;</span> <a href="#methods-small-numbers">When shares are not shown</a></p>
     <p class="de-y-note">On this screen size each table shows the most recent year. Earlier years are in the Excel download and on larger screens.</p>
   </section>
 
@@ -115,7 +115,7 @@
       <button type="button" role="tab" class="de-tab" data-purpose="equity" aria-selected="false">Home equity</button>
     </div>
     <div id="deSection3Tables" role="tabpanel"></div>
-    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-lenders">Top lenders</a> <span aria-hidden="true">&middot;</span> <a href="#methods-small-numbers">When shares are not shown</a></p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-lenders">Top lenders</a> <span aria-hidden="true">&middot;</span> <a href="#methods-race-data">Race and ethnicity data</a> <span aria-hidden="true">&middot;</span> <a href="#methods-small-numbers">When shares are not shown</a></p>
   </section>
 
   <section class="app-result-section" id="deSection4">
@@ -156,6 +156,7 @@
 <script src="{{ url_for('dataexplorer.static', filename='js/de_units.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_area_tables.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_time.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_race_disclosure.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_area_export.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_area_report.js') }}"></script>
 {% with tour_name='dataexplorer-report' %}{% include "partials/tour_script.html" %}{% endwith %}

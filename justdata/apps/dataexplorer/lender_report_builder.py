@@ -32,6 +32,12 @@ from justdata.apps.lendsight.report_builder import (
     create_minority_tracts_table,
 )
 from justdata.apps.lendsight.hud_processor import get_hud_data_for_counties
+from justdata.shared.utils.race_disclosure import (
+    disclosure as race_disclosure,
+    excluded_clause,
+    totals as race_totals,
+    year_rows as race_year_rows,
+)
 
 
 # A gap is only tested when there are enough loans to support a claim (Jay,
@@ -1338,6 +1344,16 @@ def build_lender_report(
             census_data=historical_census_data
         )
         
+        # Loans with no race and ethnicity data are left out of the race shares: how many, for the
+        # lender and for its peers, from the same rows the table uses.
+        race_subject_rows = race_year_rows(subject_purpose_df, recent_years)
+        race_peer_rows = race_year_rows(peer_purpose_df, recent_years) if not peer_purpose_df.empty else []
+        race_note = race_disclosure(race_subject_rows, "the lender's loans", 'in this report')
+        _peer_clause = excluded_clause(*race_totals(race_peer_rows), 'peer loans', 'in this report')
+        if _peer_clause:
+            race_note['text'] += ' ' + _peer_clause
+        race_note['peer_rows'] = race_peer_rows
+
         # Table 2: Loans by Borrower Income
         loans_by_borrower_income = create_lender_borrower_income_comparison_table(
             subject_purpose_df,
@@ -1372,6 +1388,7 @@ def build_lender_report(
         
         section2_tables[purpose] = {
             'loans_by_race_ethnicity': loans_by_race_ethnicity,
+            'race_disclosure': race_note,
             'loans_by_borrower_income': loans_by_borrower_income,
             'loans_by_neighborhood_income': loans_by_neighborhood_income,
             'loans_by_neighborhood_demographics': loans_by_neighborhood_demographics,

@@ -11,6 +11,7 @@ import pandas as pd
 
 from justdata.apps.dataexplorer.report_builder.sections.loan_costs import create_loan_costs_table
 from justdata.apps.dataexplorer.shared.filters import filter_df_by_loan_purpose
+from justdata.shared.utils.race_disclosure import disclosure as race_disclosure, year_rows as race_year_rows
 from justdata.apps.lendsight.report_builder import (
     create_demographic_overview_table,
     create_income_borrowers_table,
@@ -134,6 +135,8 @@ def build_section2_tables(
             logger.warning(f"[DEBUG] No data for loan purpose: {purpose}")
             tables[purpose] = {
                 'loans_by_race_ethnicity': pd.DataFrame(),
+                'loans_by_race_ethnicity_all': pd.DataFrame(),
+                'race_disclosure': race_disclosure([]),
                 'loans_by_borrower_income': pd.DataFrame(),
                 'loans_by_neighborhood_income': pd.DataFrame(),
                 'loans_by_neighborhood_demographics': pd.DataFrame()
@@ -146,8 +149,14 @@ def build_section2_tables(
         if missing_race:
             logger.error(f"[DEBUG] CANNOT create demographic table for {purpose} - missing columns: {missing_race}")
             race = pd.DataFrame()
+            race_all = pd.DataFrame()
         else:
             race = create_demographic_overview_table(purpose_df, recent_years, census_data=census_for_tables)
+            # Every group, however small, for the Excel download; the page hides groups under 1% of loans.
+            race_all = create_demographic_overview_table(purpose_df, recent_years, census_data=census_for_tables,
+                                                         all_groups=True)
+        # Loans with no race and ethnicity data, left out of the race shares, from the same rows.
+        race_note = race_disclosure(race_year_rows(purpose_df, recent_years))
 
         # Table 2: borrower income, with the income band in each label
         borrower = create_income_borrowers_table(purpose_df, recent_years, hud_data=hud_data)
@@ -172,6 +181,8 @@ def build_section2_tables(
 
         tables[purpose] = {
             'loans_by_race_ethnicity': race,
+            'loans_by_race_ethnicity_all': race_all,
+            'race_disclosure': race_note,
             'loans_by_borrower_income': borrower,
             'loans_by_neighborhood_income': tract_income,
             'loans_by_neighborhood_demographics': minority,
