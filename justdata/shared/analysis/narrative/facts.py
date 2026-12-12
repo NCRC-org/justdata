@@ -339,13 +339,20 @@ def hhi_facts(fs: FactSet, prefix: str, by_year: Dict[int, Optional[float]], mar
 
 
 def rank_facts(fs: FactSet, prefix: str, ranked: List[Tuple[str, Any, str]], measure: str, year: int,
-               label: str, n: Optional[int] = None, top: int = 5) -> None:
+               label: str, n: Optional[int] = None, top: int = 5,
+               counts: Optional[List[Optional[int]]] = None) -> None:
     """Ranked entities (lenders or banks): (name, value, display) in rank
     order. Each fact carries its rank and measure, so "largest" is checked
-    against the right ranking (count of loans and dollar amount are separate)."""
+    against the right ranking (count of loans and dollar amount are separate).
+
+    counts is optional: one loan count per ranked entity, in the same order.
+    When given, each fact carries its own entity's count as n, so the
+    small-sample rule tests that entity and not the area's total. Without it,
+    every fact carries n, as before."""
     for i, (name, value, display) in enumerate(ranked[:top], 1):
         if not name:
             continue
+        own_n = n if counts is None else (counts[i - 1] if i - 1 < len(counts) else None)
         fs.add(Fact(f"{prefix}.{measure}.{i}", f"{label} ({name}), {year}", value, display,
-                    "dollars" if measure == "amount" else "count", (year,), n=n,
+                    "dollars" if measure == "amount" else "count", (year,), n=own_n,
                     rank=i, measure=measure, entity=str(name)))

@@ -192,7 +192,7 @@ def test_bizsight_pdf_methods_match_the_web_methods():
     assert 'separately reported middle- and upper-income codes together' in web
     for text in (pdf, web):
         assert 'FFIEC CRA and Census data' not in text
-        assert 'All figures come from CRA small business lending data (FFIEC).' in text
+        assert 'The lending figures come from CRA small business lending data (FFIEC).' in text
 
 
 # ---- 6. the AI-written definitions ---------------------------------------------------------------

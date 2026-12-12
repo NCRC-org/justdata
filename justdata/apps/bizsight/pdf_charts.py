@@ -90,10 +90,10 @@ def render_hhi_chart(hhi_by_year):
     max_val = max(present)
     y_max = max(max_val * 1.3, 2800)
     ax.axhline(y=1500, color=HHI_MODERATE_COLOR, linestyle='--', linewidth=1.0, alpha=0.7)
-    ax.text(len(years) - 0.5, 1530, 'Moderate (1,500)', fontsize=7,
+    ax.text(len(years) - 0.5, 1530, 'Moderate (1,500 and above)', fontsize=7,
             color=HHI_MODERATE_COLOR, ha='right')
     ax.axhline(y=2500, color=HHI_HIGH_COLOR, linestyle='--', linewidth=1.0, alpha=0.7)
-    ax.text(len(years) - 0.5, 2530, 'High (2,500)', fontsize=7,
+    ax.text(len(years) - 0.5, 2530, 'High (above 2,500)', fontsize=7,
             color=HHI_HIGH_COLOR, ha='right')
 
     # Value labels on bars

@@ -55,6 +55,9 @@ SECTION_1071 = ('Section 1071 of the Dodd-Frank Act has still not been implement
 CRA_DATA = ('CRA small business data cover loans of $1 million or less that large banks report under the '
             'Community Reinvestment Act. Smaller banks, credit unions and lenders that are not banks do not '
             'report them.')
+# Where the displayed area median family income and dollar cutoffs come from.
+INCOME_SOURCE = ('The area median family income and the dollar cutoffs shown for tract income groups come from '
+                 'the FFIEC census tract file, and the metro counties come from the CBSA crosswalk.')
 # The PDF's wording (pdf_report.py, Section 1).
 PPP = ('In 2020 and 2021, the Paycheck Protection Program (PPP) affected small business lending. Loan counts '
        'and amounts may be elevated in those years.')
@@ -324,7 +327,7 @@ class _Builder:
                    'LMI means tract income below 80% of the area median',
                    f'No comparisons are drawn from fewer than {T.SMALL_BASE} loans',
                    'No borrower demographics (Section 1071 is not in effect)']
-        methods = [N.block('Sources', [self.ctx.source_note]),
+        methods = [N.block('Sources', [self.ctx.source_note, INCOME_SOURCE]),
                    N.block(N.DEFINITIONS, [REVENUE] + N.lmi_lines(self.lmi, borrower=False)),
                    N.block('Methods', [
                        f'No comparisons are drawn from fewer than {T.SMALL_BASE} loans. A slide whose base is '
