@@ -80,17 +80,24 @@
     return out;
   }
 
+  /** Year -> loans that reported income, from the server's income_base. */
+  function incomeBases(src, years) {
+    var out = {};
+    years.forEach(function (y) { out[y] = num(src[String(y)]); });
+    return out;
+  }
+
   var S2_TABLES = [
     { key: 'loans_by_race_ethnicity', title: 'Loans by race and ethnicity', pop: 'Population share',
       note: 'Population share is the share of all persons in the latest Census data.', race: true },
-    { key: 'loans_by_borrower_income', title: 'Loans by borrower income', pop: 'Population share',
+    { key: 'loans_by_borrower_income', title: 'Loans by borrower income', pop: 'Population share', income: true,
       note: 'Shares are of loans that reported an income above zero. Loans with income left blank or reported as zero or less are left out of these shares and stay in Total Loans. Population share is the share of the area’s people in each income band, from HUD Low-Mod Summary Data (ACS 2016 to 2020). HUD sets its own income limits by household size, so these shares are not measured against the FFIEC area median used for the lending shares. Compare them with care in high-income areas.' },
     { key: 'loans_by_neighborhood_income', title: 'Loans by neighborhood income', pop: 'Population share',
       note: 'Shares are of all loans. Population share is the share of the area’s people living in tracts of each income band (FFIEC tract populations).' },
     { key: 'loans_by_neighborhood_demographics', title: 'Loans by neighborhood demographics', pop: 'Population share',
       note: 'Shares are of all loans. Population share is the share of the area’s people living in each kind of tract.' },
     { key: 'loans_by_loan_costs', title: 'Loan costs', pop: null, costs: true,
-      note: 'Averages weighted by loans, counting only loans that report each value. Partially exempt lenders do not report some of these fields.' }
+      note: 'Averages weighted by loans, counting only loans that report each value. Zero average property value, closing costs and origination fees from lenders with fewer than 1,000 loans in the area across the years shown are left out of these averages.' }
   ];
 
   /** True when a change from years[0] to the latest year rests on fewer than CAUTION_BASE loans at either end. */
@@ -109,7 +116,7 @@
    * national (loan costs only): {year, loans, values: {Metric: '$X'}} for the whole nation with the
    * report's filters, from section2.national_costs. Shown as a muted reference column.
    */
-  function s2Table(def, rows, years, bases, apps, n, national, raceText) {
+  function s2Table(def, rows, years, bases, apps, n, national, raceText, incomeNote) {
     var title = U.t(apps, def.title);
     if (!rows || !rows.length) {
       return '<h4 class="app-table-title">Table ' + n + ': ' + esc(title) + '</h4><p class="app-empty">No data for this loan purpose.</p>';
@@ -148,7 +155,7 @@
     var smallNote = hidden ? U.t(apps, ' A dash marks a year with fewer than ' + MIN_BASE + ' loans for this loan purpose, too few to report shares.') : '';
     return '<h4 class="app-table-title">Table ' + n + ': ' + esc(title) + '</h4>' +
       '<div class="app-table-wrap"><table class="app-table de-area-table"><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>' +
-      '<p class="app-caption">' + (def.race ? esc(U.t(apps, raceText || RACE_RULE)) + ' ' : '') + '<strong>Source:</strong> HMDA, ' + esc(yearsLabel(years)) + '. ' + esc(U.t(apps, def.note)) + esc(smallNote) +
+      '<p class="app-caption">' + (def.race ? esc(U.t(apps, raceText || RACE_RULE)) + ' ' : '') + '<strong>Source:</strong> HMDA, ' + esc(yearsLabel(years)) + '. ' + esc(U.t(apps, def.note)) + esc(smallNote) + (def.income && incomeNote ? ' ' + esc(U.t(apps, incomeNote)) : '') +
       (def.costs ? esc(costNotes(apps, caution, nat)) : '') + (apps && def.costs ? ' ' + esc(COSTS_APPS_NOTE) : '') + '</p>';
   }
 
@@ -165,8 +172,8 @@
   var S3_TABLES = [
     { key: 'loans_by_race_ethnicity', title: 'Top lenders by borrower race and ethnicity', base: '_share_base',
       note: 'Shares are of each lender’s loans with race and ethnicity data.' },
-    { key: 'loans_by_borrower_income', title: 'Top lenders by borrower income',
-      note: 'Shares are of each lender’s loans in the area. Income not reported covers loans filed without borrower income, such as streamline refinances, so the bands add to 100%.' },
+    { key: 'loans_by_borrower_income', title: 'Top lenders by borrower income', income: true, incomeBase: '_income_base',
+      note: 'Shares are of each lender’s loans that reported an income above zero. Income not reported is the share of all the lender’s loans left out of those shares: income blank, zero or less, or not placed in an income group.' },
     { key: 'loans_by_neighborhood_income', title: 'Top lenders by neighborhood income', note: 'Shares are of each lender’s loans in the area.' },
     { key: 'loans_by_neighborhood_demographics', title: 'Top lenders by neighborhood demographics', note: 'Shares are of each lender’s loans in the area.' }
   ];
@@ -211,12 +218,14 @@
       var fmt = function (k, v, row) {
         if (k === 'Lender' || k === 'Lender Type') return v || DASH;
         if (k === 'Total Loans') return v;
-        var base = num(def.base ? row[def.base] : row['Total Loans']);
+        var own = def.income && k.indexOf('Income Not Reported') !== 0 ? def.incomeBase : def.base;
+        var base = num(own && row[own] !== undefined ? row[own] : row['Total Loans']);
         if (base !== null && base < MIN_BASE) { hidden++; return DASH; }
         var x = num(v);
         return x === null ? DASH : x.toFixed(1) + '%';
       };
       var note = def.base && (purposeData || {}).race_disclosure && purposeData.race_disclosure.text ? purposeData.race_disclosure.text : def.note;
+      if (def.income && (purposeData || {}).income_exclusion_note) note += ' ' + purposeData.income_exclusion_note;
       var caption = '<strong>Source:</strong> HMDA, ' + esc(yearsLabel(years)) + '. ' + esc(U.t(apps, 'The 10 lenders with the most loans in ' + latest + ' for ' + purposeLabel + '. Loans and shares add up ' + yearsLabel(years) + '. ' + note));
       var b = sortableBlock(apps, 'deS3_' + def.key, n, def.title, rows, columnsFor(rows), fmt, caption);
       container.appendChild(b.el);
@@ -292,7 +301,9 @@
       var p = (s2.by_purpose || {})[purpose] || {};
       var bases = basesFrom(p.loans_by_race_ethnicity, y2);
       document.getElementById('deSection2Tables').innerHTML = S2_TABLES.map(function (def, i) {
-        return s2Table(def, p[def.key], y2, bases, apps, i + 1, nationalFor(s2.national_costs, purpose), (p.race_disclosure || {}).text);
+        // Borrower income shares rest on loans that reported income, so the 30-loan rule counts those.
+        var b = def.income && p.income_base && Object.keys(p.income_base).length ? incomeBases(p.income_base, y2) : bases;
+        return s2Table(def, p[def.key], y2, b, apps, i + 1, nationalFor(s2.national_costs, purpose), (p.race_disclosure || {}).text, p.income_exclusion_note);
       }).join('');
     }
     function drawS3(purpose) {

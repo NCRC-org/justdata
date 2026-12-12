@@ -10,6 +10,8 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 
 from justdata.apps.dataexplorer.report_builder.sections.loan_costs import create_loan_costs_table
+from justdata.apps.dataexplorer.report_builder.income_switch import (
+    exclusion_note, income_bases, use_reported_income)
 from justdata.apps.dataexplorer.shared.filters import filter_df_by_loan_purpose
 from justdata.shared.utils.race_disclosure import disclosure as race_disclosure, year_rows as race_year_rows
 from justdata.apps.lendsight.report_builder import (
@@ -162,6 +164,11 @@ def build_section2_tables(
         borrower = create_income_borrowers_table(purpose_df, recent_years, hud_data=hud_data)
         if isinstance(borrower, pd.DataFrame) and not borrower.empty and 'Metric' in borrower.columns:
             borrower['Metric'] = borrower['Metric'].replace(BORROWER_INCOME_LABELS)
+        # Loans in the borrower income base per year (the page's 30-loan rule) and the loans
+        # left out of the shares, as LendSight does (income_switch.py).
+        income_base_by_year = income_bases(purpose_df, recent_years)
+        _, _income_ex = use_reported_income(purpose_df)
+        income_note = exclusion_note(_income_ex)
 
         # Table 3: neighborhood income
         tract_income = create_income_tracts_table(purpose_df, recent_years, hud_data=hud_data, census_data=census_data)
@@ -184,6 +191,8 @@ def build_section2_tables(
             'loans_by_race_ethnicity_all': race_all,
             'race_disclosure': race_note,
             'loans_by_borrower_income': borrower,
+            'income_base': income_base_by_year,
+            'income_exclusion_note': income_note,
             'loans_by_neighborhood_income': tract_income,
             'loans_by_neighborhood_demographics': minority,
             'loans_by_loan_costs': costs

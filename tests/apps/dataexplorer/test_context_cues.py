@@ -98,7 +98,7 @@ def test_national_query_uses_report_filters_and_leaves_out_purpose_5():
         'construction': ['1', '2'], 'loan_type': ['1'], 'loan_purpose': ['purchase'], 'exclude_reverse_mortgages': True})
     assert "h.action_taken IN ('1', '2', '3', '4', '5')" in sql
     assert "h.occupancy_type IN ('1', '3')" in sql
-    assert "NOT IN ('1','2','3','4')" in sql and "h.total_units IN ('1','2','3','4')  -- 1-4 units" not in sql
+    assert "h.total_units IN ('5-24','25-49','50-99','100-149','>149')" in sql and "h.total_units IN ('1','2','3','4')  -- 1-4 units" not in sql
     assert "h.construction_method IN ('1', '2')" in sql and "h.loan_type = '1'" in sql
     assert "h.loan_purpose IN ('1')" in sql
     assert 'justdata-ncrc.dataexplorer.de_hmda' in sql and 'h.activity_year = @year' in sql

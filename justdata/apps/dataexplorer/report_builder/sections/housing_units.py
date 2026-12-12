@@ -51,6 +51,7 @@ def create_housing_units_table(housing_data: Dict[str, Dict[str, Any]], geoids: 
         units_5_plus = 0
         owner_occupied_1_4 = 0
         occupied_1_4 = 0  # Total occupied 1-4 units (for denominator)
+        b25032_fetched = True  # False if any county has no B25032 figures (None = request failed)
         
         for county_data in rows:
             if not period_data['year']:
@@ -70,26 +71,17 @@ def create_housing_units_table(housing_data: Dict[str, Dict[str, Any]], geoids: 
             units_1_4 += county_1_4
             
             # Owner-occupied 1-4 units (from B25032 - occupied units only)
-            county_owner_occupied_1_4 = (
-                county_data.get('owner_occupied_1_detached', 0) +
-                county_data.get('owner_occupied_1_attached', 0) +
-                county_data.get('owner_occupied_2', 0) +
-                county_data.get('owner_occupied_3_4', 0)
-            )
+            b25032_keys = ('owner_occupied_1_detached', 'owner_occupied_1_attached', 'owner_occupied_2',
+                           'owner_occupied_3_4', 'occupied_1_detached', 'occupied_1_attached',
+                           'occupied_2', 'occupied_3_4')
+            if any(county_data.get(k) is None for k in b25032_keys):
+                b25032_fetched = False
+            county_owner_occupied_1_4 = sum((county_data.get(k) or 0) for k in b25032_keys[:4])
             owner_occupied_1_4 += county_owner_occupied_1_4
             
             # Total occupied 1-4 units (for denominator - should use B25032, not B25024)
             # B25024 counts all units (occupied + vacant), B25032 counts only occupied
-            county_occupied_1_4 = (
-                county_data.get('occupied_1_detached', 0) +
-                county_data.get('occupied_1_attached', 0) +
-                county_data.get('occupied_2', 0) +
-                county_data.get('occupied_3_4', 0)
-            )
-            # If B25032 data not available, fall back to using B25024 (total units) as approximation
-            if county_occupied_1_4 == 0:
-                county_occupied_1_4 = county_1_4
-            
+            county_occupied_1_4 = sum((county_data.get(k) or 0) for k in b25032_keys[4:])
             occupied_1_4 += county_occupied_1_4
             units_mobile += county_data.get('units_mobile', 0)
             # 5+ units = the explicit 5-9, 10-19, 20-49 and 50+ categories (B25024).
@@ -110,11 +102,10 @@ def create_housing_units_table(housing_data: Dict[str, Dict[str, Any]], geoids: 
         
         # Calculate % of 1-4 units that are owner-occupied
         # Use occupied_1_4 as denominator (occupied units only), not total units_1_4
-        if occupied_1_4 > 0:
+        # Blank unless the owner numerator and the occupied denominator were both fetched (B25032)
+        # for every selected county. There is no fallback to B25024 total units.
+        if b25032_fetched and occupied_1_4 > 0:
             period_data['pct_1_4_owner_occupied'] = (owner_occupied_1_4 / occupied_1_4) * 100
-        elif units_1_4 > 0:
-            # Fallback: if we don't have occupied data, use total units (less accurate)
-            period_data['pct_1_4_owner_occupied'] = (owner_occupied_1_4 / units_1_4) * 100
         
         result.append(period_data)
     

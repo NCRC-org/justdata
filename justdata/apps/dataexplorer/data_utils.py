@@ -1147,12 +1147,12 @@ def _apply_mortgage_filters(
     if total_units:
         # Check if this is the special "5+" marker
         if total_units == ['5+']:
-            # Handle 5+ units: anything that's not '1', '2', '3', or '4' (as strings)
+            # Handle 5+ units: the HMDA range strings only (a stray '0' is not 5+)
             # Since total_units is stored as STRING in HMDA data:
             # - '1', '2', '3', '4' are 1-4 units
             # - Anything else ('5', '6', '7', '8', '9', '10', etc.) is 5+ units
             # Exclude NULL values to avoid including missing data
-            total_units_clause = "(h.total_units IS NOT NULL AND h.total_units NOT IN ('1','2','3','4'))  -- 5+ units (anything other than 1-4)"
+            total_units_clause = "(h.total_units IN ('5-24','25-49','50-99','100-149','>149'))  -- 5+ units (anything other than 1-4)"
         elif len(total_units) == 1:
             total_units_clause = f"h.total_units = '{total_units[0]}'"
         else:

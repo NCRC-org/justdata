@@ -476,16 +476,17 @@ def fetch_acs_housing_data(geoids: List[str], api_key: Optional[str] = None) -> 
                                 'units_20_49': safe_int(record.get('B25024_008E', 0)),
                                 'units_50_plus': safe_int(record.get('B25024_009E', 0)),
                                 'units_mobile': safe_int(record.get('B25024_010E', 0)),
-                                # Owner-occupied by structure type (from B25032) - will be 0 if not fetched
-                                'owner_occupied_1_detached': 0,  # Will fetch separately if needed
-                                'owner_occupied_1_attached': 0,
-                                'owner_occupied_2': 0,
-                                'owner_occupied_3_4': 0,
-                                # Total occupied by structure type (for denominator) - will be 0 if not fetched
-                                'occupied_1_detached': 0,
-                                'occupied_1_attached': 0,
-                                'occupied_2': 0,
-                                'occupied_3_4': 0,
+                                # Owner-occupied by structure type (from B25032). None means the B25032
+                                # request failed or returned nothing: missing, not zero.
+                                'owner_occupied_1_detached': None,
+                                'owner_occupied_1_attached': None,
+                                'owner_occupied_2': None,
+                                'owner_occupied_3_4': None,
+                                # Total occupied by structure type (for denominator), None if not fetched
+                                'occupied_1_detached': None,
+                                'occupied_1_attached': None,
+                                'occupied_2': None,
+                                'occupied_3_4': None,
                                 # Owner occupied by race
                                 'owner_occupied_black': safe_int(record.get('B25003B_002E', 0)),
                                 'owner_occupied_native': safe_int(record.get('B25003C_002E', 0)),

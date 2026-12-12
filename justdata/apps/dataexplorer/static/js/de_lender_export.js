@@ -303,7 +303,7 @@
   function bgSource(kind) {
     if (kind === 'credit_union') return 'NCUA call report data (year-end cycles for each year analyzed plus the latest quarter loaded) and HMDA loan features. Credit unions are not covered by the Community Reinvestment Act, so there is no CRA table.';
     if (kind === 'mortgage') return 'HMDA loan features only. No FDIC or NCUA institution records are used for this lender.';
-    return 'FDIC BankFind (institution, structural history), Call Reports, FDIC Summary of Deposits, federal CRA exam ratings (with links to each exam’s PDF) and HMDA loan features.';
+    return 'FDIC BankFind (institution record for the profile, structural history for the corporate history), FDIC Call Reports (financial condition), FDIC Summary of Deposits (branch network and markets), federal CRA exam ratings (with links to each exam’s PDF) and HMDA loan features (loan features and outcomes).';
   }
   function notesRows(metadata, reportData, now) {
     var l = metadata.lender || {}, f = metadata.hmda_filters || {}, years = (reportData.years || []).slice().sort();
@@ -336,7 +336,7 @@
       ['Census Data:', 'Not used. Census tract income and minority fields are the FFIEC census tract values that come with the HMDA records.'],
       ['Income Benchmarks:', 'FFIEC MSA/MD median family income, for borrower and neighborhood income classifications. No HUD data is used.'],
       ['Branch Data:', branchInfo(metadata).data],
-      ['Lender Information:', 'HMDA Lenders18 table and CFPB API for lender metadata including ' + (bgKind === 'mortgage' ? '' : 'assets, ') + 'type and location.'],
+      ['Lender Information:', 'HMDA Lenders18 table and CFPB API for lender metadata including ' + (bgKind === 'mortgage' ? '' : 'assets, ') + 'type and location. GLEIF records, matched by LEI, supply the legal name, the legal and headquarters addresses and the direct and ultimate parents and children.'],
       ['Lender Background:', bgSource(bgKind)],
       [], ['PEER SELECTION'],
       ['Volume-Based Peer Selection:', 'Peer lenders are selected based on loan volume within the selected geography. By default, peers are lenders with loan volumes between 50% and 200% of the subject lender\u2019s volume in the selected geographic area. If no lender falls in that range, the report widens it to 25% to 400% and keeps the 20 largest. If there are still none, it uses the 20 largest lenders in the geography. The report states which rule it used.'],
@@ -360,14 +360,14 @@
       ['Home Purchase:', 'HMDA loan purpose code 1'], ['Refinance:', 'HMDA loan purpose codes 31 and 32'],
       ['Home Equity:', 'HMDA loan purposes 2 (home improvement) and 4 (other purpose). HMDA has no separate home equity purpose. NCRC groups these two codes under this label, the same way LendSight does. Many of these loans are home equity lines of credit or closed-end second liens, but not all of them.'],
       [], ['CALCULATIONS'],
-      ['Subject Lender Percentages:', '(metric count / total ' + units + ') \u00d7 100 for each year'],
+      ['Subject Lender Percentages:', '(metric count / loans in the base) \u00d7 100 for each year. The base is total ' + units + ' for most rows; race and ethnicity shares use loans with race and ethnicity data; borrower income shares use loans that reported an income above zero and fall in an income group (the note under the borrower income sheet gives how many were left out). With a zero base the cell is blank and no comparison is made. Rows without the reported-income counts use total ' + units + '.'],
       ['Race and Ethnicity Data:', RD.METHODS],
       ['Peer Shares:', 'Pooled across all peer lenders. The peer share is all peer loans with the characteristic divided by all peer loans, so larger peers count for more. The peer Total Loans row is the combined count for every peer lender, not the count for a typical peer.'],
       ['No Peer Data:', 'When the peer group has no loans in a year, the peer and difference cells are blank. No comparison is made for that year.'],
       ['Difference:', 'Subject percentage - Peer average percentage, shown in percentage points (pp)'],
       ['Statistical Significance:', 'Chi-squared test of independence (SciPy chi2_contingency, default continuity correction for 2x2 tables), significance level \u03b1 = 0.05, applied to race and ethnicity, neighborhood income and borrower income comparisons. An asterisk (*) indicates a statistically significant negative difference (subject lender below peers).'],
       ['When No Test Is Run:', 'The test runs only when the lender has at least 30 loans in the year and every expected cell in the table is at least 5. Otherwise the gap is shown with a dagger (\u2020, in the Note column of the Excel sheet) and no claim is made about it. In the Excel sheets the Note column also carries the asterisk, and for loan costs a double dagger (\u2021) where the lender average rests on fewer than 50 loans. No test is run when the peer group has no loans or the test cannot be computed.'],
-      ['Loan Costs:', 'Averages weighted by the loans that report each cost. Zero values reported by exempt lenders are left out. Downpayment/Equity is Property Value - Loan Amount. Peer values are weighted by the loans each peer reports for that cost. The difference is Subject - Peer, in dollars, or in percentage points (pp) for interest rates.'],
+      ['Loan Costs:', 'Averages weighted by the loans that report each cost. No lender is left out and a zero a lender reports is counted (the Area Report applies a small-lender rule; this report does not). Downpayment/Equity is Property Value - Loan Amount. Peer values are weighted by the loans each peer reports for that cost. The difference is Subject - Peer, in dollars, or in percentage points (pp) for interest rates.'],
       ['Top Metros Table:', 'Covers all of the lender\u2019s loans nationwide, regardless of the geographic scope selected for the main analysis. Metros holding at least 1% of the lender\u2019s loans are listed individually, up to 10. If none reach 1%, the 10 largest are listed. All other metros are combined in one row and non-metro areas in another. The Excel download lists every metro and each state\u2019s non-metro area.'],
       [], ['DATA NOTES'],
       ['Data Aggregation:', 'Source data is aggregated at the census tract and loan purpose level (lender, year, county, tract and loan purpose).'],
@@ -469,7 +469,7 @@
         var p = v.key; if (!bp[p]) return;
         tables.forEach(function (t) {
           var costs = t[0] === 'loans_by_loan_costs', rows = costs ? costRows(bp[p][t[0]], bp[p].loans_by_race_ethnicity) : bp[p][t[0]], b = rows && rows.length ? s2Aoa(rows, costs) : {};
-          if (t[0] === 'loans_by_race_ethnicity' && b.aoa && (bp[p].race_disclosure || {}).text) b.aoa.push([], [unitText(bp[p].race_disclosure.text)]);
+          if (t[0] === 'loans_by_race_ethnicity' && b.aoa && (bp[p].race_disclosure || {}).text) b.aoa.push([], [unitText(bp[p].race_disclosure.text)]); if (t[0] === 'loans_by_borrower_income' && b.aoa && bp[p].income_exclusion_note) b.aoa.push([], [unitText(bp[p].income_exclusion_note)]);
           add(wb, rows, 'S2-' + viewLabel(p) + '-' + t[1], 'Section 2, ' + viewWords(p) + ': lender compared with peers, ' + t[2] + ', by year.', b.aoa, b.cols);
           var rd = bp[p].race_disclosure, block = t[0] === 'loans_by_race_ethnicity' && rd ? RD.block(rd, unitText, [['Lender', rd.rows], ['Peers', rd.peer_rows]]) : null; if (block) add(wb, block, 'S2-' + viewLabel(p) + '-No Race', 'Section 2, ' + viewWords(p) + ': loans without race and ethnicity data, by year, for the lender and its peers.', block, autoCols(block));
         });

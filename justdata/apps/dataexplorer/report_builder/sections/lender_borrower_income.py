@@ -37,7 +37,15 @@ def create_lender_borrower_income_table(df: pd.DataFrame, years: List[int], hud_
         middle = int(lender_df['middle_income_borrower_originations'].sum())
         upper = int(lender_df['upper_income_borrower_originations'].sum())
         
-        denominator = total if total > 0 else 1
+        # Shares are of loans that reported income above zero and fall in an income group
+        # (income_switch.py). Rows without the reported-income columns use total loans.
+        if 'income_base_originations' in lender_df.columns:
+            denominator = int(pd.to_numeric(lender_df['income_base_originations'], errors='coerce').fillna(0).sum())
+        else:
+            denominator = total
+
+        def share(count):
+            return f"{count / denominator * 100:.1f}" if denominator > 0 else ''
         
         # Low & Mod (LMI) should equal Low + Moderate
         # Calculate it as the sum to ensure mathematical consistency
@@ -58,14 +66,18 @@ def create_lender_borrower_income_table(df: pd.DataFrame, years: List[int], hud_
             'Lender': lender_name,
             'Total Loans': f"{total:,}",
             'Lender Type': lender_type,
-            'Low to Moderate Income Borrowers (%) (≤80% of AMFI)': f"{(lmib_calculated / denominator * 100) if denominator > 0 else 0:.1f}",
-            'Low Income Borrowers (%) (≤50% of AMFI)': f"{(low / denominator * 100) if denominator > 0 else 0:.1f}",
-            'Moderate Income Borrowers (%) (>50% and ≤80% of AMFI)': f"{(moderate / denominator * 100) if denominator > 0 else 0:.1f}",
-            'Middle Income Borrowers (%) (>80% and ≤120% of AMFI)': f"{(middle / denominator * 100) if denominator > 0 else 0:.1f}",
-            'Upper Income Borrowers (%) (>120% of AMFI)': f"{(upper / denominator * 100) if denominator > 0 else 0:.1f}",
-            # Loans with no income band (income not reported, for example VA and FHA
-            # streamline refinances), so the bands add to 100% of the lender's loans.
-            'Income Not Reported (%)': f"{(max(total - low - moderate - middle - upper, 0) / denominator * 100) if denominator > 0 else 0:.1f}"
+            'Low to Moderate Income Borrowers (%) (≤80% of AMFI)': share(lmib_calculated),
+            'Low Income Borrowers (%) (≤50% of AMFI)': share(low),
+            'Moderate Income Borrowers (%) (>50% and ≤80% of AMFI)': share(moderate),
+            'Middle Income Borrowers (%) (>80% and ≤120% of AMFI)': share(middle),
+            'Upper Income Borrowers (%) (>120% of AMFI)': share(upper),
+            # Loans left out of the shares above, as a share of all the lender's loans (income
+            # not reported, or no income group). Without the reported-income columns: loans in
+            # no band, as before.
+            'Income Not Reported (%)': (f"{max(total - denominator, 0) / total * 100:.1f}" if total > 0 else '')
+            if 'income_base_originations' in lender_df.columns else
+            (f"{max(total - low - moderate - middle - upper, 0) / total * 100:.1f}" if total > 0 else ''),
+            '_income_base': denominator  # loans in the income shares, for the page's small-number rule
         })
     
     lender_data.sort(key=lambda x: int(x['Total Loans'].replace(',', '')), reverse=True)
