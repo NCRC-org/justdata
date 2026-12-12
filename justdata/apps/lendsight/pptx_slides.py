@@ -12,6 +12,7 @@ No AI text: notes come from build_facts and report_claims by code's own
 selection. ai_insights is never read.
 """
 
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from justdata.apps.lendsight.method_notes import CONNECTICUT_LOANS, POPULATION_WHO
@@ -89,8 +90,15 @@ def _population_source(metadata) -> Tuple[Dict[str, float], str]:
     demo = acs.get('demographics') or {}
     shares = {name: demo.get(k) for k, name in _CENSUS_GROUPS if isinstance(demo.get(k), (int, float))}
     vintage = str(acs.get('data_year') or '')
-    vintage = vintage.replace('(ACS 5-year estimates)', 'ACS 5-year estimates').strip()
+    # "2024 (ACS 1-year estimates)" -> "2024 ACS 1-year estimates": the product
+    # actually used, 5-year or the 1-year fallback.
+    vintage = re.sub(r'\((ACS \d-year estimates)\)', r'\1', vintage).strip()
     return shares, vintage
+
+
+def acs_term(vintage: str) -> str:
+    """'1-year' or '5-year', from a vintage such as "2024 ACS 1-year estimates"."""
+    return '1-year' if '1-year' in (vintage or '') else '5-year'
 
 
 def _claims(report_data, counties, years):
@@ -212,7 +220,7 @@ class _Builder:
         if small:
             caveats.append(f'{join(small)}: fewer than 30 loans. ' + N.SMALL_CATEGORY)
         pop_year = self.pop_vintage.split()[0] if self.pop_vintage else ''
-        source = (f'Sources: HMDA {last}, Census ACS {pop_year} 5-year. Analysis: NCRC JustData.'
+        source = (f'Sources: HMDA {last}, Census ACS {pop_year} {acs_term(self.pop_vintage)}. Analysis: NCRC JustData.'
                   if pop_year else self.ctx.source(latest=True))
         alt = (f'{title}. Bar chart comparing each group\'s share of {last} {self.series.lower()} with its '
                f'share of the population in {self.ctx.place_text}.')
@@ -283,7 +291,7 @@ class _Builder:
             extra.append(f'{_GROUP_TEXT.get(m, m)} share of loans: ' + join(
                 [f'{n.lower() if a != "State" and n != "DC" else n} {pct(parse(by[m].get(f"{a} ({year})")))}'
                  for a, n in areas]) + '.')
-        definitions = N.lmi_lines(self.lmi) + [
+        definitions = N.lmi_lines(self.lmi, app='lendsight') + [
             'A majority-minority census tract is one where 50% or more of residents are people of color '
             '(anyone other than non-Hispanic White).'] + ([info['metro_note']] if info.get('metro_note') else [])
         if self.place.dc:
@@ -319,7 +327,7 @@ class _Builder:
             'top_lenders_detailed_discussion'), 'lenders',
             ['The LMI share for each lender is the share of its loans, among those with reported income above '
              'zero, made to low- and moderate-income (LMI) borrowers. It is left out for a lender with fewer '
-             'than 30 such loans.'] + N.lmi_lines(self.lmi, tract=False),
+             'than 30 such loans.'] + N.lmi_lines(self.lmi, tract=False, app='lendsight'),
             ['Lender names are as reported in HMDA.', self.race_note()])
         spec.disclosure = self.race_note()   # the lender table's race shares follow the same rule
         return spec
@@ -353,11 +361,11 @@ class _Builder:
             self.race(),
             self.loans_by_year(),
             self.share_trend('lmi_borrowers', 'Home loans to LMI borrowers', 'income_borrowers', LMI_BORROWERS,
-                             'Loans to LMI borrowers', 'income_borrowers_discussion', N.lmi_lines(self.lmi, tract=False),
+                             'Loans to LMI borrowers', 'income_borrowers_discussion', N.lmi_lines(self.lmi, tract=False, app='lendsight'),
                              ['The LMI borrower share is of loans with reported income above zero.',
                               self.income_note()], bases=ib),
             self.share_trend('lmi_tracts', 'Home loans in LMI tracts', 'income_tracts', LMI_TRACTS,
-                             'Loans in LMI tracts', 'income_tracts_discussion', N.lmi_lines(self.lmi, borrower=False),
+                             'Loans in LMI tracts', 'income_tracts_discussion', N.lmi_lines(self.lmi, borrower=False, app='lendsight'),
                              self.tract_caveats()),
             self.share_trend('mmct', 'Loans in majority-minority tracts', 'minority_tracts', MMCT,
                              'Loans in majority-minority tracts', 'minority_tracts_discussion',
@@ -376,13 +384,13 @@ class _Builder:
             cover_lines.append(f'Counties in this report: {self.place.listing()}. Comparison slides are left out '
                                'for a report of more than one county.')
         bullets = [f'HMDA {self.series.lower()}, {y}',
-                   *([f'Population shares from Census ACS {self.pop_vintage.split()[0]} 5-year estimates']
+                   *([f'Population shares from Census ACS {self.pop_vintage.split()[0]} {acs_term(self.pop_vintage)} estimates']
                      if self.pop_vintage else []),
                    'LMI means income at or below 80% of the area median',
                    f'No comparisons are drawn from fewer than {T.SMALL_BASE} loans',
                    'Notes on each slide explain the figures']
         methods = [N.block('Sources', [self.ctx.source_note]),
-                   N.block(N.DEFINITIONS, N.lmi_lines(self.lmi)),
+                   N.block(N.DEFINITIONS, N.lmi_lines(self.lmi, app='lendsight')),
                    N.block('Methods', [
                        f'No comparisons are drawn from fewer than {T.SMALL_BASE} loans. A slide whose base is '
                        f'under {T.SMALL_BASE} loans is left out.',

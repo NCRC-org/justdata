@@ -122,6 +122,18 @@ def report_to_dollars(county_summary: pd.DataFrame, comparison: pd.DataFrame,
     return county_summary, comparison, top_lenders, summary, tracts
 
 
+def raw_frame_to_dollars(df: pd.DataFrame) -> pd.DataFrame:
+    """A copy of the raw county and lender frame with its amount columns
+    (amt_*, *_amount) converted from thousands to whole dollars. Used only
+    for the Excel Raw Data sheet; the report calculations stay in thousands."""
+    if df is None or df.empty:
+        return df
+    df = df.copy()
+    for col in [c for c in df.columns if _is_amount_column(c) and pd.api.types.is_numeric_dtype(df[c])]:
+        df[col] = df[col].astype(object).map(to_dollars)
+    return df
+
+
 def narrative_rows(rows, label_key: Optional[str] = None):
     """Copies of table rows for the narrative, with every dollar amount
     already formatted by format_money: by row label ("Total loan amount")

@@ -114,7 +114,10 @@ def build_comparison(sums: Dict[str, Any], summary_rows: List[Dict[str, Any]], y
         for area in areas:
             name = {'county': 'County', 'metro': 'Metro', 'state': 'State', 'national': 'National'}[area]
             total = sums.get(f'{area}_total')
-            row[column(name, year)] = int(total or 0) if key == 'total' else _r1(_share(sums.get(f'{area}_{key}'), total))
+            if area == 'county' and not _num(total):
+                total = None   # no branch rows for the county in this year: no data, as in Section 1
+            row[column(name, year)] = (None if total is None else int(_num(total))) if key == 'total' \
+                else _r1(_share(sums.get(f'{area}_{key}'), total))
         if change_col:
             if key == 'total':
                 now = _num(sums.get('county_total'))

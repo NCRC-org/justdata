@@ -33,7 +33,7 @@ from io import BytesIO
 from typing import Callable, Optional
 
 # Raise on any builder change (see the module docstring).
-EXPORT_REVISION = 3
+EXPORT_REVISION = 4
 MAX_AGE_DAYS = 90
 PREFIX = 'exports'
 

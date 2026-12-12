@@ -133,8 +133,12 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # BizSight 34, LendSight 34, BranchSight 25, DataExplorer 13: AI narratives say low, moderate and high
 # concentration for HHI; HUD borrower income note; race and ethnicity disclosure and Excel groups;
 # DataExplorer medians for several counties from batched, cached Census brackets (2026-12-12).
-REPORT_REVISIONS = {'bizsight': 34, 'lendsight': 34, 'branchsight': 25, 'mergermeter': 5,
-                    'dataexplorer': 13}
+# BizSight 35, LendSight 35, BranchSight 26, DataExplorer 14: second Codex review fixes. DataExplorer
+# borrower income uses loans that reported income above zero; LendSight Excel total change is a percent, the
+# 1% display rule uses matched years and missing race data is a dash; BizSight lender rankings obey the
+# 30-loan rule and the Raw Data sheet is in dollars; BranchSight bands use the unrounded HHI (2026-12-12).
+REPORT_REVISIONS = {'bizsight': 35, 'lendsight': 35, 'branchsight': 26, 'mergermeter': 5,
+                    'dataexplorer': 14}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 # analysis_results.status. A run whose tables are stored while its narratives

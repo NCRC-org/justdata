@@ -144,7 +144,7 @@ def build_facts(report_data: Dict[str, Any], counties: List[str], years: List[in
                        lambda label: 'pct' if '%' in label else 'count',
                        dc=dc, county_n=lambda label: n, metro=comparison.get('metro'), state_name=state)
 
-    hhi_facts(fs, 'hhi', {int(r['year']): parse_number(r.get('hhi_value'))
+    hhi_facts(fs, 'hhi', {int(r['year']): parse_number(r.get('hhi_value_exact', r.get('hhi_value')))
                           for r in report_data.get('hhi_by_year') or [] if r.get('year') is not None},
               'deposits')
     # The FFIEC area figure behind the LMI tract labels, in dollars (Jay, 2026-12-10).
@@ -527,7 +527,7 @@ def overview_claims(fs: FactSet, sections: List[ClaimSection],
     if hhi is not None and isinstance(hhi.value, (int, float)) and 0 < float(hhi.value) <= 10000:
         out.append(Claim('overview.hhi', (
             # Its year, so it may stand anywhere in a paragraph (2026-12-07).
-            f"In {hhi.years[0]}, " + HHI_PLAIN[hhi_band(hhi.value)][0].lower() + HHI_PLAIN[hhi_band(hhi.value)][1:],),
+            f"In {hhi.years[0]}, " + HHI_PLAIN[_fact_band(fs, hhi)][0].lower() + HHI_PLAIN[_fact_band(fs, hhi)][1:],),
             priority=8))
     return out
 
@@ -555,8 +555,17 @@ def _band(fs: FactSet) -> str:
     """The DOJ/FTC band in the last year with an HHI, for the concentration
     paragraph's check (2026-12-07)."""
     years = [y for y in fs.years if fs.get(f'hhi.{y}') is not None]
-    v = fs.get(f'hhi.{years[-1]}').value if years else None
-    return hhi_band(v) if isinstance(v, (int, float)) and 0 < float(v) <= 10000 else ''
+    f = fs.get(f'hhi.{years[-1]}') if years else None
+    v = f.value if f is not None else None
+    return _fact_band(fs, f) if isinstance(v, (int, float)) and 0 < float(v) <= 10000 else ''
+
+
+def _fact_band(fs: FactSet, hhi_fact) -> str:
+    """The band from the unrounded HHI, which the band fact carries. The HHI
+    fact's value is rounded for display and can sit on the wrong side of 1,500
+    or 2,500."""
+    band = fs.get(f'hhi.band.{hhi_fact.years[0]}')
+    return band.value if band is not None and band.value else hhi_band(hhi_fact.value)
 
 
 def explain_items(fs: FactSet, sections: List[ClaimSection], texts: Dict[str, Composed]) -> List[ExplainItem]:

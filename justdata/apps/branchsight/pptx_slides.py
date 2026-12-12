@@ -49,6 +49,10 @@ NO_DEPOSITS = ('Deposits are not compared across areas, because banks book depos
 BOOKED = ('The HHI counts deposits at the office where each bank books them. In some cases a bank books an '
           'extraordinarily large amount of deposits at one office, often its main office, including deposits '
           'gathered far beyond the area, and that can throw off the HHI.')
+CONNECTICUT = ('Connecticut replaced its eight counties with nine planning regions in 2022. This report assigns '
+               'every branch to a planning region or an old county by the census tract it sits in, for every year, so '
+               'both geographies have figures for all years.')
+SMALL_EXCEPTION = 'The Bank branches by year slide is always kept.'
 BANK_CHANGE = ("Net change counts all of a bank's branches from the first to the last year, matched on its FDIC "
                "RSSD ID.")
 
@@ -104,7 +108,7 @@ class _Builder:
         y1 = self.years[-1] if self.years else None
         sub_latest, _ = subtitle(self.place.label, [y1] if y1 else [], SERIES, self.place.short)
         sub_trend, _ = subtitle(self.place.label, self.years, SERIES, self.place.short)
-        caveats = [N.CONNECTICUT] if self.place.connecticut else []
+        caveats = [CONNECTICUT] if self.place.connecticut else []
         source_note = (f'FDIC Summary of Deposits (SOD), {years_text(self.years)}, every bank branch location, with '
                        'FFIEC census tract income and minority data. Analysis by NCRC JustData (BranchSight).')
         self.ctx = S.Context('BranchSight', self.place.label, self.place.text, self.years, SERIES, DATA_NAME,
@@ -255,10 +259,10 @@ class _Builder:
                    N.block(N.DEFINITIONS, TYPE_DEFINITIONS + N.lmi_lines(self.lmi, borrower=False)),
                    N.block('Methods', [
                        f'No comparisons are drawn from fewer than {T.SMALL_BASE} branches. A slide whose base is '
-                       f'under {T.SMALL_BASE} branches is left out.',
+                       f'under {T.SMALL_BASE} branches is left out. ' + SMALL_EXCEPTION,
                        UNCLASSIFIED, NO_DEPOSITS, BOOKED,
                        (self.lmi or {}).get('methods', ''),
-                       *([N.CONNECTICUT] if self.place.connecticut else [])])]
+                       *([CONNECTICUT] if self.place.connecticut else [])])]
         if not self.place.single:
             methods.append(N.block('Counties', [self.place.listing()]))
         return DeckSpec('BranchSight', f'Bank branches in {self.place.short or self.place.label}',

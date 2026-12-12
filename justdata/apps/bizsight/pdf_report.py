@@ -750,9 +750,9 @@ def generate_bizsight_pdf(result_data, metadata):
             _h2('Lending to Small Businesses'),
             Paragraph(
                 'CRA data includes information on loans to businesses with gross annual '
-                'revenues of less than $1 million. This is a key indicator of lending to truly '
+                'revenue of $1 million or less. This is a key indicator of lending to truly '
                 'small businesses, as opposed to larger companies that also receive small-dollar '
-                'loans. A higher percentage of lending to businesses with revenues under $1 million '
+                'loans. A higher percentage of lending to businesses with revenue of $1 million or less '
                 'may indicate stronger support for small enterprises.',
                 _TABLE_INTRO,
             ),
@@ -790,7 +790,7 @@ def generate_bizsight_pdf(result_data, metadata):
                 'This table shows aggregate small business lending activity in the county '
                 'using Community Reinvestment Act (CRA) data reported by financial institutions '
                 'to the FFIEC. Data includes loan counts and amounts by loan size category, '
-                'lending to businesses with revenue under $1 million, and lending in '
+                'lending to businesses with revenue of $1 million or less, and lending in '
                 'low-to-moderate income (LMI) census tracts.',
                 _TABLE_INTRO,
             ),
@@ -996,8 +996,8 @@ def generate_bizsight_pdf(result_data, metadata):
         '$100,000\u2013$250,000, and $250,000\u2013$1,000,000.',
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
-        '<b>Revenue Under $1 Million:</b> Loans to businesses with gross annual revenues '
-        'of less than $1 million. This helps distinguish lending to truly small businesses '
+        '<b>Revenue Under $1 Million:</b> Loans to businesses with gross annual revenue '
+        'of $1 million or less. This helps distinguish lending to truly small businesses '
         'from larger companies receiving small-dollar loans.',
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
@@ -1027,10 +1027,10 @@ def generate_bizsight_pdf(result_data, metadata):
     meth_elements.append(Paragraph('Calculations', _meth_h3))
     meth_elements.append(Paragraph(
         '<b>Herfindahl-Hirschman Index (HHI):</b> A standard measure of market concentration. '
-        'HHI = \u03a3(market share)<sup>2</sup>. Based on total loan origination amounts. '
+        'HHI = \u03a3(market share)<sup>2</sup>. Based on the total dollar amount of loans originated or purchased. '
         'Ranges 0\u201310,000. '
         '&lt;1,500 = low concentration; 1,500\u20132,500 = moderate concentration; &gt;2,500 = high concentration.'
-        ' These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines.',
+        ' These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines. The bands use the unrounded HHI, so a value shown as 2,500 can be just above or below the line.',
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>Percentages:</b> Calculated as the count or amount for a category divided by '
@@ -1052,7 +1052,7 @@ def generate_bizsight_pdf(result_data, metadata):
     # AI Disclosure
     meth_elements.append(Paragraph('How the report text is written', _meth_h3))
     meth_elements.append(Paragraph(
-        'The figures, tables and charts in this report come from public data and NCRC\u2019s own code. The narrative text marked \u201cAI-generated text\u201d is written with a woven method. An AI model (Claude Opus 5.5, developed by Anthropic) writes the prose, and every figure, year, lender name, definition and statement of fact in it is filled in by NCRC\u2019s code from the tables. Code then checks each sentence: a figure must sit with the group it belongs to, a word such as \u201cabove\u201d or \u201crose\u201d must match the figures beside it, and the AI\u2019s own words may not add a figure, a cause or a judgment. A second AI model (Claude Haiku 5.5, developed by Anthropic) then reads each narrative beside the figures and statements it was written from, and refuses any sentence they do not support. A narrative that fails either check is written again and told what went wrong, up to six times. If it still fails, the section shows sentences written by code alone, with no mark. The AI never calculates a figure. Because the AI chooses what to write about, the tables may hold findings the text does not mention. The opening paragraph of the overview is written by code. If the AI is not available, all text is written by code. All figures come from CRA small business lending data (FFIEC).',
+        'The figures, tables and charts in this report come from public data and NCRC\u2019s own code. The narrative text marked \u201cAI-generated text\u201d is written with a woven method. An AI model (Claude Opus 5.5, developed by Anthropic) writes the prose, and every figure, year, lender name, definition and statement of fact in it is filled in by NCRC\u2019s code from the tables. Code then checks each sentence: a figure must sit with the group it belongs to, a word such as \u201cabove\u201d or \u201crose\u201d must match the figures beside it, and the AI\u2019s own words may not add a figure, a cause or a judgment. A second AI model (Claude Haiku 5.5, developed by Anthropic) then reads each narrative beside the figures and statements it was written from, and refuses any sentence they do not support. A narrative that fails either check is written again and told what went wrong, up to six times. If it still fails, the section shows sentences written by code alone, with no mark. The AI never calculates a figure. Because the AI chooses what to write about, the tables may hold findings the text does not mention. The opening paragraph of the overview is written by code. If the AI is not available, all text is written by code. The lending figures come from CRA small business lending data (FFIEC). The area median family income and the dollar cutoffs shown for tract income groups come from the FFIEC census tract file, and the metro membership comes from the CBSA crosswalk.',
         _METHODS_COMPACT))
 
     # Suggested Citation

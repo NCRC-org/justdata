@@ -23,17 +23,46 @@ import requests
 from justdata.shared.utils.ct_census import census_get, census_lib_get
 
 
+# The latest ACS year LendSight asks the Census API for. Bump it each December
+# when the new ACS 5-year release is out, in the yearly ACS release step: bump
+# ACS5_LATEST_YEAR in DataExplorer and this constant together.
+ACS_LATEST_YEAR = "2024"
+
+
 def get_most_recent_acs_year() -> str:
     """
-    Determine the most recent available ACS 5-year estimate year
+    The most recent ACS 5-year estimate year LendSight uses (ACS_LATEST_YEAR).
     
     Returns:
         Year string (e.g., '2024' for 2020-2024 estimates)
     """
-    # ACS 5-year estimates are typically released in December
-    # 2024 ACS 5-year = 2020-2024 data (released Dec 2024/Jan 2025)
-    # Most recent comprehensive data as of early 2025
-    return "2024"
+    return ACS_LATEST_YEAR
+
+
+def acs_product_of(acs: Optional[Dict]) -> str:
+    """'1-year' or '5-year': the ACS product one county's stored ACS entry came
+    from. Entries without a product are the 5-year estimates."""
+    acs = acs or {}
+    product = str(acs.get('data_product') or '')
+    if not product:
+        product = '1-year' if '1-year' in str(acs.get('data_year') or '') else '5-year'
+    return product
+
+
+def acs_product_label(census_data: Optional[Dict]) -> str:
+    """The source phrase for the population data actually used: "ACS 5-year
+    estimates", "ACS 1-year estimates" (the fallback) or, if counties differ,
+    "ACS 5-year and 1-year estimates". 5-year when there is no ACS entry."""
+    products = set()
+    for county in (census_data or {}).values():
+        acs = ((county or {}).get('time_periods') or {}).get('acs')
+        if acs:
+            products.add(acs_product_of(acs))
+    if products == {'1-year'}:
+        return 'ACS 1-year estimates'
+    if products == {'1-year', '5-year'}:
+        return 'ACS 5-year and 1-year estimates'
+    return 'ACS 5-year estimates'
 
 
 def extract_fips_from_county_state(county_state: str) -> Optional[Dict[str, str]]:
@@ -196,6 +225,7 @@ def get_census_demographics_for_county(
                     result['time_periods']['acs'] = {
                         'year': f"{acs_year} ACS",
                         'data_year': f"{acs_year} (ACS 5-year estimates)",
+                        'data_product': '5-year',
                         'demographics': {
                             'total_population': total_pop or 0,
                             'white_percentage': (white / total_pop * 100) if white else 0,
@@ -246,6 +276,7 @@ def get_census_demographics_for_county(
                         result['time_periods']['acs'] = {
                             'year': f"{acs_year} ACS",
                             'data_year': f"{acs_year} (ACS 1-year estimates)",
+                            'data_product': '1-year',
                             'demographics': {
                                 'total_population': total_pop or 0,
                                 'white_percentage': (white / total_pop * 100) if white else 0,

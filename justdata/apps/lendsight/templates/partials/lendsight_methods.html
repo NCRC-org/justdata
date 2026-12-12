@@ -83,7 +83,7 @@
     <p><strong>Majority-Minority Census Tract (MMCT):</strong> Census tracts where minority residents are 50% or more of the total population.</p>
       <h5>Calculations</h5>
     <h6 id="methods-tract-quartiles">Minority Population Quartile Calculation</h6>
-    <p>Census tracts are divided into quartiles based on the distribution of minority population percentages across all census tracts in the Core Based Statistical Area (CBSA). Quartile boundaries are calculated from the actual distribution in each CBSA:</p>
+    <p>Census tracts are divided into quartiles based on the distribution of minority population percentages across all census tracts in the Core Based Statistical Area (CBSA). Quartile boundaries are calculated from the actual distribution in each CBSA. If the metro area lookup is unavailable, the report uses the tracts of the selected counties. If the census tract file is unavailable, it uses the tracts that appear in the loan data. When either happens, the source line under the tract tables says so:</p>
     <ol>
       <li><strong>Step 1:</strong> For each census tract in the CBSA, obtain the minority population percentage.</li>
       <li><strong>Step 2:</strong> Calculate the 25th, 50th, and 75th percentiles across all tracts.</li>
@@ -118,14 +118,14 @@
     <p>Loans with race and ethnicity data are counted. Loans with none are left out of the base for race and ethnicity shares and are never shown as a group. Each share is the loans in a group divided by loans with race and ethnicity data.</p>
     <p>The lending shares and the population shares must describe the same group of people. A lending share computed over all loans, including those with no race and ethnicity data, is lower for every group and cannot be compared with the population.</p>
     <p>The share of loans with no race and ethnicity data varies by lender and by year. A lender with a high excluded share has a less reliable race and ethnicity share.</p>
-    <p><strong>Percentage Calculations:</strong> Race/ethnicity percentages are calculated as: (group loans / loans with demographic data) × 100. Loans without race/ethnicity data are excluded from the denominator. Income and neighborhood indicator percentages use total loans as the denominator. Only groups representing ≥1% of loans are displayed in tables.</p>
+    <p><strong>Percentage Calculations:</strong> Race/ethnicity percentages are calculated as: (group loans / loans with demographic data) × 100. Loans without race/ethnicity data are excluded from the denominator. The low- and moderate-income borrower (LMIB) percentage uses the lender's loans with a reported income above zero as the denominator. Census tract percentages (LMICT and MMCT) use total loans. A race or ethnicity group is shown in the web and PDF tables if it is at least 1% of the loans with race and ethnicity data in any one year; the Excel file keeps every group.</p>
     </section>
 
     <section class="app-methods-topic" id="methods-lenders">
       <h4>Lenders and market concentration</h4>
       <h5>Definitions</h5>
     <p><strong>Lender identity:</strong> Every lender figure (top lenders, both HHIs and lender counts) is computed per LEI, the lender's Legal Entity Identifier, never per name. Each lender shows its name from the most recent year. Where two different LEIs in a report share a name, each gets its headquarters city and state from the HMDA panel, or its LEI if the panel has none.</p>
-    <p><strong>Top Lenders:</strong> Lenders ranked by total loan originations in the most recent year. Race/ethnicity percentages use loans with demographic data as denominator; income and neighborhood indicators use total loans as denominator.</p>
+    <p><strong>Top Lenders:</strong> Lenders ranked by total loan originations in the most recent year. Race/ethnicity percentages use loans with demographic data as the denominator. The LMIB percentage uses the lender's loans with a reported income above zero, and shows a dash for a lender with fewer than 30 such loans. LMICT and MMCT percentages use the lender's total loans.</p>
       <h5>Calculations</h5>
     <h6 id="methods-hhi">Herfindahl-Hirschman Index (HHI)</h6>
     <p>A standard measure of market concentration used by regulators including the Department of Justice and Federal Trade Commission. HHI is calculated as the sum of squared market shares of all lenders in a market:</p>

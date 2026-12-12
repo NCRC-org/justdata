@@ -30,9 +30,9 @@
   <p data-keep-unit>Loans with no applicable loan purpose (HMDA code 5) are not included. There were about 1,100 such originations nationwide in 2025, under 0.02% of the total.</p>
     <h5>Calculations</h5>
     <ul>
-    <li><strong>Shares.</strong> Loans in a group divided by all loans for that year, purpose and area. Race and ethnicity shares are of loans with race and ethnicity data.</li>
-    <li><strong>Loans left out of borrower income shares.</strong> Borrower income shares count only loans that reported an income above zero and fall in an income group. Loans with income left blank or reported as zero or less are left out, because a lender does not report income it did not use to approve the loan. These loans stay in Total Loans and every other table.</li>
-    <li><strong>Loan costs.</strong> Averages weighted by loans, counting only loans that report each value. Down payment or equity is property value minus loan amount, averaged over loans that report both.</li>
+    <li><strong>Shares.</strong> Loans in a group divided by all loans for that year, purpose and area. Race and ethnicity shares are of loans with race and ethnicity data. Borrower income shares are of loans that reported an income above zero (next item).</li>
+    <li><strong>Loans left out of borrower income shares.</strong> Borrower income shares count only loans that reported an income above zero and fall in an income group. Loans with income left blank or reported as zero or less are left out, because a lender does not report income it did not use to approve the loan. These loans stay in Total Loans and every other table. A note under each borrower income table gives how many loans were left out. A report whose data does not carry the reported-income counts uses all loans as the base and shows no note.</li>
+    <li><strong>Loan costs.</strong> Averages weighted by loans, counting only loans that report each value. Down payment or equity is property value minus loan amount, averaged over loans that report both. A lender with fewer than 1,000 loans in the selected area across the years shown is treated as a small lender: its zero average property value, closing costs and origination fees are left out of those averages, and so of the down payment or equity average. This is a rule on loan counts in the report&rsquo;s area, not a check of whether the lender is exempt from reporting.</li>
     </ul>
   </section>
 
@@ -40,8 +40,8 @@
     <h4>Small numbers</h4>
   <p>Shares based on few loans can swing widely and say little about a market. The report does not show a share when it rests on fewer than 30 loans. A dash takes its place, with a note under the table.</p>
   <ul>
-    <li><strong>Section 2.</strong> A year with fewer than 30 loans for the loan purpose shown has no shares and no change over time.</li>
-    <li><strong>Section 3.</strong> A lender with fewer than 30 loans in the area over the years shown (for race and ethnicity, fewer than 30 loans with race and ethnicity data) is listed with its loan count, but its shares are not shown. Average loan costs are not shown for a lender with fewer than 30 loans in the latest year.</li>
+    <li><strong>Section 2.</strong> A year with fewer than 30 loans for the loan purpose shown has no shares and no change over time. For borrower income the count is loans that reported an income above zero.</li>
+    <li><strong>Section 3.</strong> A lender with fewer than 30 loans in the area over the years shown (for race and ethnicity, fewer than 30 loans with race and ethnicity data, and for borrower income, fewer than 30 loans that reported an income above zero) is listed with its loan count, but its shares are not shown. Average loan costs are not shown for a lender with fewer than 30 loans in the latest year.</li>
     <li><strong>Section 4.</strong> HHI is not shown for a loan purpose and year with fewer than 30 loans in the area.</li>
   </ul>
   </section>
@@ -83,7 +83,7 @@
 <h6 id="methods-neighborhood-demographics">Neighborhood demographics</h6>
   <ul>
     <li><strong>Majority-minority census tracts.</strong> Tracts where people of color are at least half the population.</li>
-    <li><strong>Low, moderate, middle and high minority tracts.</strong> The area&rsquo;s tracts split into four equal groups by their share of people of color. The cutoffs come from the selected area, so they differ from area to area. Each table label shows them.</li>
+    <li><strong>Low, moderate, middle and high minority tracts.</strong> Tracts are placed in four bands by the 25th, 50th and 75th percentile of minority population share; tracts with the same share stay together, so the bands can differ in size. The cutoffs come from the selected area, so they differ from area to area. Each table label shows them.</li>
   </ul>
   </section>
 
@@ -117,7 +117,7 @@
   <section class="app-methods-topic" id="methods-lenders">
     <h4>Top lenders and market concentration</h4>
     <h5>Definitions</h5>
-  <p>Section 3 lists the 10 lenders with the most loans in the latest year, chosen separately for each loan purpose. Their tables then add up all the years shown. The loan cost table uses the latest year only and can be narrowed to banks, mortgage companies or credit unions, with the top 10 of each type.</p>
+  <p>Section 3 lists the 10 lenders with the most loans in the latest year, chosen separately for each loan purpose. Lenders with the same loan count are ordered by LEI and then by lender name. Their tables then add up all the years shown. The loan cost table uses the latest year only and can be narrowed to banks, mortgage companies or credit unions, with the top 10 of each type.</p>
     <h5>Calculations</h5>
     <ul>
     <li id="methods-hhi"><strong>HHI.</strong> The sum of each lender&rsquo;s squared share of the area&rsquo;s loan dollar volume, from 0 to 10,000. Below 1,500 is low concentration, 1,500 to 2,500 moderate and above 2,500 high. These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines.</li>

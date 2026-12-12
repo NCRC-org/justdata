@@ -43,6 +43,8 @@ def parse_web_parameters(county_data: dict, years_str: str) -> tuple:
     Returns:
         Tuple of (geoid5, years_list)
     """
+    if not isinstance(county_data, dict):
+        raise ValueError("BizSight analyzes one county at a time; county_data must be one county")
     # Extract GEOID5 from county data
     geoid5 = county_data.get('geoid5') or county_data.get('GEOID5')
     if not geoid5:
@@ -868,8 +870,8 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
         # (the state and national basis); the excluded count is shown under Section 3.
         classified_loans, classified_amount = classified_totals(summary_latest_df)
         unclassified_loans = max(summary_total_loans - classified_loans, 0)
-        pct_loans_to_lmi = (lmi_tract_loans_calculated / classified_loans * 100) if classified_loans > 0 else 0.0
-        pct_dollars_to_lmi = (lmi_tract_amount_calculated / classified_amount * 100) if classified_amount > 0 else 0.0
+        pct_loans_to_lmi = share(lmi_tract_loans_calculated, classified_loans)
+        pct_dollars_to_lmi = share(lmi_tract_amount_calculated, classified_amount)
 
         # First-year LMI amount for the summary strip's change; the Section 2
         # share no longer multiplies back to it.
@@ -892,14 +894,14 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             'amtsb_under_1m': amtsb_under_1m,  # thousands here; report_to_dollars converts it
             'pct_amount_sb_under_1m': pct_amount_sb_under_1m,  # Percentage for JavaScript fallback
             # Income category percentages
-            'pct_loans_low_income': (summary_low_income_loans / classified_loans * 100) if classified_loans > 0 else 0.0,
-            'pct_loans_moderate_income': (summary_moderate_income_loans / classified_loans * 100) if classified_loans > 0 else 0.0,
-            'pct_loans_middle_income': (summary_middle_income_loans / classified_loans * 100) if classified_loans > 0 else 0.0,
-            'pct_loans_upper_income': (summary_upper_income_loans / classified_loans * 100) if classified_loans > 0 else 0.0,
-            'pct_amount_low_income': (summary_low_income_amount / classified_amount * 100) if classified_amount > 0 else 0.0,
-            'pct_amount_moderate_income': (summary_moderate_income_amount / classified_amount * 100) if classified_amount > 0 else 0.0,
-            'pct_amount_middle_income': (summary_middle_income_amount / classified_amount * 100) if classified_amount > 0 else 0.0,
-            'pct_amount_upper_income': (summary_upper_income_amount / classified_amount * 100) if classified_amount > 0 else 0.0
+            'pct_loans_low_income': share(summary_low_income_loans, classified_loans),
+            'pct_loans_moderate_income': share(summary_moderate_income_loans, classified_loans),
+            'pct_loans_middle_income': share(summary_middle_income_loans, classified_loans),
+            'pct_loans_upper_income': share(summary_upper_income_loans, classified_loans),
+            'pct_amount_low_income': share(summary_low_income_amount, classified_amount),
+            'pct_amount_moderate_income': share(summary_moderate_income_amount, classified_amount),
+            'pct_amount_middle_income': share(summary_middle_income_amount, classified_amount),
+            'pct_amount_upper_income': share(summary_upper_income_amount, classified_amount)
         }
         
         # Check which income categories have census tracts in the county

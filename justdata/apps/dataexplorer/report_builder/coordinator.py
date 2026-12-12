@@ -45,6 +45,8 @@ from justdata.apps.dataexplorer.report_builder.sections.section2 import (
     build_section2_tables,
     purpose_over_time,
 )
+from justdata.apps.dataexplorer.report_builder.income_switch import period_note
+from justdata.apps.dataexplorer.report_builder.top_lenders import top_lender_names as top_lender_names_for
 from justdata.apps.dataexplorer.excel_years import EXCEL_KEY, page_rows_frame
 from justdata.shared.utils.race_disclosure import disclosure as race_disclosure, year_rows as race_year_rows
 from justdata.apps.dataexplorer.shared.filters import filter_df_by_loan_purpose, purpose_views
@@ -168,6 +170,12 @@ def _build_area_report(
     # Clean and prepare data - use LendSight's cleaning function (row by row)
     from justdata.apps.lendsight.report_builder import clean_mortgage_data
     df_all = clean_mortgage_data(df_all)
+
+    # Borrower income shares count only loans that reported income above zero (as LendSight
+    # since 2026-12-07). Rows without the reported-income columns keep total loans as the base.
+    from justdata.apps.dataexplorer.report_builder.income_switch import use_reported_income
+    if 'total_originations' in df_all.columns and 'year' in df_all.columns:
+        df_all, _ = use_reported_income(df_all)
 
     # Split geoid5 into state_fips and county_fips for tract population data functions
     # geoid5 is a 5-digit code: first 2 digits = state FIPS, last 3 digits = county FIPS
@@ -471,9 +479,7 @@ def _build_area_report(
             
             # Get top 10 lenders for this loan purpose
             purpose_latest_df_clean = purpose_latest_df[purpose_latest_df[lender_col].notna()].copy()
-            lender_totals = purpose_latest_df_clean.groupby(lender_col)['total_originations'].sum().reset_index()
-            lender_totals = lender_totals.sort_values('total_originations', ascending=False)
-            top_lender_names = lender_totals.head(10)[lender_col].tolist()
+            top_lender_names = top_lender_names_for(purpose_latest_df_clean, lender_col)
             logger.info(f"[DEBUG] Top {len(top_lender_names)} lenders for {purpose}: {top_lender_names[:3]}...")
             
             # Filter full DataFrame (all years) for these top lenders and this loan purpose
@@ -487,6 +493,7 @@ def _build_area_report(
             
             # Create lender-focused tables
             race_note_top = race_disclosure([], "these lenders' loans", 'in this table')
+            income_note_top = ''
             if top_lenders_df.empty:
                 loans_by_race_ethnicity_lenders = pd.DataFrame()
                 loans_by_borrower_income_lenders = pd.DataFrame()
@@ -504,6 +511,7 @@ def _build_area_report(
                 loans_by_borrower_income_lenders = create_lender_borrower_income_table(
                     top_lenders_df, years, hud_data=hud_data
                 )
+                income_note_top = period_note(top_lenders_df)
                 loans_by_neighborhood_income_lenders = create_lender_neighborhood_income_table(
                     top_lenders_df, years, hud_data=hud_data, census_data=census_data_for_lenders
                 )
@@ -539,9 +547,7 @@ def _build_area_report(
                     # First, create "All Lenders" table with top 10 overall
                     purpose_latest_df = purpose_df_normalized[purpose_df_normalized['year'] == latest_year].copy()
                     if not purpose_latest_df.empty:
-                        all_lender_totals = purpose_latest_df.groupby('lender_name')['total_originations'].sum().reset_index()
-                        all_lender_totals = all_lender_totals.sort_values('total_originations', ascending=False)
-                        top_all_lender_names = all_lender_totals.head(10)['lender_name'].tolist()
+                        top_all_lender_names = top_lender_names_for(purpose_latest_df)
                         top_all_df = purpose_df_normalized[purpose_df_normalized['lender_name'].isin(top_all_lender_names)].copy()
                         # Drop normalized columns before passing to create_lender_loan_costs_table
                         top_all_df_clean = top_all_df.drop(columns=['lender_type_normalized', 'lender_type_display'], errors='ignore')
@@ -560,9 +566,7 @@ def _build_area_report(
                             # Get top 10 lenders within this type for this loan purpose
                             type_latest_df = type_df[type_df['year'] == latest_year].copy()
                             if not type_latest_df.empty:
-                                type_lender_totals = type_latest_df.groupby('lender_name')['total_originations'].sum().reset_index()
-                                type_lender_totals = type_lender_totals.sort_values('total_originations', ascending=False)
-                                top_type_lender_names = type_lender_totals.head(10)['lender_name'].tolist()
+                                top_type_lender_names = top_lender_names_for(type_latest_df)
                                 
                                 # Filter to top 10 lenders within this type
                                 top_type_df = type_df[type_df['lender_name'].isin(top_type_lender_names)].copy()
@@ -582,9 +586,7 @@ def _build_area_report(
                     if not purpose_df.empty:
                         purpose_latest_df = purpose_df[purpose_df['year'] == latest_year].copy()
                         if not purpose_latest_df.empty:
-                            lender_totals = purpose_latest_df.groupby('lender_name')['total_originations'].sum().reset_index()
-                            lender_totals = lender_totals.sort_values('total_originations', ascending=False)
-                            top_lender_names = lender_totals.head(10)['lender_name'].tolist()
+                            top_lender_names = top_lender_names_for(purpose_latest_df)
                             top_lenders_df = purpose_df[purpose_df['lender_name'].isin(top_lender_names)].copy()
                             loans_by_loan_costs_lenders['All'] = create_lender_loan_costs_table(
                                 top_lenders_df, latest_year
@@ -605,6 +607,7 @@ def _build_area_report(
                                                                                   all_groups=True),
                     'race_disclosure': race_disclosure(race_year_rows(purpose_df, years), 'loans', 'in this table'),
                     'loans_by_borrower_income': create_lender_borrower_income_table(purpose_df, years, hud_data=hud_data),
+                    'income_exclusion_note': period_note(purpose_df),
                     'loans_by_neighborhood_income': create_lender_neighborhood_income_table(
                         purpose_df, years, hud_data=hud_data, census_data=census_for_all),
                     'loans_by_neighborhood_demographics': create_lender_neighborhood_demographics_table(
@@ -619,6 +622,7 @@ def _build_area_report(
                 'race_disclosure': race_note_top,
                 'loans_by_race_ethnicity': loans_by_race_ethnicity_lenders,
                 'loans_by_borrower_income': loans_by_borrower_income_lenders,
+                'income_exclusion_note': income_note_top,
                 'loans_by_neighborhood_income': loans_by_neighborhood_income_lenders,
                 'loans_by_neighborhood_demographics': loans_by_neighborhood_demographics_lenders,
                 'loans_by_loan_costs': loans_by_loan_costs_lenders

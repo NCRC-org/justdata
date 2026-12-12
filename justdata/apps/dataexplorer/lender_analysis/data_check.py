@@ -85,7 +85,7 @@ def check_lender_has_data(
 
         total_units = query_filters.get('total_units', ['1', '2', '3', '4'])
         if total_units == ['5+']:
-            total_units_clause = "(h.total_units IS NOT NULL AND h.total_units NOT IN ('1','2','3','4'))"
+            total_units_clause = "(h.total_units IN ('5-24','25-49','50-99','100-149','>149'))"
         elif len(total_units) == 1:
             total_units_clause = f"h.total_units = '{total_units[0]}'"
         else:

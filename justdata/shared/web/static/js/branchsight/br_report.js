@@ -171,6 +171,17 @@
   function bankTable(rows, years, place) {
     var first = years[0], last = years[years.length - 1];
     if (last) fill('bank-year', last);
+    // No branch rows for the county in the latest year: say so and hide the empty table.
+    var empty = !rows || !rows.length;
+    var wrap = $('brBankTable').parentNode;
+    wrap.hidden = empty;
+    $('brBankCaption').hidden = empty;
+    $('brBankExpand').parentNode.hidden = empty;
+    if (empty) {
+      $('brBankIntro').innerHTML = '<p>' + esc('There are no branch data for ' + inText(place) + ' in ' + last + ', so no bank table is shown.') + '</p>';
+      $('brBankCaption').textContent = '';
+      return;
+    }
     var columns = [
       { key: 'Bank Name', label: 'Bank' },
       { key: 'Total Branches', label: 'Branches', numeric: true, format: fmtInt },
@@ -219,8 +230,8 @@
             legend: { display: false },
             tooltip: { callbacks: { label: function (ctx) { return 'HHI: ' + Math.round(ctx.parsed.y).toLocaleString(); } } },
             annotation: C.thresholds([
-              { value: 1500, label: 'Moderate (1,500)', color: C.token('--ncrc-gold') },
-              { value: 2500, label: 'High (2,500)', color: C.token('--ncrc-red') }
+              { value: 1500, label: 'Moderate (1,500 and above)', color: C.token('--ncrc-gold') },
+              { value: 2500, label: 'High (above 2,500)', color: C.token('--ncrc-red') }
             ])
           },
           scales: { y: { beginAtZero: true, max: Math.max(Math.max.apply(null, present.concat([2500])) * 1.15, 3000),

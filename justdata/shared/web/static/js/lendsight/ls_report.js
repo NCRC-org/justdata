@@ -101,7 +101,7 @@
     $('lsDemographicIntro').textContent = 'This table shows lending activity by race and ethnicity over the time period ' + span.text + ', including the number and percentage of loans to each race and ethnic group. Percentages are calculated using loans with demographic data as the denominator (loans without race/ethnicity data are excluded from the calculation). The table includes a change column showing the increase or decrease of each group over the entire span of years in the report, with positive changes displayed in blue and negative changes in red.';
     T.unified($('lsDemographicTable'), data.demographic_overview, { mode: 'shareBar', hidePopShare: true, metricLabel: 'Race / Ethnicity' });
     $('lsDemographicCaption').innerHTML = esc(raceText(data)) + ' <strong>Source:</strong> Home Mortgage Disclosure Act (HMDA) data, compiled and maintained in NCRC\'s curated databases. ' +
-      '<strong>Methodology:</strong> Percentages are calculated as (group loans / loans with demographic data) × 100. Groups &lt; 1% excluded. ' +
+      '<strong>Methodology:</strong> Percentages are calculated as (group loans / loans with demographic data) × 100. A group is left out if it is under 1% of loans with demographic data in every year. ' +
       '<strong>Note:</strong> Change column shows ' + esc(span.first) + ' through ' + esc(span.last) + '. | <strong>Counties:</strong> ' +
       esc((metadata.counties || []).join(', ')) + ' | <strong>Years:</strong> ' + esc(span.first + '-' + span.last);
 
@@ -145,13 +145,14 @@
     if (county && starred(data.minority_tracts, 'Majority Minority Census Tracts*')) {
       notes.push('<strong>Note:</strong> The asterisk * following "Majority Minority Census Tracts" indicates that ' + esc(county) + ' has no census tracts that meet the qualifications (≥50% minority population).');
     }
+    if (data.tract_universe_note) notes.push('<strong>Note:</strong> ' + esc(data.tract_universe_note));
     if (notes.length) { $('lsAsteriskNote').innerHTML = notes.join(' '); $('lsAsteriskNote').hidden = false; }
 
     T.lenders($('lsLendersTable'), data.top_lenders_detailed, { type: $('lsLenderType'), expand: $('lsLendersExpand') });
     $('lsLendersCaption').innerHTML = esc(raceText(data, true)) + ' <strong>Source:</strong> Home Mortgage Disclosure Act (HMDA) data, compiled and maintained in NCRC\'s curated databases. ' +
       '<strong>Year:</strong> ' + esc(span.last) + ' (most recent year in report). <strong>Methodology:</strong> Lenders are sorted in descending order by total loans. ' +
       'Race/ethnicity percentages use denominator = loans with demographic data. The LMI borrower percentage uses denominator = loans with reported income above zero, and shows a dash for a lender with fewer than 30 such loans. Neighborhood indicator percentages use denominator = total loans. ' +
-      'Only race/ethnicity groups representing ≥1% of overall lending are included. <strong>Note:</strong> All categories are in percentages. ' +
+      'A race/ethnicity group is included if it is at least 1% of loans with demographic data in any one year. <strong>Note:</strong> All categories are in percentages. ' +
       '<strong>Abbreviations:</strong> Native Am. = Native American; Hawaiian/PI = Hawaiian/Pacific Islander. | <strong>Counties:</strong> ' + esc((metadata.counties || []).join(', '));
   }
 
@@ -256,7 +257,9 @@
     var first = census[Object.keys(census)[0]];
     if (first) {
       var acs = ((first.time_periods || {}).acs || {}).data_year || 'the most recent available ACS 5-year estimates';
-      $('lsCensusSourceText').innerHTML = esc('Population demographic data is sourced from the U.S. Census Bureau. The Population Demographics table shows change over time using three data sources: (1) the most recent American Community Survey (ACS) 5-year estimates (' + acs + '), (2) the 2020 Decennial Census, and (3) the 2010 Decennial Census. Census data is used to provide context about the racial and ethnic composition of the selected geography and how it has changed over time. For more information about Census data, visit the ') +
+      // The product actually used: the 1-year estimates are the fallback when the 5-year call fails.
+      var acsTerm = /1-year/.test(acs) ? '1-year' : '5-year';
+      $('lsCensusSourceText').innerHTML = esc('Population demographic data is sourced from the U.S. Census Bureau. The Population Demographics table shows change over time using three data sources: (1) the most recent American Community Survey (ACS) ' + acsTerm + ' estimates (' + acs + '), (2) the 2020 Decennial Census, and (3) the 2010 Decennial Census. Census data is used to provide context about the racial and ethnic composition of the selected geography and how it has changed over time. For more information about Census data, visit the ') +
         '<a href="https://www.census.gov/data/developers/data-sets.html" target="_blank" rel="noopener">U.S. Census Bureau Data API website</a>.';
     } else {
       $('lsCensusSourceText').textContent = 'Population demographic data from the U.S. Census Bureau was not available for the selected geography.';

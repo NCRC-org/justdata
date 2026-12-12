@@ -858,8 +858,8 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
     # Definitions
     meth_elements.append(Paragraph('Definitions', _meth_h3))
     meth_elements.append(Paragraph(
-        '<b>Branch:</b> A unique physical branch location identified using the FDIC unique '
-        'institution number (uninumbr). Branch counts represent distinct physical locations.',
+        '<b>Branch:</b> A unique physical branch location identified using the FDIC branch '
+        'number (uninumbr), the persistent branch identifier. The RSSD ID identifies the institution. Branch counts represent distinct physical locations.',
         _METHODS_COMPACT))
 
     meth_elements.append(Paragraph('Census Tract Income Categories', _meth_h4))
@@ -897,7 +897,7 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
     # Calculations
     meth_elements.append(Paragraph('Calculations', _meth_h3))
     meth_elements.append(Paragraph(
-        '<b>Branch Counts:</b> Unique branches identified using uninumbr. '
+        '<b>Branch Counts:</b> Unique branches identified using the FDIC branch number (uninumbr). '
         'Counts represent distinct physical branch locations.',
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
@@ -915,7 +915,7 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
 
     meth_elements.append(Paragraph('Herfindahl-Hirschman Index (HHI)', _meth_h4))
     meth_elements.append(Paragraph(
-        'HHI = \u03a3(market share)<sup>2</sup>. Based on total deposit amounts. '
+        'HHI = \u03a3(market share)<sup>2</sup>, with each deposit market share expressed as a percentage (0 to 100). '
         'Ranges 0\u201310,000. &lt;1,500 = low concentration; 1,500\u20132,500 = moderate concentration; '
         '&gt;2,500 = high concentration.'
         ' These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines.',

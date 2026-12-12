@@ -192,7 +192,7 @@ def test_bizsight_pdf_methods_match_the_web_methods():
     assert 'separately reported middle- and upper-income codes together' in web
     for text in (pdf, web):
         assert 'FFIEC CRA and Census data' not in text
-        assert 'All figures come from CRA small business lending data (FFIEC).' in text
+        assert 'The lending figures come from CRA small business lending data (FFIEC).' in text
 
 
 # ---- 6. the AI-written definitions ---------------------------------------------------------------
@@ -231,7 +231,9 @@ def test_lender_report_cost_averages_are_weighted_by_loans_that_report_the_cost(
     for text in (html, js):
         assert 'originations in that tract' not in text
         assert 'weighted by the loans that report each cost' in text
-        assert 'Zero values reported by exempt lenders are left out.' in text
+        # Codex round 2 (F2): the Lender Report leaves no lender out; the Area small-lender rule is not applied here
+        assert 'exempt lenders' not in text
+        assert 'no lender is left out' in text.lower()
 
 
 # ---- 10. LendSight Excel Section 4 numbers ---------------------------------------------------------

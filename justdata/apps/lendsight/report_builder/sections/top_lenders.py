@@ -6,6 +6,7 @@ import pandas as pd
 import numpy as np
 
 from justdata.apps.lendsight.report_builder.formatting import lender_key, lender_type_label
+from justdata.apps.lendsight.report_builder.sections.demographics import peak_matched_year_share
 from justdata.apps.lendsight.report_builder.income_base import MIN_INCOME_BASE, income_base
 from justdata.shared.utils.no_data import NO_DATA
 
@@ -69,36 +70,18 @@ def create_top_lenders_detailed_table(df: pd.DataFrame, years: List[int]) -> pd.
                 'loans_with_demographics': loans_with_demographics
             })
     
-    # Use same logic as Section 1: max count across all years / max total across all years
-    all_totals = [d['total_originations'] for d in yearly_totals]
-    max_total = max(all_totals) if all_totals else 0
-    
-    # Calculate max percentage for each group across all years (matching Section 1 logic)
-    # Order: White, Hispanic, Black, Asian, Native American, HoPI, Multi-Racial
-    group_max_pct = {}
-    group_total_share = {}  # For sorting by total share
-    for group in ['white', 'hispanic', 'black', 'asian', 'native_american', 'hopi', 'multi_racial']:
-        max_count = max([d[group] for d in yearly_totals]) if yearly_totals else 0
-        # Use the year with max total as denominator for threshold check (same as Section 1)
-        max_pct = (max_count / max_total * 100) if max_total > 0 else 0
-        group_max_pct[group] = max_pct
-        
-        # Calculate total share for sorting
-        total_count = sum([d[group] for d in yearly_totals]) if yearly_totals else 0
-        total_loans_all_years = sum([d['loans_with_demographics'] for d in yearly_totals]) if yearly_totals else 0
-        avg_share = (total_count / total_loans_all_years * 100) if total_loans_all_years > 0 else 0
-        group_total_share[group] = avg_share
-    
-    # Determine which columns to include (>= 1% overall, matching Section 1)
-    # Order: White, Hispanic, Black, Asian, Native American, HoPI, Multi-Racial
-    include_white = group_max_pct.get('white', 0) >= 1.0
-    include_hispanic = group_max_pct.get('hispanic', 0) >= 1.0
-    include_black = group_max_pct.get('black', 0) >= 1.0
-    include_asian = group_max_pct.get('asian', 0) >= 1.0
-    include_native_american = group_max_pct.get('native_american', 0) >= 1.0
-    include_hopi = group_max_pct.get('hopi', 0) >= 1.0
-    # Always include multi-racial if it has any data (even if < 1%)
-    include_multi_racial = group_max_pct.get('multi_racial', 0) > 0
+    # Same rule as Section 1: a group is shown if it is at least 1% of that
+    # year's loans with race and ethnicity data in any year (matched years).
+    # The rule is the same for every group, Multi-Racial included.
+    shown = {g: peak_matched_year_share(yearly_totals, g) >= 1.0
+             for g in ['white', 'hispanic', 'black', 'asian', 'native_american', 'hopi', 'multi_racial']}
+    include_white = shown['white']
+    include_hispanic = shown['hispanic']
+    include_black = shown['black']
+    include_asian = shown['asian']
+    include_native_american = shown['native_american']
+    include_hopi = shown['hopi']
+    include_multi_racial = shown['multi_racial']
     
     # NOW: Get most recent year data for the actual table
     latest_year = max(years)
@@ -173,7 +156,8 @@ def create_top_lenders_detailed_table(df: pd.DataFrame, years: List[int]) -> pd.
         loans_with_demo = lender['loans_with_demographic_data']
         
         # Calculate percentages for race/ethnicity (denominator = loans with demographic data)
-        denominator_demo = loans_with_demo if loans_with_demo > 0 else total
+        # No loan with race data: no value (a dash), never 0%.
+        denominator_demo = loans_with_demo
         
         # Lender type display label (Bank or Affiliate, Mortgage Company, Credit Union)
         mapped_lender_type = lender_type_label(lender['lender_type']) if lender['lender_type'] else ''
@@ -188,32 +172,32 @@ def create_top_lenders_detailed_table(df: pd.DataFrame, years: List[int]) -> pd.
         # Race/ethnicity percentages - only include columns that are >= 1% overall
         # Order: White, Hispanic, Black, Asian, Native American, HoPI, Multi-Racial
         if include_white:
-            white_pct = (lender['white'] / denominator_demo * 100) if denominator_demo > 0 else 0.0
-            row_data['White (%)'] = f"{white_pct:.1f}"
+            white_pct = (lender['white'] / denominator_demo * 100) if denominator_demo > 0 else None
+            row_data['White (%)'] = f"{white_pct:.1f}" if white_pct is not None else NO_DATA
         
         if include_hispanic:
-            hispanic_pct = (lender['hispanic'] / denominator_demo * 100) if denominator_demo > 0 else 0.0
-            row_data['Hispanic (%)'] = f"{hispanic_pct:.1f}"
+            hispanic_pct = (lender['hispanic'] / denominator_demo * 100) if denominator_demo > 0 else None
+            row_data['Hispanic (%)'] = f"{hispanic_pct:.1f}" if hispanic_pct is not None else NO_DATA
         
         if include_black:
-            black_pct = (lender['black'] / denominator_demo * 100) if denominator_demo > 0 else 0.0
-            row_data['Black (%)'] = f"{black_pct:.1f}"
+            black_pct = (lender['black'] / denominator_demo * 100) if denominator_demo > 0 else None
+            row_data['Black (%)'] = f"{black_pct:.1f}" if black_pct is not None else NO_DATA
         
         if include_asian:
-            asian_pct = (lender['asian'] / denominator_demo * 100) if denominator_demo > 0 else 0.0
-            row_data['Asian (%)'] = f"{asian_pct:.1f}"
+            asian_pct = (lender['asian'] / denominator_demo * 100) if denominator_demo > 0 else None
+            row_data['Asian (%)'] = f"{asian_pct:.1f}" if asian_pct is not None else NO_DATA
         
         if include_native_american:
-            native_american_pct = (lender['native_american'] / denominator_demo * 100) if denominator_demo > 0 else 0.0
-            row_data['Native American (%)'] = f"{native_american_pct:.1f}"
+            native_american_pct = (lender['native_american'] / denominator_demo * 100) if denominator_demo > 0 else None
+            row_data['Native American (%)'] = f"{native_american_pct:.1f}" if native_american_pct is not None else NO_DATA
         
         if include_hopi:
-            hopi_pct = (lender['hopi'] / denominator_demo * 100) if denominator_demo > 0 else 0.0
-            row_data['Hawaiian/Pacific Islander (%)'] = f"{hopi_pct:.1f}"
+            hopi_pct = (lender['hopi'] / denominator_demo * 100) if denominator_demo > 0 else None
+            row_data['Hawaiian/Pacific Islander (%)'] = f"{hopi_pct:.1f}" if hopi_pct is not None else NO_DATA
         
         if include_multi_racial:
-            multi_racial_pct = (lender['multi_racial'] / denominator_demo * 100) if denominator_demo > 0 else 0.0
-            row_data['Multi-Racial (%)'] = f"{multi_racial_pct:.1f}"
+            multi_racial_pct = (lender['multi_racial'] / denominator_demo * 100) if denominator_demo > 0 else None
+            row_data['Multi-Racial (%)'] = f"{multi_racial_pct:.1f}" if multi_racial_pct is not None else NO_DATA
         
         # Income and neighborhood indicator percentages (denominator = total loans)
         # Over the lender's loans with reported income (2026-12-07).

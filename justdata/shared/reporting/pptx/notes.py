@@ -80,15 +80,16 @@ def glossary(*terms: str) -> List[str]:
     return out
 
 
-def lmi_lines(stored: Optional[Dict], borrower: bool = True, tract: bool = True) -> List[str]:
+def lmi_lines(stored: Optional[Dict], borrower: bool = True, tract: bool = True,
+              app: Optional[str] = None) -> List[str]:
     """The LMI definition: the stored dollar sentences when the report has
-    them, else the glossary's."""
+    them, else the glossary's (the app's own wording where it has one)."""
     stored = stored if isinstance(stored, dict) else {}
     out = []
     if borrower:
-        out.append(stored.get('borrower') or f"LMI borrower: {definition('LMI borrower')}")
+        out.append(stored.get('borrower') or f"LMI borrower: {definition('LMI borrower', app)}")
     if tract:
-        out.append(stored.get('tract') or f"LMI tract: {definition('LMI tract')}")
+        out.append(stored.get('tract') or f"LMI tract: {definition('LMI tract', app)}")
     return [x for x in out if x]
 
 

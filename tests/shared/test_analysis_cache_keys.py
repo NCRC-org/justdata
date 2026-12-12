@@ -109,7 +109,8 @@ def test_lendsight_key_carries_its_report_revision():
     # 32: no-income tracts not counted as low income; narrative wording (2026-12-11)
     # 33: income fallback reads the latest year only; wording (2026-12-12)
     # 34: race disclosure, HUD note, HHI narrative wording (2026-12-12)
-    assert normalize_parameters('lendsight', params)['revision'] == 34
+    # 35: second Codex review fixes (2026-12-12)
+    assert normalize_parameters('lendsight', params)['revision'] == 35
 
 
 MERGERMETER_FORM = {
