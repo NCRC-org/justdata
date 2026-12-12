@@ -91,7 +91,7 @@
       ['Location', [niceName(l.city), l.state].filter(Boolean).join(', ')],
       ['LEI', l.lei], ['RSSD', rssd],
       ['Years analyzed', yearsLabel(rd.years || md.years)],
-      ['Peers', (md.peer_selection_method || DASH) + (md.peer_count !== undefined ? ', ' + Number(md.peer_count).toLocaleString('en-US') + (Number(md.peer_count) === 1 ? ' lender' : ' lenders') : '')],
+      ['Peers', (md.peer_selection_method || DASH) + (md.peer_count !== undefined && !md.peers_chosen_by_user ? ', ' + Number(md.peer_count).toLocaleString('en-US') + (Number(md.peer_count) === 1 ? ' lender' : ' lenders') : '')],
       ['Geography', geo().line],
       ['HMDA filters', filtersText(md.hmda_filters)]
     ];
@@ -237,7 +237,7 @@
     if (md.peer_count === 0) {
       msgs.push('No peer lending was found for the group chosen (' + (md.peer_selection_method || 'peers') + ') in this geography with these filters, so the tables show the lender without a peer comparison.');
     }
-    if (md.peer_selection_strategy && md.peer_selection_strategy !== 'standard') {
+    if (md.peer_selection_strategy && md.peer_selection_strategy !== 'standard' && md.peer_selection_strategy !== 'custom') {
       msgs.push('No lenders fell in the requested peer range, so the peer group was widened. Peers are ' + (md.peer_selection_method || DASH) + '.');
     }
     if (!msgs.length) return;

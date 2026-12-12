@@ -121,3 +121,11 @@
   .de-report .de-compare { min-width: 340px; }
   .de-report .app-results-toolbar { flex-direction: column; align-items: flex-start; }
 }
+
+/* Peer list under Section 2 (collapsed until opened) */
+.de-peers { margin-top: var(--s-4); }
+.de-peers summary { cursor: pointer; font-weight: var(--fw-semibold); }
+.de-peers-note { font-size: var(--fs-body-sm); color: var(--color-fg-muted); margin: var(--s-2) 0; }
+.de-report .de-peers-table { table-layout: auto; min-width: 0; }
+.de-report .de-peers-table thead tr:first-child th:first-child { width: auto; }
+@media (pointer: coarse) { .de-peers summary { min-height: 44px; display: flex; align-items: center; } }

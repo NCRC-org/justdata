@@ -32,7 +32,18 @@ from justdata.shared.utils.error_ref import user_error
 from justdata.shared.utils.progress_tracker import ProgressTracker, store_analysis_result
 from justdata.shared.utils.unified_env import get_unified_config
 
+from justdata.apps.dataexplorer.lender_analysis.custom_peers import (
+    CustomPeerError,
+    apply_custom_peers,
+    custom_method_text,
+)
 from justdata.apps.dataexplorer.lender_analysis.data_check import check_lender_has_data
+from justdata.apps.dataexplorer.lender_analysis.peer_list import (
+    CHOSEN_BY_RULE,
+    CHOSEN_BY_USER,
+    build_peer_list,
+    lenders_for_names,
+)
 from justdata.apps.dataexplorer.lender_analysis.filters import (
     FilterValueError,
     apply_filters_to_sql_template,
@@ -122,6 +133,16 @@ def run_lender_analysis(
         if progress_tracker:
             progress_tracker.update_progress('initializing', 0, 'Initializing lender analysis...')
         
+        # Peers chosen by the user are checked again here (the Excel download can run the
+        # analysis from the browser's request). No custom peers leaves the request as it was.
+        wizard_data = dict(wizard_data or {})
+        try:
+            custom_peers = apply_custom_peers(wizard_data)
+        except CustomPeerError as e:
+            if progress_tracker:
+                progress_tracker.complete(success=False, error=str(e))
+            return {'success': False, 'error': str(e), 'error_type': 'invalid_peers', 'status': e.status}
+
         # Parse parameters
         try:
             lender_info, geography_scope, comparison_group, years, query_filters, counties = parse_lender_wizard_parameters(wizard_data)
@@ -930,6 +951,7 @@ def run_lender_analysis(
         SELECT 
             h.lei,
             SUM(h.loan_amount) as total_volume,
+            COUNT(*) as loans,
             l.type_name
         FROM `{PROJECT_ID}.shared.de_hmda` h
         LEFT JOIN `{PROJECT_ID}.lendsight.lenders18` l
@@ -959,8 +981,9 @@ def run_lender_analysis(
                 type_name = row.get('type_name', '')
                 if lei:
                     if lei not in all_volumes:
-                        all_volumes[lei] = {'total_volume': 0, 'type_name': type_name}
+                        all_volumes[lei] = {'total_volume': 0, 'loans': 0, 'type_name': type_name}
                     all_volumes[lei]['total_volume'] += volume
+                    all_volumes[lei]['loans'] += int(row.get('loans') or 0)
             logger.info(f"Volume query: Found {len(volume_rows)} rows, {len(all_volumes)} unique LEIs")
         except Exception as e:
             return _query_failure(progress_tracker, 'lender volume', e)
@@ -1018,7 +1041,13 @@ def run_lender_analysis(
         # Find peers based on comparison_group. peer_selection_strategy records which
         # rule actually produced the peer group, so the report discloses it.
         peer_selection_strategy = 'standard'
-        if comparison_group == 'peers':
+        if custom_peers:
+            # Exactly the lenders the user chose, whatever their volume or type. They are
+            # queried over the same counties, years and filters as every other peer group.
+            peer_leis = list(custom_peers)
+            peer_selection_strategy = 'custom'
+            logger.info(f"Using {len(peer_leis)} peers chosen by the user")
+        elif comparison_group == 'peers':
             # For "Peer Lenders (50-200%)", filter by volume range
             min_volume = subject_volume * peer_min_percent
             max_volume = subject_volume * peer_max_percent
@@ -1305,7 +1334,9 @@ def run_lender_analysis(
         original_filters = wizard_data.get('filters', {})
         
         # Determine peer selection method text based on comparison_group
-        if comparison_group == 'peers':
+        if custom_peers:
+            peer_selection_method_text = custom_method_text(len(peer_leis))
+        elif comparison_group == 'peers':
             peer_selection_method_text = peer_selection_text(
                 peer_selection_strategy, peer_min_percent, peer_max_percent)
         elif comparison_group == 'banks':
@@ -1325,6 +1356,8 @@ def run_lender_analysis(
             'report_type': 'lender',
             'peer_selection_method': peer_selection_method_text,
             'peer_selection_strategy': peer_selection_strategy,
+            'peers_chosen_by_user': bool(custom_peers),
+            **({'custom_peers': list(custom_peers)} if custom_peers else {}),
             'national_data_unavailable': national_data_unavailable,
             'peer_min_percent': peer_min_percent,
             'peer_max_percent': peer_max_percent,
@@ -1371,7 +1404,10 @@ def run_lender_analysis(
             'report_data': report_data,
             'metadata': metadata,
             'all_metros_data': all_metros_list,
-            'peer_data': peer_data_sheet
+            'peer_data': peer_data_sheet,
+            # Who the peers are: name, LEI, type, loans in the report scope, chosen by user or rule.
+            'peer_list': build_peer_list(
+                peer_leis, all_volumes, lenders_for_names(), CHOSEN_BY_USER if custom_peers else CHOSEN_BY_RULE)
         }
         
         if job_id:
