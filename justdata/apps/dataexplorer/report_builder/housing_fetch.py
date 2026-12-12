@@ -8,7 +8,8 @@ would have returned. What is fetched and how it is computed are unchanged.
 """
 from typing import Any, Dict, List, Optional
 
-from justdata.apps.dataexplorer.report_builder.queries import fetch_acs_housing_data
+from justdata.apps.dataexplorer.report_builder.queries import (
+    add_median_brackets_for_counties, fetch_acs_housing_data)
 from justdata.shared.utils.census_parallel import map_in_order
 
 
@@ -26,4 +27,7 @@ def fetch_acs_housing_data_parallel(geoids: List[str], api_key: Optional[str] = 
     result: Dict[str, Dict[str, Any]] = {}
     for piece in pieces:
         result.update(piece)
+    # Each county above was fetched alone, which skips the bracket pass; run it once for
+    # the whole area so it is batched by state (a failure inside it leaves items empty).
+    add_median_brackets_for_counties(result, ordered, api_key)
     return result

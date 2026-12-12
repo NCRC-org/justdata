@@ -105,7 +105,8 @@ def _build_area_report(
     progress_tracker=None,
     action_taken: List[str] = None,  # Track whether this is originations or applications
     loan_purposes: List[str] = None,  # Chosen purposes ('purchase', 'refinance', 'equity'); None means all three
-    export_years: List[int] = None  # Years for the Excel download (the page years and earlier ones); rows must hold them
+    export_years: List[int] = None,  # Years for the Excel download (the page years and earlier ones); rows must hold them
+    housing_prefetch=None  # housing_overlap.HousingPrefetch started before the loan queries
 ) -> Dict[str, Any]:
     """
     Build area analysis report data structure.
@@ -249,7 +250,12 @@ def _build_area_report(
     
     try:
         logger.info(f"[DEBUG] Starting housing data fetch for {len(geoids)} geoids: {geoids[:3]}...")
-        housing_data = fetch_acs_housing_data(geoids)
+        if housing_prefetch is not None and housing_prefetch.matches(geoids):
+            # Started before the loan queries; an empty result (failed fetch) leaves the
+            # housing tables at their blank values, as a Census table that does not answer.
+            housing_data = housing_prefetch.result()
+        else:
+            housing_data = fetch_acs_housing_data(geoids)
         logger.info(f"[DEBUG] Fetched housing data for {len(housing_data)} counties")
         logger.info(f"[DEBUG] Housing data keys: {list(housing_data.keys())}")
         if housing_data:

@@ -122,6 +122,129 @@ def _region_period_not_placeable(geoid5: str, year: int) -> bool:
 _CENSUS_API_DELAY = 0.3  # 300ms between requests
 
 
+def _newest_acs_year(acs_type):
+    from justdata.apps.dataexplorer import cache_utils
+    return cache_utils.load_newest_acs_year(acs_type)
+
+
+def _remember_acs_year(acs_type, year):
+    from justdata.apps.dataexplorer import cache_utils
+    cache_utils.save_newest_acs_year(acs_type, year)
+
+
+def _bracket_int(v) -> int:
+    try:
+        return int(float(v)) if v and v != 'null' else 0
+    except (ValueError, TypeError):
+        return 0
+
+
+def _add_median_brackets(result: Dict[str, Dict[str, Any]], api_key: str) -> None:
+    """Fill period_data['median_brackets'] for every county in result.
+
+    Bracket counts (B19001, B25075, B25063, B25094) are used only to pool medians across
+    several counties. The Census API answers several counties of one state in one request
+    (for=county:031,033), so there is one request per state, period (at the year that period
+    was fetched in) and table, not one per county. Rows are matched back to counties by the
+    county column. A county missing from the answer, or a request that fails, leaves that
+    item out, and the combined median for the item is then empty. Connecticut is requested
+    one county at a time because its planning regions are built from tracts by census_get.
+    """
+    groups: Dict[tuple, List[str]] = {}
+    for geoid5, county_data in result.items():
+        for period_key, period_data in county_data['time_periods'].items():
+            year = period_data.get('bracket_year')
+            if year is None:
+                continue
+            state_fips = geoid5[:2]
+            key = (period_key, int(year), state_fips, geoid5 if ct_geography.is_ct(geoid5) else '')
+            groups.setdefault(key, []).append(geoid5)
+
+    from justdata.apps.dataexplorer import cache_utils
+
+    for (period_key, year, state_fips, _), all_members in groups.items():
+        for item in MEDIAN_ITEMS:
+            bracket_vars = bracket_variables(item, year)
+            table = MEDIAN_ITEMS[item][0]
+            # Counties already answered for this year and table come from the cache; only
+            # the others are requested. A cache read that fails counts as a miss.
+            members = []
+            for geoid5 in all_members:
+                try:
+                    stored = cache_utils.load_bracket_counts(year, 'acs5', table, state_fips, geoid5[2:])
+                except Exception:
+                    stored = None
+                if stored is not None and len(stored) == len(bracket_vars):
+                    result[geoid5]['time_periods'][period_key]['median_brackets'][item] = stored
+                else:
+                    members.append(geoid5)
+            if not members:
+                continue
+            names = ', '.join(members)
+            try:
+                data = _census_api_request_with_retry(
+                    url=f"https://api.census.gov/data/{year}/acs/acs5",
+                    params={
+                        'get': ','.join(bracket_vars),
+                        'for': 'county:' + ','.join(g[2:] for g in members),
+                        'in': f'state:{state_fips}',
+                        'key': api_key
+                    },
+                    max_retries=2,
+                    base_delay=0.5,
+                    timeout=15,
+                    description=f"{MEDIAN_ITEMS[item][0]} brackets for state {state_fips} ({year})"
+                )
+                time.sleep(_CENSUS_API_DELAY)
+            except Exception as e:
+                logger.warning(f"Could not fetch {MEDIAN_ITEMS[item][0]} brackets for {names} ({year}): {e}")
+                continue
+            if not data or len(data) < 2:
+                logger.warning(f"No {MEDIAN_ITEMS[item][0]} brackets returned for {names} ({year})")
+                continue
+            header = data[0]
+            if 'county' not in header:
+                logger.warning(f"{MEDIAN_ITEMS[item][0]} brackets for {names} ({year}) had no county column")
+                continue
+            by_county = {}
+            for row in data[1:]:
+                record = dict(zip(header, row))
+                by_county[str(record.get('county'))] = record
+            for geoid5 in members:
+                record = by_county.get(geoid5[2:])
+                if record is None:
+                    logger.warning(f"{MEDIAN_ITEMS[item][0]} brackets missing for {geoid5} ({year})")
+                    continue
+                counts = [record.get(v) for v in bracket_vars]
+                if all(c is not None for c in counts):
+                    ints = [_bracket_int(c) for c in counts]
+                    result[geoid5]['time_periods'][period_key]['median_brackets'][item] = ints
+                    try:
+                        cache_utils.save_bracket_counts(year, 'acs5', table, state_fips, geoid5[2:], ints)
+                    except Exception:
+                        pass
+
+
+def _resolve_census_api_key(api_key: Optional[str] = None) -> Optional[str]:
+    """The given key, else CENSUS_API_KEY from the unified env or the environment."""
+    if api_key is None:
+        # Use unified_env to ensure .env file is loaded (same as census population functions)
+        try:
+            from justdata.shared.utils.unified_env import ensure_unified_env_loaded, get_unified_config
+            ensure_unified_env_loaded(verbose=False)
+            config = get_unified_config(load_env=True, verbose=False)
+            api_key = config.get('CENSUS_API_KEY')
+            if api_key:
+                logger.info(f"[DEBUG] Got CENSUS_API_KEY from unified_env (length: {len(api_key)})")
+        except ImportError:
+            logger.warning("Could not import unified_env, falling back to direct env check")
+
+        # Fallback to direct env check
+        if not api_key:
+            api_key = os.getenv('CENSUS_API_KEY') or os.getenv('census_api_key')
+    return api_key
+
+
 def fetch_acs_housing_data(geoids: List[str], api_key: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
     """
     Fetch ACS housing data for multiple counties.
@@ -158,21 +281,7 @@ def fetch_acs_housing_data(geoids: List[str], api_key: Optional[str] = None) -> 
             }
         }
     """
-    if api_key is None:
-        # Use unified_env to ensure .env file is loaded (same as census population functions)
-        try:
-            from justdata.shared.utils.unified_env import ensure_unified_env_loaded, get_unified_config
-            ensure_unified_env_loaded(verbose=False)
-            config = get_unified_config(load_env=True, verbose=False)
-            api_key = config.get('CENSUS_API_KEY')
-            if api_key:
-                logger.info(f"[DEBUG] Got CENSUS_API_KEY from unified_env (length: {len(api_key)})")
-        except ImportError:
-            logger.warning("Could not import unified_env, falling back to direct env check")
-
-        # Fallback to direct env check
-        if not api_key:
-            api_key = os.getenv('CENSUS_API_KEY') or os.getenv('census_api_key')
+    api_key = _resolve_census_api_key(api_key)
 
     if not api_key:
         logger.error("[CRITICAL] CENSUS_API_KEY not set - cannot fetch housing data")
@@ -279,8 +388,16 @@ def fetch_acs_housing_data(geoids: List[str], api_key: Optional[str] = None) -> 
             # Fetch data for each time period
             for year, acs_type, period_key in acs_years:
                 if period_key == 'acs_recent':
-                    # Try most recent years first
+                    # Try most recent years first. A year that answered in the last 7 days
+                    # is where the walk starts, so a release the API does not serve yet is
+                    # not probed again on every report (cache_utils.load_newest_acs_year).
                     attempts = [(y, 'acs5') for y in acs5_attempt_years(2)]
+                    try:
+                        remembered = _newest_acs_year('acs5')
+                    except Exception:
+                        remembered = None
+                    if remembered in [y for y, _ in attempts]:
+                        attempts = attempts[[y for y, _ in attempts].index(remembered):]
                 else:
                     attempts = [(year, acs_type)]
                 
@@ -522,40 +639,19 @@ def fetch_acs_housing_data(geoids: List[str], api_key: Optional[str] = None) -> 
                             except Exception as e:
                                 logger.warning(f"Could not fetch B25091 owner burden data for {geoid5} ({attempt_year}): {e}")
                             
-                            # Bracket counts for the four medians (B19001, B25075, B25063, B25094), one
-                            # request per table. Several counties are combined from these counts instead
-                            # of from the county medians. A table that does not answer is left out, and
-                            # the combined median for that item is then left empty.
-                            median_brackets = {}
-                            for item in MEDIAN_ITEMS:
-                                try:
-                                    bracket_vars = bracket_variables(item, attempt_year)
-                                    bracket_data = _census_api_request_with_retry(
-                                        url=f"https://api.census.gov/data/{attempt_year}/acs/{attempt_type}",
-                                        params={
-                                            'get': ','.join(bracket_vars),
-                                            'for': f'county:{county_fips}',
-                                            'in': f'state:{state_fips}',
-                                            'key': api_key
-                                        },
-                                        max_retries=2,
-                                        base_delay=0.5,
-                                        timeout=15,
-                                        description=f"{MEDIAN_ITEMS[item][0]} brackets for {geoid5} ({attempt_year})"
-                                    )
-                                    time.sleep(_CENSUS_API_DELAY)
-                                    if bracket_data and len(bracket_data) > 1:
-                                        bracket_record = dict(zip(bracket_data[0], bracket_data[1]))
-                                        counts = [bracket_record.get(v) for v in bracket_vars]
-                                        if all(c is not None for c in counts):
-                                            median_brackets[item] = [safe_int(c) for c in counts]
-                                except Exception as e:
-                                    logger.warning(f"Could not fetch {MEDIAN_ITEMS[item][0]} brackets for {geoid5} ({attempt_year}): {e}")
-                            period_data['median_brackets'] = median_brackets
+                            # Bracket counts for the four medians are added afterwards, in
+                            # batches, and only when several counties are selected (see
+                            # _add_median_brackets). One county uses its published medians.
+                            period_data['median_brackets'] = {}
                             period_data['bracket_year'] = int(attempt_year)
 
                             county_data['time_periods'][period_key] = period_data
                             data_fetched = True
+                            if period_key == 'acs_recent':
+                                try:
+                                    _remember_acs_year(attempt_type, attempt_year)
+                                except Exception:
+                                    pass
                             logger.info(f"Successfully fetched ACS {attempt_year} housing data for {geoid5}")
                             break
                             
@@ -568,7 +664,21 @@ def fetch_acs_housing_data(geoids: List[str], api_key: Optional[str] = None) -> 
             
             if county_data['time_periods']:
                 result[geoid5] = county_data
-    
+
+    # Bracket counts only feed the pooled medians of a multi-county area.
+    if len({g for g in geoids if len(g) == 5}) > 1:
+        _add_median_brackets(result, api_key)
+
     return result
 
 
+def add_median_brackets_for_counties(result: Dict[str, Dict[str, Any]], geoids: List[str],
+                                     api_key: Optional[str] = None) -> None:
+    """The bracket pass for a result built one county at a time (housing_fetch.py).
+
+    Same rule as fetch_acs_housing_data: only an area of several counties needs it."""
+    if len({g for g in geoids if len(g) == 5}) <= 1 or not result:
+        return
+    api_key = _resolve_census_api_key(api_key)
+    if api_key:
+        _add_median_brackets(result, api_key)
