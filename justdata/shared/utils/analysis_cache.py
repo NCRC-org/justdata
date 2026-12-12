@@ -127,8 +127,11 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # counted as low income in population shares; AI narratives say 50% or more for majority-minority
 # tracts (and, in LendSight, at or below 80% for LMI); methods and download wording match the web
 # methods (2026-12-11).
-REPORT_REVISIONS = {'bizsight': 32, 'lendsight': 32, 'branchsight': 23, 'mergermeter': 5,
-                    'dataexplorer': 11}
+# BizSight 33, LendSight 33, BranchSight 24, DataExplorer 12: tract income fallback uses only the latest
+# year's loan rows; medians for several DataExplorer counties come from the combined distribution; HHI
+# band names and loan purpose wording in code-written text (2026-12-12).
+REPORT_REVISIONS = {'bizsight': 33, 'lendsight': 33, 'branchsight': 24, 'mergermeter': 5,
+                    'dataexplorer': 12}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 # analysis_results.status. A run whose tables are stored while its narratives

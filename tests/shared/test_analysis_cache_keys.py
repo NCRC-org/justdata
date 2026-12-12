@@ -107,7 +107,8 @@ def test_lendsight_key_carries_its_report_revision():
     # 30: LMI defined in dollars, metro counties listed in Methods (2026-12-10)
     # 31: tract universe, all-purposes filter and HHI boundary fixes (2026-12-11)
     # 32: no-income tracts not counted as low income; narrative wording (2026-12-11)
-    assert normalize_parameters('lendsight', params)['revision'] == 32
+    # 33: income fallback reads the latest year only; wording (2026-12-12)
+    assert normalize_parameters('lendsight', params)['revision'] == 33
 
 
 MERGERMETER_FORM = {

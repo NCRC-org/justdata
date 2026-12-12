@@ -68,8 +68,8 @@ def test_bizsight_and_branchsight_do_not_copy_the_loan_purpose_sentence():
 
 # ---- 2. tracts with no income level ----------------------------------------------------------
 
-NO_INCOME = ('Tracts with no income level on the FFIEC record are placed by the tract income ratio in the loan '
-             'records, and a tract with neither is left out of the income shares.')
+NO_INCOME = ('Tracts with no income level on the FFIEC record are placed by the tract income ratio in the latest '
+             'year\u2019s loan records, and a tract with neither is left out of the income shares.')
 
 
 def test_population_share_definitions_say_where_tracts_without_an_income_level_go():
