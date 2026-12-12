@@ -23,9 +23,6 @@ from justdata.shared.utils.census_historical_utils import (
 REPO = Path(__file__).resolve().parents[3]
 DE_DIR = REPO / 'justdata' / 'apps' / 'dataexplorer'
 
-ADULT_ACS = [f'B01001_{n:03d}E' for n in list(range(7, 26)) + list(range(31, 50))]
-ADULT_2020 = [f'P12_{n:03d}N' for n in list(range(7, 26)) + list(range(31, 50))]
-ADULT_2010 = [f'P012{n:03d}' for n in list(range(7, 26)) + list(range(31, 50))]
 PCT_VARS_ACS = {  # report key -> ACS variable
     'white_percentage': 'B03002_003E', 'black_percentage': 'B03002_004E',
     'asian_percentage': 'B03002_006E', 'native_american_percentage': 'B03002_005E',
@@ -122,30 +119,28 @@ def census(monkeypatch):
 
 
 def _expected_2020(tracts):
-    adults = sum(_val(v, t) for t in tracts for v in ADULT_2020)
     total = sum(_val('P1_001N', t) for t in tracts)
     pcts = {k: round(sum(_val(v, t) for t in tracts) / total * 100, 1) for k, v in PCT_VARS_2020.items()}
-    return adults, pcts
+    return total, pcts
 
 
 def _expected_acs(tracts):
-    adults = sum(_val(v, t) for t in tracts for v in ADULT_ACS)
     total = sum(_val('B03002_001E', t) for t in tracts)
     pcts = {k: round(sum(_val(v, t) for t in tracts) / total * 100, 1) for k, v in PCT_VARS_ACS.items()}
-    return adults, pcts
+    return total, pcts
 
 
 def test_region_2020_census_is_the_sum_of_its_tracts(census):
     fake, inside, outside = census
     out = get_census_data_for_county('09', REGION[2:], api_key='test')
     got = out['time_periods']['census2020']['demographics']
-    adults, pcts = _expected_2020(inside)
-    assert got['total_population'] == adults
+    total, pcts = _expected_2020(inside)
+    assert got['total_population'] == total
     for k, v in pcts.items():
         assert got[k] == v
     # The false map (the whole of Hartford County) would give a different answer.
-    whole_adults, _ = _expected_2020(inside + outside)
-    assert adults != whole_adults
+    whole_total, _ = _expected_2020(inside + outside)
+    assert total != whole_total
     assert fake.tract_calls(), 'the 2020 census has no planning regions, so tracts must be pulled'
 
 
@@ -155,8 +150,8 @@ def test_region_pre_2022_acs_is_the_sum_of_its_tracts(census, monkeypatch):
     out = get_census_data_for_county('09', REGION[2:], api_key='test')
     got = out['time_periods']['acs']
     assert got['year'] == '2021 ACS'
-    adults, pcts = _expected_acs(inside)
-    assert got['demographics']['total_population'] == adults
+    total, pcts = _expected_acs(inside)
+    assert got['demographics']['total_population'] == total
     for k, v in pcts.items():
         assert got['demographics'][k] == v
 
@@ -165,7 +160,7 @@ def test_region_2022_and_later_acs_is_what_the_census_api_publishes(census):
     fake, inside, outside = census
     out = get_census_data_for_county('09', REGION[2:], api_key='test')
     got = out['time_periods']['acs']['demographics']
-    assert got['total_population'] == FakeCensus.DIRECT * len(ADULT_ACS)
+    assert got['total_population'] == FakeCensus.DIRECT
     assert got['white_percentage'] == 100.0
     acs_tract_calls = [c for c in fake.tract_calls() if '/acs/' in c[0]]
     assert acs_tract_calls == [], 'a published region must not be rebuilt from tracts'
@@ -188,7 +183,7 @@ def test_region_2010_census_is_blank_not_zero(census):
 def test_old_county_2020_census_still_comes_straight_from_the_api(census):
     fake, _, _ = census
     out = get_census_data_for_county('09', HARTFORD[2:], api_key='test')
-    assert out['time_periods']['census2020']['demographics']['total_population'] == FakeCensus.DIRECT * len(ADULT_2020)
+    assert out['time_periods']['census2020']['demographics']['total_population'] == FakeCensus.DIRECT
     assert not [c for c in fake.tract_calls() if '/dec/' in c[0]]
 
 
@@ -241,3 +236,29 @@ def test_cache_written_by_the_old_normalizer_is_not_read(tmp_path, monkeypatch):
     assert cache_utils.load_historical_census_data([REGION]) is None
     cache_utils.save_historical_census_data([REGION], {REGION: {'time_periods': {'acs': {}}}})
     assert cache_utils.load_historical_census_data([REGION]) == {REGION: {'time_periods': {'acs': {}}}}
+
+
+def test_displayed_total_is_all_persons_and_shares_do_not_move(monkeypatch):
+    """Every period's total_population is the all-ages count (B03002_001E, P1_001N,
+    P001001), the age tables are not asked for the headcount, and the race shares
+    are each group's count over that same total."""
+    counts = {'B03002_001E': 1000, 'B03002_003E': 500, 'B03002_004E': 250, 'B03002_012E': 125,
+              'P1_001N': 2000, 'P2_005N': 1000, 'P2_006N': 400, 'P2_002N': 200,
+              'P001001': 4000, 'P005003': 1000, 'P005004': 800, 'P004003': 400}
+    asked = []
+
+    def fake_get(url, params=None, timeout=None, **kw):
+        variables = params['get'].split(',')
+        asked.extend(variables)
+        row = ['x' if v == 'NAME' else str(counts.get(v, 7)) for v in variables]
+        return FakeResp(200, [variables + ['state', 'county'], row + ['24', '031']])
+
+    monkeypatch.setattr(ct_census.requests, 'get', fake_get)
+    tp = get_census_data_for_geoids(['24031'], api_key='test')['24031']['time_periods']
+    assert tp['acs']['demographics']['total_population'] == 1000
+    assert tp['census2020']['demographics']['total_population'] == 2000
+    assert tp['census2010']['demographics']['total_population'] == 4000
+    assert (tp['acs']['demographics']['white_percentage'], tp['acs']['demographics']['hispanic_percentage']) == (50.0, 12.5)
+    assert (tp['census2020']['demographics']['white_percentage'], tp['census2020']['demographics']['black_percentage']) == (50.0, 20.0)
+    assert (tp['census2010']['demographics']['white_percentage'], tp['census2010']['demographics']['hispanic_percentage']) == (25.0, 10.0)
+    assert not [v for v in asked if v.startswith(('P12_', 'P012'))], 'the 2020 and 2010 age tables are not needed'

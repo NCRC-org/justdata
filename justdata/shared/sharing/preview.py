@@ -21,7 +21,7 @@ The table, by report type (in the page's own wording and number formats):
                          the lending table after the population table in Section 1. The page
                          draws it as a bar chart; here it is a table, one row per chosen
                          purpose and one column per year (Jay, 2026-12-08). A report without it
-                         uses Table 1: Adult population by race and ethnicity
+                         uses Table 1: Population by race and ethnicity
                          (historical_census_data, population-weighted across counties).
     LendSight            Table 1: Loans by Race and Ethnicity (demographic_overview)
     BizSight             Table 1: County Summary, Number of Loans (county_summary_table)
@@ -351,7 +351,7 @@ def _de_area(result: Dict) -> Optional[Table]:
     groups = [(g, label) for g, label in POP_GROUPS if latest[g] >= 1]
     rows = [["Population"] + [fmt_int(p[1]) for p in periods]]
     rows += [[label] + [fmt_pct(p[2][g]) for p in periods] for g, label in groups]
-    return Table("Table 1: Adult population by race and ethnicity", ["Group"] + [p[0] for p in periods], rows,
+    return Table("Table 1: Population by race and ethnicity", ["Group"] + [p[0] for p in periods], rows,
                  {0}, "Source: US Census Bureau, 2010 and 2020 Censuses and ACS 5-year estimates.")
 
 

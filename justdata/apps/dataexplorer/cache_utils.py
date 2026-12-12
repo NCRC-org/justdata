@@ -59,8 +59,10 @@ except Exception as e:
 
 # Cache file type for historical census figures. 'historical_census' files written before
 # 2026-12-08 hold Connecticut planning region figures built from whole old counties (wrong);
-# a new type name leaves them unread.
-HISTORICAL_CENSUS_CACHE_TYPE = 'historical_census_v2'
+# a new type name leaves them unread. 'historical_census_v2' and 'census' files written before
+# 2026-12-11 hold an adults 18 and older headcount as the total; reports now count all persons.
+HISTORICAL_CENSUS_CACHE_TYPE = 'historical_census_v3'
+CENSUS_CACHE_TYPE = 'census_v2'
 
 # Cache file type for the Area Report's HMDA query rows (core.py) and for save_hmda_data.
 # Files named 'hmda_raw' or 'hmda' were written before 2026-12-08, when the Area Report
@@ -214,7 +216,7 @@ def save_census_data(geoids: List[str], census_data: Dict[str, Any]) -> bool:
     """
     try:
         cache_key = _get_cache_key(geoids, [], None)  # Census doesn't depend on years/filters
-        cache_file = _get_cache_file_path(cache_key, 'census')
+        cache_file = _get_cache_file_path(cache_key, CENSUS_CACHE_TYPE)
         
         with open(cache_file, 'wb') as f:
             pickle.dump(census_data, f)
@@ -238,7 +240,7 @@ def load_census_data(geoids: List[str]) -> Optional[Dict[str, Any]]:
     """
     try:
         cache_key = _get_cache_key(geoids, [], None)
-        cache_file = _get_cache_file_path(cache_key, 'census')
+        cache_file = _get_cache_file_path(cache_key, CENSUS_CACHE_TYPE)
         
         if not _is_cache_valid(cache_file):
             return None

@@ -159,9 +159,9 @@ def test_area_table_2_missing_falls_back_to_table_1_then_logo(env):
     from justdata.shared.sharing.preview import build_preview, first_table
     r = _area_lending_result()
     r["report_data"] = {}
-    assert first_table("dataexplorer", r).heading == "Table 1: Adult population by race and ethnicity"
+    assert first_table("dataexplorer", r).heading == "Table 1: Population by race and ethnicity"
     r["report_data"] = {"loan_purpose_over_time": [{"year": 2024, "Home Purchase": 0, "Refinance": 0, "Home Equity": 0}]}
-    assert first_table("dataexplorer", r).heading == "Table 1: Adult population by race and ethnicity"
+    assert first_table("dataexplorer", r).heading == "Table 1: Population by race and ethnicity"
     r["historical_census_data"] = {}
     assert first_table("dataexplorer", r) is None and build_preview("dataexplorer", r, "Area Report") is None
     job_id, _ = _store_de_report(r, report_type="area")

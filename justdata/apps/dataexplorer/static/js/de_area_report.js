@@ -188,7 +188,7 @@
       groups.map(function (g) {
         return '<tr><th scope="row">' + esc(g[1]) + '</th>' + periods.map(function (p) { return '<td class="num">' + fmtPct(p.shares[g[0]]) + '</td>'; }).join('') + '</tr>';
       }).join('');
-    $('dePopCaption').innerHTML = '<strong>Source:</strong> U.S. Census Bureau, 2010 and 2020 Censuses (adults 18 and older) and ACS 5-year estimates, combined across the selected counties. ' +
+    $('dePopCaption').innerHTML = '<strong>Source:</strong> U.S. Census Bureau, 2010 and 2020 Censuses (all persons of all ages) and ACS 5-year estimates, combined across the selected counties. ' +
       'Hispanic includes people of any race. Groups under 1% of the latest population are not shown.' +
       // A period with no figures has no column. Say why for Connecticut planning regions.
       (!periods.some(function (p) { return p.key === 'census2010'; }) &&

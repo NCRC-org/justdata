@@ -115,8 +115,11 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # BizSight 29, LendSight 30, BranchSight 20: low- and moderate-income defined in dollars (the
 # FFIEC area figure and cutoffs) in the lead-ins and Methods, with the comparison metro's
 # counties listed in Methods (2026-12-10).
-REPORT_REVISIONS = {'bizsight': 29, 'lendsight': 30, 'branchsight': 21, 'mergermeter': 5,
-                    'dataexplorer': 8}
+# DataExplorer 9, BizSight 30: the census population is all persons of all ages, not adults
+# 18 and older (2026-12-11). Race and ethnicity shares are unchanged. The Area Report holds the
+# headcount; BizSight keeps the same census figures in its stored metadata.
+REPORT_REVISIONS = {'bizsight': 30, 'lendsight': 30, 'branchsight': 21, 'mergermeter': 5,
+                    'dataexplorer': 9}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 # analysis_results.status. A run whose tables are stored while its narratives
