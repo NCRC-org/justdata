@@ -142,6 +142,13 @@
 .app-methods-link { margin: var(--s-2) 0 var(--s-4); font-size: var(--fs-body-sm); }
 .app-methods-link-label { font-weight: var(--fw-semibold); margin-right: var(--s-1); }
 @media (pointer: coarse) { .app-methods-link a, .app-methods-toc a { display: inline-block; min-height: 44px; line-height: 44px; } }
+/* "Back to ..." after a methods link (js/methods_links.js): bottom left, clear of the chat button and tour card on the right. */
+.app-methods-back { position: fixed; left: var(--s-4); bottom: calc(var(--s-4) + env(safe-area-inset-bottom, 0px)); z-index: 900; max-width: calc(100vw - 2 * var(--s-4)); box-sizing: border-box; padding: var(--s-2) var(--s-4); font: inherit; font-size: var(--fs-body-sm); font-weight: var(--fw-semibold); color: var(--color-fg-on-dark); background: var(--ncrc-blue-500); border: 0; border-radius: var(--r-md); box-shadow: var(--sh-3); cursor: pointer; text-align: left; }
+.app-methods-back[hidden] { display: none; }
+.app-methods-back:hover { background: var(--ncrc-blue-700, var(--ncrc-blue-500)); }
+.app-methods-back:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
+@media (pointer: coarse) { .app-methods-back { min-height: 44px; } }
+@media print { .app-methods-back { display: none; } }
 .app-formula { font-family: var(--font-mono); text-align: center; margin: var(--s-3) 0; }
 /* Narrative paragraphs inside results (font and measure come from .report-prose in style.css) */
 .app-results .report-prose p { margin: 0 0 1em; }
