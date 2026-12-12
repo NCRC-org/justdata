@@ -9,7 +9,6 @@ Each tabbed table gets separate sheets (e.g., "County Summary - Number" and "Cou
 """
 
 from justdata.shared.utils.geo_data import place_label
-from justdata.shared.utils.ct_geography import CT_METHODS_NOTE
 import pandas as pd
 from justdata.shared.reporting.area_comparison import ordered_rows
 import os
@@ -26,6 +25,24 @@ from justdata.shared.utils.no_data import dash_missing
 from justdata.apps.bizsight.money import AMOUNT_LABEL
 
 DOLLAR_FORMAT = '"$"#,##0'
+
+# The Income Group Codes legend. It restates the code lists in scripts/sync/main.py
+# (the sb_county_summary query); tests/apps/bizsight checks the two agree.
+INCOME_CODE_LEGEND = (
+    ('Low Income', '1, 5, 001-005 or 101'),
+    ('Moderate Income', '2, 6-8, 006-008 or 102'),
+    ('Middle and Upper Income (combined by NCRC)', '3, 4, 9-13, 009-013, 103 or 104'),
+    ('Unknown', '14, 15, 014, 015, 105 or 106'),
+)
+INCOME_CODE_NOTE = 'A code not listed here counts in no category.'
+
+# Connecticut, as BizSight treats it (the generic note says records are placed by tract).
+CT_BIZSIGHT_NOTE = (
+    'Connecticut can be analyzed by old county or by planning region. The state abolished county '
+    'government in 1960, and the Census Bureau now uses nine planning regions in place of the eight old counties. '
+    'Planning region borders do not follow the old county '
+    'lines, so a region is not a group of old counties. No figures are allocated between the two.'
+)
 # Lender amount columns, in whole dollars, and their Excel headers (T6).
 LENDER_DOLLAR_HEADERS = {'Amt Total': AMOUNT_LABEL, 'Amt Under 100K': 'Amount under $100K',
                          'Amt 100K 250K': 'Amount $100K-$250K', 'Amt 250K 1M': 'Amount $250K-$1M'}
@@ -149,9 +166,8 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         notes_content.append(('', ''))
         
         notes_content.append(('Data Sources', ''))
-        notes_content.append(('', 'Community Reinvestment Act Small Business Lending Data (Section 1071 / CRA disclosure), accessed through NCRC\'s BigQuery data warehouse'))
-        notes_content.append(('', 'U.S. Census Bureau American Community Survey (ACS) 5-Year Estimates for demographic context'))
-        notes_content.append(('', 'Census data retrieved from shared.census table in BigQuery'))
+        notes_content.append(('', 'Community Reinvestment Act (CRA) small business lending disclosure data from the FFIEC, summarized by NCRC by lender, county and year and accessed through NCRC\'s BigQuery data warehouse'))
+        notes_content.append(('', 'The workbook holds no Section 1071 data and no American Community Survey (ACS) tables.'))
         notes_content.append(('', ''))
         
         notes_content.append(('Report Configuration', ''))
@@ -175,7 +191,7 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         if ct_note:
             notes_content.append(('Connecticut', ''))
             notes_content.append(('', ct_note))
-            notes_content.append(('', CT_METHODS_NOTE))
+            notes_content.append(('', CT_BIZSIGHT_NOTE))
             notes_content.append(('', ''))
 
         notes_content.append(('Income Classifications', ''))
@@ -183,7 +199,7 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         notes_content.append(('', 'Moderate Income: 50% to under 80% of AMI'))
         notes_content.append(('', 'Middle Income: 80% to under 120% of AMI'))
         notes_content.append(('', 'Upper Income: 120% of AMI or more'))
-        notes_content.append(('', 'LMI (Low-to-Moderate Income): below 80% of AMI'))
+        notes_content.append(('', 'LMI (Low-to-Moderate Income): Low and Moderate together, below 80% of AMI'))
         # LMI in dollars and the comparison metro's counties (lmi_definition.py, Jay, 2026-12-10).
         lmi_text = (metadata or {}).get('lmi_definition') or \
             (analysis_result.get('metadata') or {}).get('lmi_definition') or {}
@@ -193,11 +209,9 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         notes_content.append(('', ''))
         
         notes_content.append(('Income Group Codes', ''))
-        notes_content.append(('', 'Low Income: 001-005 or 101'))
-        notes_content.append(('', 'Moderate Income: 006-008 or 102'))
-        notes_content.append(('', 'Middle Income: 004, 009-012, or 103'))
-        notes_content.append(('', 'Upper Income: 013-014 or 104'))
-        notes_content.append(('', 'Unknown: All other codes'))
+        for _label, _codes in INCOME_CODE_LEGEND:
+            notes_content.append(('', f'{_label}: {_codes}'))
+        notes_content.append(('', INCOME_CODE_NOTE))
         notes_content.append(('', ''))
         
         notes_content.append(('Race and Minority Classifications', ''))
@@ -247,21 +261,23 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         notes_content.append(('', '  - Number of Loans tab: Loan count comparisons.'))
         notes_content.append(('', '  - Amount of Loans tab: Loan amount comparisons.'))
         notes_content.append(('', f'  - Change Since {min(years)}: for share rows (% of total or % of classified), the change in percentage points (pp); for total rows, the percent change.'))
-        notes_content.append(('', f'Section 4: Top Lenders - Top lenders by number of loans for {max(years)} only.'))
+        notes_content.append(('', f'Section 4: Top Lenders - Top lenders for {max(years)} only. Each tab takes its own top ten, by number of loans or by amount.'))
         notes_content.append(('', '  - Number of Loans tab: Loan count metrics by lender.'))
         notes_content.append(('', '  - Amount of Loans tab: Loan amount metrics by lender, ranked by total loan amount.'))
         notes_content.append(('', f'Section 5: Market Concentration Trends - HHI by year from {min(years)} to {max(years)}.'))
         notes_content.append(('', ''))
         
         notes_content.append(('How the Report Text Is Written', ''))
-        notes_content.append(('', 'This workbook holds the data only. In the web and PDF report, NCRC’s code writes every sentence that states a number, a change or a comparison.'))
-        notes_content.append(('', 'An AI model (Claude, developed by Anthropic) selects and orders those sentences; it cannot change a figure or write a sentence of its own.'))
+        notes_content.append(('', 'This workbook holds the data only. The figures, tables and charts in the report come from public data and NCRC\u2019s own code.'))
+        notes_content.append(('', 'The narrative text in the web and PDF report marked \u201cAI-generated text\u201d is written with a woven method. An AI model (Claude Opus 5.5, developed by Anthropic) writes the prose, and every figure, year, lender name, definition and statement of fact in it is filled in by NCRC\u2019s code from the tables.'))
+        notes_content.append(('', 'Code then checks each sentence: a figure must sit with the group it belongs to, a word such as \u201cabove\u201d or \u201crose\u201d must match the figures beside it, and the AI\u2019s own words may not add a figure, a cause or a judgment. A second AI model (Claude Haiku 5.5, developed by Anthropic) then reads each narrative beside the figures and statements it was written from, and refuses any sentence they do not support.'))
+        notes_content.append(('', 'A narrative that fails either check is written again and told what went wrong, up to six times. If it still fails, the section shows sentences written by code alone, with no mark. The AI never calculates a figure. If the AI is not available, all text is written by code.'))
         notes_content.append(('', 'All data and statistics are sourced from the databases described above.'))
         notes_content.append(('', 'See the report’s Methods section for details.'))
         notes_content.append(('', ''))
         
         notes_content.append(('Data Access', ''))
-        notes_content.append(('', 'Users can download the complete raw dataset using the Excel Export feature.'))
+        notes_content.append(('', 'The Raw Data sheet is the county and lender summary the report is built from, with one row per lender, county and year and lending grouped by tract income category. It is not loan-level or tract-level data. Its tract identifier is built from the county, year and lender, and its tract Census columns are empty.'))
         notes_content.append(('', 'For official CRA data and documentation, visit the appropriate regulatory agency websites.'))
         notes_content.append(('', ''))
 

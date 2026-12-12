@@ -90,6 +90,17 @@ SELECT
     AVG(h.interest_rate) as avg_interest_rate,
     AVG(h.total_loan_costs) as avg_total_loan_costs,
     AVG(h.origination_charges) as avg_origination_charges,
+    -- Counts of loans that report each value. The averages above skip NULLs, so these are
+    -- the weights that combine rows correctly (see loan_costs.py).
+    COUNT(h.loan_amount) as loan_amount_count,
+    COUNT(h.property_value) as property_value_count,
+    COUNT(h.interest_rate) as interest_rate_count,
+    COUNT(h.total_loan_costs) as total_loan_costs_count,
+    COUNT(h.origination_charges) as origination_charges_count,
+    -- Down payment or equity needs both property value and loan amount
+    AVG(IF(h.property_value IS NOT NULL AND h.loan_amount IS NOT NULL, h.property_value - h.loan_amount, NULL)) as avg_downpayment_equity,
+    COUNTIF(h.property_value IS NOT NULL AND h.loan_amount IS NOT NULL) as downpayment_equity_count,
+
     -- Income information
     AVG(h.income) as avg_income,
     -- Check if loan has demographic data (using pre-computed flag from de_hmda)
@@ -109,8 +120,8 @@ WHERE h.county_state = @county
     -- Loan purpose filter (dynamic based on @loan_purpose parameter)
     -- @loan_purpose can be 'all' or comma-separated like 'purchase,refinance' or 'purchase'
     AND (
-        -- If 'all' or all three types are selected, include all loan purposes
-        @loan_purpose = 'all'
+        -- 'all' means exactly purchase (1), refinance (31, 32) and equity (2, 4); other codes (5) stay out
+        (@loan_purpose = 'all' AND h.loan_purpose IN ('1','31','32','2','4'))
         OR
         -- Otherwise, filter by selected purposes using OR logic
         (

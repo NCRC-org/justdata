@@ -8,12 +8,12 @@
   <section class="app-result-section" id="section1">
     <h3>Section 1: Introduction</h3>
     <div class="report-prose">
-      <p>This report provides a comprehensive analysis of small business lending activity in <span data-bs="place">the selected county</span> for the most recent five years (<span data-bs="first-year"></span>-<span data-bs="last-year"></span>). The analysis is based on data collected under the <a href="{{ ncrc_report_url('cra') }}" target="_blank" rel="noopener">Community Reinvestment Act</a> (CRA), which requires large banks to report the small business loans they originate or purchase. Small business loans are defined as loans with original amounts of $1 million or less for commercial and industrial purposes.</p>
+      <p>This report provides a comprehensive analysis of small business lending activity in <span data-bs="place">the selected county</span> for <span data-bs="years-lead">the most recent five years</span> (<span data-bs="first-year"></span>-<span data-bs="last-year"></span>). The analysis is based on data collected under the <a href="{{ ncrc_report_url('cra') }}" target="_blank" rel="noopener">Community Reinvestment Act</a> (CRA), which requires large banks to report the small business loans they originate or purchase. Small business loans are defined as loans with original amounts of $1 million or less for commercial and industrial purposes.</p>
       <div id="bsIntro"></div>
       {% with id="bsOverviewNarrative", ai=True %}{% include "partials/bizsight_narrative.html" %}{% endwith %}
     </div>
     <ul class="bs-notes">
-      <li class="app-note"><strong>Data Coverage.</strong> This report includes tract-level and county-level data on small business lending, including loan counts and amounts by loan size categories, lending to businesses with revenues under $1 million, and lending in Low- and Moderate-Income (LMI) census tracts.</li>
+      <li class="app-note"><strong>Data Coverage.</strong> This report uses a county and lender summary of small business lending, grouped by census tract income category. It includes loan counts and amounts by loan size categories, lending to businesses with revenues under $1 million, and lending in Low- and Moderate-Income (LMI) census tracts. It holds no tract-level records.</li>
       <li class="app-note app-note--caution"><strong>PPP Impact.</strong> In 2020 and 2021, the Paycheck Protection Program (PPP) significantly impacted small business lending patterns. Loan counts and amounts may be elevated during these years.</li>
       <li class="app-note"><strong>Section 1071.</strong> Section 1071 of the Dodd-Frank Act has still not been implemented. This report does not include borrower demographics.</li>
       <li class="app-note app-note--caution" id="bsCtNote" hidden></li>
@@ -84,7 +84,7 @@
     <h3>Section 5: Market Concentration {% with hint_text='This score measures how much of the market a few firms hold. Below 1,500 is low, 1,500 to 2,500 is moderate and above 2,500 is high.' %}{% include "partials/app_hint.html" %}{% endwith %}</h3>
     <div class="report-prose">
       <p>The Herfindahl-Hirschman Index (HHI) is a common measure of market concentration and is used to determine market competitiveness. It is calculated by squaring the market share of each firm in the market and then summing the resulting numbers. The HHI can range from 0 to 10,000. A higher HHI indicates greater market concentration and less competition.</p>
-      <p>HHI for small business lending in the selected counties across the selected years:</p>
+      <p>HHI for small business lending in the selected county across the selected years:</p>
     </div>
     <figure class="app-figure">
       <figcaption class="app-figure-title">Figure 1: Market Concentration (HHI) by Year</figcaption>

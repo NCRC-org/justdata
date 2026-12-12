@@ -127,37 +127,94 @@ def create_income_neighborhood_indicators_table(df: pd.DataFrame, years: List[in
     return result
 
 
-def calculate_minority_quartiles(df: pd.DataFrame) -> Dict[str, float]:
+def full_tract_geoid(tract_code, state_fips=None, county_fips=None) -> Optional[str]:
+    """The 11-digit tract GEOID for a tract code from the loan data.
+
+    HMDA's tract code is already the full 11-digit GEOID; older inputs carry the
+    6-digit tract alone, which needs the state and county in front. Building a key
+    by prefixing an 11-digit code made a 16-character key that matched nothing, so
+    every LendSight report fell back to tract counts (found 2026-12-04).
     """
-    Calculate minority population quartile thresholds from tract-level data.
-    
-    Args:
-        df: DataFrame with tract-level data including 'tract_minority_population_percent'
-    
-    Returns:
-        Dictionary with quartile thresholds: {'q25': float, 'q50': float, 'q75': float}
+    if tract_code is None:
+        return None
+    s = str(tract_code).strip()
+    if s.lower() in ('', 'nan', 'none', 'na'):
+        return None
+    if s.endswith('.0'):
+        s = s[:-2]
+    s = s.replace('.', '')
+    if not s.isdigit():
+        return None
+    if len(s) == 11:
+        return s
+    if len(s) <= 6 and state_fips is not None and county_fips is not None:
+        try:
+            return f"{int(state_fips):02d}{int(county_fips):03d}{s.zfill(6)}"
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def loan_tract_key(row) -> Optional[str]:
+    """Full state + county + tract key of a loan row's tract. A six-digit tract code
+    alone repeats from county to county, so it is never used as the key by itself."""
+    code = getattr(row, 'tract_code', None)
+    geoid5 = getattr(row, 'geoid5', None)
+    state, county = getattr(row, 'state_fips', None), getattr(row, 'county_fips', None)
+    if (state is None or county is None or state != state or county != county) and geoid5 is not None \
+            and str(geoid5).strip().isdigit():
+        g5 = str(geoid5).strip().zfill(5)
+        state, county = g5[:2], g5[2:]
+    return full_tract_geoid(code, state, county)
+
+
+def tract_universe_entries(tract_universe: Dict[str, Dict[str, Any]]) -> List[Tuple[str, Dict[str, Any]]]:
+    """(tract GEOID, values) once per tract. Connecticut tracts are keyed under both
+    codings with one shared entry (ct_geography.with_both_codings), so the entry's
+    own geoid, when it has one, is what is counted."""
+    seen, out = set(), []
+    for key, entry in (tract_universe or {}).items():
+        ident = (entry or {}).get('geoid', key)
+        if ident in seen:
+            continue
+        seen.add(ident)
+        out.append((ident, entry or {}))
+    return out
+
+
+def calculate_minority_quartiles(df: pd.DataFrame,
+                                 tract_universe: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, float]:
     """
-    if 'tract_minority_population_percent' not in df.columns:
-        return {'q25': 0.0, 'q50': 0.0, 'q75': 0.0}
-    
-    # Get unique tracts with their minority percentages
-    tract_minority = df[df['tract_minority_population_percent'].notna()].copy()
-    if tract_minority.empty:
-        return {'q25': 0.0, 'q50': 0.0, 'q75': 0.0}
-    
-    # Get unique tract minority percentages (one per tract)
-    unique_tracts = tract_minority.groupby('tract_code')['tract_minority_population_percent'].first()
-    minority_pcts = unique_tracts.tolist()
-    
+    Minority population quartile cutoffs (25th, 50th and 75th percentiles).
+
+    With `tract_universe` (every populated census tract of the area, keyed by tract
+    GEOID, from get_tract_population_data_for_counties) the cutoffs are percentiles
+    of the minority share across ALL those tracts, loans or not, as the published
+    methods say. Without it, the cutoffs come from the tracts that appear in df
+    (used where no area universe is available), keyed by the full state + county +
+    tract GEOID so the same tract code in two counties stays two tracts.
+    """
+    zero = {'q25': 0.0, 'q50': 0.0, 'q75': 0.0}
+    minority_pcts: List[float] = []
+    if tract_universe:
+        for _, entry in tract_universe_entries(tract_universe):
+            pct = entry.get('minority_percentage')
+            if pct is not None and pct == pct:
+                minority_pcts.append(float(pct))
+    if not minority_pcts and 'tract_minority_population_percent' in df.columns:
+        cols = [c for c in ('tract_code', 'geoid5', 'state_fips', 'county_fips',
+                            'tract_minority_population_percent') if c in df.columns]
+        tracts = df.loc[df['tract_minority_population_percent'].notna(), cols].drop_duplicates()
+        best = {}
+        for row in tracts.itertuples(index=False):
+            key = loan_tract_key(row) or str(getattr(row, 'tract_code', ''))
+            best.setdefault(key, float(row.tract_minority_population_percent))
+        minority_pcts = list(best.values())
     if not minority_pcts:
-        return {'q25': 0.0, 'q50': 0.0, 'q75': 0.0}
-    
-    # Calculate quartiles
-    q25 = float(np.percentile(minority_pcts, 25))
-    q50 = float(np.percentile(minority_pcts, 50))
-    q75 = float(np.percentile(minority_pcts, 75))
-    
-    return {'q25': q25, 'q50': q50, 'q75': q75}
+        return zero
+    return {'q25': float(np.percentile(minority_pcts, 25)),
+            'q50': float(np.percentile(minority_pcts, 50)),
+            'q75': float(np.percentile(minority_pcts, 75))}
 
 
 def classify_tract_minority_quartile(minority_pct: float, quartiles: Dict[str, float]) -> str:

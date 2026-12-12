@@ -105,7 +105,8 @@ def test_lendsight_key_carries_its_report_revision():
     # 24: DC reads "Washington, DC" in titles and "DC" in later sentences (2026-12-09)
     # 25: no statewide comparison for DC, its own state (2026-12-09)
     # 30: LMI defined in dollars, metro counties listed in Methods (2026-12-10)
-    assert normalize_parameters('lendsight', params)['revision'] == 30
+    # 31: tract universe, all-purposes filter and HHI boundary fixes (2026-12-11)
+    assert normalize_parameters('lendsight', params)['revision'] == 31
 
 
 MERGERMETER_FORM = {

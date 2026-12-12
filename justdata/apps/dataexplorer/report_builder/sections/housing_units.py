@@ -48,6 +48,7 @@ def create_housing_units_table(housing_data: Dict[str, Dict[str, Any]], geoids: 
         total_units = 0
         units_1_4 = 0
         units_mobile = 0
+        units_5_plus = 0
         owner_occupied_1_4 = 0
         occupied_1_4 = 0  # Total occupied 1-4 units (for denominator)
         
@@ -91,15 +92,20 @@ def create_housing_units_table(housing_data: Dict[str, Dict[str, Any]], geoids: 
             
             occupied_1_4 += county_occupied_1_4
             units_mobile += county_data.get('units_mobile', 0)
+            # 5+ units = the explicit 5-9, 10-19, 20-49 and 50+ categories (B25024).
+            # Boats, RVs and vans are left out.
+            units_5_plus += (
+                (county_data.get('units_5_9', 0) or 0) +
+                (county_data.get('units_10_19', 0) or 0) +
+                (county_data.get('units_20_49', 0) or 0) +
+                (county_data.get('units_50_plus', 0) or 0)
+            )
         
         period_data['total_units'] = total_units if total_units > 0 else None
         
         if total_units > 0:
             period_data['pct_1_4_units'] = (units_1_4 / total_units) * 100
             period_data['pct_manufactured_mobile'] = (units_mobile / total_units) * 100
-            # 5+ units = total - 1-4 units - mobile (approximate, as mobile might be included in 1-4)
-            # Actually, mobile is separate, so 5+ = total - 1-4 - mobile
-            units_5_plus = total_units - units_1_4 - units_mobile
             period_data['pct_5_plus_units'] = (units_5_plus / total_units) * 100
         
         # Calculate % of 1-4 units that are owner-occupied

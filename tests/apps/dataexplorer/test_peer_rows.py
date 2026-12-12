@@ -23,7 +23,7 @@ COUNT_COLUMNS = [
     'loans_with_demographic_data',
 ]
 AVG_COLUMNS = ['avg_loan_amount', 'avg_property_value', 'avg_interest_rate',
-               'avg_total_loan_costs', 'avg_origination_charges', 'avg_income']
+               'avg_total_loan_costs', 'avg_origination_charges', 'avg_downpayment_equity', 'avg_income']
 # Values that sit on the band edges, outside every band, or are missing.
 PERCENTS = [None, float('nan'), 0.0, 5.0, 19.99, 20.0, 35.0, 49.99, 50.0, 64.0, 79.99, 80.0, 99.0, 100.0, 104.0, -1.0]
 
@@ -53,6 +53,9 @@ def _raw_rows(seed, n, lei_count=6):
         for column in AVG_COLUMNS:
             # A missing average (every loan in the group lacked the value) is common for costs.
             row[column] = None if rng.random() < 0.25 else rng.uniform(1, 500000)
+            if column != 'avg_income':
+                # loans that report the value (none when the average is missing)
+                row[column[len('avg_'):] + '_count'] = 0 if row[column] is None else rng.randint(1, total)
         rows.append(row)
     return rows
 

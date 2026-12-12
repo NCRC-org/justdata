@@ -20,8 +20,8 @@
       <h4>Small business lending data (CRA)</h4>
       <h5>Sources</h5>
     <p><strong>CRA Small Business Lending Data:</strong> This report uses data collected under the Community Reinvestment Act (CRA), which requires depository institutions to report information about small business loans. The data is collected by the Federal Financial Institutions Examination Council (FFIEC) and includes lending activity from banks regulated by the Office of the Comptroller of the Currency (OCC), Federal Reserve, and Federal Deposit Insurance Corporation (FDIC). For more information, visit the <a href="https://www.ffiec.gov/cra/craproducts.htm" target="_blank" rel="noopener">FFIEC CRA website</a>.</p>
-    <p><strong>Data Coverage:</strong> CRA small business lending data includes loans with original amounts of $1 million or less for commercial and industrial purposes. The data is reported at the county level and includes information about loan size categories, loans to businesses with revenues under $1 million, and lending in census tracts of different income levels.</p>
-    <p><strong>NCRC Data Processing:</strong> The data used in this report is sourced from NCRC's curated small business lending databases, compiled and maintained by NCRC Research staff. State and national benchmark data is aggregated from the same FFIEC source data to enable geographic comparisons.</p>
+    <p><strong>Data Coverage:</strong> CRA small business lending data includes loans with original amounts of $1 million or less for commercial and industrial purposes. The source reports loans by lender and county. It includes loan size categories, loans to businesses with revenues under $1 million, and lending grouped by census tract income category.</p>
+    <p><strong>NCRC Data Processing:</strong> The data used in this report is sourced from NCRC's curated small business lending databases, compiled and maintained by NCRC Research staff. BizSight reads an NCRC summary by county, lender and year, with lending grouped by census tract income category. It holds no tract-level records. State and national benchmark data is aggregated from the same FFIEC source data to enable geographic comparisons.</p>
     <p><strong>Important Data Notes:</strong></p>
         <ul>
             <li><strong>PPP Impact (2020-2021):</strong> Small business lending volumes in 2020 and 2021 were significantly influenced by the Paycheck Protection Program (PPP), which may result in elevated loan counts and amounts during those years.</li>
@@ -42,12 +42,12 @@
         <li><strong>Total:</strong> Total number or amount of small business loans</li>
         <li><strong>&lt;100K / 100-250K / 250K-1M:</strong> Percentage of loans in each size category</li>
         <li><strong>Sm Biz:</strong> Percentage of loans to businesses with annual revenues under $1 million</li>
-        <li><strong>Low / Mod / Mid/Upper:</strong> Percentage of loans in census tracts of each income level; the source data reports middle- and upper-income tracts together</li>
+        <li><strong>Low / Mod / Mid/Upper:</strong> Percentage of loans in census tracts of each income level. NCRC adds the separately reported middle- and upper-income codes together, so they appear as one column</li>
     </ul>
       <h5>Calculations</h5>
     <p id="methods-percentages"><strong>Percentage Calculations:</strong> All percentages are calculated as: (category value / total value) &times; 100. For example, the percentage of loans under $100K equals (number of loans under $100K / total number of loans) &times; 100.</p>
     <p id="methods-dollar-amounts"><strong>Dollar Amount Aggregation:</strong> Loan amounts are aggregated from individual lender reports. The source reports amounts in thousands of dollars; BizSight converts them to whole dollars. Each figure is shown at its own scale: $25K under $1 million, $361.2M under $1 billion and $26.3B above that. The Excel download holds the full dollar amounts.</p>
-    <p><strong>Amount in LMI tracts:</strong> The header figure is Table 2's "Amount to LMI Tracts" row: dollars lent in low- and moderate-income census tracts. Its share is of dollars in tracts with an income level, the same share Table 2 shows, so it is not the share of all dollars when some loans have no tract classification.</p>
+    <p><strong>In LMI tracts:</strong> The last summary card is the share of loans in low- and moderate-income census tracts, the same figure as the &ldquo;Loans to LMI Tracts&rdquo; row of the county summary. The share is of loans with a tract income level, so it is not the share of all loans when some loans have no tract classification.</p>
     </section>
 
     <section class="app-methods-topic" id="methods-neighborhoods">
@@ -75,7 +75,7 @@
         <li><strong>Subcategory codes:</strong> Granular rows representing 10-percentage-point bands of area median income (e.g., 0&ndash;10%, 10&ndash;20%, through 120%+), which map to the standard income categories above</li>
         <li><strong>Legacy codes:</strong> Simplified single-digit identifiers used by some institutions in earlier reporting years</li>
     </ul>
-    <p>A given institution, county, and year combination uses only one encoding format. NCRC maps all three formats to the consistent income categories listed above.</p>
+    <p>A given institution, county, and year combination uses only one encoding format. NCRC maps all three formats to the income categories listed above, with middle and upper income tracts combined into one category. A code NCRC does not list counts in no category.</p>
     <p><strong>Income Tract Percentage Calculations:</strong> Every tract income share in this report (county, state, national and lender) divides by the loans or dollars with a tract income classification, leaving out loans with none; totals include all loans.</p>
     </section>
 
@@ -94,13 +94,15 @@
         <li>HHI 1,500-2,500: Moderate concentration</li>
         <li>HHI &gt; 2,500: High concentration</li>
     </ul>
+    <p>These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines.</p>
     <p><strong>Note on HHI Calculation:</strong> In this report, HHI is calculated using the dollar amount of small business loans from all lenders that reported CRA data for the county, not just the top lenders shown in the tables. The statewide HHI applies the same calculation to the same lending data and years across every county in the state.</p>
     </section>
 
     <section class="app-methods-topic" id="methods-comparisons">
       <h4>Comparisons and change over time</h4>
       <h5>Calculations</h5>
-    <p><strong>Change Over Time:</strong> Change is calculated as the difference between the final year value and the baseline year value. For percentages, change is expressed in percentage points (pp). Positive changes are displayed in blue; negative changes in red.</p>
+    <p><strong>Change Over Time:</strong> For total loans and total dollars, change is the percent change from the baseline year to the final year. For shares, change is the final year share minus the baseline year share, in percentage points (pp). In the county summary table, a positive change is blue and a negative change is red. In the comparison table, only the trend line is colored: blue when the final year is at or above the baseline, red when below.</p>
+    <p><strong>Small counts:</strong> The report is not run when the latest year has fewer than 30 small business loans. The narrative text makes no comparison involving a lender with fewer than 30 loans. The PowerPoint leaves out a slide whose base is under 30 loans and lists the slides left out.</p>
     </section>
 
     <section class="app-methods-topic" id="methods-abbreviations">

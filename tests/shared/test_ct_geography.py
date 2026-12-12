@@ -251,14 +251,19 @@ def test_lendsight_tract_population_lookup_reads_ct_regions_for_an_old_county(mo
     import justdata.shared.utils.bigquery_client as bq
     seen = {}
 
-    class Row:
-        geoid, total_persons, minority_population = "09110528100", 1000, 20.0
+    class Row:   # a planning-region-coded tract inside New Haven County (09003)
+        geoid, total_persons, minority_population = "09110400101", 1000, 20.0
+
+    class Outside(Row):   # a tract of another old county: not in the area, left out
+        geoid = "09110528100"
 
     class Client:
         def query(self, sql, job_config=None):
             seen["counties"] = job_config.query_parameters[0].values
-            return type("J", (), {"result": lambda self: [Row()]})()
+            return type("J", (), {"result": lambda self: [Row(), Outside()]})()
     monkeypatch.setattr(bq, "get_bigquery_client", lambda *a, **k: Client())
     out = income_tracts.get_tract_population_data_for_counties(pd.DataFrame({"geoid5": ["09003"]}))
     assert set(ct.CT_PLANNING_REGIONS) <= set(seen["counties"]) and "09003" in seen["counties"]
-    assert out["09013528100"]["total_population"] == 1000.0
+    assert out["09003400101"]["total_population"] == 1000.0   # keyed under the old-county coding too
+    assert out["09110400101"]["total_population"] == 1000.0
+    assert "09110528100" not in out

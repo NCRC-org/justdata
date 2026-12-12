@@ -21,6 +21,7 @@ import re
 _CHARTER_SUFFIX = re.compile(r'(?:,?\s+(?:N\.?\s?A\.?|NATIONAL ASSOCIATION)|(?<=\.)NA)\s*$', re.IGNORECASE)
 from justdata.shared.reporting.area_comparison import order_columns
 from justdata.apps.bizsight.comparison import METRO_BENCHMARK_KEYS, benchmarks_from_row, comparison_wording  # noqa: F401
+from justdata.shared.utils.hhi import hhi_concentration_label
 
 
 
@@ -870,7 +871,8 @@ def create_top_lenders_table(df: pd.DataFrame, year: int = BizSightConfig.SB_LAT
     return result_df
 
 
-def calculate_hhi_for_lenders(disclosure_df: pd.DataFrame, year: int = BizSightConfig.SB_LATEST_YEAR) -> Optional[float]:
+def calculate_hhi_for_lenders(disclosure_df: pd.DataFrame, year: int = BizSightConfig.SB_LATEST_YEAR,
+                              rounded: bool = True) -> Optional[float]:
     """
     Calculate HHI for a specific year from disclosure data.
     
@@ -911,12 +913,13 @@ def calculate_hhi_for_lenders(disclosure_df: pd.DataFrame, year: int = BizSightC
         if total_amt > 0:
             lender_amounts[lender_name] = total_amt
     
-    return hhi_from_amounts(lender_amounts)
+    return hhi_from_amounts(lender_amounts, rounded=rounded)
 
 
-def hhi_from_amounts(lender_amounts: Dict[str, float]) -> Optional[float]:
+def hhi_from_amounts(lender_amounts: Dict[str, float], rounded: bool = True) -> Optional[float]:
     """HHI (0 to 10,000) from each lender's total amount: the sum of squared
-    percentage market shares. Used for the county and the statewide figure."""
+    percentage market shares. Used for the county and the statewide figure.
+    Rounded to 2 decimals for display; pass rounded=False to classify the band."""
     lender_amounts = {k: v for k, v in (lender_amounts or {}).items() if v and v > 0}
     if not lender_amounts:
         return None
@@ -924,7 +927,7 @@ def hhi_from_amounts(lender_amounts: Dict[str, float]) -> Optional[float]:
     if total_amount <= 0:
         return None
     hhi = sum(((amt / total_amount) * 100) ** 2 for amt in lender_amounts.values())
-    return round(hhi, 2)
+    return round(hhi, 2) if rounded else hhi
 
 
 def statewide_hhi_by_year(rows, years: List[int]) -> List[Dict]:
@@ -956,16 +959,12 @@ def calculate_hhi_by_year(disclosure_df: pd.DataFrame, years: List[int]) -> List
         return hhi_by_year
     
     for year in years:
-        hhi_value = calculate_hhi_for_lenders(disclosure_df, year)
+        raw_hhi = calculate_hhi_for_lenders(disclosure_df, year, rounded=False)
+        hhi_value = round(raw_hhi, 2) if raw_hhi is not None else None
         
         if hhi_value is not None:
-            # Determine concentration level
-            if hhi_value < 1500:
-                concentration = 'Low concentration (competitive market)'
-            elif hhi_value < 2500:
-                concentration = 'Moderate concentration'
-            else:
-                concentration = 'High concentration'
+            # Classify on the unrounded index; the rounded value is for display only.
+            concentration = hhi_concentration_label(raw_hhi)
             
             hhi_by_year.append({
                 'year': year,

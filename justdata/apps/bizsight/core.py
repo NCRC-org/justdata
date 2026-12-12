@@ -28,6 +28,8 @@ from justdata.apps.bizsight.money import report_to_dollars
 from justdata.shared.utils.error_ref import GENERIC_ERROR, user_error
 from justdata.shared.analysis.narrative.deferred import attach_deferred, json_inputs, narratives_now_or_later
 from justdata.shared.utils.perf import perf_stages, start_perf, timed
+from justdata.shared.utils.hhi import hhi_concentration_label
+from justdata.shared.utils.no_data import share
 
 
 def parse_web_parameters(county_data: dict, years_str: str) -> tuple:
@@ -293,24 +295,24 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
                         state_benchmarks = {
                             'total_loans': state_total,
                             'total_amount': state_amount,
-                            'pct_loans_under_100k': (state_num_under_100k / state_total * 100) if state_total > 0 else 0.0,
-                            'pct_loans_100k_250k': (state_num_100k_250k / state_total * 100) if state_total > 0 else 0.0,
-                            'pct_loans_250k_1m': (state_num_250k_1m / state_total * 100) if state_total > 0 else 0.0,
-                            'pct_loans_sb_under_1m': (state_numsb_under_1m / state_total * 100) if state_total > 0 else 0.0,
-                            'pct_loans_lmi_tract': (state_lmi_loans / state_classified * 100) if state_classified > 0 else 0.0,
-                            'pct_amount_under_100k': (state_amt_under_100k / state_amount * 100) if state_amount > 0 else 0.0,
-                            'pct_amount_100k_250k': (state_amt_100k_250k / state_amount * 100) if state_amount > 0 else 0.0,
-                            'pct_amount_250k_1m': (state_amt_250k_1m / state_amount * 100) if state_amount > 0 else 0.0,
-                            'pct_amount_sb_under_1m': (state_amtsb_under_1m / state_amount * 100) if state_amount > 0 else 0.0,
+                            'pct_loans_under_100k': share(state_num_under_100k, state_total),
+                            'pct_loans_100k_250k': share(state_num_100k_250k, state_total),
+                            'pct_loans_250k_1m': share(state_num_250k_1m, state_total),
+                            'pct_loans_sb_under_1m': share(state_numsb_under_1m, state_total),
+                            'pct_loans_lmi_tract': share(state_lmi_loans, state_classified),
+                            'pct_amount_under_100k': share(state_amt_under_100k, state_amount),
+                            'pct_amount_100k_250k': share(state_amt_100k_250k, state_amount),
+                            'pct_amount_250k_1m': share(state_amt_250k_1m, state_amount),
+                            'pct_amount_sb_under_1m': share(state_amtsb_under_1m, state_amount),
                             # Income category percentages
-                            'pct_loans_low_income': (state_low_income_loans / state_classified * 100) if state_classified > 0 else 0.0,
-                            'pct_loans_moderate_income': (state_moderate_income_loans / state_classified * 100) if state_classified > 0 else 0.0,
-                            'pct_loans_middle_income': (state_middle_income_loans / state_classified * 100) if state_classified > 0 else 0.0,
-                            'pct_loans_upper_income': (state_upper_income_loans / state_classified * 100) if state_classified > 0 else 0.0,
-                            'pct_amount_low_income': (state_low_income_amount / state_classified_amount * 100) if state_classified_amount > 0 else 0.0,
-                            'pct_amount_moderate_income': (state_moderate_income_amount / state_classified_amount * 100) if state_classified_amount > 0 else 0.0,
-                            'pct_amount_middle_income': (state_middle_income_amount / state_classified_amount * 100) if state_classified_amount > 0 else 0.0,
-                            'pct_amount_upper_income': (state_upper_income_amount / state_classified_amount * 100) if state_classified_amount > 0 else 0.0
+                            'pct_loans_low_income': share(state_low_income_loans, state_classified),
+                            'pct_loans_moderate_income': share(state_moderate_income_loans, state_classified),
+                            'pct_loans_middle_income': share(state_middle_income_loans, state_classified),
+                            'pct_loans_upper_income': share(state_upper_income_loans, state_classified),
+                            'pct_amount_low_income': share(state_low_income_amount, state_classified_amount),
+                            'pct_amount_moderate_income': share(state_moderate_income_amount, state_classified_amount),
+                            'pct_amount_middle_income': share(state_middle_income_amount, state_classified_amount),
+                            'pct_amount_upper_income': share(state_upper_income_amount, state_classified_amount)
                         }
                         print(f"DEBUG: State benchmarks loaded from BigQuery: {state_benchmarks}")
                 except Exception as e:
@@ -354,24 +356,24 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
                         national_benchmarks = {
                             'total_loans': national_total,
                             'total_amount': national_amount,
-                            'pct_loans_under_100k': (national_num_under_100k / national_total * 100) if national_total > 0 else 0.0,
-                            'pct_loans_100k_250k': (national_num_100k_250k / national_total * 100) if national_total > 0 else 0.0,
-                            'pct_loans_250k_1m': (national_num_250k_1m / national_total * 100) if national_total > 0 else 0.0,
-                            'pct_loans_sb_under_1m': (national_numsb_under_1m / national_total * 100) if national_total > 0 else 0.0,
-                            'pct_loans_lmi_tract': (national_lmi_loans / national_classified * 100) if national_classified > 0 else 0.0,
-                            'pct_amount_under_100k': (national_amt_under_100k / national_amount * 100) if national_amount > 0 else 0.0,
-                            'pct_amount_100k_250k': (national_amt_100k_250k / national_amount * 100) if national_amount > 0 else 0.0,
-                            'pct_amount_250k_1m': (national_amt_250k_1m / national_amount * 100) if national_amount > 0 else 0.0,
-                            'pct_amount_sb_under_1m': (national_amtsb_under_1m / national_amount * 100) if national_amount > 0 else 0.0,
+                            'pct_loans_under_100k': share(national_num_under_100k, national_total),
+                            'pct_loans_100k_250k': share(national_num_100k_250k, national_total),
+                            'pct_loans_250k_1m': share(national_num_250k_1m, national_total),
+                            'pct_loans_sb_under_1m': share(national_numsb_under_1m, national_total),
+                            'pct_loans_lmi_tract': share(national_lmi_loans, national_classified),
+                            'pct_amount_under_100k': share(national_amt_under_100k, national_amount),
+                            'pct_amount_100k_250k': share(national_amt_100k_250k, national_amount),
+                            'pct_amount_250k_1m': share(national_amt_250k_1m, national_amount),
+                            'pct_amount_sb_under_1m': share(national_amtsb_under_1m, national_amount),
                             # Income category percentages
-                            'pct_loans_low_income': (national_low_income_loans / national_classified * 100) if national_classified > 0 else 0.0,
-                            'pct_loans_moderate_income': (national_moderate_income_loans / national_classified * 100) if national_classified > 0 else 0.0,
-                            'pct_loans_middle_income': (national_middle_income_loans / national_classified * 100) if national_classified > 0 else 0.0,
-                            'pct_loans_upper_income': (national_upper_income_loans / national_classified * 100) if national_classified > 0 else 0.0,
-                            'pct_amount_low_income': (national_low_income_amount / national_classified_amount * 100) if national_classified_amount > 0 else 0.0,
-                            'pct_amount_moderate_income': (national_moderate_income_amount / national_classified_amount * 100) if national_classified_amount > 0 else 0.0,
-                            'pct_amount_middle_income': (national_middle_income_amount / national_classified_amount * 100) if national_classified_amount > 0 else 0.0,
-                            'pct_amount_upper_income': (national_upper_income_amount / national_classified_amount * 100) if national_classified_amount > 0 else 0.0
+                            'pct_loans_low_income': share(national_low_income_loans, national_classified),
+                            'pct_loans_moderate_income': share(national_moderate_income_loans, national_classified),
+                            'pct_loans_middle_income': share(national_middle_income_loans, national_classified),
+                            'pct_loans_upper_income': share(national_upper_income_loans, national_classified),
+                            'pct_amount_low_income': share(national_low_income_amount, national_classified_amount),
+                            'pct_amount_moderate_income': share(national_moderate_income_amount, national_classified_amount),
+                            'pct_amount_middle_income': share(national_middle_income_amount, national_classified_amount),
+                            'pct_amount_upper_income': share(national_upper_income_amount, national_classified_amount)
                         }
                         print(f"DEBUG: National benchmarks loaded from BigQuery: {national_benchmarks}")
                 except Exception as e:
@@ -522,14 +524,10 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
         # HHI on the latest year's dollar amounts, lenders keyed by agency code plus
         # respondent ID (calculate_hhi_for_lenders), never by name.
         if not disclosure_df.empty:
-            hhi_value = calculate_hhi_for_lenders(disclosure_df, latest_year)
+            raw_hhi = calculate_hhi_for_lenders(disclosure_df, latest_year, rounded=False)
+            hhi_value = round(raw_hhi, 2) if raw_hhi is not None else None
             if hhi_value is not None:
-                if hhi_value < 1500:
-                    hhi_concentration = 'Low concentration (competitive market)'
-                elif hhi_value < 2500:
-                    hhi_concentration = 'Moderate concentration'
-                else:
-                    hhi_concentration = 'High concentration'
+                hhi_concentration = hhi_concentration_label(raw_hhi)
             else:
                 print("DEBUG: WARNING - No lender amounts found for HHI calculation")
         elif not top_lenders_df.empty:
@@ -570,15 +568,9 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
                     
                     # Calculate HHI: sum of squared market shares (0-10,000 scale)
                     hhi = sum(share ** 2 for share in market_shares.values())
+                    # Classify on the unrounded index; round only for display.
+                    hhi_concentration = hhi_concentration_label(hhi)
                     hhi_value = round(hhi, 2)
-                    
-                    # Determine concentration level
-                    if hhi_value < 1500:
-                        hhi_concentration = 'Low concentration (competitive market)'
-                    elif hhi_value < 2500:
-                        hhi_concentration = 'Moderate concentration'
-                    else:
-                        hhi_concentration = 'High concentration'
                     
                     print(f"DEBUG: HHI calculated from top_lenders_df: {hhi_value:.2f} ({hhi_concentration})")
                     print(f"DEBUG: Total loan amount: ${total_amount:,.0f}, Number of lenders: {len(lender_amounts)}")
@@ -594,14 +586,10 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
         elif not disclosure_df.empty:
             print(f"DEBUG: Calculating HHI by year from disclosure_df ({latest_year} only) for years: {years}")
             # Only the latest year is available, so calculate for it alone
-            hhi_value_latest = calculate_hhi_for_lenders(disclosure_df, latest_year)
+            raw_hhi_latest = calculate_hhi_for_lenders(disclosure_df, latest_year, rounded=False)
+            hhi_value_latest = round(raw_hhi_latest, 2) if raw_hhi_latest is not None else None
             if hhi_value_latest is not None:
-                if hhi_value_latest < 1500:
-                    concentration = 'Low concentration (competitive market)'
-                elif hhi_value_latest < 2500:
-                    concentration = 'Moderate concentration'
-                else:
-                    concentration = 'High concentration'
+                concentration = hhi_concentration_label(raw_hhi_latest)
                 hhi_by_year.append({
                     'year': latest_year,
                     'hhi_value': hhi_value_latest,

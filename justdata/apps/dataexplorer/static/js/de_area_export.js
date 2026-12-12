@@ -196,7 +196,7 @@
       [],
       ['SOURCES'],
       ['Mortgage lending', 'Home Mortgage Disclosure Act (HMDA) loan records, ' + hmdaYears + ', from NCRC’s curated HMDA database. Tract income and minority fields are the FFIEC census tract values that come with the HMDA records.'],
-      ['Population', 'U.S. Census Bureau, 2010 Census (SF1) and 2020 Census (DHC), all persons of all ages; American Community Survey (ACS) 5-year estimates, ' + acs + '.'],
+      ['Population', 'U.S. Census Bureau, 2010 Census (Summary File 1) and 2020 Census (redistricting data file, PL 94-171, tables P1 and P2), all persons of all ages; American Community Survey (ACS) 5-year estimates, ' + acs + '.'],
       ['Housing', 'ACS 5-year estimates for 2006 to 2010, 2016 to 2020 and ' + acs + '.'],
       ['Income benchmarks', 'Borrower income bands use the FFIEC area median family income (AMFI). Population shares by income band use HUD low and moderate income summary data (based on ACS 2016 to 2020).'],
       ['Tract population', 'FFIEC census tract file (total persons and minority share by tract).'],

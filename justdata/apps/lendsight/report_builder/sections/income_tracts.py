@@ -10,6 +10,13 @@ import requests
 from justdata.apps.lendsight.report_builder.sections.income_indicators import (
     calculate_minority_quartiles,
     classify_tract_minority_quartile,
+    full_tract_geoid,
+    loan_tract_key,
+    tract_universe_entries,
+)
+from justdata.apps.lendsight.report_builder.sections.tract_universe import (  # noqa: F401 (re-exported)
+    _county_codes,
+    get_tract_population_data_for_counties,
 )
 from justdata.shared.utils.no_data import NO_DATA, fmt_pp_change, fmt_share
 
@@ -382,69 +389,6 @@ def create_income_tracts_table(df: pd.DataFrame, years: List[int],
     return result
 
 
-def full_tract_geoid(tract_code, state_fips=None, county_fips=None) -> Optional[str]:
-    """The 11-digit tract GEOID for a tract code from the loan data.
-
-    HMDA's tract code is already the full 11-digit GEOID; older inputs carry the
-    6-digit tract alone, which needs the state and county in front. Building a key
-    by prefixing an 11-digit code made a 16-character key that matched nothing, so
-    every LendSight report fell back to tract counts (found 2026-12-04).
-    """
-    if tract_code is None:
-        return None
-    s = str(tract_code).strip()
-    if s.lower() in ('', 'nan', 'none', 'na'):
-        return None
-    if s.endswith('.0'):
-        s = s[:-2]
-    s = s.replace('.', '')
-    if not s.isdigit():
-        return None
-    if len(s) == 11:
-        return s
-    if len(s) <= 6 and state_fips is not None and county_fips is not None:
-        try:
-            return f"{int(state_fips):02d}{int(county_fips):03d}{s.zfill(6)}"
-        except (TypeError, ValueError):
-            return None
-    return None
-
-
-def population_shares(tracts: pd.DataFrame, tract_pop_data: Dict[str, Dict[str, Any]],
-                      categories_of, categories: List[str]) -> Dict[str, float]:
-    """Share of the area's population living in tracts of each category.
-
-    `categories_of(row)` returns the categories a tract belongs to, or None to
-    leave the tract out. A tract without a population figure is not counted at
-    all: there is no fallback to counting tracts (Jay, 2026-12-04). Returns {}
-    when no tract has a population figure, so the column shows a dash.
-    """
-    if not tract_pop_data or tracts is None or tracts.empty:
-        return {}
-    totals = {c: 0.0 for c in categories}
-    total = 0.0
-    seen = set()
-    for row in tracts.itertuples(index=False):
-        geoid = full_tract_geoid(getattr(row, 'tract_code', None),
-                                 getattr(row, 'state_fips', None), getattr(row, 'county_fips', None))
-        if not geoid or geoid in seen:
-            continue
-        seen.add(geoid)
-        pop = (tract_pop_data.get(geoid) or {}).get('total_population')
-        if not pop or pop <= 0:
-            continue
-        cats = categories_of(row)
-        if cats is None:
-            continue
-        total += pop
-        for c in cats:
-            if c in totals:
-                totals[c] += pop
-    if total <= 0:
-        return {}
-    return {c: v / total * 100 for c, v in totals.items()}
-
-
 def income_band(pct) -> Optional[str]:
     """FFIEC tract income band from tract income as a percent of area median."""
     try:
@@ -462,115 +406,88 @@ def income_band(pct) -> Optional[str]:
     return 'upper'
 
 
-def tract_income_population_shares(df: pd.DataFrame, tract_pop_data: Dict[str, Dict[str, Any]]) -> Dict[str, float]:
-    """Population share by tract income band (low, moderate, lmict, middle, upper)."""
-    cols = [c for c in ('state_fips', 'county_fips', 'tract_code', 'tract_to_msa_income_percentage') if c in df.columns]
-    if 'tract_code' not in cols or 'tract_to_msa_income_percentage' not in cols:
-        return {}
+_LEVEL_BAND = {1: 'low', 2: 'moderate', 3: 'middle', 4: 'upper'}
 
-    def cats(row):
-        band = income_band(getattr(row, 'tract_to_msa_income_percentage', None))
+
+def population_shares(tract_pop_data: Dict[str, Dict[str, Any]], categories_of, categories: List[str]) -> Dict[str, float]:
+    """Share of the area's population living in tracts of each category.
+
+    Every populated tract of the area counts (tract_pop_data is the whole area, from
+    get_tract_population_data_for_counties), whether or not it has loans.
+    `categories_of(geoid, entry)` returns the categories a tract belongs to, or None
+    to leave the tract out. A tract without a population figure is not counted at
+    all: there is no fallback to counting tracts (Jay, 2026-12-04). Returns {}
+    when no tract has a population figure, so the column shows a dash.
+    """
+    totals = {c: 0.0 for c in categories}
+    total = 0.0
+    for geoid, entry in tract_universe_entries(tract_pop_data):
+        pop = entry.get('total_population')
+        if not pop or pop <= 0:
+            continue
+        cats = categories_of(geoid, entry)
+        if cats is None:
+            continue
+        total += pop
+        for c in cats:
+            if c in totals:
+                totals[c] += pop
+    if total <= 0:
+        return {}
+    return {c: v / total * 100 for c, v in totals.items()}
+
+
+def _loan_values(df: pd.DataFrame, column: str) -> Dict[str, Any]:
+    """{full tract GEOID: value} from the loan rows, a fallback for tracts whose
+    FFIEC record lacks the value."""
+    cols = [c for c in ('tract_code', 'geoid5', 'state_fips', 'county_fips', column) if c in df.columns]
+    if 'tract_code' not in cols or column not in cols:
+        return {}
+    out = {}
+    for row in df[cols].drop_duplicates().itertuples(index=False):
+        key = loan_tract_key(row)
+        if key:
+            out.setdefault(key, getattr(row, column))
+    return out
+
+
+def tract_income_population_shares(df: pd.DataFrame, tract_pop_data: Dict[str, Dict[str, Any]]) -> Dict[str, float]:
+    """Population share by tract income band (low, moderate, lmict, middle, upper),
+    over every populated tract of the area. The band is the FFIEC income level on
+    the tract's own record; the loan rows' tract income percentage is used only for
+    a tract whose record has no level."""
+    from_loans = _loan_values(df, 'tract_to_msa_income_percentage')
+
+    def cats(geoid, entry):
+        band = _LEVEL_BAND.get(entry.get('income_level')) or income_band(from_loans.get(geoid))
         if band is None:
             return None
         return [band, 'lmict'] if band in ('low', 'moderate') else [band]
 
-    return population_shares(df[cols].drop_duplicates(), tract_pop_data, cats,
-                             ['low', 'moderate', 'lmict', 'middle', 'upper'])
+    return population_shares(tract_pop_data, cats, ['low', 'moderate', 'lmict', 'middle', 'upper'])
 
 
-def minority_population_shares(unique_tracts: pd.DataFrame, tract_pop_data: Dict[str, Dict[str, Any]]) -> Dict[str, float]:
-    """Population share by minority quartile, plus majority-minority tracts (mmct)."""
+def minority_population_shares(df: pd.DataFrame, tract_pop_data: Dict[str, Dict[str, Any]],
+                               quartiles: Dict[str, float]) -> Dict[str, float]:
+    """Population share by minority quartile, plus majority-minority tracts (mmct),
+    over every populated tract of the area. A tract's minority share is the one on
+    its FFIEC record (the loan rows' value only when the record has none); the
+    quartile comes from the area's cutoffs."""
+    from_loans = _loan_values(df, 'tract_minority_population_percent')
 
-    def cats(row):
-        quartile = getattr(row, 'minority_quartile', None)
+    def cats(geoid, entry):
+        pct = entry.get('minority_percentage')
+        if pct is None or pct != pct:
+            pct = from_loans.get(geoid)
         try:
-            pct = float(getattr(row, 'tract_minority_population_percent', None))
+            pct = float(pct)
         except (TypeError, ValueError):
-            pct = None
-        if quartile is None and pct is None:
             return None
-        out = [quartile] if quartile else []
-        if pct is not None and pct == pct and pct >= 50:
+        if pct != pct:
+            return None
+        out = [classify_tract_minority_quartile(pct, quartiles)]
+        if pct >= 50:
             out.append('mmct')
         return out
 
-    return population_shares(unique_tracts, tract_pop_data, cats, ['mmct', 'low', 'moderate', 'middle', 'high'])
-
-
-def _county_codes(df: pd.DataFrame) -> List[str]:
-    """5-digit county codes in the dataframe. LendSight's HMDA rows carry geoid5
-    and the 11-digit tract_code, not state_fips and county_fips, so a lookup on
-    those alone found no county and every Population Share showed a dash (testing,
-    2026-12-06). DataExplorer rows carry state_fips and county_fips."""
-    codes = set()
-    if 'geoid5' in df.columns:
-        codes |= {str(v).zfill(5) for v in df['geoid5'].dropna().unique() if str(v).strip().isdigit()}
-    if not codes and 'state_fips' in df.columns and 'county_fips' in df.columns:
-        codes |= {f"{int(r.state_fips):02d}{int(r.county_fips):03d}"
-                  for r in df[['state_fips', 'county_fips']].dropna().drop_duplicates().itertuples()}
-    if not codes and 'tract_code' in df.columns:
-        codes |= {str(v).zfill(11)[:5] for v in df['tract_code'].dropna().unique()
-                  if str(v).strip().isdigit() and len(str(v).strip()) >= 10}
-    if not codes:
-        logger.warning("No county codes in dataframe (geoid5, state_fips/county_fips or tract_code). "
-                       "Cannot look up tract population.")
-    return sorted(codes)
-
-
-def get_tract_population_data_for_counties(df: pd.DataFrame, app_name: str = 'lendsight') -> Dict[str, Dict[str, Any]]:
-    """
-    Tract population and minority share for every county in the dataframe, from
-    the FFIEC census tract file in BigQuery (`shared.census`, the same file that
-    supplies HMDA's tract income and minority fields).
-
-    This replaced a Census API call (ACS 2018 to 2022) that asked for `tract` as a
-    data variable. The API rejects that, so every call failed and the population
-    shares fell back to tract counts: each minority quartile showed exactly 25%
-    (DataExplorer Atlanta Area Report, 2026-12-03).
-
-    Returns:
-        Dictionary mapping the 11-digit tract GEOID to
-        {total_population, minority_percentage}.
-    """
-    counties = _county_codes(df)
-    if not counties:
-        return {}
-
-    try:
-        from google.cloud import bigquery
-        from justdata.apps.lendsight.config import PROJECT_ID
-        from justdata.shared.utils.bigquery_client import get_bigquery_client
-
-        # Each app's own service account can read justdata-ncrc.shared; the general
-        # account used when no app_name is given cannot, so on Cloud Run the lookup
-        # failed and the shares fell back to tract counts (testing, 2026-12-03).
-        client = get_bigquery_client(PROJECT_ID, app_name=app_name)
-        sql = f"""
-            SELECT LPAD(geoid, 11, '0') AS geoid, total_persons, minority_population
-            FROM `{PROJECT_ID}.shared.census`
-            WHERE SUBSTR(LPAD(geoid, 11, '0'), 1, 5) IN UNNEST(@counties)
-              AND total_persons > 0
-              -- FFIEC adds a county summary row (tract 999999) for 1,747 counties; it is not a tract.
-              AND SUBSTR(LPAD(geoid, 11, '0'), 6, 6) != '999999'
-        """
-        # shared.census codes Connecticut tracts by planning region only: for any
-        # Connecticut code read the whole state and key each tract both ways,
-        # so old counties and old-county-coded HMDA tracts find their people.
-        from justdata.shared.utils import ct_geography
-        has_ct = any(ct_geography.is_ct(c) for c in counties)
-        if has_ct:
-            counties = sorted(set(counties) | set(ct_geography.CT_PLANNING_REGIONS))
-        job = client.query(sql, job_config=bigquery.QueryJobConfig(
-            query_parameters=[bigquery.ArrayQueryParameter('counties', 'STRING', counties)]))
-        tract_data = {}
-        for row in job.result():
-            tract_data[row.geoid] = {
-                'total_population': float(row.total_persons),
-                'minority_percentage': float(row.minority_population) if row.minority_population is not None else None,
-            }
-        return ct_geography.with_both_codings(tract_data) if has_ct else tract_data
-    except Exception as e:
-        logger.error(f"Tract population lookup failed for {len(counties)} counties ({app_name}): {e}")
-        return {}
-
-
+    return population_shares(tract_pop_data, cats, ['mmct', 'low', 'moderate', 'middle', 'high'])

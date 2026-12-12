@@ -17,6 +17,7 @@ from justdata.shared.utils.report_time import analysis_date, analysis_stamp
 from justdata.shared.utils.no_data import NO_DATA, dash_missing, is_missing
 from justdata.shared.utils import fdic_institutions
 from justdata.shared.utils.geo_data import place_label
+from justdata.shared.utils.hhi import hhi_concentration_label
 
 
 def _share_text(pct) -> str:
@@ -205,12 +206,7 @@ def calculate_hhi(df: pd.DataFrame, names: Optional[Dict[str, str]] = None) -> D
     hhi = (bank_deposits['market_share'] ** 2).sum()
     
     # Determine concentration level
-    if hhi < 1500:
-        concentration_level = 'Low concentration (competitive market)'
-    elif hhi < 2500:
-        concentration_level = 'Moderate concentration'
-    else:
-        concentration_level = 'High concentration'
+    concentration_level = hhi_concentration_label(hhi)
     
     # Get top banks by deposits
     top_cols = [c for c in ('rssd', 'bank_name', 'total_deposits', 'market_share') if c in bank_deposits.columns]
@@ -774,7 +770,7 @@ def save_excel_report(report_data: Dict[str, pd.DataFrame], output_path: str, me
         notes_content.append(('Acquired:', 'In the bank table, the number of a bank\'s latest-year branches that another institution held in the first year (same FDIC branch number, UNINUMBR). ' + BANK_CHANGE_NOTE))
         notes_content.append(('Transferred Out:', 'In the bank table, the number of a bank\'s first-year branches that another institution held in the latest year (same UNINUMBR).'))
         notes_content.append(('New to this County:', 'A bank with no branches in the first year and none acquired. Its branch count is not shown as a change.'))
-        notes_content.append(('HHI (Herfindahl-Hirschman Index):', 'Calculated using deposit shares of all banks in the study area for the most recent year. HHI < 1,500 = Low concentration; HHI 1,500-2,500 = Moderate concentration; HHI > 2,500 = High concentration. Each bank is one FDIC RSSD ID, never a name; same-named banks show their headquarters city and state.'))
+        notes_content.append(('HHI (Herfindahl-Hirschman Index):', 'Calculated for every year in the report (the HHI sheet lists each year) using deposit shares of all banks in the study area. HHI < 1,500 = Low concentration; HHI 1,500-2,500 = Moderate concentration; HHI > 2,500 = High concentration. Each bank is one FDIC RSSD ID, never a name; same-named banks show their headquarters city and state.'))
         notes_content.append(('LMI Classification:', 'Branches located in Low-to-Moderate Income (LMI) census tracts'))
         notes_content.append(('MMCT Classification:', 'Branches located in Majority-Minority Census Tracts (MMCT)'))
         notes_content.append(('Deposit Aggregation:', 'Total deposits are summed across all branches for each bank in each county/year'))
