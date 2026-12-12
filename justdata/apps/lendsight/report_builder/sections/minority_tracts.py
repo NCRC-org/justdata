@@ -45,9 +45,14 @@ def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
         print(f"Warning: Missing columns for minority tracts table: {missing_cols}")
         return pd.DataFrame()
     
-    # Calculate minority quartiles (unless the caller fixed them)
+    # Every populated tract of the area (the CBSA for LendSight), from the FFIEC tract file.
+    tract_pop_data = get_tract_population_data_for_counties(df)
+
+    # Minority quartiles: percentiles across ALL the area's tracts, loans or not
+    # (unless the caller fixed them). Falls back to the tracts in df only if the
+    # tract lookup returned nothing.
     if quartiles is None:
-        quartiles = calculate_minority_quartiles(df)
+        quartiles = calculate_minority_quartiles(df, tract_pop_data)
     
     # Classify each row's tract into a quartile
     df['minority_quartile'] = df['tract_minority_population_percent'].apply(
@@ -55,13 +60,11 @@ def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
     )
     
     # Population Share: the share of the area's PEOPLE in each quartile, from FFIEC
-    # tract populations (shared.census), keyed on the full 11-digit tract GEOID. A
-    # tract without a population figure is not counted; there is no fallback to
-    # counting tracts (Jay, 2026-12-04).
-    tract_pop_data = get_tract_population_data_for_counties(df)
-    tract_cols = [c for c in ('state_fips', 'county_fips', 'tract_code', 'minority_quartile',
-                              'tract_minority_population_percent') if c in df.columns]
-    quartile_shares = minority_population_shares(df[tract_cols].drop_duplicates(), tract_pop_data)
+    # tract populations (shared.census), over every populated tract of the area
+    # whether or not it has loans, keyed on the full 11-digit tract GEOID. A tract
+    # without a population figure is not counted; there is no fallback to counting
+    # tracts (Jay, 2026-12-04).
+    quartile_shares = minority_population_shares(df, tract_pop_data, quartiles)
 
     # Aggregate by year
     yearly_data = []
@@ -116,6 +119,8 @@ def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
     if 'tract_code' in df.columns and 'tract_minority_population_percent' in df.columns:
         unique_tracts = df[['tract_code', 'tract_minority_population_percent']].drop_duplicates()
         has_mmct_tracts = len(unique_tracts[unique_tracts['tract_minority_population_percent'] >= 50]) > 0
+    if not has_mmct_tracts and quartile_shares.get('mmct'):
+        has_mmct_tracts = True  # the area has majority-minority tracts, even with no loans in them
     
     # Define metrics in order
     metrics = [

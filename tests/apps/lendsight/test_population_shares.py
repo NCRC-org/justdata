@@ -27,6 +27,9 @@ POP = {"24031000100": {"total_population": 1000.0},
        "24031000300": {"total_population": 6000.0}}
 
 
+QUARTILES = {"q25": 20.0, "q50": 40.0, "q75": 60.0}
+
+
 def _tracts(**cols):
     return pd.DataFrame(cols)
 
@@ -35,15 +38,15 @@ def test_minority_shares_are_population_weighted_and_skip_tracts_without_populat
     t = _tracts(tract_code=["24031000100", "24031000200", "24031000300", "24031000400"],
                 minority_quartile=["low", "moderate", "high", "high"],
                 tract_minority_population_percent=[10.0, 30.0, 70.0, 90.0])
-    s = minority_population_shares(t, POP)
+    s = minority_population_shares(t, POP, QUARTILES)
     # The fourth tract has no population figure: left out, not counted as a tract.
     assert s == {"mmct": 60.0, "low": 10.0, "moderate": 30.0, "middle": 0.0, "high": 60.0}
 
 
 def test_no_population_anywhere_means_no_shares():
     t = _tracts(tract_code=["24031000100"], minority_quartile=["low"], tract_minority_population_percent=[10.0])
-    assert minority_population_shares(t, {}) == {}
-    assert minority_population_shares(t, {"99999999999": {"total_population": 5}}) == {}
+    assert minority_population_shares(t, {}, QUARTILES) == {}
+    assert minority_population_shares(t, {"99999999999": {"total_population": 5}}, QUARTILES) == {}
 
 
 def test_income_band_shares_use_population():

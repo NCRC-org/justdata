@@ -81,7 +81,22 @@ def hhi_by_year_and_purpose(df: pd.DataFrame, years: List[int]) -> List[Dict[str
     return out
 
 
-def build_area_report(
+def build_area_report(hmda_data: List[Dict[str, Any]], geoids: List[str], years: List[int], *args, **kwargs) -> Dict[str, Any]:
+    """Build the Area Report (see _build_area_report for the arguments).
+
+    The tract universe for minority quartiles and population shares is the
+    selected counties (`geoids`), every census tract in them, loans or not.
+    """
+    from justdata.apps.lendsight.report_builder.sections.tract_universe import (
+        reset_tract_scope, set_tract_scope)
+    token = set_tract_scope(geoids, app_name='dataexplorer', expand_cbsa=False)
+    try:
+        return _build_area_report(hmda_data, geoids, years, *args, **kwargs)
+    finally:
+        reset_tract_scope(token)
+
+
+def _build_area_report(
     hmda_data: List[Dict[str, Any]],  # Changed: Now expects list of dicts, just like LendSight
     geoids: List[str],
     years: List[int],
@@ -351,24 +366,18 @@ def build_area_report(
     area_quartiles = None  # also used by Section 3 so both sections use the same tract bands
     tract_pop_data = None
     if not recent_years_df.empty and 'tract_minority_population_percent' in recent_years_df.columns:
-        # Calculate quartiles from full dataset
-        quartiles = calculate_minority_quartiles(recent_years_df)
+        # Every populated tract of the selected counties, from the FFIEC tract file
+        tract_pop_data = get_tract_population_data_for_counties(recent_years_df, app_name='dataexplorer')
+
+        # Quartile cutoffs: percentiles of the minority share across ALL tracts of the
+        # selected area, loans or not (the tracts in the loan rows only if the lookup failed)
+        quartiles = calculate_minority_quartiles(recent_years_df, tract_pop_data)
         area_quartiles = quartiles
-        recent_years_df_copy = recent_years_df.copy()
-        recent_years_df_copy['minority_quartile'] = recent_years_df_copy['tract_minority_population_percent'].apply(
-            lambda x: classify_tract_minority_quartile(x, quartiles)
-        )
-        
-        # Get tract population data
-        tract_pop_data = get_tract_population_data_for_counties(recent_years_df_copy, app_name='dataexplorer')
-        
-        # Population shares: the share of the area's people in each quartile, keyed on
-        # the full 11-digit tract GEOID. A tract without a population figure is not
-        # counted; there is no fallback to counting tracts (Jay, 2026-12-04).
-        tract_cols = [c for c in ('state_fips', 'county_fips', 'tract_code', 'minority_quartile',
-                                  'tract_minority_population_percent') if c in recent_years_df_copy.columns]
-        fixed_quartile_shares = minority_population_shares(
-            recent_years_df_copy[tract_cols].drop_duplicates(), tract_pop_data)
+
+        # Population shares: the share of the area's people in each quartile, over every
+        # populated tract keyed on the full 11-digit tract GEOID. A tract without a
+        # population figure is not counted; there is no fallback to counting tracts (Jay, 2026-12-04).
+        fixed_quartile_shares = minority_population_shares(recent_years_df, tract_pop_data, quartiles)
 
         logger.info(f"[DEBUG] Calculated fixed quartile shares from full dataset: {fixed_quartile_shares}")
     
@@ -651,11 +660,13 @@ def build_area_excel_years(df_all: pd.DataFrame, page_years: List[int], export_y
     export_df = page_rows_frame(df_all, export_years)
     quartiles = {}
     if 'tract_minority_population_percent' in page_recent_df.columns:
-        from justdata.apps.lendsight.report_builder import calculate_minority_quartiles
+        from justdata.apps.lendsight.report_builder import (
+            calculate_minority_quartiles, get_tract_population_data_for_counties)
         for purpose in loan_purposes:
             purpose_df = filter_df_by_loan_purpose(page_recent_df, purpose)
             if not purpose_df.empty:
-                quartiles[purpose] = calculate_minority_quartiles(purpose_df)
+                quartiles[purpose] = calculate_minority_quartiles(
+                    purpose_df, get_tract_population_data_for_counties(purpose_df, app_name='dataexplorer'))
     section2 = build_section2_tables(
         export_df, export_years, loan_purposes, census_data=census_data,
         historical_census_data=historical_census_data, hud_data=hud_data,
