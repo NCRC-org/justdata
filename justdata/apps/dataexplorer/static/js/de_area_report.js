@@ -315,7 +315,7 @@
       ['In buildings with 5 or more units', 'pct_5_plus_units', 'pct'],
       ['Occupied 1 to 4 unit homes that are owner-occupied', 'pct_1_4_owner_occupied', 'pct']
     ]) || blank;
-    $('deHousingCaption').innerHTML = '<strong>Source:</strong> U.S. Census Bureau, ACS 5-year estimates, combined across the selected counties. Medians are weighted medians of the county medians. ' +
+    $('deHousingCaption').innerHTML = '<strong>Source:</strong> U.S. Census Bureau, ACS 5-year estimates, combined across the selected counties. Medians for one county are the published Census medians. For several counties they are calculated from the combined distribution of households, homes or rents across the selected counties. ' +
       'Change is the percent change from the first period to the last, or the change in percentage points (pts) for shares. Homeownership is shown for groups that are at least 1% of the population.' +
       (blank && hasCtRegion() ? ' ' + CT_BLANK_NOTE : '');
   }
