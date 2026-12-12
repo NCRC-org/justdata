@@ -228,11 +228,11 @@
       ['Middle income', 'More than 80% and up to 120% of AMFI.'],
       ['Upper income', 'More than 120% of AMFI.'],
       ['LMI', 'Low and moderate income together, 80% of AMFI or less.'],
-      ['Income not reported', 'Loans filed without borrower income, for example VA and FHA streamline refinances.'],
+      ['Income not reported', 'Loans with borrower income left blank or reported as zero or less. A lender does not report income it did not use to approve the loan, for example on some streamline refinances. These loans are left out of borrower income shares and stay in Total Loans.'],
       ['Hispanic', 'Borrowers who reported Hispanic or Latino ethnicity, whatever race they reported.'],
       ['Race groups', 'Non-Hispanic borrowers by their first reported race. Multiracial: non-Hispanic borrowers who reported two or more main race groups.'],
       ['Majority-minority tracts', 'Tracts where people of color are at least half the population.'],
-      ['Minority quartiles', 'The area’s tracts split into four equal groups by their share of people of color. The cutoffs come from the selected area, and each column header shows them.'],
+      ['Minority quartiles', 'Tracts are placed in four bands by the 25th, 50th and 75th percentile of minority population share; tracts with the same share stay together, so the bands can differ in size. The cutoffs come from the selected area, and each column header shows them.'],
       ['Home purchase', 'HMDA loan purpose 1.'],
       ['Refinance', 'HMDA loan purposes 31 and 32 (refinance and cash-out refinance).'],
       ['Home equity', 'HMDA loan purposes 2 and 4 (home improvement and other purpose).'],
@@ -241,11 +241,11 @@
       ['Mortgage Company', 'Any other lender, including builder-owned and independent lenders.'],
       [],
       ['METHODS'],
-      ['Section 2', 'Every lender in the selected counties, by year. Race and ethnicity shares are of loans with race and ethnicity data.'],
+      ['Section 2', 'Every lender in the selected counties, by year. Race and ethnicity shares are of loans with race and ethnicity data. Borrower income shares are of loans that reported an income above zero and fall in an income group; the note under each borrower income sheet gives how many loans were left out. A report whose data lacks the reported-income counts uses all loans as the base.'],
       ['Race and ethnicity data', RD.METHODS],
-      ['Section 3', s3Scope + ' Lenders are identified by LEI, so a lender that changed its name is counted under its latest name for every year. Loans and shares add up ' + (longer ? 'the years on the web page, ' + pageYears : 'all years shown') + '. Loan costs use the latest year.'],
+      ['Section 3', s3Scope + ' Lenders are identified by LEI, so a lender that changed its name is counted under its latest name for every year. Loans and shares add up ' + (longer ? 'the years on the web page, ' + pageYears : 'all years shown') + '. Loan costs use the latest year. Lenders with the same loan count are ordered by LEI and then by lender name.'],
       ['Small numbers', 'The web page does not show a share based on fewer than 30 loans. This workbook keeps every figure so it can be checked. Use small counts with care.'],
-      ['Loan costs', 'Averages weighted by loans, counting only loans that report each value. Down payment or equity is averaged over loans that report both property value and loan amount. A blank means no loans reported the value. When either end year of the change rests on fewer than 50 loans, the Costs sheet says so, because a few large loans can move these averages a lot. The Nationally column is the same average for the whole nation with the same filters in the latest year.'],
+      ['Loan costs', 'Averages weighted by loans, counting only loans that report each value. Down payment or equity is averaged over loans that report both property value and loan amount. A lender with fewer than 1,000 loans in the selected area across the years shown is treated as a small lender: its zero average property value, closing costs and origination fees are left out, and so of the down payment or equity average. This is a rule on loan counts in the report’s area, not a check of whether the lender is exempt from reporting. A blank means no loans reported the value. When either end year of the change rests on fewer than 50 loans, the Costs sheet says so, because a few large loans can move these averages a lot. The Nationally column is the same average for the whole nation with the same filters in the latest year.'],
       ['HHI', 'The sum of each lender’s squared share of the area’s loan dollar volume, from 0 to 10,000. Below 1,500 is low concentration, 1,500 to 2,500 moderate and above 2,500 high. These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines.'],
       ['Connecticut', 'This report uses Connecticut’s nine planning regions in place of its eight former counties. The Census Bureau has treated planning regions as the state’s county equivalents since 2022, and mortgage and branch data have reported them since 2024. Records from earlier years are placed in a planning region by census tract. About 0.1% of Connecticut loans from 2018 to 2023 have a census tract that cannot be placed in a planning region. Those loans are counted in nationwide totals only.'],
       ['Connecticut housing', 'Where a Connecticut planning region is in the report, a blank housing figure means the Census Bureau did not publish it for planning regions in that period. Counts for 2016 to 2020 are the sum of the region’s census tracts. Medians cannot be added up, so they are blank before 2022. The 2006 to 2010 ACS uses older census tracts that cannot be placed in a planning region, so that period is blank. No change is computed from a blank figure.'],
@@ -277,7 +277,7 @@
         ', so their Change columns run from ' + ys[0] + ' to ' + ys[ys.length - 1] + '. Population shares and the minority quartile cutoffs are the same as on the web page, ' +
         'so the tract groups do not change by year. Section 3 sheets add up the web page years, ' + pageYears + '.']);
       m = rows.map(function (r) { return r[0]; }).indexOf('Workbook years');
-      rows.splice(m + 1, 0, ['Loan costs by year', unitText('Loan cost averages leave out zero values from lenders that are not required to report them, meaning lenders with fewer than 1,000 loans. In this workbook that list of lenders is set by their loans in ' +
+      rows.splice(m + 1, 0, ['Loan costs by year', unitText('Loan cost averages leave out zero averages from small lenders, meaning lenders with fewer than 1,000 loans in the selected area. In this workbook that list of lenders is set by their loans in ' +
         pageYears + ', the web page years, and the same list is used for ' + ys[0] + ' to ' + (pageYs[0] - 1) + ', so the web page years match the page exactly.')]);
     }
     return rows;
@@ -370,7 +370,7 @@
         var rows = t[0] === 'loans_by_race_ethnicity' && d.loans_by_race_ethnicity_all && d.loans_by_race_ethnicity_all.length ? d.loans_by_race_ethnicity_all : d[t[0]];
         if (rows && rows.length) {
           var aoa = t[0] === 'loans_by_loan_costs' ? costsAoa(d, rd.section2 || {}, p) : rowsToAoa(rows);
-          if (t[0] === 'loans_by_race_ethnicity' && d.race_disclosure && d.race_disclosure.text) aoa.push([], [unitText(d.race_disclosure.text)]);
+          if (t[0] === 'loans_by_race_ethnicity' && d.race_disclosure && d.race_disclosure.text) aoa.push([], [unitText(d.race_disclosure.text)]); if (t[0] === 'loans_by_borrower_income' && d.income_exclusion_note) aoa.push([], [unitText(d.income_exclusion_note)]);
           push('S2 ' + viewShort(p, chosen) + ' ' + t[1], 'Section 2, ' + viewWords(p, chosen) + ': ' + t[2] + ', by year.', aoa);
         }
         if (t[0] === 'loans_by_race_ethnicity') {
@@ -403,7 +403,7 @@
         var rows = src[t[0]];
         if (rows && rows.length) {
           var s3aoa = rowsToAoa(rows);
-          if (t[0] === 'loans_by_race_ethnicity' && src.race_disclosure && src.race_disclosure.text) s3aoa.push([], [unitText(src.race_disclosure.text)]);
+          if (t[0] === 'loans_by_race_ethnicity' && src.race_disclosure && src.race_disclosure.text) s3aoa.push([], [unitText(src.race_disclosure.text)]); if (t[0] === 'loans_by_borrower_income' && src.income_exclusion_note) s3aoa.push([], [unitText(src.income_exclusion_note)]);
           push('S3 ' + viewShort(p, chosen) + ' ' + t[1], 'Section 3, ' + viewWords(p, chosen) + ': ' + scope + ' (' + rows.length.toLocaleString('en-US') + '), ' + t[2] + '.', s3aoa);
         }
       });
@@ -449,6 +449,7 @@
 
     sheets.forEach(function (s) {
       var ws = X.utils.aoa_to_sheet(s.aoa);
+      if (root.DEFormats) root.DEFormats.apply(ws, s.aoa, X, s.name);
       addBackLink(ws, s.aoa);
       X.utils.book_append_sheet(wb, ws, s.name);
     });

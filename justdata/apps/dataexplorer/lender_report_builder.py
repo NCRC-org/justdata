@@ -149,6 +149,32 @@ def _cost_averages(year_df: pd.DataFrame):
             mean('interest_rate'), mean('total_loan_costs'), mean('origination_charges'))
 
 
+NO_VALUE = '\u2014'  # a dash: the share is not defined because its base is zero
+RACE_METRICS = ('hispanic_originations', 'black_originations', 'white_originations',
+                'asian_originations', 'native_american_originations', 'hopi_originations',
+                'multi_racial_originations')
+INCOME_METRICS = ('lmib_originations', 'low_income_borrower_originations',
+                  'moderate_income_borrower_originations', 'middle_income_borrower_originations',
+                  'upper_income_borrower_originations')
+
+
+def share_base(df: pd.DataFrame, metric_key: str) -> float:
+    """The loans a share is taken over. Race shares: loans with race and ethnicity
+    data. Borrower income shares: loans that reported income above zero and fall in an
+    income group (use_reported_income). Anything else: total loans. A frame without
+    the base column (older rows) uses total loans. No fallback when the base is zero."""
+    if metric_key in RACE_METRICS and 'loans_with_demographic_data' in df.columns:
+        col = 'loans_with_demographic_data'
+    elif metric_key in INCOME_METRICS and 'income_base_originations' in df.columns:
+        col = 'income_base_originations'
+    else:
+        col = 'total_originations'
+    if col not in df.columns:
+        return 0
+    return float(pd.to_numeric(df[col], errors='coerce').fillna(0).sum())
+
+
+
 def create_lender_comparison_table(
     subject_df: pd.DataFrame,
     peer_df: pd.DataFrame,
@@ -193,60 +219,35 @@ def create_lender_comparison_table(
                 continue
             
             # Calculate subject value
+            subject_base = subject_with_count = None
             if metric_key in subject_year_df.columns:
                 if metric_format == 'percentage':
-                    # Calculate percentage
-                    # For race/ethnicity metrics, use loans_with_demographic_data as denominator
-                    # For other metrics, use total_originations
-                    is_race_metric = metric_key in ['hispanic_originations', 'black_originations', 'white_originations',
-                                                     'asian_originations', 'native_american_originations', 'hopi_originations',
-                                                     'multi_racial_originations']
-                    
-                    if is_race_metric and 'loans_with_demographic_data' in subject_year_df.columns:
-                        subject_total = subject_year_df['loans_with_demographic_data'].sum()
-                        if subject_total == 0:
-                            # Fallback to total_originations if loans_with_demographic_data is 0
-                            subject_total = subject_year_df['total_originations'].sum() if 'total_originations' in subject_year_df.columns else 0
-                    else:
-                        subject_total = subject_year_df['total_originations'].sum() if 'total_originations' in subject_year_df.columns else 0
-                    
-                    if subject_total > 0:
-                        subject_metric = subject_year_df[metric_key].sum()
-                        subject_value = (subject_metric / subject_total * 100)
-                    else:
-                        subject_value = 0.0
+                    # The base is the loans that can have the answer: race shares use loans with
+                    # race and ethnicity data, borrower income shares loans that reported income
+                    # above zero, the rest total loans. A zero base gives no value (no fallback).
+                    subject_base = share_base(subject_year_df, metric_key)
+                    subject_with_count = int(subject_year_df[metric_key].sum())
+                    subject_value = (subject_with_count / subject_base * 100) if subject_base > 0 else None
                 elif metric_format == 'currency':
                     # Average currency value
                     subject_value = subject_year_df[metric_key].mean() if metric_key in subject_year_df.columns else 0.0
                 else:  # count
                     subject_value = float(subject_year_df[metric_key].sum())
             else:
-                subject_value = 0.0
-            
-            # Calculate peer average. With no peer rows (or a zero peer denominator)
-            # there is nothing to compare, so the peer cell and difference show N/A.
+                subject_value = None if metric_format == 'percentage' else 0.0
+
+            # Calculate peer average. With no peer rows (or a zero peer base) there is
+            # nothing to compare, so the peer cell and difference show N/A.
             peer_missing = peer_year_df.empty or metric_key not in peer_year_df.columns
+            peer_base = peer_with_count = None
             if not peer_missing and metric_format == 'percentage':
-                peer_den = peer_year_df['total_originations'].sum() if 'total_originations' in peer_year_df.columns else 0
-                if not peer_den or pd.isna(peer_den):
+                peer_base = share_base(peer_year_df, metric_key)
+                peer_with_count = int(peer_year_df[metric_key].sum())
+                if not peer_base or pd.isna(peer_base):
                     peer_missing = True
             if not peer_missing:
                 if metric_format == 'percentage':
-                    # For race/ethnicity metrics, use loans_with_demographic_data as denominator
-                    is_race_metric = metric_key in ['hispanic_originations', 'black_originations', 'white_originations',
-                                                     'asian_originations', 'native_american_originations', 'hopi_originations',
-                                                     'multi_racial_originations']
-                    if is_race_metric and 'loans_with_demographic_data' in peer_year_df.columns:
-                        # Calculate weighted average using loans_with_demographic_data as denominator
-                        total_metric = peer_year_df[metric_key].sum()
-                        total_with_demo = peer_year_df['loans_with_demographic_data'].sum()
-                        if total_with_demo > 0:
-                            peer_value = (total_metric / total_with_demo) * 100
-                        else:
-                            # Fallback to calculate_peer_average if loans_with_demographic_data is 0
-                            peer_value = calculate_peer_average(peer_year_df, metric_key)
-                    else:
-                        peer_value = calculate_peer_average(peer_year_df, metric_key)
+                    peer_value = (peer_with_count / peer_base) * 100
                 elif metric_format == 'currency':
                     peer_value = float(peer_year_df[metric_key].mean()) if len(peer_year_df) > 0 else 0.0
                 else:  # count
@@ -254,56 +255,25 @@ def create_lender_comparison_table(
             else:
                 peer_value = 0.0
                 logger.debug(f"No peer data for {metric_key} in year {year}")
-            
-            # Calculate raw counts for chi-squared test (for percentage metrics)
-            subject_with_count = 0
-            subject_total_count = 0
-            peer_with_count = 0
-            peer_total_count = 0
+
+            # Chi-squared test on the same counts the shares use, only when both bases exist
             is_significant = None
-            
-            if metric_format == 'percentage':
-                # Get raw counts for chi-squared test
-                # For race metrics, use loans_with_demographic_data as total
-                is_race_metric = metric_key in ['hispanic_originations', 'black_originations', 'white_originations',
-                                                 'asian_originations', 'native_american_originations', 'hopi_originations',
-                                                 'multi_racial_originations']
-                
-                if metric_key in subject_year_df.columns:
-                    subject_with_count = int(subject_year_df[metric_key].sum())
-                    if is_race_metric and 'loans_with_demographic_data' in subject_year_df.columns:
-                        subject_total_count = int(subject_year_df['loans_with_demographic_data'].sum())
-                        if subject_total_count == 0:
-                            subject_total_count = int(subject_year_df['total_originations'].sum()) if 'total_originations' in subject_year_df.columns else 0
-                    else:
-                        subject_total_count = int(subject_year_df['total_originations'].sum()) if 'total_originations' in subject_year_df.columns else 0
-                else:
-                    subject_with_count = 0
-                    subject_total_count = 0
-                
-                if not peer_year_df.empty and metric_key in peer_year_df.columns:
-                    peer_with_count = int(peer_year_df[metric_key].sum())
-                    if is_race_metric and 'loans_with_demographic_data' in peer_year_df.columns:
-                        peer_total_count = int(peer_year_df['loans_with_demographic_data'].sum())
-                        if peer_total_count == 0:
-                            peer_total_count = int(peer_year_df['total_originations'].sum()) if 'total_originations' in peer_year_df.columns else 0
-                    else:
-                        peer_total_count = int(peer_year_df['total_originations'].sum()) if 'total_originations' in peer_year_df.columns else 0
-                else:
-                    peer_with_count = 0
-                    peer_total_count = 0
-                
-                # Perform chi-squared test
-                if subject_total_count > 0 and peer_total_count > 0:
-                    is_significant = chi_squared_test_significant(
-                        subject_with_count,
-                        subject_total_count,
-                        peer_with_count,
-                        peer_total_count
-                    )
-            
+            if (metric_format == 'percentage' and subject_value is not None
+                    and not peer_missing and subject_base > 0 and peer_base > 0):
+                is_significant = chi_squared_test_significant(
+                    subject_with_count, subject_base, peer_with_count, peer_base)
+
             # Format values
-            if metric_format == 'percentage':
+            if metric_format == 'percentage' and subject_value is None:
+                # No loans in the base for this group (no race data, or no income reported):
+                # no value, and no comparison.
+                subject_str = NO_VALUE
+                peer_str = NO_VALUE
+                difference = float('nan')
+                diff_str = NO_VALUE
+                is_significant = None
+                peer_missing = False
+            elif metric_format == 'percentage':
                 subject_str = f"{subject_value:.1f}%"
                 peer_str = f"{peer_value:.1f}%"
                 # Calculate difference in percentage points
@@ -1044,6 +1014,14 @@ def build_lender_report(
         subject_df['year'] = pd.to_numeric(subject_df['year'], errors='coerce')
     if 'year' in peer_df.columns:
         peer_df['year'] = pd.to_numeric(peer_df['year'], errors='coerce')
+
+    # Borrower income shares count only loans that reported income above zero (as LendSight
+    # since 2026-12-07). Rows without the reported-income columns keep total loans as the base.
+    from justdata.apps.dataexplorer.report_builder.income_switch import exclusion_note, use_reported_income
+    if 'total_originations' in subject_df.columns:
+        subject_df, _ = use_reported_income(subject_df)
+    if not peer_df.empty and 'total_originations' in peer_df.columns:
+        peer_df, _ = use_reported_income(peer_df)
     
     # The table years: the last `window` years (3 on the page, 5 in the Excel download)
     recent_years = sorted(years)[-window:] if len(years) > window else sorted(years)
@@ -1386,7 +1364,13 @@ def build_lender_report(
             recent_years
         )
         
+        income_note = ''
+        if not subject_purpose_df.empty and 'total_originations' in subject_purpose_df.columns \
+                and 'year' in subject_purpose_df.columns:
+            _, _income_ex = use_reported_income(subject_purpose_df[subject_purpose_df['year'].isin(recent_years)])
+            income_note = exclusion_note(_income_ex)
         section2_tables[purpose] = {
+            'income_exclusion_note': income_note,
             'loans_by_race_ethnicity': loans_by_race_ethnicity,
             'race_disclosure': race_note,
             'loans_by_borrower_income': loans_by_borrower_income,

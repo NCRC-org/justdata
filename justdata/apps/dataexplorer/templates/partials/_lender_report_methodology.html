@@ -63,8 +63,11 @@
         <p><strong>Branch Data:</strong> FDIC Summary of Deposits (SOD) data, as of June 30 of the latest year, for branch location information used in geographic selection methods.</p>
         {% endif %}
         <p><strong>Lender Information:</strong> HMDA Lenders18 table and CFPB API for lender metadata including assets, type, and location.</p>
+        <p><strong>Addresses and corporate relationships:</strong> GLEIF (Global Legal Entity Identifier Foundation) records, matched to the lender by LEI in NCRC&rsquo;s lender names table. They supply the legal name, the legal and headquarters addresses, and the direct and ultimate parents and children shown in the lender profile.</p>
         {% if metadata and metadata.branch_data_kind == 'credit_union' %}
         <p><strong>Lender Background:</strong> NCUA call report data (year-end cycles for each year analyzed plus the latest quarter loaded) in place of the FDIC and CRA sources used for banks, plus HMDA loan features. Credit union financials are in whole dollars, offices are counted rather than deposits, and census tract income and minority status come from the FFIEC census tract file for the same year as each cycle.</p>
+        {% elif branch_kind != 'mortgage' %}
+        <p><strong>Lender Background (banks):</strong> FDIC BankFind Suite supplies the institution record (charter, regulator, holding company, assets and offices) in the lender profile and the structural change history (mergers, name and charter changes) in the corporate history. FDIC Call Reports supply the financial condition table, year-end for each year analyzed plus the latest quarter. The FDIC Summary of Deposits supplies the branch network and the deposits and lending by market. Federal CRA exam ratings published by the OCC, Federal Reserve and FDIC (exams from 2020 onward) supply the CRA rating table. HMDA supplies the loan features and application outcomes. These tables describe the whole institution, not only the selected geography.</p>
         {% endif %}
         </section>
 
@@ -94,6 +97,7 @@
             <li><strong>Middle Income Borrowers:</strong> Borrowers with income >80% and ≤120% of AMFI</li>
             <li><strong>Upper Income Borrowers:</strong> Borrowers with income >120% of AMFI</li>
             <li><strong>Low to Moderate Income (LMI):</strong> Combined Low and Moderate Income (≤80% of AMFI)</li>
+            <li><strong>Loans left out of borrower income shares:</strong> Loans with income left blank or reported as zero or less, and loans whose income cannot be placed in an income group. They stay in Total Loans and every other table.</li>
         </ul>
         </section>
 
@@ -149,7 +153,7 @@
         <section class="app-methods-topic" id="methods-race-data">
             <h4>Race and ethnicity data</h4>
             <h5>Calculations</h5>
-            <p>Loans with race and ethnicity data are counted. Loans with none are left out of the base for race and ethnicity shares and are never shown as a group. Each share is the loans in a group divided by loans with race and ethnicity data.</p>
+            <p>Loans with race and ethnicity data are counted. Loans with none are left out of the base for race and ethnicity shares and are never shown as a group. Each share is the loans in a group divided by loans with race and ethnicity data. When no loan has race and ethnicity data, the share shows a dash and no comparison is made.</p>
             <p>The lending shares and the population shares must describe the same group of people. A lending share computed over all loans, including those with no race and ethnicity data, is lower for every group and cannot be compared with the population.</p>
             <p>The share of loans with no race and ethnicity data varies by lender and by year. A lender with a high excluded share has a less reliable race and ethnicity share.</p>
         </section>
@@ -158,9 +162,9 @@
             <h4>Comparisons with peers and statistical significance</h4>
             <h5>Calculations</h5>
 <h6 id="methods-peer-calcs">Percentage Calculations</h6>
-        <p><strong>Subject Lender Percentages:</strong> Calculated as (metric count / total originations) × 100 for each year</p>
+        <p><strong>Subject Lender Percentages:</strong> Calculated as (metric count / loans in the base) × 100 for each year. The base is total loans for most rows. Race and ethnicity shares use loans with race and ethnicity data. Borrower income shares use loans that reported an income above zero and fall in an income group. When the base is zero the share shows a dash and no comparison is made. A note under the borrower income table gives how many loans were left out. Rows without the reported-income counts use total loans.</p>
 
-        <p><strong>Peer Shares:</strong> Pooled across all peer lenders. The peer share is all peer loans with the characteristic divided by all peer loans, so larger peers count for more. The peer Total Loans row is the combined count for every peer lender, not the count for a typical peer.</p>
+        <p><strong>Peer Shares:</strong> Pooled across all peer lenders. The peer share is all peer loans with the characteristic divided by all peer loans in the same base (see Subject Lender Percentages), so larger peers count for more. The peer Total Loans row is the combined count for every peer lender, not the count for a typical peer.</p>
 
         <p><strong>No Peer Data:</strong> When the peer group has no loans in a year, the peer and difference cells show a dash. No comparison is made for that year.</p>
 
@@ -208,7 +212,7 @@
             <h4>Loan costs</h4>
             <h5>Calculations</h5>
 <h6 id="methods-loan-costs-calc">Loan Costs Calculations</h6>
-        <p><strong>Weighted Averages:</strong> All loan cost metrics (Property Value, Loan Amount, Interest Rate, Closing Costs, Origination Fees) are calculated as averages weighted by the loans that report each cost, so a loan with no value for a cost does not count toward that cost. Zero values reported by exempt lenders are left out.</p>
+        <p><strong>Weighted Averages:</strong> All loan cost metrics (Property Value, Loan Amount, Interest Rate, Closing Costs, Origination Fees) are calculated as averages weighted by the loans that report each cost, so a loan with no value for a cost does not count toward that cost. Every average counts the loans that report that value, and no lender is left out. The Lender Report does not apply the small-lender rule used in the Area Report. A zero that a lender reports is counted as a zero.</p>
 
         <p><strong>Downpayment/Equity:</strong> Calculated as Property Value - Loan Amount</p>
 
