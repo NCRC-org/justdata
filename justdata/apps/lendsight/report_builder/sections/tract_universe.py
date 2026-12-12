@@ -38,6 +38,30 @@ _CACHE: Dict[Any, Any] = {}
 _CACHE_SECONDS = 600
 _CACHE_MAX = 32
 
+# Which smaller universe the last lookup for an area used, by (counties, expand, year):
+# 'counties' when the metro lookup failed (the selected counties' tracts),
+# 'loan_tracts' when the tract file failed (the tracts in the loan data), '' for the
+# full universe. Read by tract_universe_note so the table can say so.
+_FALLBACK: Dict[Any, str] = {}
+
+FALLBACK_NOTES = {
+    'counties': ('The metro area lookup was unavailable, so the minority quartile cutoffs use the tracts of the '
+                 'selected counties, not every tract in the CBSA.'),
+    'loan_tracts': ('The census tract file was unavailable, so the minority quartile cutoffs use the census tracts '
+                    'in the loan data, not every tract in the CBSA.'),
+}
+
+
+def tract_universe_note(df: pd.DataFrame) -> str:
+    """One sentence for the tract tables' source line when the lookup used a
+    smaller universe than the CBSA (see FALLBACK_NOTES); empty otherwise."""
+    scope = _SCOPE.get()
+    if scope:
+        counties, expand = list(scope['counties']), scope['expand_cbsa']
+    else:
+        counties, expand = _county_codes(df), True
+    return FALLBACK_NOTES.get(_FALLBACK.get((tuple(counties), expand, _report_year(df))), '')
+
 
 def set_tract_scope(counties: List[str], app_name: str = 'dataexplorer', expand_cbsa: bool = False):
     """Fix the report's universe to these counties (used by the DataExplorer Area
@@ -52,6 +76,7 @@ def reset_tract_scope(token) -> None:
 
 def clear_tract_universe_cache() -> None:
     _CACHE.clear()
+    _FALLBACK.clear()
 
 
 def _county_codes(df: pd.DataFrame) -> List[str]:
@@ -133,6 +158,7 @@ def get_tract_population_data_for_counties(df: pd.DataFrame, app_name: str = 'le
     year = _report_year(df)
 
     cache_key = (tuple(counties), expand, app_name, year)
+    note_key = (tuple(counties), expand, year)
     hit = _CACHE.get(cache_key)
     if hit and time.time() - hit[0] < _CACHE_SECONDS:
         return hit[1]
@@ -149,10 +175,12 @@ def get_tract_population_data_for_counties(df: pd.DataFrame, app_name: str = 'le
         # failed and the shares fell back to tract counts (testing, 2026-12-03).
         client = get_bigquery_client(PROJECT_ID, app_name=app_name)
 
+        fallback = ''
         if expand:
             try:
                 counties = sorted(set(counties) | set(_cbsa_counties(client, PROJECT_ID, counties)))
             except Exception as e:  # the report's own counties are still a valid, smaller universe
+                fallback = 'counties'
                 logger.warning(f"CBSA county lookup failed, using the report's counties only: {e}")
 
         # shared.census codes Connecticut tracts by planning region only: for any
@@ -211,8 +239,11 @@ def get_tract_population_data_for_counties(df: pd.DataFrame, app_name: str = 'le
         if result:
             if len(_CACHE) >= _CACHE_MAX:
                 _CACHE.clear()
+                _FALLBACK.clear()
             _CACHE[cache_key] = (time.time(), result)
+        _FALLBACK[note_key] = fallback if result else 'loan_tracts'
         return result
     except Exception as e:
         logger.error(f"Tract population lookup failed for {len(counties)} counties ({app_name}): {e}")
+        _FALLBACK[note_key] = 'loan_tracts'
         return {}

@@ -27,6 +27,7 @@ from justdata.apps.lendsight.report_builder.sections.summaries import (
     create_mortgage_summary_table,
     create_mortgage_trend_analysis,
 )
+from justdata.apps.lendsight.report_builder.sections.tract_universe import tract_universe_note
 from justdata.apps.lendsight.report_builder.sections.top_lenders import (
     create_top_lenders_detailed_table,
 )
@@ -110,6 +111,9 @@ def build_mortgage_report(
     report_data['raw_data'] = df
     report_data['hhi'] = hhi_data
     report_data['income_exclusions'] = income_exclusions
+    # Says so in the tract tables' source line when the quartile cutoffs used a smaller
+    # universe than the CBSA (the metro lookup or the tract file was unavailable).
+    report_data['tract_universe_note'] = tract_universe_note(df)
     # Loans with no race and ethnicity data, left out of every race share, from
     # the same rows as the race tables. Stored so the page, PDF, PowerPoint and
     # Excel say how many, and so a cached report can still write every group.

@@ -6,6 +6,19 @@ import pandas as pd
 import numpy as np
 from justdata.shared.utils.no_data import NO_DATA, fmt_pp_change, fmt_share
 
+def peak_matched_year_share(yearly: List[Dict[str, Any]], group: str) -> float:
+    """The group's highest single-year share of that year's loans with race
+    and ethnicity data, in percent. Numerator and denominator come from the
+    same year; a year with no race data cannot show the group. Used by the
+    under-1% display rule here and in the top lenders table."""
+    best = 0.0
+    for d in yearly:
+        denom = d.get('loans_with_demographics') or 0
+        if denom > 0:
+            best = max(best, (d.get(group) or 0) / denom * 100)
+    return best
+
+
 def create_demographic_overview_table(df: pd.DataFrame, years: List[int], census_data: Dict = None,
                                       all_groups: bool = False) -> pd.DataFrame:
     """
@@ -95,25 +108,18 @@ def create_demographic_overview_table(df: pd.DataFrame, years: List[int], census
         })
     
     # Build table structure
-    # First, determine which groups are >= 1% across all years
-    # Use total_originations (all applications) as denominator for threshold calculation
-    all_totals = [d['total_originations'] for d in yearly_data]
-    max_total = max(all_totals) if all_totals else 0
-    
+    # First, determine which groups are >= 1% in any year. The share is the
+    # group's loans over that same year's loans with race and ethnicity data
+    # (the table's own denominator); numerator and denominator are matched.
     # Define the standard order: White, Hispanic, Black, Asian, Native American, HoPI, Multi-Racial
     standard_order = ['white', 'hispanic', 'black', 'asian', 'native_american', 'hopi', 'multi_racial']
     
-    # Calculate max percentage for each group across all years
     group_max_pct = {}
     group_total_share = {}  # Total share across all years for sorting
     for group in standard_order:
-        max_count = max([d[group] for d in yearly_data]) if yearly_data else 0
-        # Use the year with max total_originations as denominator for threshold check
-        max_pct = (max_count / max_total * 100) if max_total > 0 else 0
-        group_max_pct[group] = max_pct
+        group_max_pct[group] = peak_matched_year_share(yearly_data, group)
         
-        # Calculate total share (average across all years) for sorting
-        # Use loans_with_demographics for percentage calculation, but total_originations for threshold
+        # Total share across all years, for sorting
         total_count = sum([d[group] for d in yearly_data]) if yearly_data else 0
         total_loans_all_years = sum([d['loans_with_demographics'] for d in yearly_data]) if yearly_data else 0
         avg_share = (total_count / total_loans_all_years * 100) if total_loans_all_years > 0 else 0
@@ -266,8 +272,8 @@ def create_demographic_overview_table(df: pd.DataFrame, years: List[int], census
                 # Denominator: loans with demographic data (total loans minus loans without race/ethnicity data)
                 total_loans = year_data['total_originations']
                 loans_with_demo = year_data['loans_with_demographics']
-                denominator = loans_with_demo if loans_with_demo > 0 else total_loans
-                pct = (count / denominator * 100) if denominator > 0 else None
+                # No loan with race data in the year: no share (a dash), never 0%.
+                pct = (count / loans_with_demo * 100) if loans_with_demo > 0 else None
                 result_data[str(year)].append(fmt_share(pct))
                 group_changes.append((count, pct))
             else:

@@ -77,8 +77,9 @@ def _base(sums: Dict[str, Any], base: str) -> float:
     if base == 'total':
         return total
     n = float(sums.get(base) or 0)
-    # Section 1 falls back to all loans when no loan has race or ethnicity data.
-    return n if n > 0 or base != 'loans_with_demographic_data' else total
+    # No loan with race or ethnicity data: the base is zero and the share is a
+    # dash, never 0% of all loans.
+    return n
 
 
 def shares(sums: Dict[str, Any]) -> Dict[str, Optional[float]]:

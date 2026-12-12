@@ -395,7 +395,9 @@ def execute_mortgage_query(sql_template: str, county: str, year: int, loan_purpo
 
 # Configuration for summary tables - can switch between old and new project
 SUMMARY_PROJECT_ID = os.environ.get('JUSTDATA_PROJECT_ID', 'justdata-ncrc')
-USE_SUMMARY_TABLES = os.environ.get('USE_SUMMARY_TABLES', 'true').lower() == 'true'
+# Default is false to match config.py and the deploy workflow. The summary path
+# lacks the reported-income counts and the tract rows, so it must stay opt-in.
+USE_SUMMARY_TABLES = os.environ.get('USE_SUMMARY_TABLES', 'false').lower() == 'true'
 
 
 def execute_county_summary_query(county: str, year: int, loan_purpose: list = None) -> List[dict]:
@@ -728,9 +730,17 @@ def comparison_sql(county_state: str, geoid5: str, year: int, loan_purpose: list
     template = report_sql.report_template()
     conds = report_sql.measures(template)
     g5 = str(geoid5).zfill(5)
+    from justdata.shared.utils import ct_geography
+    # The report's own county condition (mortgage_report.sql: county_state = @county).
+    # A Connecticut old county is not a de_hmda county_state (HMDA rows carry the
+    # planning region), so Connecticut uses the same tract predicate as the main
+    # queries (ct_queries): old counties by tract, planning regions by geoid5.
+    if ct_geography.is_ct(g5):
+        county_cond = ct_geography.hmda_geoid_predicate([g5], 'h')
+    else:
+        county_cond = f"h.county_state = '{escape_sql_string(county_state)}'"
     areas = {
-        # The report's own county condition (mortgage_report.sql: county_state = @county).
-        'county': f"h.county_state = '{escape_sql_string(county_state)}'",
+        'county': county_cond,
         'metro': 'm.geoid5 IS NOT NULL',
         # The state as the statewide HHI takes it (state_hhi_lender_amounts.sql).
         'state': f"SUBSTR(h.geoid5, 1, 2) = '{g5[:2]}'",

@@ -51,7 +51,7 @@ FACTS (quote each figure exactly as written here):
 {facts.prompt_lines()}
 
 TERMS YOU MAY USE (and no other acronyms or program names):
-{glossary_lines(terms)}
+{glossary_lines(terms, getattr(facts, 'app', None))}
 
 RULES
 {shape}
