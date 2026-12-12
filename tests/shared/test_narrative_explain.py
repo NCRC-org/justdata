@@ -33,6 +33,8 @@ def test_a_tract_placeholder_compares_with_where_people_live():
     "Lending to Black borrowers fell short because of redlining in the county's history.",  # cause and verdict
     "{nobody} {nobody.level} when you compare their loans with the population.",            # unknown placeholder
     "Black borrowers make up more than half of the people who live in the city today.",      # unchecked figure
+    "A majority-minority census tract is a neighborhood where more than half the residents are people of color.",  # old wording
+    "Black residents are 50% or more of the people who live in the city today.",             # new wording, not the definition
     "When a group's share of loans stays below its share year after year, fewer families buy homes.",
     "{black} {black.level}, a different pattern from their lower-income neighbors in the county.",
     "This matters for the county.",                                                         # not a full sentence
@@ -57,7 +59,8 @@ def test_refused(text):
     "This matters because a home is how many families hold their savings over the years.",
     "When a neighborhood gets fewer loans than its population would bring, its residents have less mortgage credit.",
     "The comparison above counts how many loans a group got for every ten it would get if lending matched.",
-    "A majority-minority census tract is a neighborhood where more than half the residents are people of color.",
+    "A majority-minority census tract is a neighborhood where 50% or more of the residents are people of color.",
+    "In a majority-minority census tract, people of color are 50% or more of residents.",
 ])
 def test_passes(text):
     assert sentence(text) == []

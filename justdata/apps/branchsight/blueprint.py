@@ -486,7 +486,7 @@ def _add_methods_sheet(excel_path, metadata, report_data=None):
         ('Definitions', ''),
         ('', ''),
         ('SOD (Summary of Deposits)', 'Annual survey of branch office deposits for all FDIC-insured institutions, collected as of June 30 each year'),
-        ('HHI (Herfindahl-Hirschman Index)', 'Market concentration measure calculated as the sum of squared deposit market shares \u00d7 10,000. HHI < 1,500 = unconcentrated; 1,500-2,500 = moderately concentrated; > 2,500 = highly concentrated'),
+        ('HHI (Herfindahl-Hirschman Index)', 'Market concentration measure calculated as the sum of squared deposit market shares \u00d7 10,000. HHI < 1,500 = low concentration; 1,500-2,500 = moderate concentration; > 2,500 = high concentration. These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines.'),
         ('Deposit Market Share', 'Institution\'s deposits as a percentage of total deposits in the geographic area'),
         ('Branch Count', 'Number of unique branch offices (FDIC unique institution number, uninumbr) reported in the Summary of Deposits. No service-type filter is applied'),
         ('Net Change', 'Difference in branch count between the first and last year. In the bank table, banks are matched across years on their FDIC RSSD ID, not their name'),

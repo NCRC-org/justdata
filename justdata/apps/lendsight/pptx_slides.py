@@ -14,6 +14,7 @@ selection. ai_insights is never read.
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from justdata.apps.lendsight.method_notes import CONNECTICUT_LOANS, POPULATION_WHO
 from justdata.shared.reporting.area_comparison import AREAS, ordered_rows, short_metric
 from justdata.shared.reporting.pptx import notes as N
 from justdata.shared.reporting.pptx import shared_slides as S
@@ -373,9 +374,10 @@ class _Builder:
                        'Race and ethnicity shares use loans with race or ethnicity data. The low- and '
                        'moderate-income (LMI) borrower share uses loans with reported income above zero. Census '
                        'tract shares use all loans.',
+                       POPULATION_WHO,
                        (self.lmi or {}).get('methods', ''),
                        *(self.tract_caveats()[1:]),
-                       *([N.CONNECTICUT] if self.place.connecticut else [])])]
+                       *([N.CONNECTICUT, CONNECTICUT_LOANS] if self.place.connecticut else [])])]
         if not self.place.single:
             methods.append(N.block('Counties', [self.place.listing()]))
         return DeckSpec('LendSight', f'Home lending in {self.place.short or self.place.label}',

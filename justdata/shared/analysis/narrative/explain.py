@@ -105,10 +105,10 @@ class ExplainItem:
 _YEAR = re.compile(r"\b(?:19|20)\d\d\b")
 # Fixed phrases that are a definition or the table's own description, true in
 # every report: allowed although they hold a number or a ranking word.
-# "More than half" only as the definition of a majority-minority tract: "Black
+# "50% or more" only as the definition of a majority-minority tract: "Black
 # residents are more than half of the city" is a figure code has not checked.
-_FIXED = re.compile(r"(?:people|residents) of color (?:make up|are|form) more than half(?: of)?(?: the| its)? "
-                    r"(?:residents|people|population)|more than half(?: of)?(?: the| its)? (?:residents|people|"
+_FIXED = re.compile(r"(?:people|residents) of color (?:make up|are|form) 50% or more(?: of)?(?: the| its)? "
+                    r"(?:residents|people|population)|50% or more(?: of)?(?: the| its)? (?:residents|people|"
                     r"population) (?:are|is) (?:people|residents) of color|for every (?:10|ten)\b|"
                     r"(?:made|making|with|make) the most (?:home )?loans", re.I)
 # Claims about every year or over time, which the paragraph cannot check
@@ -299,7 +299,7 @@ def check_explanation(raw: str, item: ExplainItem, names: Sequence[str] = (),
     for m in _ONE.finditer(own):
         if not item.concentration:
             problems.append(f"no counts: {m.group(0)!r}")
-    for m in _PEOPLE_COUNT.finditer(own):
+    for m in _PEOPLE_COUNT.finditer(_FIXED.sub(" ", own)):   # the tract definition names residents
         problems.append(f"code counts loans, not people: {m.group(0)!r}")
     if _TOKEN.search(raw) and _CONSEQUENCE.search(own):
         problems.append("do not draw a consequence from a group's direction; say what it means in general")
@@ -448,7 +448,7 @@ class Domain:
     reader: str = "mortgages or lending"
     pattern: str = ("who is getting home loans\n  here and who is not, and why a reader would care that home "
                     "lending reaches some neighborhoods or groups\n  more than others")
-    exceptions: str = ('"more than half" (defining a majority-minority tract),\n  "for every ten" (the '
+    exceptions: str = ('"50% or more" (defining a majority-minority tract),\n  "for every ten" (the '
                        'comparison above) and "the lenders that made the most loans" (the table\'s title)')
     state_rule: str = "- Do not compare the county with the state; the sentences above do.\n"
     no_people: str = ("the report counts loans,\n  not people, and a share below the population is not fewer "
