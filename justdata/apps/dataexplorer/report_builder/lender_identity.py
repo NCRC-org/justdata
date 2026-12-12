@@ -11,7 +11,7 @@ lender's type depended on row order (DHI Mortgage showed as a bank in the
 
 canonicalize_lenders() keys everything on LEI:
 - lender_name: the name in the lender's latest year in the data. If two LEIs
-  end up with the same name, each gets its LEI's last four characters added.
+  end up with the same name, each gets a number, in LEI order (the LEI is not shown on the page).
 - lender_type: the label held for most of the lender's years in the data, with
   ties going to the latest year. "Bank or Subsidiary" (the pre-fix label) is
   read as "Bank or Affiliate". Once de_hmda is rebuilt from the corrected
@@ -70,7 +70,13 @@ def canonicalize_lenders(df: pd.DataFrame) -> pd.DataFrame:
         latest = (named.sort_values('year').groupby('lei')['lender_name'].last())
         dup = latest[latest.duplicated(keep=False)]
         if not dup.empty:
-            latest.loc[dup.index] = [f"{name} (LEI ...{str(lei)[-4:]})" for lei, name in dup.items()]
+            # The LEI is not shown on the page. Same-named lenders get a number, in LEI order,
+            # so the order is the same on every run.
+            seen = {}
+            for lei in sorted(dup.index, key=str):
+                name = dup[lei]
+                seen[name] = seen.get(name, 0) + 1
+                latest.loc[lei] = f"{name} ({seen[name]})"
         out['lender_name'] = out['lei'].map(latest).fillna(out['lender_name'])
 
     if 'lender_type' in out.columns:

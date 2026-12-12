@@ -46,7 +46,9 @@ from justdata.apps.dataexplorer.report_builder.sections.section2 import (
     purpose_over_time,
 )
 from justdata.apps.dataexplorer.report_builder.income_switch import period_note
-from justdata.apps.dataexplorer.report_builder.top_lenders import top_lender_names as top_lender_names_for
+from justdata.apps.dataexplorer.report_builder.top_lenders import (
+    S3_DEFAULT, S3_MAX, add_rank, names_for_size, size_keys, top_lender_names as top_lender_names_for,
+)
 from justdata.apps.dataexplorer.excel_years import EXCEL_KEY, page_rows_frame
 from justdata.shared.utils.race_disclosure import disclosure as race_disclosure, year_rows as race_year_rows
 from justdata.apps.dataexplorer.shared.filters import filter_df_by_loan_purpose, purpose_views
@@ -479,7 +481,11 @@ def _build_area_report(
             
             # Get top 10 lenders for this loan purpose
             purpose_latest_df_clean = purpose_latest_df[purpose_latest_df[lender_col].notna()].copy()
-            top_lender_names = top_lender_names_for(purpose_latest_df_clean, lender_col)
+            # The web page's Show menu reads up to S3_MAX ranked lenders; the default view is the top 10.
+            ranked_names = top_lender_names_for(purpose_latest_df_clean, lender_col, n=S3_MAX)
+            lender_total = int(purpose_latest_df_clean[lender_col].nunique())
+            top_lender_names = ranked_names[:S3_DEFAULT]
+            race_by_size, income_by_size, costs_totals = {}, {}, {}
             logger.info(f"[DEBUG] Top {len(top_lender_names)} lenders for {purpose}: {top_lender_names[:3]}...")
             
             # Filter full DataFrame (all years) for these top lenders and this loan purpose
@@ -518,6 +524,34 @@ def _build_area_report(
                 loans_by_neighborhood_demographics_lenders = create_lender_neighborhood_demographics_table(
                     top_lenders_df, years, census_data=census_data_for_lenders, quartiles=area_quartiles
                 )
+
+                # Widen the four tables to the ranked list for the Show menu. Each lender's row is the
+                # same as before; the race columns stay the ones the top 10 picked (1% rule).
+                ranked_df = purpose_df[purpose_df[lender_col].isin(ranked_names)]
+                if lender_col != 'lender_name':
+                    ranked_df = ranked_df.rename(columns={lender_col: 'lender_name'})
+                if len(ranked_names) > len(top_lender_names):
+                    def _wide(top_table, wide_table):
+                        if top_table.empty or wide_table.empty:
+                            return top_table
+                        return wide_table[[c for c in top_table.columns if c in wide_table.columns]]
+                    loans_by_race_ethnicity_lenders = _wide(loans_by_race_ethnicity_lenders, create_lender_race_ethnicity_table(
+                        ranked_df, years, census_data=census_data_for_lenders, all_groups=True))
+                    loans_by_borrower_income_lenders = _wide(loans_by_borrower_income_lenders, create_lender_borrower_income_table(
+                        ranked_df, years, hud_data=hud_data))
+                    loans_by_neighborhood_income_lenders = _wide(loans_by_neighborhood_income_lenders, create_lender_neighborhood_income_table(
+                        ranked_df, years, hud_data=hud_data, census_data=census_data_for_lenders))
+                    loans_by_neighborhood_demographics_lenders = _wide(loans_by_neighborhood_demographics_lenders, create_lender_neighborhood_demographics_table(
+                        ranked_df, years, census_data=census_data_for_lenders, quartiles=area_quartiles))
+                # The notes about loans left out depend on which lenders are in view, so each menu size has its own.
+                for key in size_keys(len(ranked_names)):
+                    sub = ranked_df[ranked_df['lender_name'].isin(names_for_size(ranked_names, key))]
+                    race_by_size[key] = race_disclosure(race_year_rows(sub, years), "these lenders' loans", 'in this table')
+                    income_by_size[key] = period_note(sub)
+                loans_by_race_ethnicity_lenders = add_rank(loans_by_race_ethnicity_lenders, ranked_names)
+                loans_by_borrower_income_lenders = add_rank(loans_by_borrower_income_lenders, ranked_names)
+                loans_by_neighborhood_income_lenders = add_rank(loans_by_neighborhood_income_lenders, ranked_names)
+                loans_by_neighborhood_demographics_lenders = add_rank(loans_by_neighborhood_demographics_lenders, ranked_names)
                 
                 # Table 5: Loan Costs by lender type (new)
                 # Get top 10 lenders WITHIN each lender type for this loan purpose
@@ -547,13 +581,14 @@ def _build_area_report(
                     # First, create "All Lenders" table with top 10 overall
                     purpose_latest_df = purpose_df_normalized[purpose_df_normalized['year'] == latest_year].copy()
                     if not purpose_latest_df.empty:
-                        top_all_lender_names = top_lender_names_for(purpose_latest_df)
+                        top_all_lender_names = top_lender_names_for(purpose_latest_df, n=S3_MAX)
+                        costs_totals['All'] = int(purpose_latest_df['lender_name'].nunique())
                         top_all_df = purpose_df_normalized[purpose_df_normalized['lender_name'].isin(top_all_lender_names)].copy()
                         # Drop normalized columns before passing to create_lender_loan_costs_table
                         top_all_df_clean = top_all_df.drop(columns=['lender_type_normalized', 'lender_type_display'], errors='ignore')
-                        loans_by_loan_costs_lenders['All'] = create_lender_loan_costs_table(
+                        loans_by_loan_costs_lenders['All'] = add_rank(create_lender_loan_costs_table(
                             top_all_df_clean, latest_year, lender_type=None
-                        )
+                        ), top_all_lender_names)
                     else:
                         loans_by_loan_costs_lenders['All'] = pd.DataFrame()
                     
@@ -566,7 +601,8 @@ def _build_area_report(
                             # Get top 10 lenders within this type for this loan purpose
                             type_latest_df = type_df[type_df['year'] == latest_year].copy()
                             if not type_latest_df.empty:
-                                top_type_lender_names = top_lender_names_for(type_latest_df)
+                                top_type_lender_names = top_lender_names_for(type_latest_df, n=S3_MAX)
+                                costs_totals[lender_type_display] = int(type_latest_df['lender_name'].nunique())
                                 
                                 # Filter to top 10 lenders within this type
                                 top_type_df = type_df[type_df['lender_name'].isin(top_type_lender_names)].copy()
@@ -574,9 +610,9 @@ def _build_area_report(
                                 top_type_df_clean = top_type_df.drop(columns=['lender_type_normalized', 'lender_type_display'], errors='ignore')
                                 
                                 # Create table with top 10 lenders within this type
-                                loans_by_loan_costs_lenders[lender_type_display] = create_lender_loan_costs_table(
+                                loans_by_loan_costs_lenders[lender_type_display] = add_rank(create_lender_loan_costs_table(
                                     top_type_df_clean, latest_year, lender_type=None  # Already filtered by type
-                                )
+                                ), top_type_lender_names)
                             else:
                                 loans_by_loan_costs_lenders[lender_type_display] = pd.DataFrame()
                         else:
@@ -586,11 +622,12 @@ def _build_area_report(
                     if not purpose_df.empty:
                         purpose_latest_df = purpose_df[purpose_df['year'] == latest_year].copy()
                         if not purpose_latest_df.empty:
-                            top_lender_names = top_lender_names_for(purpose_latest_df)
-                            top_lenders_df = purpose_df[purpose_df['lender_name'].isin(top_lender_names)].copy()
-                            loans_by_loan_costs_lenders['All'] = create_lender_loan_costs_table(
+                            cost_names = top_lender_names_for(purpose_latest_df, n=S3_MAX)
+                            costs_totals['All'] = int(purpose_latest_df['lender_name'].nunique())
+                            top_lenders_df = purpose_df[purpose_df['lender_name'].isin(cost_names)].copy()
+                            loans_by_loan_costs_lenders['All'] = add_rank(create_lender_loan_costs_table(
                                 top_lenders_df, latest_year
-                            )
+                            ), cost_names)
                         else:
                             loans_by_loan_costs_lenders['All'] = pd.DataFrame()
                     else:
@@ -625,7 +662,13 @@ def _build_area_report(
                 'income_exclusion_note': income_note_top,
                 'loans_by_neighborhood_income': loans_by_neighborhood_income_lenders,
                 'loans_by_neighborhood_demographics': loans_by_neighborhood_demographics_lenders,
-                'loans_by_loan_costs': loans_by_loan_costs_lenders
+ 'loans_by_loan_costs': loans_by_loan_costs_lenders,
+                # The Show menu: how many lenders the area has, how many rows are carried (capped), and the notes for each size.
+                'lender_total': lender_total,
+                'lender_cap': S3_MAX,
+                'costs_lender_total': costs_totals,
+                'race_disclosure_by_size': race_by_size,
+                'income_exclusion_note_by_size': income_by_size,
             }
     
     report_data['section3'] = {

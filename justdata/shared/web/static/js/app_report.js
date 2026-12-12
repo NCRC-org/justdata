@@ -22,7 +22,7 @@
  *   AppReport.sortableTable(table, rows, columns, opts)
  *       Sortable header buttons (aria-sort), optional filter and a
  *       show-all / top-N toggle. columns: [{key, label, numeric, format(v, row)}];
- *       opts: {topN, expandButton, filter(row), defaultSort(a, b), labels}.
+ *       opts: {topN, expandButton, filter(row), defaultSort(a, b), labels, sizes, allLabel(total), onView(shown, total)}.
  *       Returns {render()} so callers can re-render after a filter changes.
  *       Numeric columns sort on the cell's leading number (AppReport.sortNumber).
  */
@@ -193,6 +193,7 @@
     var noun = labels.noun || 'lenders';
     var more = labels.more || 'Show all ' + noun, fewer = labels.fewer || 'Show top ' + (opts.topN || 10) + ' only';
     var BIG = 50;                                   // the middle size offered between the default and all
+    var sizesOpt = opts.sizes || [opts.topN, BIG];   // opts.sizes: the sizes in the menu, e.g. [10, 25, 50]
     var state = { key: null, dir: 1, limit: opts.topN || 0 };   // limit 0 means every row
     var menu = null;                                // {wrap, select} once built
 
@@ -224,9 +225,9 @@
     }
 
     function fillMenu(total) {
-      var sizes = [opts.topN, BIG].filter(function (n, i, a) { return n < total && a.indexOf(n) === i; });
+      var sizes = sizesOpt.filter(function (n, i, a) { return n < total && a.indexOf(n) === i; });
       var html = sizes.map(function (n) { return '<option value="' + n + '">Top ' + n + ' ' + esc(noun) + '</option>'; }).join('') +
-        '<option value="all">All ' + esc(noun) + ' (' + total + ')</option>';
+        '<option value="all">' + (opts.allLabel ? esc(opts.allLabel(total)) : 'All ' + esc(noun) + ' (' + total + ')') + '</option>';
       menu.select.innerHTML = html;
       menu.wrap.hidden = total <= opts.topN;
       var current = state.limit === 0 || state.limit >= total ? 'all' : String(state.limit);
@@ -248,6 +249,7 @@
           return i === 0 ? '<th scope="row">' + v + '</th>' : '<td class="' + (c.numeric ? 'num' : '') + '">' + v + '</td>';
         }).join('') + '</tr>';
       }).join('');
+      if (opts.onView) opts.onView(view.length, list.length);   // lets a caption name how many rows are shown
       if (menu) {
         fillMenu(list.length);
       } else if (opts.expandButton) {
