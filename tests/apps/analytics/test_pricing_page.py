@@ -168,3 +168,29 @@ def test_reconciliation_and_assumption_states(rendered):
     a = rendered["assume"]
     assert "$6.25" in a and "Unverified" in a and "Dec. 1, 2026" in a
     assert rendered["emptyOk"] is True
+
+
+def test_page_wiring_fills_every_panel_from_the_demo_data():
+    """pricing.js (renderers) and pricing_page.js (loading and wiring) work together on a stand-in page."""
+    import json
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if not node:
+        import pytest
+        pytest.skip("node is not installed")
+    demo = ANALYTICS / "demo_data" / "pricing_demo.json"
+    res = subprocess.run([node, str(ANALYTICS.parent.parent.parent / "tests" / "apps" / "analytics" / "pricing_wiring_check.js"),
+                          str(ANALYTICS / "static" / "js"), str(demo)], capture_output=True, text=True, timeout=30)
+    assert res.returncode == 0, res.stderr
+    out = json.loads(res.stdout.strip().splitlines()[-1])
+    assert out["calls"] == ["/analytics/api/pricing?env=all"]
+    for k in ("avgTable", "totalTable", "perReport", "runs", "reconBq", "assumptions", "statusHidden"):
+        assert out[k] is True, k
+    assert out["selectorOptions"] == 7            # combined plus the six apps
+    assert out["generated"].startswith("Numbers as of")
+
+
+def test_every_pricing_script_is_under_the_500_line_limit():
+    for name in ("pricing.js", "pricing_page.js"):
+        assert sum(1 for _ in open(ANALYTICS / "static" / "js" / name, encoding="utf-8")) <= 500, name
