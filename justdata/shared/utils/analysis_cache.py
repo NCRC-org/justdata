@@ -123,8 +123,12 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # shares use every tract of the area; loan cost averages weight by loans that report; housing
 # structure, owner burden and multi-county burden rates corrected; HHI 2,500 is moderate; income
 # category edges are inclusive; 'all loan purposes' is the exact purchase, refinance and equity set.
-REPORT_REVISIONS = {'bizsight': 31, 'lendsight': 31, 'branchsight': 22, 'mergermeter': 5,
-                    'dataexplorer': 10}
+# BizSight 32, LendSight 32, BranchSight 23, DataExplorer 11: tracts with no income data are no longer
+# counted as low income in population shares; AI narratives say 50% or more for majority-minority
+# tracts (and, in LendSight, at or below 80% for LMI); methods and download wording match the web
+# methods (2026-12-11).
+REPORT_REVISIONS = {'bizsight': 32, 'lendsight': 32, 'branchsight': 23, 'mergermeter': 5,
+                    'dataexplorer': 11}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 # analysis_results.status. A run whose tables are stored while its narratives
