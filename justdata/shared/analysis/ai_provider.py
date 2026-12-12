@@ -8,6 +8,7 @@ import sys
 import os
 import json
 import time
+import threading
 import numpy as np
 from typing import List, Tuple, Dict, Any, Optional
 from datetime import datetime
@@ -88,7 +89,8 @@ def _record_narrative_call(section, model, max_tokens, started, response, exc):
 # Pricing per 1M tokens (as of Jan 2026)
 AI_PRICING = {
     'claude-sonnet-5': {'input': 3.00, 'output': 15.00},
-    # List price, early November 2026 (verify against the bill).
+    # List price, early November 2026. Opus 5.5 and Haiku 5.5 verified 2026-12-12:
+    # they match Anthropic's cost report to the cent.
     'claude-opus-5-5': {'input': 4.00, 'output': 20.00},
     'claude-haiku-5-5': {'input': 0.10, 'output': 0.50},
     'claude-sonnet-5-5': {'input': 2.00, 'output': 10.00},
@@ -97,8 +99,12 @@ AI_PRICING = {
     'claude-3-haiku-20240307': {'input': 0.25, 'output': 1.25},
 }
 
-# In-memory usage accumulator (flushed to BigQuery periodically)
+# In-memory usage accumulator (flushed to BigQuery periodically). The lock
+# guards the swap in _flush_ai_usage_to_bigquery: narrative calls run on several
+# threads, and two flushes that copied the same buffer wrote every call twice
+# (617 rows for 436 calls, 2026-12-11).
 _ai_usage_buffer = []
+_ai_usage_lock = threading.Lock()
 _last_flush_time = None
 
 
@@ -171,13 +177,17 @@ def log_ai_usage(
     
     # Credit the run this call belongs to (a no-op outside an analysis).
     try:
-        from justdata.shared.utils.query_context import add_ai_cost
-        add_ai_cost(total_cost)
+        from justdata.shared.utils.query_context import add_ai_cost, current_app
+        add_ai_cost(total_cost, input_tokens, output_tokens)
+        # A call that names no app takes the app of the run it belongs to.
+        if not usage_record['app_name'] or usage_record['app_name'] == 'unknown':
+            usage_record['app_name'] = (current_app() or 'unknown').lower()
     except Exception:
         pass
 
     # Add to buffer
-    _ai_usage_buffer.append(usage_record)
+    with _ai_usage_lock:
+        _ai_usage_buffer.append(usage_record)
     
     # Log to console for debugging
     print(f"[AI Usage] {provider}/{model}: {input_tokens}+{output_tokens} tokens = ${total_cost:.4f}")
@@ -189,16 +199,25 @@ def log_ai_usage(
 
 
 def _flush_ai_usage_to_bigquery():
-    """Flush accumulated AI usage to BigQuery."""
+    """Flush accumulated AI usage to BigQuery, writing each call once.
+
+    The buffer is swapped out under a lock before the insert, so a flush that
+    runs at the same time takes only rows nobody else has. If the insert fails
+    the rows are put back (ahead of newer ones) for the next flush."""
     global _ai_usage_buffer, _last_flush_time
-    
-    if not _ai_usage_buffer or ai_disabled():
+
+    if ai_disabled():
         return
-    
+    with _ai_usage_lock:
+        if not _ai_usage_buffer:
+            return
+        rows_to_insert, _ai_usage_buffer = _ai_usage_buffer, []
+
+    unwritten = rows_to_insert
     try:
         from google.cloud import bigquery
         from google.oauth2 import service_account
-        
+
         # Get credentials
         creds_json = os.environ.get('GOOGLE_APPLICATION_CREDENTIALS_JSON')
         if creds_json:
@@ -207,10 +226,10 @@ def _flush_ai_usage_to_bigquery():
             client = bigquery.Client(project='justdata-ncrc', credentials=credentials)
         else:
             client = bigquery.Client(project='justdata-ncrc')
-        
+
         # Create table if it doesn't exist
         table_id = 'justdata-ncrc.firebase_analytics.ai_usage'
-        
+
         try:
             client.get_table(table_id)
         except Exception:
@@ -231,22 +250,28 @@ def _flush_ai_usage_to_bigquery():
             table = bigquery.Table(table_id, schema=schema)
             client.create_table(table)
             print(f"[AI Usage] Created table {table_id}")
-        
+
         # Insert rows
-        rows_to_insert = _ai_usage_buffer.copy()
         print(f"[AI Usage] Attempting to insert {len(rows_to_insert)} rows to {table_id}")
         errors = client.insert_rows_json(table_id, rows_to_insert)
-        
+
         if errors:
+            # insert_rows_json reports failures per row; keep only those rows.
+            bad = {e.get('index') for e in errors if isinstance(e, dict)}
+            unwritten = [r for i, r in enumerate(rows_to_insert) if i in bad] or rows_to_insert
             print(f"[AI Usage] BigQuery insert errors: {errors}")
         else:
-            print(f"[AI Usage] SUCCESS: Flushed {len(rows_to_insert)} records to BigQuery")
-            _ai_usage_buffer = []
+            unwritten = []
             _last_flush_time = datetime.utcnow()
-            
+            print(f"[AI Usage] SUCCESS: Flushed {len(rows_to_insert)} records to BigQuery")
+
     except Exception as e:
         # Don't fail the main operation if logging fails
         print(f"[AI Usage] Failed to flush to BigQuery: {e}")
+    finally:
+        if unwritten:
+            with _ai_usage_lock:
+                _ai_usage_buffer = unwritten + _ai_usage_buffer
 
 
 def get_ai_usage_summary(days: int = 30) -> dict:
@@ -594,7 +619,10 @@ class AIAnalyzer:
                     input_tokens=response.usage.input_tokens or 0,
                     output_tokens=response.usage.output_tokens or 0,
                     app_name=app_name or getattr(self, 'app_name', None),
-                    report_type=report_type
+                    # The narrative section that asked (key_findings, ...) when the
+                    # caller named no report type, so Analytics can split AI cost
+                    # by section.
+                    report_type=report_type or section
                 )
 
             text = response_text(response).strip()

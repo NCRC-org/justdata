@@ -26,6 +26,7 @@ from justdata.apps.analytics.bq.queries.admin import (
     sync_new_events,
 )
 from justdata.apps.analytics.bq.queries.costs import get_cost_summary
+from justdata.apps.analytics.bq.queries.pricing import get_pricing
 from justdata.apps.analytics.bq.queries.lenders import (
     get_lender_detail,
     get_lender_interest,
@@ -65,6 +66,7 @@ __all__ = [
     "sync_new_events",
     # Cost
     "get_cost_summary",
+    "get_pricing",
     # Lender queries
     "get_lender_detail",
     "get_lender_interest",

@@ -544,6 +544,7 @@ def api_costs():
 
     Query params:
         days: Number of days to look back (default 30)
+        env: all (default) or an env label (production, testing, local)
 
     Returns:
         JSON with cost breakdown by app, daily costs, and totals.
@@ -552,7 +553,8 @@ def api_costs():
         from .bq import get_cost_summary
         days = request.args.get('days', 30, type=int)
         skip_cache = request.args.get('refresh', '').strip() == '1'
-        data = get_cost_summary(days=days, skip_cache=skip_cache)
+        env = request.args.get('env', 'all')
+        data = get_cost_summary(days=days, skip_cache=skip_cache, env=env)
         return jsonify({'success': True, 'data': data})
     except Exception as e:
         import traceback
@@ -975,3 +977,7 @@ def api_export():
         import traceback
         traceback.print_exc()
         return jsonify({'success': False, 'error': str(e)}), 500
+
+
+from .pricing_routes import register_pricing_routes  # noqa: E402  (the Pricing tab routes live in their own module)
+register_pricing_routes(analytics_bp, get_context)

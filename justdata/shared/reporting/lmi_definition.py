@@ -190,8 +190,10 @@ def start_lmi_info(client_factory, project_id: str, geoid5: Optional[str], year:
         return None
     try:
         from concurrent.futures import ThreadPoolExecutor
+        from justdata.shared.utils.query_context import in_current_context
         pool = ThreadPoolExecutor(max_workers=1)
-        future = pool.submit(lambda: fetch_lmi_info(client_factory(), project_id, geoid5, int(year)))
+        future = pool.submit(in_current_context(
+            lambda: fetch_lmi_info(client_factory(), project_id, geoid5, int(year))))
         pool.shutdown(wait=False)
         return future
     except Exception as e:

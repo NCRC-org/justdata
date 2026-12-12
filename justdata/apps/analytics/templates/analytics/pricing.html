@@ -1,0 +1,109 @@
+{% extends "base_app.html" %}
+{#
+  Pricing tab (Jay, 2026-12-12): what each report costs, tables first.
+  Data: /analytics/api/pricing, rendered by static/js/pricing.js.
+#}
+{% block title %}Pricing | Analytics | JustData{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('analytics.static', filename='css/monitor.css') }}">
+<link rel="stylesheet" href="{{ url_for('analytics.static', filename='css/pricing.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="tm pricing" id="pricing-page" data-api="{{ url_for('analytics.dashboard') }}api/pricing">
+  {% set active = 'pricing' %}{% include "analytics/_tabs.html" %}
+
+  <section class="tm-top" aria-label="Pricing controls">
+    <div>
+      <h1 class="tm-title">What JustData costs</h1>
+      <p class="tm-lede">BigQuery and AI dollars for each report, from this site's own logs. Admins only.</p>
+    </div>
+    <div class="tm-filters pricing-controls">
+      <fieldset class="tm-who" id="pricing-env">
+        <legend>Environment</legend>
+        <div class="tm-checks">
+          <label class="tm-check"><input type="radio" name="pricing-env" value="all" checked>All</label>
+          <label class="tm-check"><input type="radio" name="pricing-env" value="production">Production</label>
+          <label class="tm-check"><input type="radio" name="pricing-env" value="testing">Testing</label>
+        </div>
+      </fieldset>
+      <button type="button" class="tm-btn" id="pricing-refresh">Refresh</button>
+    </div>
+  </section>
+
+  <p class="pricing-status" id="pricing-status" role="status" aria-live="polite">Loading prices.</p>
+
+  <noscript><p class="tm-error">This page needs JavaScript to show the pricing tables.</p></noscript>
+
+  <div id="pricing-content" class="pricing-content">
+    <section class="tm-section" aria-labelledby="h-pricing-avg">
+      <h2 id="h-pricing-avg" class="tm-h2">Average cost per original run</h2>
+      <div id="pricing-avg-table"></div>
+    </section>
+
+    <section class="tm-section" aria-labelledby="h-pricing-total">
+      <h2 id="h-pricing-total" class="tm-h2">Total cost</h2>
+      <div id="pricing-total-table"></div>
+      <p class="tm-note" id="pricing-runs-note"></p>
+      <p class="tm-note" id="pricing-generated"></p>
+    </section>
+
+    <section class="tm-section" aria-labelledby="h-pricing-report">
+      <h2 id="h-pricing-report" class="tm-h2">What one report costs</h2>
+      <div id="pricing-per-report"></div>
+    </section>
+
+    <section class="tm-section" aria-labelledby="h-pricing-ai">
+      <div class="tm-head">
+        <h2 id="h-pricing-ai" class="tm-h2">AI cost by model and by narrative section</h2>
+        <label class="tm-field">App
+          <select id="pricing-model-app"><option value="combined">Combined</option></select>
+        </label>
+      </div>
+      <h3 class="pricing-h3" id="h-pricing-models">AI cost by model</h3>
+      <div id="pricing-models" aria-labelledby="h-pricing-models"></div>
+      <h3 class="pricing-h3" id="h-pricing-sections">AI cost by narrative section</h3>
+      <div id="pricing-sections" aria-labelledby="h-pricing-sections"></div>
+    </section>
+
+    <section class="tm-section" aria-labelledby="h-pricing-top">
+      <h2 id="h-pricing-top" class="tm-h2">Most expensive runs</h2>
+      <div id="pricing-top-runs"></div>
+    </section>
+
+    <section class="tm-section" aria-labelledby="h-pricing-runs">
+      <div class="tm-head">
+        <h2 id="h-pricing-runs" class="tm-h2">All original runs</h2>
+        <button type="button" class="tm-btn tm-btn-secondary" id="pricing-runs-toggle" aria-expanded="false" aria-controls="pricing-runs" hidden></button>
+      </div>
+      <div id="pricing-runs"></div>
+    </section>
+
+    <section class="tm-section" aria-labelledby="h-pricing-check">
+      <h2 id="h-pricing-check" class="tm-h2">Check against the bills</h2>
+      <div class="pricing-panels">
+        <div class="pricing-panel" aria-labelledby="h-pricing-bq">
+          <h3 class="pricing-h3" id="h-pricing-bq">BigQuery</h3>
+          <div id="pricing-recon-bq"></div>
+        </div>
+        <div class="pricing-panel" aria-labelledby="h-pricing-anthropic">
+          <h3 class="pricing-h3" id="h-pricing-anthropic">Anthropic</h3>
+          <div id="pricing-recon-ai"></div>
+        </div>
+      </div>
+      <div id="pricing-recon-notes"></div>
+    </section>
+
+    <section class="tm-section" aria-labelledby="h-pricing-how">
+      <h2 id="h-pricing-how" class="tm-h2">How these numbers are calculated</h2>
+      <div id="pricing-assumptions"></div>
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('analytics.static', filename='js/pricing.js') }}"></script>
+<script src="{{ url_for('analytics.static', filename='js/pricing_page.js') }}"></script>
+{% endblock %}

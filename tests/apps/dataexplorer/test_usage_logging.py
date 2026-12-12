@@ -48,7 +48,8 @@ def test_write_logs_the_runs_measured_cost(monkeypatch):
     kw = calls[0]
     assert seen == ["job-9"]
     assert kw["costs"] == cost
-    assert kw["params"]["measured"] == {"bytes_billed": 40_000_000_000, "queries": 61}
+    assert kw["params"]["measured"] == {"bytes_billed": 40_000_000_000, "queries": 61, "ai_calls": 0,
+                                        "input_tokens": 0, "output_tokens": 0}
 
 
 def test_a_run_with_no_metered_queries_is_logged_as_not_measured(monkeypatch):

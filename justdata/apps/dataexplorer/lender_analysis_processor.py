@@ -9,6 +9,7 @@ FIXED: Added timeout handling and limited peer queries to prevent hanging.
 from typing import Dict, List, Any, Optional
 import pandas as pd
 import concurrent.futures
+from justdata.shared.utils.query_context import in_current_context
 from justdata.apps.dataexplorer.data_utils import (
     execute_hmda_query, execute_sb_query, execute_branch_query,
     get_peer_lenders, get_lender_target_counties
@@ -135,7 +136,7 @@ def process_lender_hmda(
         logger.info(f"Starting HMDA analysis for lender {lender_id}")
         try:
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-                future = executor.submit(execute_hmda_query, geoids or [], years or [], lender_id=lender_id)
+                future = executor.submit(in_current_context(execute_hmda_query), geoids or [], years or [], lender_id=lender_id)
                 lender_results = future.result(timeout=PEER_QUERY_TIMEOUT)
         except concurrent.futures.TimeoutError:
             logger.error(f"Timeout querying HMDA data for lender {lender_id}")
@@ -185,7 +186,7 @@ def process_lender_hmda(
                 try:
                     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
                         future = executor.submit(
-                            get_peer_lenders,
+                            in_current_context(get_peer_lenders),
                             lender_id=lender_id,
                             data_type='hmda',
                             volume=subject_volume,
@@ -207,7 +208,7 @@ def process_lender_hmda(
                 try:
                     with concurrent.futures.ThreadPoolExecutor(max_workers=min(3, len(peers_to_query))) as executor:
                         futures = {
-                            executor.submit(_query_peer_hmda, peer, geoids, years): peer
+                            executor.submit(in_current_context(_query_peer_hmda), peer, geoids, years): peer
                             for peer in peers_to_query[:MAX_PEERS_TO_QUERY]
                         }
                         for future in concurrent.futures.as_completed(futures, timeout=PEER_QUERY_TIMEOUT * 2):

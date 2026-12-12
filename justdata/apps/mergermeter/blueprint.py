@@ -290,8 +290,15 @@ def analyze():
                     except Exception as cache_error:
                         print(f"Warning: Failed to store in cache: {cache_error}")
                 
+                # _perform_analysis reports a failure by returning it, not raising,
+                # so it is read here: a failed run must be logged as one (the cost
+                # reports count only runs with no error).
+                failed = not (result and result.get('success'))
                 record_completion('mergermeter', cache_params, caller, job_id,
-                                  start_time, request_id)
+                                  start_time, request_id,
+                                  error_message=(
+                                      (result or {}).get('error') or 'Analysis failed'
+                                  ) if failed else None)
 
             except Exception as e:
                 error_msg, _ref = user_error(GENERIC_ERROR, exc=e, context=f'mergermeter job={job_id}')
@@ -597,6 +604,13 @@ def api_upload_assessment_areas():
 @require_access('mergermeter', 'full')
 def api_generate_ai_summary():
     """Generate AI summary of analysis"""
+    # The summary is the run's only AI spend and arrives after the run's usage row
+    # was written, so its cost is added to that row (the run's job id is in the body).
+    from justdata.shared.utils.query_context import set_query_context, take_run_cost
+    run_job_id = (request.get_json(silent=True) or {}).get('job_id')
+    run_job_id = str(run_job_id) if run_job_id else None
+    if run_job_id:
+        set_query_context(app='mergermeter', job_id=run_job_id)
     try:
         from .mergermeter_ops import generate_ai_summary as generate_func
         # Call the original function from app module
@@ -605,6 +619,11 @@ def api_generate_ai_summary():
         import traceback
         traceback.print_exc()
         return jsonify({'success': False, 'error': user_error(REQUEST_ERROR, exc=e, context='mergermeter')[0]}), 500
+    finally:
+        if run_job_id:
+            from justdata.backend.reports import record_late_cost
+            record_late_cost('mergermeter', run_job_id, take_run_cost(run_job_id))
+            set_query_context()
 
 
 @mergermeter_bp.route('/report-data')
