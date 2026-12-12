@@ -299,6 +299,8 @@ class _Builder:
         caveats = ['The LMI borrower share is of loans with reported income above zero. Census tract shares are '
                    'of all loans. Race and ethnicity shares, listed in the numbers, are of loans with race or '
                    'ethnicity data.']
+        if info.get('race_text'):
+            caveats.append(info['race_text'])
         return S.comparison(self.ctx, 'comparison', title, values, measures, info.get('metro'),
                             N.claims_about(self.sections, 'comparison_discussion',
                                            ('low_to_moderate', 'majority_minority')),

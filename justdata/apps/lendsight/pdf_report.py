@@ -1395,6 +1395,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
             _h2(f"Table 1: Geographic Comparison - Home Loans ({cmp_info.get('year') or ''})".replace(' ()', '')),
             Paragraph(_esc(cmp_info.get('intro', '')), _TABLE_INTRO),
             cmp_table, _caption(_esc(('Source: HMDA data and FFIEC census tract data. '
+                                      + (cmp_info.get('race_text') or _race_data.disclosure_sentence(None, None)) + ' '
                                       + (cmp_info.get('bases') or '') + ' '
                                       + (cmp_info.get('metro_note') or '')).strip())),
         ] + _narrative_for('comparison_discussion'), cmp_table))
