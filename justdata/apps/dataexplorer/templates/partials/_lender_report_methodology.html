@@ -78,13 +78,13 @@
         <section class="app-methods-topic" id="methods-population">
             <h4>Census data</h4>
             <h5>Sources</h5>
-        <p><strong>Census Data:</strong> U.S. Census Bureau - American Community Survey (ACS) 5-year estimates for most recent available year, 2020 Decennial Census, and 2010 Decennial Census for historical comparisons.</p>
+        <p><strong>Census Data:</strong> The Lender Report does not use Census Bureau population data. Census tract income and minority fields are the FFIEC census tract values that come with the HMDA records.</p>
         </section>
 
         <section class="app-methods-topic" id="methods-income">
             <h4>Income data (area median income and HUD)</h4>
             <h5>Sources</h5>
-        <p><strong>Income Benchmarks:</strong> HUD Low/Moderate Income data and FFIEC MSA/MD Median Family Income for borrower and neighborhood income classifications.</p>
+        <p><strong>Income Benchmarks:</strong> FFIEC MSA/MD median family income, for borrower and neighborhood income classifications. The Lender Report does not use HUD data.</p>
             <h5>Definitions</h5>
 <h6 id="methods-borrower-income">Borrower Income Categories</h6>
         <ul>
@@ -159,7 +159,7 @@
 
         <p><strong>Statistical Significance:</strong> Chi-squared tests are performed for demographic and income metrics. An asterisk (*) indicates a statistically significant negative difference (p < 0.05) where the subject lender's percentage is significantly lower than peers.</p>
 <h6 id="methods-significance">Chi-Squared Test for Statistical Significance</h6>
-        <p><strong>Test Used:</strong> Chi-squared test of independence (scipy.stats.chi2_contingency)</p>
+        <p><strong>Test Used:</strong> Chi-squared test of independence (scipy.stats.chi2_contingency). For these 2x2 tables, the test uses SciPy&rsquo;s default continuity correction (Yates).</p>
 
         <p><strong>Significance Level:</strong> α = 0.05 (p-value < 0.05 = statistically significant)</p>
 

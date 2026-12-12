@@ -38,7 +38,7 @@ TYPE_DEFINITIONS = [
     'LMI only: branches in low- or moderate-income (LMI) census tracts that are not majority-minority.',
     'Majority-minority only: branches in majority-minority census tracts that are middle- or upper-income.',
     'Both: branches in tracts that are both LMI and majority-minority.',
-    'A majority-minority census tract is one where more than half of residents are people of color (anyone '
+    'A majority-minority census tract is one where 50% or more of residents are people of color (anyone '
     'other than non-Hispanic White). The three groups do not overlap, and branches in other tracts are in '
     'the total only.',
 ]

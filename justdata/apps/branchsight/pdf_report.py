@@ -851,8 +851,8 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
         'Limited Service Branches, Drive-Through Branches, and other service types.',
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
-        '<b>Census Data:</b> Census tract characteristics are sourced from the U.S. Census '
-        'Bureau American Community Survey (ACS) 5-year estimates.',
+        '<b>Census Data:</b> Census tract characteristics (income level, minority share and '
+        'population) come from the FFIEC census tract table.',
         _METHODS_COMPACT))
 
     # Definitions
@@ -875,7 +875,7 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
 
     meth_elements.append(Paragraph(
         '<b>Majority-Minority Census Tract (MMCT):</b> Census tracts where minority '
-        'populations represent more than 50% of the total population.',
+        'populations represent 50% or more of the total population.',
         _METHODS_COMPACT))
 
     meth_elements.append(Paragraph('Branch Category Classifications (Mutually Exclusive)', _meth_h4))
