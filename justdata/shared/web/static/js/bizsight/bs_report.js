@@ -103,7 +103,11 @@
         // LMI in dollars for this county's FFIEC area (lmi_definition.py, Jay, 2026-12-10).
         (lmi.tract ? ' ' + lmi.tract : '')
     ].map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('');
-    // Connecticut: old counties and planning regions cover different years.
+    // Connecticut: old counties and planning regions cover different years, so the
+    // five-year wording is dropped for them.
+    if (md.ct_note) {
+      Array.prototype.forEach.call(document.querySelectorAll('[data-bs="years-lead"]'), function (el) { el.textContent = 'the years the data cover'; });
+    }
     var ct = $('bsCtNote');
     if (ct) {
       ct.innerHTML = md.ct_note ? '<strong>Connecticut.</strong> ' + esc(md.ct_note) : '';
@@ -292,7 +296,7 @@
     R.sortableTable($('bsLendersAmountTable'), lenders, lenderColumns('amount'), { topN: 10, expandButton: $('bsLendersAmountExpand'),
       defaultSort: function (a, b) { return (num(b['Amt Total']) || 0) - (num(a['Amt Total']) || 0); } });
     $('bsLendersNumberIntro').textContent = 'Table 1 ranks the top ' + Math.min(lenders.length, 10) + ' small business lenders in ' + inText(place) + ' by number of loans originated in ' + last + '. The table shows each lender\'s total loan count and the percentage distribution across loan size categories. The Small Biz column indicates the share of loans going to businesses with under $1 million in revenue.';
-    $('bsLendersAmountIntro').textContent = 'Table 2 shows the same top lenders ranked by loan amount for ' + last + '. Comparing this table to Table 1 reveals differences in lending patterns - some lenders may originate many small loans while others focus on fewer, larger transactions.';
+    $('bsLendersAmountIntro').textContent = 'Table 2 ranks the top ' + Math.min(lenders.length, 10) + ' small business lenders in ' + inText(place) + ' by loan amount for ' + last + '. Each table takes its own top ten, so a lender can appear in one table and not the other. Comparing this table to Table 1 reveals differences in lending patterns - some lenders may originate many small loans while others focus on fewer, larger transactions.';
 
     // Methods: the LMI rule and figure, and the comparison metro's counties.
     [['bsLmiMethods', (md.lmi_definition || {}).methods], ['bsMetroCounties', (md.lmi_definition || {}).metro_counties]].forEach(function (p) {

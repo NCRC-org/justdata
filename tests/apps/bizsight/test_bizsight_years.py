@@ -23,7 +23,7 @@ YEAR = re.compile(r"\b20(0[7-9]|[12]\d|30)\b")
 # Not analysis years: dates of changes, ticket numbers, and the Paycheck
 # Protection Program's years (2020 and 2021), a fact about the data, and the
 # copyright line.
-ALLOWED = re.compile(r"\d{4}-\d{2}-\d{2}|PPP|Paycheck|Workflow \d+|ticket \d+|&copy;|©")
+ALLOWED = re.compile(r"\d{4}-\d{2}-\d{2}|PPP|Paycheck|Horizontal Merger Guidelines|Workflow \d+|ticket \d+|&copy;|©")
 
 
 def test_config_window_is_2021_to_2025():

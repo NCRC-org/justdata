@@ -1138,7 +1138,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     doc = MagazineDocTemplate(
         buf,
         app_name='LendSight',
-        footer_source='Source: HMDA, U.S. Census Bureau, ACS',
+        footer_source='Source: HMDA, FFIEC, HUD, U.S. Census Bureau',
     )
 
     story = []
@@ -1341,7 +1341,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
             _h2('Table 3: Lending to Census Tracts by Minority Population'),
             Paragraph(
                 'This table shows lending activity by census tract minority population. '
-                '"Majority-Minority" tracts have more than 50% residents of color \u2014 this '
+                '"Majority-Minority" tracts are 50% or more residents of color. This '
                 'is a fixed national threshold. Because that single threshold tells very '
                 'different stories in different geographies, this table also divides tracts '
                 'into four quartile groups based on the actual distribution of minority '
@@ -1597,7 +1597,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
 
     meth_elements.append(Paragraph(
         '<b>Majority-Minority Census Tract (MMCT):</b> Tracts where minority populations '
-        'represent more than 50% of the total population.',
+        'represent 50% or more of the total population.',
         _METHODS_COMPACT))
 
     # Calculations
@@ -1654,7 +1654,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     # page never holds a split-off tail of this paragraph (Jay, 2026-12-06).
     closing = [Paragraph('How the report text is written', _meth_h3)]
     closing.append(Paragraph(
-        'The figures, tables and charts in this report come from public data and NCRC\u2019s own code. The narrative text marked \u201cAI-generated text\u201d is written with a woven method. An AI model (Claude Opus 5.5, developed by Anthropic) writes the prose, and every figure, year, group or lender name, definition and statement of fact in it is filled in by NCRC\u2019s code from the tables. Code then checks each sentence: a figure must sit with the group it belongs to, a word such as \u201cabove\u201d or \u201crose\u201d must match the figures beside it, and the AI\u2019s own words may not add a figure, a cause or a judgment. A second AI model (Claude Haiku 5.5, developed by Anthropic) then reads each narrative beside the figures and statements it was written from, and refuses any sentence they do not support. A narrative that fails either check is written again and told what went wrong, up to six times. If it still fails, the section shows sentences written by code alone, with no mark. The AI never calculates a figure. Because the AI chooses what to write about, the tables may hold findings the text does not mention. Key Findings are written by code alone. The opening paragraph of the overview is written by code. If the AI is not available, all text is written by code. All figures come from HMDA and Census data.',
+        'The figures, tables and charts in this report come from public data and NCRC\u2019s own code. The narrative text marked \u201cAI-generated text\u201d is written with a woven method. An AI model (Claude Opus 5.5, developed by Anthropic) writes the prose, and every figure, year, group or lender name, definition and statement of fact in it is filled in by NCRC\u2019s code from the tables. Code then checks each sentence: a figure must sit with the group it belongs to, a word such as \u201cabove\u201d or \u201crose\u201d must match the figures beside it, and the AI\u2019s own words may not add a figure, a cause or a judgment. A second AI model (Claude Haiku 5.5, developed by Anthropic) then reads each narrative beside the figures and statements it was written from, and refuses any sentence they do not support. A narrative that fails either check is written again and told what went wrong, up to six times. If it still fails, the section shows sentences written by code alone, with no mark. The AI never calculates a figure. Because the AI chooses what to write about, the tables may hold findings the text does not mention. Key Findings are written by code alone. The opening paragraph of the overview is written by code. If the AI is not available, all text is written by code. All figures come from HMDA, Census Bureau, FFIEC and HUD data.',
         _METHODS_COMPACT))
 
     # KeepTogether ONLY on heading + first subsection header

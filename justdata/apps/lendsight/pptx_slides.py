@@ -270,7 +270,7 @@ class _Builder:
                 [f'{n.lower() if a != "State" and n != "DC" else n} {pct(parse(by[m].get(f"{a} ({year})")))}'
                  for a, n in areas]) + '.')
         definitions = N.lmi_lines(self.lmi) + [
-            'A majority-minority census tract is one where more than half of residents are people of color '
+            'A majority-minority census tract is one where 50% or more of residents are people of color '
             '(anyone other than non-Hispanic White).'] + ([info['metro_note']] if info.get('metro_note') else [])
         if self.place.dc:
             definitions.append('DC is its own state, so the chart has no state bar.')
@@ -345,7 +345,7 @@ class _Builder:
                              self.tract_caveats()),
             self.share_trend('mmct', 'Loans in majority-minority tracts', 'minority_tracts', MMCT,
                              'Loans in majority-minority tracts', 'minority_tracts_discussion',
-                             ['A majority-minority census tract is one where more than half of residents are '
+                             ['A majority-minority census tract is one where 50% or more of residents are '
                               'people of color (anyone other than non-Hispanic White).'], self.tract_caveats()),
             self.comparison(),
             self.top_lenders(),

@@ -89,6 +89,8 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
         methods_content.append(('', 'Home Mortgage Disclosure Act (HMDA) via FFIEC, accessed through NCRC\'s BigQuery data warehouse'))
         methods_content.append(('', 'U.S. Census Bureau American Community Survey (ACS) 5-Year Estimates for demographic context'))
         methods_content.append(('', 'Census data retrieved via U.S. Census Bureau API (https://api.census.gov)'))
+        methods_content.append(('', 'Census tract income and minority classifications and tract populations: FFIEC census tract data'))
+        methods_content.append(('', 'Borrower income population shares: U.S. Department of Housing and Urban Development (HUD) Low-Mod Summary Data'))
         if metadata and 'census_data' in metadata and metadata.get('census_data'):
             census_year = None
             for county_data in metadata.get('census_data', {}).values():
@@ -120,9 +122,9 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
         methods_content.append(('', ''))
         
         methods_content.append(('Income and Neighborhood Indicators', ''))
-        methods_content.append(('LMIB', 'Low to Moderate Income Borrower: Borrowers with income below 80% of the area median family income'))
-        methods_content.append(('LMICT', 'Low to Moderate Income Census Tract: Census tracts where median family income is below 80% of the area median family income'))
-        methods_content.append(('MMCT', 'Majority Minority Census Tract: Census tracts where minority populations represent more than 50% of total population'))
+        methods_content.append(('LMIB', 'Low to Moderate Income Borrower: Borrowers with income at or below 80% of the area median family income'))
+        methods_content.append(('LMICT', 'Low to Moderate Income Census Tract: Census tracts where median family income is at or below 80% of the area median family income'))
+        methods_content.append(('MMCT', 'Majority Minority Census Tract: Census tracts where minority populations represent 50% or more of total population'))
         methods_content.append(('', 'Neighborhood percentages are calculated as: (category loans / total loans) × 100'))
         methods_content.append(('', 'Borrower income percentages are calculated as: (category loans / loans with reported income above zero) × 100'))
         methods_content.append(('', INCOME_METHOD_SENTENCE))

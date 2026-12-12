@@ -978,7 +978,8 @@ def generate_bizsight_pdf(result_data, metadata):
         'small business lending data collected by the Federal Financial Institutions Examination '
         'Council (FFIEC). Financial institutions with assets above specified thresholds report '
         'the number and dollar amount of small business loans (loans with original amounts of '
-        '$1 million or less) originated in each census tract.',
+        '$1 million or less). BizSight uses an NCRC summary of that data by lender and '
+        'county, grouped by census tract income category.',
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>Data Coverage:</b> CRA data captures loans from banks and thrifts subject to CRA '
@@ -1027,7 +1028,9 @@ def generate_bizsight_pdf(result_data, metadata):
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>Percentages:</b> Calculated as the count or amount for a category divided by '
-        'the total count or amount, multiplied by 100. Shown to one decimal place.',
+        'the total count or amount, multiplied by 100. Tract income shares use loans or dollars '
+        'with a tract income level as the denominator, and leave out loans with none. Shown to '
+        'one decimal place.',
         _METHODS_COMPACT))
 
     # AI Disclosure
