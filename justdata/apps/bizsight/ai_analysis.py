@@ -192,8 +192,14 @@ def build_facts(result: Dict[str, Any], county_name: str, state_name: str, years
                        for r in lenders if parse_number(r.get('Num Total')) is not None), key=lambda t: -t[1])
     by_amount = sorted(((r.get('Lender Name'), parse_number(r.get('Amt Total')), format_money(r.get('Amt Total')))
                         for r in lenders if parse_number(r.get('Amt Total')) is not None), key=lambda t: -t[1])
-    rank_facts(fs, 'lender', by_count, 'count', last, 'Small business loans made by lender', n=n_last)
-    rank_facts(fs, 'lender', by_amount, 'amount', last, 'Dollar amount of small business loans by lender', n=n_last)
+    # Each ranked lender carries its own loan count (Num Total), so the
+    # 30-loan rule tests that lender and not the county's total.
+    own = {r.get('Lender Name'): parse_number(r.get('Num Total')) for r in lenders}
+    own_n = lambda ranked: [None if own.get(t[0]) is None else int(own[t[0]]) for t in ranked]
+    rank_facts(fs, 'lender', by_count, 'count', last, 'Small business loans made by lender',
+               n=n_last, counts=own_n(by_count))
+    rank_facts(fs, 'lender', by_amount, 'amount', last, 'Dollar amount of small business loans by lender',
+               n=n_last, counts=own_n(by_amount))
 
     hhi_rows = [r for r in result.get('hhi_by_year') or [] if r.get('year') is not None]
     hhi_facts(fs, 'hhi', {int(float(r['year'])): parse_number(r.get('hhi_value')) for r in hhi_rows},

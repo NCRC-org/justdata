@@ -145,6 +145,14 @@ def analyze():
         if not county_data:
             return jsonify({'success': False, 'error': 'Please select a county'}), 400
         
+        # BizSight analyzes one county at a time; run_analysis reads one county
+        # object, so a list is refused here, before any job starts.
+        if isinstance(county_data, (list, tuple)):
+            return jsonify({
+                'success': False,
+                'error': 'BizSight analyzes one county at a time. Please select a single county.'
+            }), 400
+
         # Check user permissions for geographic limits
         user_permissions = get_user_permissions()
         geographic_limit = user_permissions.get('geographic_limit', 'unlimited')

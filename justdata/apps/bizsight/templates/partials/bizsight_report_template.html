@@ -13,7 +13,7 @@
       {% with id="bsOverviewNarrative", ai=True %}{% include "partials/bizsight_narrative.html" %}{% endwith %}
     </div>
     <ul class="bs-notes">
-      <li class="app-note"><strong>Data Coverage.</strong> This report uses a county and lender summary of small business lending, grouped by census tract income category. It includes loan counts and amounts by loan size categories, lending to businesses with revenues under $1 million, and lending in Low- and Moderate-Income (LMI) census tracts. It holds no tract-level records.</li>
+      <li class="app-note"><strong>Data Coverage.</strong> This report uses a county and lender summary of small business lending, grouped by census tract income category. It includes loan counts and amounts by loan size categories, lending to businesses with gross annual revenue of $1 million or less, and lending in Low- and Moderate-Income (LMI) census tracts. It holds no tract-level records.</li>
       <li class="app-note app-note--caution"><strong>PPP Impact.</strong> In 2020 and 2021, the Paycheck Protection Program (PPP) significantly impacted small business lending patterns. Loan counts and amounts may be elevated during these years.</li>
       <li class="app-note"><strong>Section 1071.</strong> Section 1071 of the Dodd-Frank Act has still not been implemented. This report does not include borrower demographics.</li>
       <li class="app-note app-note--caution" id="bsCtNote" hidden></li>
@@ -64,7 +64,7 @@
       <button type="button" class="btn btn-ghost btn-sm" id="bsLendersNumberExpand" aria-expanded="false" hidden>Show all lenders</button>
     </div>
     <div class="app-table-wrap"><table class="app-table bs-table" id="bsLendersNumberTable"><thead></thead><tbody></tbody></table></div>
-    <p class="app-caption">Source: FFIEC CRA Small Business Lending Data. Column key: &lt;100K/100-250K/250K-1M = loan size categories; Sm Biz = loans to businesses with &lt;$1M revenue; Low/Mod/Mid/Upper = census tract income levels.</p>
+    <p class="app-caption">Source: FFIEC CRA Small Business Lending Data. Column key: &lt;100K/100-250K/250K-1M = loan size categories; Sm Biz = loans to businesses with gross annual revenue of $1M or less; Low/Mod/Mid/Upper = census tract income levels.</p>
     <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-lenders">Top lenders and lender identity</a> <span aria-hidden="true">&middot;</span> <a href="#methods-table-columns">Column key</a></p>
     {% with id="bsLendersNumberNarrative", ai=True %}{% include "partials/bizsight_narrative.html" %}{% endwith %}
 
@@ -75,7 +75,7 @@
       <button type="button" class="btn btn-ghost btn-sm" id="bsLendersAmountExpand" aria-expanded="false" hidden>Show all lenders</button>
     </div>
     <div class="app-table-wrap"><table class="app-table bs-table" id="bsLendersAmountTable"><thead></thead><tbody></tbody></table></div>
-    <p class="app-caption">Source: FFIEC CRA Small Business Lending Data. Column key: &lt;100K/100-250K/250K-1M = loan size categories; Sm Biz = loans to businesses with &lt;$1M revenue; Low/Mod/Mid/Upper = census tract income levels.</p>
+    <p class="app-caption">Source: FFIEC CRA Small Business Lending Data. Column key: &lt;100K/100-250K/250K-1M = loan size categories; Sm Biz = loans to businesses with gross annual revenue of $1M or less; Low/Mod/Mid/Upper = census tract income levels.</p>
     <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-lenders">Top lenders and lender identity</a> <span aria-hidden="true">&middot;</span> <a href="#methods-table-columns">Column key</a></p>
     {% with id="bsLendersAmountNarrative", ai=True %}{% include "partials/bizsight_narrative.html" %}{% endwith %}
   </section>

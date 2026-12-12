@@ -23,9 +23,11 @@ from openpyxl.utils import get_column_letter
 
 from justdata.shared.utils.no_data import dash_missing
 from justdata.shared.utils.excel_columns import YEARS, fix_year_cells, order_columns
-from justdata.apps.bizsight.money import AMOUNT_LABEL
+from justdata.apps.bizsight.money import AMOUNT_LABEL, raw_frame_to_dollars
 
 DOLLAR_FORMAT = '"$"#,##0'
+# Shares are stored on the 0-100 scale, so the format adds a literal percent sign.
+SHARE_FORMAT = '0.0"%"'
 
 # The Income Group Codes legend. It restates the code lists in scripts/sync/main.py
 # (the sb_county_summary query); tests/apps/bizsight checks the two agree.
@@ -64,7 +66,12 @@ def write_dollar_rows(writer, df: pd.DataFrame, sheet: str, label_col: str):
             for c in range(2, len(df.columns) + 1):
                 if isinstance(ws.cell(row=r, column=c).value, (int, float)):
                     ws.cell(row=r, column=c).number_format = DOLLAR_FORMAT
-        elif '%' not in str(label):
+        elif '%' in str(label):
+            for c in range(2, len(df.columns) + 1):
+                v = ws.cell(row=r, column=c).value
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    ws.cell(row=r, column=c).number_format = SHARE_FORMAT
+        else:
             # A count of loans: whole numbers with separators.
             for c in range(2, len(df.columns) + 1):
                 v = ws.cell(row=r, column=c).value
@@ -85,6 +92,11 @@ def write_dollar_columns(writer, df: pd.DataFrame, sheet: str, columns):
             for r in range(2, len(df) + 2):
                 if isinstance(ws.cell(row=r, column=c).value, (int, float)):
                     ws.cell(row=r, column=c).number_format = DOLLAR_FORMAT
+        elif '%' in str(name):
+            for r in range(2, len(df) + 2):
+                v = ws.cell(row=r, column=c).value
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    ws.cell(row=r, column=c).number_format = SHARE_FORMAT
 
 
 PP_FORMAT = '+0.0"pp";-0.0"pp";0.0"pp"'
@@ -178,6 +190,7 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         
         notes_content.append(('Data Sources', ''))
         notes_content.append(('', 'Community Reinvestment Act (CRA) small business lending disclosure data from the FFIEC, summarized by NCRC by lender, county and year and accessed through NCRC\'s BigQuery data warehouse'))
+        notes_content.append(('', 'The area median family income and the dollar cutoffs shown for tract income groups come from the FFIEC census tract file. Which counties form a metro area comes from the CBSA crosswalk.'))
         notes_content.append(('', 'The workbook holds no Section 1071 data and no American Community Survey (ACS) tables.'))
         notes_content.append(('', ''))
         
@@ -229,7 +242,7 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         notes_content.append(('', 'Under $100K: Loans with original amount < $100,000'))
         notes_content.append(('', '$100K-$250K: Loans with original amount between $100,000 and $250,000'))
         notes_content.append(('', '$250K-$1M: Loans with original amount between $250,000 and $1,000,000'))
-        notes_content.append(('', 'Under $1M (SB): Small business loans under $1,000,000'))
+        notes_content.append(('', 'Under $1M (SB): Loans to businesses with gross annual revenue of $1 million or less'))
         notes_content.append(('', ''))
         
         notes_content.append(('Market Concentration (HHI)', ''))
@@ -239,6 +252,7 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         notes_content.append(('', '  - HHI 1,500-2,500: Moderate concentration'))
         notes_content.append(('', '  - HHI > 2,500: High concentration'))
         notes_content.append(('', 'These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines.'))
+        notes_content.append(('', 'The bands use the unrounded HHI, so a value shown as 2,500 can be just above or below the line.'))
         notes_content.append(('', 'HHI is calculated using the total dollar amount of loans by all lenders in each year.'))
         notes_content.append(('', 'The statewide HHI applies the same calculation to the same lending data and years across every county in the state.'))
         notes_content.append(('', ''))
@@ -265,7 +279,7 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         notes_content.append(('', '  - Number of Loans tab: Loan count comparisons.'))
         notes_content.append(('', '  - Amount of Loans tab: Loan amount comparisons.'))
         notes_content.append(('', f'  - Change Since {min(years)}: for share rows (% of total or % of classified), the change in percentage points (pp); for total rows, the percent change.'))
-        notes_content.append(('', f'Section 4: Top Lenders - Top lenders for {max(years)} only. Each tab takes its own top ten, by number of loans or by amount.'))
+        notes_content.append(('', f'Section 4: Top Lenders - Lenders for {max(years)} only. Each tab lists every lender, ranked independently by number of loans or by dollar amount. The web report shows the top ten of each ranking. The loan size columns hold counts or dollars; the web report shows them as percentages.'))
         notes_content.append(('', '  - Number of Loans tab: Loan count metrics by lender.'))
         notes_content.append(('', '  - Amount of Loans tab: Loan amount metrics by lender, ranked by total loan amount.'))
         notes_content.append(('', f'Section 5: Market Concentration Trends - HHI by year from {min(years)} to {max(years)}.'))
@@ -404,7 +418,8 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         
         # Raw Data sheet (if available)
         if not aggregate_df.empty:
-            aggregate_df.to_excel(writer, sheet_name=sanitize_sheet_name('Raw Data'), index=False)
+            # The raw frame is in thousands of dollars; the sheet is in whole dollars.
+            raw_frame_to_dollars(aggregate_df).to_excel(writer, sheet_name=sanitize_sheet_name('Raw Data'), index=False)
         
         # Style the header rows for all data sheets
         header_fill = PatternFill(start_color='552D87', end_color='552D87', fill_type='solid')  # NCRC purple
