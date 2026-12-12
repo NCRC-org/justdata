@@ -74,9 +74,17 @@
         <section class="app-methods-topic" id="methods-peers">
             <h4>Peer selection</h4>
             <h5>Definitions</h5>
+        {% if metadata.peers_chosen_by_user %}
+        <p><strong>Peers chosen by the user ({{ metadata.custom_peers|length }} {{ 'lender' if metadata.custom_peers|length == 1 else 'lenders' }}):</strong> The person who ran this report chose the peers. The report uses exactly those lenders in every peer figure: the peer shares, the peer loan costs and the chi-squared comparisons. Loan volume and lender type do not change the list. The peers are compared over the same counties, years and filters as the lender. A peer with no loans in them adds nothing to the peer figures. The peer list under Section 2 and the Peers sheet in the Excel download name each peer.</p>
+        <p><strong>Default rule:</strong> When peers are not chosen, the report uses lenders with loan volumes between 50% and 200% of the subject lender's volume in the selected geography.</p>
+        {% else %}
+        <p><strong>Custom option:</strong> On the setup page, "Choose your own peers" replaces the rule below with 1 to 50 lenders you pick. The report then says "Peers chosen by the user."</p>
+        {% endif %}
+        {% if not metadata.peers_chosen_by_user %}
         <p><strong>Volume-Based Peer Selection:</strong> Peer lenders are selected based on loan volume within the selected geography. By default, peers are lenders with loan volumes between 50% and 200% of the subject lender's volume in the selected geographic area. If no lender falls in that range, the report widens it to 25% to 400% and keeps the 20 largest. If there are still none, it uses the 20 largest lenders in the geography. The report states which rule it used.</p>
         <p><strong>Comparison Group:</strong> The analysis can be filtered by lender type (all lenders, banks, credit unions or mortgage companies). The type applies to the peers only. The subject lender is always kept in the analysis, whatever its own type.</p>
         <p><strong>Geographic Scope:</strong> Peer volume is calculated using the same geographic area selected for the subject lender analysis.</p>
+        {% endif %}
         </section>
 
         <section class="app-methods-topic" id="methods-population">

@@ -24,7 +24,7 @@
     branch: undefined,     // {available, reason, ...} for the selected lender; null while loading
     markets: null,         // {year, total_loans, markets: [...]} for the selected lender
     allMetros: null,       // [{code, name}]
-    lenders: null,         // all lenders, for search
+    lenders: null, peers: null,   // all lenders, for search; the peer chooser (de_peers.js)
     lenderMetro: null, lenderMetroName: null,
     areaMetro: null, areaMetroName: null,
     pendingExcluded: [],   // counties to untick once a restored list loads
@@ -118,7 +118,7 @@
     S.branch = null;
     if (!restoring) { S.lenderMetro = null; S.lenderMetroName = null; }
     closeResults();
-    $('dePLenderSearch').value = '';
+    $('dePLenderSearch').value = ''; if (S.peers) S.peers.setSubject(S.lender.lei);
     showCard();
     // Fill RSSD and small business id the same way the wizard did (lookup by LEI).
     fetch(API + '/lender/lookup-by-lei', {
@@ -259,7 +259,7 @@
       type: S.type,
       lender: S.lender,
       geo: geo,
-      cmp: F.radio('cmp'),
+      cmp: F.radio('cmp'), peers: S.peers ? S.peers.value() : null,
       metro: area ? S.areaMetro : (geo === 'custom' ? S.lenderMetro : null),
       metroName: area ? S.areaMetroName : S.lenderMetroName,
       counties: area ? ticked('dePACounties') : ticked('dePLCounties'),
@@ -279,7 +279,7 @@
     S.type = F.radio('type') === 'area' ? 'area' : 'lender';
     $('dePLender').hidden = S.type !== 'lender';
     $('dePArea').hidden = S.type !== 'area';
-    $('dePCmpGroup').hidden = S.type !== 'lender';
+    $('dePCmpGroup').hidden = $('dePPeers').hidden = S.type !== 'lender';
     if (S.type === 'area' && !S.allMetros) fillAreaMetros();
     else if (S.type === 'area' && $('dePAMetro').options.length <= 1) fillAreaMetros();
     sync();
@@ -298,6 +298,7 @@
     var st = state();
     var f = st.filters;
     if (S.type === 'lender' && !S.lender) return 'Choose a lender.';
+    if (S.type === 'lender' && S.peers && S.peers.problem()) { $('dePMore').open = true; return S.peers.problem(); }
     if (S.type === 'lender' && st.geo === 'custom' && !st.metro) return 'Choose a metro.';
     if ((S.type === 'area' || st.geo === 'custom') && !st.metro) return 'Choose a metro.';
     if ((S.type === 'area' || st.geo === 'custom') && !st.counties.length) return 'Select at least one county.';
@@ -416,6 +417,7 @@
       input.focus();
       sync();
     });
+    S.peers = window.DEPeers.mount({ ids: { on: 'dePPeersOn', body: 'dePPeersBody', search: 'dePPeersSearch', results: 'dePPeersResults', count: 'dePPeersCount', chips: 'dePPeersChips', group: 'dePCmpGroup', message: 'dePPeersMessage' }, getLenders: loadLenders, onChange: function () { sync(); setRun(); } });
     pickers = [
       window.DEPicker.attach($('dePLMetro'), { placeholder: 'Type a metro name' }),
       window.DEPicker.attach($('dePAMetro'), { placeholder: 'Type a metro name, like Atlanta' })
@@ -445,7 +447,7 @@
         $('dePLCounties').innerHTML = ''; $('dePACounties').innerHTML = '';
         $('dePLMetro').replaceChildren(U.option('', 'Choose a lender first'));
         $('dePAMetro').value = '';
-        // form.reset() has already restored the default ticks
+        if (S.peers) S.peers.clear();   // form.reset() has already restored the default ticks
         setTimeout(function () { refreshPickers(); showCard(); showType(); showGeo(); history.replaceState(null, '', CFG.baseUrl + '/'); setRun(); }, 0);
       });
     }
@@ -471,7 +473,8 @@
   // Scripts that must be present, in load order: [global name, config key, functions it must offer].
   var DEPS = [
     ['DEPicker', 'picker', ['attach', 'rank', 'spellOut']],
-    ['DEPanelPayload', 'payload', ['fromQuery', 'toQuery', 'lenderPayload', 'areaPayload']]
+    ['DEPanelPayload', 'payload', ['fromQuery', 'toQuery', 'lenderPayload', 'areaPayload']],
+    ['DEPeers', 'peers', ['mount', 'createModel']]
   ];
 
   function showLoadError() {

@@ -7,7 +7,7 @@
 (function (root) {
   'use strict';
 
-  var U = root.DEUnits || (typeof require === 'function' ? require('./de_units.js') : null); var RD = root.DERaceDisclosure || (typeof require === 'function' ? require('./de_race_disclosure.js') : null);
+  var U = root.DEUnits || (typeof require === 'function' ? require('./de_units.js') : null); var RD = root.DERaceDisclosure || (typeof require === 'function' ? require('./de_race_disclosure.js') : null); var PE = root.DELenderPeers || (typeof require === 'function' ? require('./de_lender_peers.js') : null);
   var APPS = false;   // set per workbook; every label goes through unitText
   function unitText(s) { return U.t(APPS, s); }
   // Spelled out as the page's HMDA filters line does (de_lender_report.js).
@@ -403,7 +403,7 @@
       rows[rows.map(function (r) { return r[0]; }).indexOf('Years:')] = ['Years:', 'The Section 1 lending sheets, the Section 2 sheets and the peer sheet cover ' + span(years) +
         '. The All Metros sheet adds up the web page years, ' + span(pageYs) + ', like the Top Metros table on the page.'];
     }
-    return rows;
+    return PE.applyNotes(rows, metadata);
   }
   function notes(metadata, reportData) {
     var ws = XLSX.utils.aoa_to_sheet(notesRows(metadata, reportData, stamp(metadata)));
@@ -440,7 +440,7 @@
     busy(true);
     status('Preparing the Excel file\u2026');
     var body = { job_id: jobId || null, lender: metadata.lender, wizard_data: { lender: metadata.lender, geography_scope: metadata.geography_scope || 'all_cbsas',
-      comparison_group: metadata.comparison_group || 'all', years: metadata.years || reportData.years || [], filters: metadata.hmda_filters || {} } };
+      comparison_group: metadata.comparison_group || 'all', custom_peers: metadata.custom_peers || undefined, years: metadata.years || reportData.years || [], filters: metadata.hmda_filters || {} } };
     fetch('/dataexplorer/api/export-lender-report-excel', {
       method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     }).then(function (r) {
@@ -474,7 +474,7 @@
           var rd = bp[p].race_disclosure, block = t[0] === 'loans_by_race_ethnicity' && rd ? RD.block(rd, unitText, [['Lender', rd.rows], ['Peers', rd.peer_rows]]) : null; if (block) add(wb, block, 'S2-' + viewLabel(p) + '-No Race', 'Section 2, ' + viewWords(p) + ': loans without race and ethnicity data, by year, for the lender and its peers.', block, autoCols(block));
         });
       });
-      add(wb, d.peer_data, 'Peers by CBSA & Year', 'Every peer lender with loan counts by metro and year. LEIs are text.');
+      var ps = PE.peersSheet(d.peer_list, metadata); add(wb, ps.data, 'Peers', 'Every peer lender in this report with its LEI, type, loans in scope and who chose it (the user or the default rule).', ps.aoa, ps.cols); add(wb, d.peer_data, 'Peers by CBSA & Year', 'Every peer lender with loan counts by metro and year. LEIs are text.');
       backgroundSheets(wb, full.lender_background || reportData.lender_background);
 
       var book = XLSX.utils.book_new();

@@ -51,7 +51,7 @@
   function lenderPayload(state) {
     var l = state.lender || {};
     var custom = state.geo === 'custom';
-    return {
+    var out = {
       analysis_type: 'lender',
       lender: {
         name: l.name || null,
@@ -70,6 +70,9 @@
       filters: copyFilters(state.filters),
       timestamp: new Date().toISOString()
     };
+    // "Choose your own peers": the LEIs chosen. The server checks them again and sets the group to custom.
+    if (state.peers) { out.custom_peers = state.peers.slice(); out.comparison_group = 'custom'; }
+    return out;
   }
 
   /** state: {metro, metroName, counties, filters} */
