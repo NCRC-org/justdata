@@ -26,12 +26,14 @@
     <p class="app-table-intro" id="bsCountyNumberIntro"></p>
     <div class="app-table-wrap"><table class="app-table bs-table" id="bsCountyNumberTable"><thead></thead><tbody></tbody></table></div>
     <p class="app-caption">Source: FFIEC CRA Small Business Lending Data, compiled by NCRC.</p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-loan-data">Small business lending data</a> <span aria-hidden="true">&middot;</span> <a href="#methods-loan-size">Loan size categories</a> <span aria-hidden="true">&middot;</span> <a href="#methods-table-columns">Table column definitions</a></p>
     {% with id="bsCountyNumberNarrative", ai=True %}{% include "partials/bizsight_narrative.html" %}{% endwith %}
 
     <h4 class="app-table-title">Table 2: County Summary - Amount of Loans (<span data-bs="first-year"></span>-<span data-bs="last-year"></span>)</h4>
     <p class="app-table-intro" id="bsCountyAmountIntro"></p>
     <div class="app-table-wrap"><table class="app-table bs-table" id="bsCountyAmountTable"><thead></thead><tbody></tbody></table></div>
     <p class="app-caption">Source: FFIEC CRA Small Business Lending Data, compiled by NCRC.</p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-dollar-amounts">How dollar amounts are added up</a> <span aria-hidden="true">&middot;</span> <a href="#methods-loan-data">Small business lending data</a> <span aria-hidden="true">&middot;</span> <a href="#methods-table-columns">Table column definitions</a></p>
     {% with id="bsCountyAmountNarrative", ai=True %}{% include "partials/bizsight_narrative.html" %}{% endwith %}
   </section>
 
@@ -41,12 +43,14 @@
     <p class="app-table-intro" id="bsComparisonNumberIntro"></p>
     <div class="app-table-wrap"><table class="app-table bs-table" id="bsComparisonNumberTable"><thead></thead><tbody></tbody></table></div>
     <p class="app-caption">Source: FFIEC CRA Small Business Lending Data, compiled by NCRC. Loan size and revenue rows are shares of all loans; tract income rows are shares of loans with a tract income level.</p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-percentages">How percentages are calculated</a> <span aria-hidden="true">&middot;</span> <a href="#methods-tract-income">Census tract income categories</a> <span aria-hidden="true">&middot;</span> <a href="#methods-metro-income">Area median income for this report</a></p>
     {% with id="bsComparisonNumberNarrative", ai=True %}{% include "partials/bizsight_narrative.html" %}{% endwith %}
 
     <h4 class="app-table-title">Table 2: Geographic Comparison - Amount of Loans (<span data-bs="latest-year"></span>)</h4>
     <p class="app-table-intro" id="bsComparisonAmountIntro"></p>
     <div class="app-table-wrap"><table class="app-table bs-table" id="bsComparisonAmountTable"><thead></thead><tbody></tbody></table></div>
     <p class="app-caption">Source: FFIEC CRA Small Business Lending Data, compiled by NCRC. Loan size and revenue rows are shares of all loan dollars; tract income rows are shares of loan dollars with a tract income level.</p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-percentages">How percentages are calculated</a> <span aria-hidden="true">&middot;</span> <a href="#methods-tract-income">Census tract income categories</a> <span aria-hidden="true">&middot;</span> <a href="#methods-dollar-amounts">How dollar amounts are added up</a></p>
     {% with id="bsComparisonAmountNarrative", ai=True %}{% include "partials/bizsight_narrative.html" %}{% endwith %}
     <p class="app-note" id="bsUnclassifiedNote" hidden></p>
   </section>
@@ -61,6 +65,7 @@
     </div>
     <div class="app-table-wrap"><table class="app-table bs-table" id="bsLendersNumberTable"><thead></thead><tbody></tbody></table></div>
     <p class="app-caption">Source: FFIEC CRA Small Business Lending Data. Column key: &lt;100K/100-250K/250K-1M = loan size categories; Sm Biz = loans to businesses with &lt;$1M revenue; Low/Mod/Mid/Upper = census tract income levels.</p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-lenders">Top lenders and lender identity</a> <span aria-hidden="true">&middot;</span> <a href="#methods-table-columns">Column key</a></p>
     {% with id="bsLendersNumberNarrative", ai=True %}{% include "partials/bizsight_narrative.html" %}{% endwith %}
 
     <h4 class="app-table-title">Table 2: Top Lenders - Amount of Loans (<span data-bs="latest-year"></span>)</h4>
@@ -71,6 +76,7 @@
     </div>
     <div class="app-table-wrap"><table class="app-table bs-table" id="bsLendersAmountTable"><thead></thead><tbody></tbody></table></div>
     <p class="app-caption">Source: FFIEC CRA Small Business Lending Data. Column key: &lt;100K/100-250K/250K-1M = loan size categories; Sm Biz = loans to businesses with &lt;$1M revenue; Low/Mod/Mid/Upper = census tract income levels.</p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-lenders">Top lenders and lender identity</a> <span aria-hidden="true">&middot;</span> <a href="#methods-table-columns">Column key</a></p>
     {% with id="bsLendersAmountNarrative", ai=True %}{% include "partials/bizsight_narrative.html" %}{% endwith %}
   </section>
 
@@ -89,6 +95,7 @@
       <div class="app-table-wrap"><table class="app-table bs-table" id="bsHhiCompare"><thead></thead><tbody></tbody></table></div>
     </div>
     <p class="app-caption"><strong>Source:</strong> FFIEC CRA Small Business Lending data, compiled and maintained in NCRC's curated databases. <strong>Methodology:</strong> Herfindahl-Hirschman Index (HHI) is calculated as the sum of the squares of the market shares of all lenders in the market based on total loan amounts. HHI values range from 0 to 10,000. The statewide HHI uses the same lending data and years across every county in the state. <strong>Concentration Levels:</strong> HHI &lt; 1,500 = Low concentration; 1,500-2,500 = Moderate concentration; &gt; 2,500 = High concentration.</p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-hhi">How the HHI is calculated</a></p>
     {% with id="bsHhiNarrative", ai=True %}{% include "partials/bizsight_narrative.html" %}{% endwith %}
   </section>
 

@@ -27,7 +27,7 @@ def _read(p):
 
 
 def _html_note(p):
-    m = re.search(r'<h3>Connecticut</h3>\s*<p>(.*?)</p>', _read(p), re.S)
+    m = re.search(r'<h[3-6][^>]*>Connecticut</h[3-6]>\s*<p>(.*?)</p>', _read(p), re.S)
     assert m, p
     return html.unescape(m.group(1))
 

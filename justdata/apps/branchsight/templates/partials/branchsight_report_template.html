@@ -22,6 +22,7 @@
       <tbody></tbody>
     </table></div>
     <p class="app-caption" id="brGeographyCaption"></p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-neighborhoods">Census tract data</a> <span aria-hidden="true">&middot;</span> <a href="#methods-tract-income">Census tract income categories</a></p>
   </section>
 
   <section class="app-result-section" id="brSection1">
@@ -30,6 +31,7 @@
     <div class="report-prose" id="brSummaryIntro"></div>
     <div class="app-table-wrap"><table class="app-table br-table" id="brSummaryTable"><thead></thead><tbody></tbody></table></div>
     <p class="app-caption" id="brSummaryCaption"></p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-branch-data">Branch data (FDIC Summary of Deposits)</a> <span aria-hidden="true">&middot;</span> <a href="#methods-branch-categories">Branch category classifications</a> <span aria-hidden="true">&middot;</span> <a href="#methods-branch-counts">How branches are counted</a></p>
     {% with id="brSummaryNarrative", ai=True %}{% include "partials/branchsight_narrative.html" %}{% endwith %}
   </section>
 
@@ -41,6 +43,7 @@
     <p class="app-table-intro" id="brComparisonIntro"></p>
     <div class="app-table-wrap"><table class="app-table br-table" id="brComparisonTable"><thead></thead><tbody></tbody></table></div>
     <p class="app-caption" id="brComparisonCaption"></p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-comparison">How the comparison is calculated</a></p>
     {% with id="brComparisonNarrative", ai=True %}{% include "partials/branchsight_narrative.html" %}{% endwith %}
   </section>
 
@@ -54,6 +57,7 @@
     </div>
     <div class="app-table-wrap"><table class="app-table br-table" id="brBankTable"><thead></thead><tbody></tbody></table></div>
     <p class="app-caption" id="brBankCaption"></p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-branch-counts">How branches are counted</a> <span aria-hidden="true">&middot;</span> <a href="#methods-acquired">What “acquired” means</a></p>
     {% with id="brBankNarrative", ai=True %}{% include "partials/branchsight_narrative.html" %}{% endwith %}
   </section>
 
@@ -68,6 +72,7 @@
       <div class="app-chart"><canvas id="brHhiChart" role="img" aria-label="Market concentration (HHI) of branch deposits by year"></canvas></div>
     </figure>
     <p class="app-caption"><strong>Source:</strong> FDIC Summary of Deposits (SOD) data, compiled and maintained in NCRC's curated databases. <strong>Methodology:</strong> Herfindahl-Hirschman Index (HHI) is calculated as the sum of the squares of the market shares of all bank networks in the market based on total deposit amounts. HHI values range from 0 to 10,000. <strong>Concentration Levels:</strong> HHI &lt; 1,500 = Low concentration; 1,500-2,500 = Moderate concentration; &gt; 2,500 = High concentration.</p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-hhi">How the HHI is calculated</a></p>
     {% with id="brHhiNarrative", ai=True %}{% include "partials/branchsight_narrative.html" %}{% endwith %}
   </section>
 

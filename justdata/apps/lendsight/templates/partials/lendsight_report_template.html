@@ -20,6 +20,7 @@
     </div>
     <p class="app-note" data-ls-census-note hidden><strong>Note:</strong> It is important to note that shifting census boundaries that took effect in 2022 resulted in a 30% increase in the number of majority-minority census tracts nationally. The vast majority of these newly designated majority-minority tracts are not low-to-moderate income tracts.</p>
     <p class="app-caption" id="lsCensusCaption"><strong>Source:</strong> U.S. Census Bureau American Community Survey (ACS) 5-year estimates. Data represents the most recent available ACS 5-year period and is shown for reference years in the analysis. Groups representing less than 1% of the total population are excluded from this table.</p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-population-who">Who is counted: all persons, all ages</a> <span aria-hidden="true">&middot;</span> <a href="#methods-population">Population data sources</a></p>
   </section>
 
   <section class="app-result-section" id="lsKeyFindings" hidden>
@@ -34,6 +35,7 @@
     <div class="app-table-wrap"><table class="app-table ls-table" id="lsDemographicTable"><thead></thead><tbody></tbody></table></div>
     <p class="ls-legend"><span class="ls-swatch ls-swatch--population"></span> Population share <span class="ls-swatch ls-swatch--lending"></span> Lending share</p>
     <p class="app-caption" id="lsDemographicCaption"></p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-race-ethnicity">Race and ethnicity</a> <span aria-hidden="true">&middot;</span> <a href="#methods-population-who">Population shares: who is counted</a> <span aria-hidden="true">&middot;</span> <a href="#methods-loan-data">Mortgage loan data and filters</a></p>
     {% with id="lsDemographicNarrative", ai=True %}{% include "partials/lendsight_narrative.html" %}{% endwith %}
   </section>
 
@@ -44,16 +46,19 @@
     <p class="app-table-intro">This table shows lending activity by borrower income level over the selected time period. Borrower income is classified relative to the area median family income (AMFI) for the Metropolitan Statistical Area (MSA) or Metropolitan Division (MD) in which the property is located. Income thresholds are determined using FFIEC median family income data. Population share refers to the percentage of the county residents that are in each income bracket as of 2020.</p>
     <div class="app-table-wrap"><table class="app-table ls-table" id="lsIncomeBorrowersTable"><thead></thead><tbody></tbody></table></div>
     <p class="app-caption" id="lsIncomeBorrowersNote" hidden></p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-borrower-income">Borrower income categories</a> <span aria-hidden="true">&middot;</span> <a href="#methods-metro-income">Area median income for this report</a> <span aria-hidden="true">&middot;</span> <a href="#methods-income">Income data sources</a></p>
     {% with id="lsIncomeBorrowersNarrative", ai=True %}{% include "partials/lendsight_narrative.html" %}{% endwith %}
 
     <h4 class="app-table-title">Table 2: Lending to Census Tracts by Income Level</h4>
     <p class="app-table-intro">This table shows lending activity by census tract income level over the selected time period. Census tract income is classified relative to the FFIEC median family income for the area. The table shows lending to Low to Moderate Income Census Tracts (≤80% of AMFI) and their breakdown by Low Income (≤50% of AMFI), Moderate Income (&gt;50% and ≤80% of AMFI), Middle Income (&gt;80% and ≤120% of AMFI), and Upper Income (&gt;120% of AMFI) census tracts.<span data-ls-census-note hidden> <strong>Note:</strong> Between 2021 and 2022, boundary changes substantially increased the number of tracts with higher minority populations.</span></p>
     <div class="app-table-wrap"><table class="app-table ls-table" id="lsIncomeTractsTable"><thead></thead><tbody></tbody></table></div>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-tract-income">Census tract income categories</a> <span aria-hidden="true">&middot;</span> <a href="#methods-metro-income">Area median income for this report</a></p>
     {% with id="lsIncomeTractsNarrative", ai=True %}{% include "partials/lendsight_narrative.html" %}{% endwith %}
 
     <h4 class="app-table-title">Table 3: Lending to Census Tracts by Minority Population</h4>
     <p class="app-table-intro">This table shows lending activity by census tract minority population. "Majority-Minority" tracts have more than 50% residents of color — this is a fixed national threshold. Because that single threshold tells very different stories in different geographies (nearly all tracts qualify in South Florida; almost none in rural Iowa), this table also divides tracts into four quartile groups based on the actual distribution of minority population percentages across all census tracts in the CBSA. Quartile boundaries are specific to this geography.<span data-ls-census-note hidden> <strong>Note:</strong> Between 2021 and 2022, shifting census boundaries resulted in a ~30% increase in majority-minority census tract designations nationally.</span></p>
     <div class="app-table-wrap"><table class="app-table ls-table" id="lsMinorityTractsTable"><thead></thead><tbody></tbody></table></div>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-neighborhoods">Majority-minority tracts</a> <span aria-hidden="true">&middot;</span> <a href="#methods-tract-quartiles">How minority quartiles are calculated</a></p>
     {% with id="lsMinorityTractsNarrative", ai=True %}{% include "partials/lendsight_narrative.html" %}{% endwith %}
 
     <p class="app-caption"><strong>Source:</strong> Home Mortgage Disclosure Act (HMDA) data, compiled and maintained in NCRC's curated databases. Census tract income classifications from HUD. <strong>Methodology:</strong> Borrower income is compared to FFIEC median family income for the MSA/MD. Census tract income is compared to area median family income. Minority quartiles are calculated from the distribution of minority population percentages across all census tracts in the CBSA. <strong>Note:</strong> The Change column indicates the change over time since <span data-ls="first-year"></span> through <span data-ls="last-year"></span>. The Population Share (%) column shows the percentage of the population in each category: HUD Low-Mod Summary Data for borrower income, FFIEC tract populations for tract income and minority. <span id="lsAsteriskNote" hidden></span></p>
@@ -70,6 +75,7 @@
     <p class="app-table-intro" id="lsComparisonIntro"></p>
     <div class="app-table-wrap"><table class="app-table ls-table" id="lsComparisonTable"><thead></thead><tbody></tbody></table></div>
     <p class="app-caption" id="lsComparisonCaption"></p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-comparisons">How the comparison is calculated</a></p>
     {% with id="lsComparisonNarrative", ai=True %}{% include "partials/lendsight_narrative.html" %}{% endwith %}
   </section>
 
@@ -92,6 +98,7 @@
     <p class="app-hint">Select a column header to sort the lenders shown. Use Show to see more lenders. All data columns are percentages.</p>
     <div class="app-table-wrap"><table class="app-table ls-table ls-lenders" id="lsLendersTable"><thead></thead><tbody></tbody></table></div>
     <p class="app-caption" id="lsLendersCaption"></p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-lenders">Top lenders and lender identity</a></p>
     <p class="app-hint">For the complete lender list, download the Excel export.</p>
     {% with id="lsLendersNarrative", ai=True %}{% include "partials/lendsight_narrative.html" %}{% endwith %}
   </section>
@@ -110,6 +117,7 @@
     <div id="lsHhiCompareWrap" hidden>
       <h4 class="app-table-title">County and statewide HHI</h4>
       <div class="app-table-wrap"><table class="app-table" id="lsHhiCompare"><thead></thead><tbody></tbody></table></div>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-hhi">How the HHI is calculated</a></p>
     </div>
     <p class="app-caption"><strong>Source:</strong> Home Mortgage Disclosure Act (HMDA) data, compiled and maintained in NCRC's curated databases. <strong>Methodology:</strong> Herfindahl-Hirschman Index (HHI) is calculated as the sum of the squares of the market shares of all lenders in the market based on total loan amounts. HHI values range from 0 to 10,000. The statewide HHI uses the same loans (same filters and years) across every county in the state. <strong>Concentration Levels:</strong> HHI &lt; 1,500 = Low concentration; 1,500-2,500 = Moderate concentration; &gt; 2,500 = High concentration.</p>
     {% with id="lsConcentrationNarrative", ai=True %}{% include "partials/lendsight_narrative.html" %}{% endwith %}

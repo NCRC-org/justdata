@@ -8,14 +8,52 @@
     <!-- Methods and Definitions Section -->
     <div class="methods-card">
         <h2>Methods and Definitions</h2>
+        <nav class="app-methods-toc" aria-label="On this page">
+          <p class="app-methods-toc-title">On this page</p>
+          <ul>
+              <li><a href="#methods-loan-data">Mortgage lending data (HMDA)</a></li>
+              <li><a href="#methods-lender-data">Lender and branch data</a></li>
+              <li><a href="#methods-peers">Peer selection</a></li>
+              <li><a href="#methods-population">Census data</a></li>
+              <li><a href="#methods-income">Income data (area median income and HUD)</a></li>
+              <li><a href="#methods-neighborhoods">Neighborhood data (census tracts)</a></li>
+              <li><a href="#methods-race-ethnicity">Race and ethnicity</a></li>
+              <li><a href="#methods-comparisons">Comparisons with peers and statistical significance</a></li>
+              <li><a href="#methods-loan-costs">Loan costs</a></li>
+              <li><a href="#methods-geography">Geographic selection and top metros</a></li>
+              <li><a href="#methods-aggregation">Data aggregation and notes</a></li>
+          </ul>
+        </nav>
 
-        <h3>Data Sources</h3>
+        <section class="app-methods-topic" id="methods-loan-data">
+            <h4>Mortgage lending data (HMDA)</h4>
+            <h5>Sources</h5>
         <p><strong>HMDA Data:</strong> Home Mortgage Disclosure Act (HMDA) data, compiled and maintained in NCRC's curated databases. Data includes loan-level information on mortgage applications and originations.</p>
+            <h5>Definitions</h5>
+<h6 id="methods-loan-purpose">Loan Purpose Categories</h6>
+        <ul>
+            <li><strong>Home Purchase:</strong> Loans for the purchase of a home (loan purpose code 1)</li>
+            <li><strong>Refinance:</strong> Loans that refinance existing mortgages (loan purpose codes 31, 32)</li>
+            <li><strong>Home Equity:</strong> Home improvement loans (loan purpose code 2) and other purpose loans (code 4). HMDA has no separate home equity purpose. NCRC groups these two codes under this label, the same way LendSight does. Many of these loans are home equity lines of credit or closed-end second liens, but not all of them.</li>
+        </ul>
+        <p data-keep-unit>Loans with no applicable loan purpose (HMDA code 5) are not included. There were about 1,100 such originations nationwide in 2025, under 0.02% of the total.</p>
+<h6 id="methods-hmda-filters">HMDA Filters Applied</h6>
+        <p><strong>Action Taken:</strong> The report can analyze either Originations (action taken = 1) or Applications (action taken = 1, 2, 3, 4, 5) based on user selection</p>
 
-        <p><strong>Census Data:</strong> U.S. Census Bureau - American Community Survey (ACS) 5-year estimates for most recent available year, 2020 Decennial Census, and 2010 Decennial Census for historical comparisons.</p>
+        <p><strong>Occupancy:</strong> Can be filtered to Owner-occupied, Second home, or Investment properties</p>
 
-        <p><strong>Income Benchmarks:</strong> HUD Low/Moderate Income data and FFIEC MSA/MD Median Family Income for borrower and neighborhood income classifications.</p>
+        <p><strong>Total Units:</strong> Can be filtered to 1-4 units or 5+ units</p>
 
+        <p><strong>Construction:</strong> Can be filtered to Site-built or Manufactured homes</p>
+
+        <p><strong>Loan Type:</strong> Can be filtered to Conventional, FHA, VA, USDA, or combinations thereof</p>
+
+        <p><strong>Reverse Mortgages:</strong> Excluded by default, but can be included if selected</p>
+        </section>
+
+        <section class="app-methods-topic" id="methods-lender-data">
+            <h4>Lender and branch data</h4>
+            <h5>Sources</h5>
         {% if branch_kind == 'credit_union' %}
         <p><strong>Branch Data:</strong> NCUA call report branch data (the latest cycle) for office location information used in geographic selection methods.</p>
         {% elif branch_kind == 'mortgage' %}
@@ -23,32 +61,32 @@
         {% else %}
         <p><strong>Branch Data:</strong> FDIC Summary of Deposits (SOD) data, as of June 30 of the latest year, for branch location information used in geographic selection methods.</p>
         {% endif %}
-
         <p><strong>Lender Information:</strong> HMDA Lenders18 table and CFPB API for lender metadata including assets, type, and location.</p>
-
         {% if metadata and metadata.branch_data_kind == 'credit_union' %}
         <p><strong>Lender Background:</strong> NCUA call report data (year-end cycles for each year analyzed plus the latest quarter loaded) in place of the FDIC and CRA sources used for banks, plus HMDA loan features. Credit union financials are in whole dollars, offices are counted rather than deposits, and census tract income and minority status come from the FFIEC census tract file for the same year as each cycle.</p>
         {% endif %}
+        </section>
 
-        <h3>Peer Selection Method</h3>
+        <section class="app-methods-topic" id="methods-peers">
+            <h4>Peer selection</h4>
+            <h5>Definitions</h5>
         <p><strong>Volume-Based Peer Selection:</strong> Peer lenders are selected based on loan volume within the selected geography. By default, peers are lenders with loan volumes between 50% and 200% of the subject lender's volume in the selected geographic area. If no lender falls in that range, the report widens it to 25% to 400% and keeps the 20 largest. If there are still none, it uses the 20 largest lenders in the geography. The report states which rule it used.</p>
-
         <p><strong>Comparison Group:</strong> The analysis can be filtered by lender type (all lenders, banks, credit unions or mortgage companies). The type applies to the peers only. The subject lender is always kept in the analysis, whatever its own type.</p>
-
         <p><strong>Geographic Scope:</strong> Peer volume is calculated using the same geographic area selected for the subject lender analysis.</p>
+        </section>
 
-        <h3>Geographic Selection Methods</h3>
-        <p><strong>One metro:</strong> The counties of one metro area (CBSA) chosen in the wizard. All of its counties are included unless some were unchecked. The report lists each selected county.</p>
+        <section class="app-methods-topic" id="methods-population">
+            <h4>Census data</h4>
+            <h5>Sources</h5>
+        <p><strong>Census Data:</strong> U.S. Census Bureau - American Community Survey (ACS) 5-year estimates for most recent available year, 2020 Decennial Census, and 2010 Decennial Census for historical comparisons.</p>
+        </section>
 
-        <p><strong>Nationwide:</strong> Every county where the lender made loans in the selected years.</p>
-
-        <p><strong>Metros with more than 1% of the lender’s branches:</strong> {% if branch_kind == 'mortgage' %}Not available for this lender. Mortgage companies don’t report branch offices.{% else %}Includes counties within metros where the lender has more than 1% of its total {{ 'offices' if branch_kind == 'credit_union' else 'branches' }} (based on {{ branch_source }}). All counties within those CBSAs are included.{% endif %}</p>
-
-        <p><strong>Metros with at least 1% of the lender’s loans:</strong> Includes every county in each metro area (CBSA) that holds at least 1% of the lender's loans nationwide, counting the selected years and filters. In applications mode the count is applications. Non-metro counties are grouped by state and treated the same way.</p>
-
-        <h3>Definitions</h3>
-
-        <h4>Borrower Income Categories</h4>
+        <section class="app-methods-topic" id="methods-income">
+            <h4>Income data (area median income and HUD)</h4>
+            <h5>Sources</h5>
+        <p><strong>Income Benchmarks:</strong> HUD Low/Moderate Income data and FFIEC MSA/MD Median Family Income for borrower and neighborhood income classifications.</p>
+            <h5>Definitions</h5>
+<h6 id="methods-borrower-income">Borrower Income Categories</h6>
         <ul>
             <li><strong>Low Income Borrowers:</strong> Borrowers with income ≤50% of Area Median Family Income (AMFI)</li>
             <li><strong>Moderate Income Borrowers:</strong> Borrowers with income >50% and ≤80% of AMFI</li>
@@ -56,27 +94,19 @@
             <li><strong>Upper Income Borrowers:</strong> Borrowers with income >120% of AMFI</li>
             <li><strong>Low to Moderate Income (LMI):</strong> Combined Low and Moderate Income (≤80% of AMFI)</li>
         </ul>
+        </section>
 
-        <h4>Neighborhood Income Categories</h4>
+        <section class="app-methods-topic" id="methods-neighborhoods">
+            <h4>Neighborhood data (census tracts)</h4>
+            <h5>Definitions</h5>
+<h6 id="methods-tract-income">Neighborhood Income Categories</h6>
         <ul>
             <li><strong>Low Income Census Tracts:</strong> Census tracts where median family income ≤50% of AMFI</li>
             <li><strong>Moderate Income Census Tracts:</strong> Census tracts where median family income >50% and ≤80% of AMFI</li>
             <li><strong>Middle Income Census Tracts:</strong> Census tracts where median family income >80% and ≤120% of AMFI</li>
             <li><strong>Upper Income Census Tracts:</strong> Census tracts where median family income >120% of AMFI</li>
         </ul>
-
-        <h4>Race and Ethnicity Classifications</h4>
-        <ul>
-            <li><strong>Hispanic:</strong> Borrowers who indicated Hispanic or Latino ethnicity (codes 1, 11, 12, 13, 14) in any ethnicity field, regardless of race selection. Uses NCRC methodology where Hispanic borrowers are counted in the Hispanic category regardless of race.</li>
-            <li><strong>Black or African American:</strong> Non-Hispanic borrowers whose first valid race selection is Black (code 3)</li>
-            <li><strong>Asian:</strong> Non-Hispanic borrowers whose first valid race selection is Asian (codes 2, 21-27)</li>
-            <li><strong>Native American:</strong> Non-Hispanic borrowers whose first valid race selection is American Indian or Alaska Native (code 1)</li>
-            <li><strong>Hawaiian/Pacific Islander (HoPI):</strong> Non-Hispanic borrowers whose first valid race selection is Native Hawaiian or Other Pacific Islander (codes 4, 41-44)</li>
-            <li><strong>White:</strong> Non-Hispanic borrowers whose first valid race selection is White (code 5)</li>
-            <li><strong>Multi-Racial:</strong> Non-Hispanic borrowers who selected 2 or more distinct main race categories (not just multiple subcategories of the same race). Main categories are: 1=Native American, 2=Asian (includes subcategories), 3=Black, 4=HoPI (includes subcategories), 5=White</li>
-        </ul>
-
-        <h4>Neighborhood Demographics</h4>
+<h6 id="methods-neighborhood-demographics">Neighborhood Demographics</h6>
         <ul>
             <li><strong>Majority Minority Census Tracts (MMCT):</strong> Census tracts where minority population ≥50%</li>
             <li><strong>Minority Population:</strong> Population that is not non-Hispanic White</li>
@@ -85,20 +115,9 @@
             <li><strong>Moderate Minority Census Tracts:</strong> Census tracts where minority population is 20-50%</li>
             <li><strong>Low Minority Census Tracts:</strong> Census tracts where minority population <20%</li>
         </ul>
-
         <p><strong>Note:</strong> Lender analysis uses fixed percentage thresholds (not quartiles) because the analysis may span dozens of CBSAs. Fixed thresholds ensure consistent categorization across different geographic contexts.</p>
-
-        <h4>Loan Purpose Categories</h4>
-        <ul>
-            <li><strong>Home Purchase:</strong> Loans for the purchase of a home (loan purpose code 1)</li>
-            <li><strong>Refinance:</strong> Loans that refinance existing mortgages (loan purpose codes 31, 32)</li>
-            <li><strong>Home Equity:</strong> Home improvement loans (loan purpose code 2) and other purpose loans (code 4). HMDA has no separate home equity purpose. NCRC groups these two codes under this label, the same way LendSight does. Many of these loans are home equity lines of credit or closed-end second liens, but not all of them.</li>
-        </ul>
-        <p data-keep-unit>Loans with no applicable loan purpose (HMDA code 5) are not included. There were about 1,100 such originations nationwide in 2025, under 0.02% of the total.</p>
-
-        <h3>Calculations and Methods</h3>
-
-        <h4>Minority Population Categorization</h4>
+            <h5>Calculations</h5>
+<h6 id="methods-minority-categories">Minority Population Categorization</h6>
         <p><strong>Minority Population Calculation:</strong> Minority population percentage is calculated as (total_persons - total_white) / total_persons × 100, where total_white is the non-Hispanic White population in the census tract.</p>
 
         <p><strong>Categorization Method:</strong> Lender analysis uses fixed percentage thresholds (not quartiles) because the analysis may span dozens of CBSAs. Fixed thresholds ensure consistent categorization across different geographic contexts, allowing meaningful comparison of lender performance across different markets.</p>
@@ -110,8 +129,26 @@
             <li>Moderate Minority: 20%-<50%</li>
             <li>Low Minority: <20%</li>
         </ul>
+        </section>
 
-        <h4>Percentage Calculations</h4>
+        <section class="app-methods-topic" id="methods-race-ethnicity">
+            <h4>Race and ethnicity</h4>
+            <h5>Definitions</h5>
+        <ul>
+            <li><strong>Hispanic:</strong> Borrowers who indicated Hispanic or Latino ethnicity (codes 1, 11, 12, 13, 14) in any ethnicity field, regardless of race selection. Uses NCRC methodology where Hispanic borrowers are counted in the Hispanic category regardless of race.</li>
+            <li><strong>Black or African American:</strong> Non-Hispanic borrowers whose first valid race selection is Black (code 3)</li>
+            <li><strong>Asian:</strong> Non-Hispanic borrowers whose first valid race selection is Asian (codes 2, 21-27)</li>
+            <li><strong>Native American:</strong> Non-Hispanic borrowers whose first valid race selection is American Indian or Alaska Native (code 1)</li>
+            <li><strong>Hawaiian/Pacific Islander (HoPI):</strong> Non-Hispanic borrowers whose first valid race selection is Native Hawaiian or Other Pacific Islander (codes 4, 41-44)</li>
+            <li><strong>White:</strong> Non-Hispanic borrowers whose first valid race selection is White (code 5)</li>
+            <li><strong>Multi-Racial:</strong> Non-Hispanic borrowers who selected 2 or more distinct main race categories (not just multiple subcategories of the same race). Main categories are: 1=Native American, 2=Asian (includes subcategories), 3=Black, 4=HoPI (includes subcategories), 5=White</li>
+        </ul>
+        </section>
+
+        <section class="app-methods-topic" id="methods-comparisons">
+            <h4>Comparisons with peers and statistical significance</h4>
+            <h5>Calculations</h5>
+<h6 id="methods-peer-calcs">Percentage Calculations</h6>
         <p><strong>Subject Lender Percentages:</strong> Calculated as (metric count / total originations) × 100 for each year</p>
 
         <p><strong>Peer Shares:</strong> Pooled across all peer lenders. The peer share is all peer loans with the characteristic divided by all peer loans, so larger peers count for more. The peer Total Loans row is the combined count for every peer lender, not the count for a typical peer.</p>
@@ -121,8 +158,7 @@
         <p><strong>Difference:</strong> Calculated as Subject percentage - Peer average percentage, shown in percentage points (pp)</p>
 
         <p><strong>Statistical Significance:</strong> Chi-squared tests are performed for demographic and income metrics. An asterisk (*) indicates a statistically significant negative difference (p < 0.05) where the subject lender's percentage is significantly lower than peers.</p>
-
-        <h4>Chi-Squared Test for Statistical Significance</h4>
+<h6 id="methods-significance">Chi-Squared Test for Statistical Significance</h6>
         <p><strong>Test Used:</strong> Chi-squared test of independence (scipy.stats.chi2_contingency)</p>
 
         <p><strong>Significance Level:</strong> α = 0.05 (p-value < 0.05 = statistically significant)</p>
@@ -157,8 +193,12 @@
         <p><strong>Visual Indicator:</strong> When the difference is both statistically significant AND negative (subject underperforming peers), an asterisk (*) is appended to the difference value (e.g., -5.2pp*)</p>
 
         <p><strong>When No Test Is Run:</strong> The test runs only when the lender has at least 30 loans in the year and every expected cell in the table is at least 5. Otherwise the gap is shown with a dagger (&dagger;) and no claim is made about it. No test is run when the peer group has no loans or the test cannot be computed.</p>
+        </section>
 
-        <h4>Loan Costs Calculations</h4>
+        <section class="app-methods-topic" id="methods-loan-costs">
+            <h4>Loan costs</h4>
+            <h5>Calculations</h5>
+<h6 id="methods-loan-costs-calc">Loan Costs Calculations</h6>
         <p><strong>Weighted Averages:</strong> All loan cost metrics (Property Value, Loan Amount, Interest Rate, Closing Costs, Origination Fees) are calculated as weighted averages, where each loan is weighted by the number of originations in that tract/loan purpose combination</p>
 
         <p><strong>Downpayment/Equity:</strong> Calculated as Property Value - Loan Amount</p>
@@ -166,38 +206,36 @@
         <p><strong>Subject vs Peer:</strong> Subject lender values are weighted averages across all loans. Peer values are weighted averages across all peer lenders, where each peer's average is weighted by their total loan volume</p>
 
         <p><strong>Difference:</strong> Calculated as Subject value - Peer average value. For currency values, shown in dollars. For interest rates, shown in percentage points (pp)</p>
+        </section>
 
-        <h4>Top Metros Table</h4>
+        <section class="app-methods-topic" id="methods-geography">
+            <h4>Geographic selection and top metros</h4>
+            <h5>Definitions</h5>
+        <p><strong>One metro:</strong> The counties of one metro area (CBSA) chosen in the wizard. All of its counties are included unless some were unchecked. The report lists each selected county.</p>
+
+        <p><strong>Nationwide:</strong> Every county where the lender made loans in the selected years.</p>
+
+        <p><strong>Metros with more than 1% of the lender’s branches:</strong> {% if branch_kind == 'mortgage' %}Not available for this lender. Mortgage companies don’t report branch offices.{% else %}Includes counties within metros where the lender has more than 1% of its total {{ 'offices' if branch_kind == 'credit_union' else 'branches' }} (based on {{ branch_source }}). All counties within those CBSAs are included.{% endif %}</p>
+
+        <p><strong>Metros with at least 1% of the lender’s loans:</strong> Includes every county in each metro area (CBSA) that holds at least 1% of the lender's loans nationwide, counting the selected years and filters. In applications mode the count is applications. Non-metro counties are grouped by state and treated the same way.</p>
+        <h6 id="methods-connecticut">Connecticut</h6>
+        <p>This report uses Connecticut&rsquo;s nine planning regions in place of its eight former counties. The Census Bureau has treated planning regions as the state&rsquo;s county equivalents since 2022, and mortgage and branch data have reported them since 2024. Records from earlier years are placed in a planning region by census tract. About 0.1% of Connecticut loans from 2018 to 2023 have a census tract that cannot be placed in a planning region. Those loans are counted in nationwide totals only.</p>
+            <h5>Calculations</h5>
+<h6 id="methods-top-metros">Top Metros Table</h6>
         <p><strong>Metro Selection:</strong> Covers all of the lender's loans nationwide, regardless of the geographic scope selected for the main analysis</p>
 
         <p><strong>Display:</strong> Metros holding at least 1% of the lender's loans are listed individually, up to 10. If none reach 1%, the 10 largest are listed. All other metros are combined in one row and non-metro areas in another. The Excel download lists every metro and each state's non-metro area.</p>
 
         <p><strong>Single Metro Reports:</strong> When the analysis covers one metro, the table lists each county in it instead</p>
+        </section>
 
-        <h3>Data Aggregation</h3>
+        <section class="app-methods-topic" id="methods-aggregation">
+            <h4>Data aggregation and notes</h4>
+            <h5>Calculations</h5>
         <p><strong>Aggregation Level:</strong> Data is aggregated at the census tract and loan purpose level. Each row in the source data represents loans aggregated by: lender, year, county, tract, and loan purpose</p>
-
         <p><strong>Year Filtering:</strong> Section 1 tables show all selected years. Section 2 tables show the most recent 3 years of data</p>
-
         <p><strong>Loan Purpose Filtering:</strong> Section 2 tables follow the loan purposes chosen. With all three chosen there is a view for all purposes and one for each purpose. With two chosen there is a combined view and one for each. With one chosen there is a single view named for it</p>
-
-        <h3>Connecticut</h3>
-        <p>This report uses Connecticut&rsquo;s nine planning regions in place of its eight former counties. The Census Bureau has treated planning regions as the state&rsquo;s county equivalents since 2022, and mortgage and branch data have reported them since 2024. Records from earlier years are placed in a planning region by census tract. About 0.1% of Connecticut loans from 2018 to 2023 have a census tract that cannot be placed in a planning region. Those loans are counted in nationwide totals only.</p>
-
-        <h3>HMDA Filters Applied</h3>
-        <p><strong>Action Taken:</strong> The report can analyze either Originations (action taken = 1) or Applications (action taken = 1, 2, 3, 4, 5) based on user selection</p>
-
-        <p><strong>Occupancy:</strong> Can be filtered to Owner-occupied, Second home, or Investment properties</p>
-
-        <p><strong>Total Units:</strong> Can be filtered to 1-4 units or 5+ units</p>
-
-        <p><strong>Construction:</strong> Can be filtered to Site-built or Manufactured homes</p>
-
-        <p><strong>Loan Type:</strong> Can be filtered to Conventional, FHA, VA, USDA, or combinations thereof</p>
-
-        <p><strong>Reverse Mortgages:</strong> Excluded by default, but can be included if selected</p>
-
-        <h3>Notes</h3>
+            <h5>Notes</h5>
         <ul>
             <li>All dollar amounts are rounded to the nearest dollar for display purposes</li>
             <li>Percentages are rounded to one decimal place, except interest rates which are shown to two decimal places</li>
@@ -206,4 +244,6 @@
             <li>Peer shares are pooled across peer lenders, so larger peers count for more</li>
             <li>Data may be suppressed or shown as "N/A" when there are insufficient loans for reliable calculation or when data is not available</li>
         </ul>
+        </section>
+
     </div>

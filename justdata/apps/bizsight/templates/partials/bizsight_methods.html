@@ -4,34 +4,56 @@
 <section class="app-result-section" id="section6">
   <h3>Section 6: Methods, Definitions, and AI Disclosure</h3>
   <div class="app-methods-body">
-    <h4>Data Sources</h4>
+    <nav class="app-methods-toc" aria-label="On this page">
+      <p class="app-methods-toc-title">On this page</p>
+      <ul>
+        <li><a href="#methods-loan-data">Small business lending data (CRA)</a></li>
+        <li><a href="#methods-neighborhoods">Neighborhood data (census tracts and area median income)</a></li>
+        <li><a href="#methods-lenders">Lenders and market concentration</a></li>
+        <li><a href="#methods-comparisons">Comparisons and change over time</a></li>
+        <li><a href="#methods-report-text">AI disclosure and limitations</a></li>
+        <li><a href="#methods-abbreviations">Abbreviations</a></li>
+      </ul>
+    </nav>
+
+    <section class="app-methods-topic" id="methods-loan-data">
+      <h4>Small business lending data (CRA)</h4>
+      <h5>Sources</h5>
     <p><strong>CRA Small Business Lending Data:</strong> This report uses data collected under the Community Reinvestment Act (CRA), which requires depository institutions to report information about small business loans. The data is collected by the Federal Financial Institutions Examination Council (FFIEC) and includes lending activity from banks regulated by the Office of the Comptroller of the Currency (OCC), Federal Reserve, and Federal Deposit Insurance Corporation (FDIC). For more information, visit the <a href="https://www.ffiec.gov/cra/craproducts.htm" target="_blank" rel="noopener">FFIEC CRA website</a>.</p>
-
     <p><strong>Data Coverage:</strong> CRA small business lending data includes loans with original amounts of $1 million or less for commercial and industrial purposes. The data is reported at the county level and includes information about loan size categories, loans to businesses with revenues under $1 million, and lending in census tracts of different income levels.</p>
-
     <p><strong>NCRC Data Processing:</strong> The data used in this report is sourced from NCRC's curated small business lending databases, compiled and maintained by NCRC Research staff. State and national benchmark data is aggregated from the same FFIEC source data to enable geographic comparisons.</p>
-
     <p><strong>Important Data Notes:</strong></p>
         <ul>
             <li><strong>PPP Impact (2020-2021):</strong> Small business lending volumes in 2020 and 2021 were significantly influenced by the Paycheck Protection Program (PPP), which may result in elevated loan counts and amounts during those years.</li>
             <li><strong>Connecticut:</strong> Connecticut can be analyzed by old county or by planning region. The state abolished county government in 1960, and the Census Bureau now uses nine planning regions in place of the eight old counties. Planning region borders do not follow the old county lines, so a region is not a group of old counties. CRA small business data are reported by old county until the switch to planning regions and by planning region after it. They are lender totals by county with no tract detail, so one geography cannot be converted to the other: an old county report covers the years before the switch and a planning region report covers the years after it. No figures are allocated between the two.</li>
             <li><strong>Section 1071 Limitation:</strong> Section 1071 of the Dodd-Frank Act, which will require demographic data on small business loan applicants, has not yet been fully implemented. This report does not include borrower demographic information such as race, ethnicity, or gender of business owners.</li>
         </ul>
-
-    <h4>Definitions</h4>
-
+      <h5>Definitions</h5>
     <p><strong>Small Business Loan:</strong> A loan with an original amount of $1 million or less made for commercial or industrial purposes to businesses.</p>
-
     <p><strong>Small Business (Revenue Under $1M):</strong> Businesses with gross annual revenues of less than $1 million. CRA regulations require lenders to report the portion of small business loans made to these smaller enterprises.</p>
-
-    <h5>Loan Size Categories</h5>
+    <h6 id="methods-loan-size">Loan Size Categories</h6>
     <ul>
         <li><strong>Under $100K:</strong> Loans with original amounts less than $100,000</li>
         <li><strong>$100K-$250K:</strong> Loans with original amounts from $100,000 to $250,000</li>
         <li><strong>$250K-$1M:</strong> Loans with original amounts from $250,000 to $1,000,000</li>
     </ul>
+    <h6 id="methods-table-columns">Table Column Definitions</h6>
+    <ul>
+        <li><strong>Total:</strong> Total number or amount of small business loans</li>
+        <li><strong>&lt;100K / 100-250K / 250K-1M:</strong> Percentage of loans in each size category</li>
+        <li><strong>Sm Biz:</strong> Percentage of loans to businesses with annual revenues under $1 million</li>
+        <li><strong>Low / Mod / Mid/Upper:</strong> Percentage of loans in census tracts of each income level; the source data reports middle- and upper-income tracts together</li>
+    </ul>
+      <h5>Calculations</h5>
+    <p id="methods-percentages"><strong>Percentage Calculations:</strong> All percentages are calculated as: (category value / total value) &times; 100. For example, the percentage of loans under $100K equals (number of loans under $100K / total number of loans) &times; 100.</p>
+    <p id="methods-dollar-amounts"><strong>Dollar Amount Aggregation:</strong> Loan amounts are aggregated from individual lender reports. The source reports amounts in thousands of dollars; BizSight converts them to whole dollars. Each figure is shown at its own scale: $25K under $1 million, $361.2M under $1 billion and $26.3B above that. The Excel download holds the full dollar amounts.</p>
+    <p><strong>Amount in LMI tracts:</strong> The header figure is Table 2's "Amount to LMI Tracts" row: dollars lent in low- and moderate-income census tracts. Its share is of dollars in tracts with an income level, the same share Table 2 shows, so it is not the share of all dollars when some loans have no tract classification.</p>
+    </section>
 
-    <h5>Census Tract Income Categories</h5>
+    <section class="app-methods-topic" id="methods-neighborhoods">
+      <h4>Neighborhood data (census tracts and area median income)</h4>
+      <h5>Definitions</h5>
+    <h6 id="methods-tract-income">Census Tract Income Categories</h6>
     <p>Census tract income levels are determined by comparing the tract's median family income to the Area Median Family Income (AMFI):</p>
     <ul>
         <li><strong>Low Income Tract:</strong> Median family income below 50% of AMFI</li>
@@ -40,11 +62,13 @@
         <li><strong>Upper Income Tract:</strong> Median family income 120% of AMFI or more</li>
         <li><strong>Low-to-Moderate Income Census Tract (LMICT or LMI Tract):</strong> Census tracts where median family income is below 80% of AMFI (combines Low and Moderate income tracts)</li>
     </ul>
+      <h6 id="methods-metro-income">Area median income for this report</h6>
+      <p>Census tract income is compared with the area median family income (AMFI) of the area where the tract is located, from FFIEC data. The FFIEC area, its median family income figure, the income cutoffs in dollars and the counties in the comparison metro are listed here when they are available.</p>
     {# The FFIEC area, its figure and the cutoffs in dollars, and the comparison metro's counties (bs_report.js, Jay, 2026-12-10). #}
     <p id="bsLmiMethods" hidden></p>
     <p id="bsMetroCounties" hidden></p>
-
-    <h5>Income Tract Data Encoding</h5>
+      <h5>Calculations</h5>
+    <h6 id="methods-tract-encoding">Income Tract Data Encoding</h6>
     <p>The FFIEC CRA disclosure data reports lending by census tract income category using three different encoding formats, depending on the reporting institution and data year:</p>
     <ul>
         <li><strong>Summary codes:</strong> A single row per income category (Low, Moderate, Middle, Upper, Unknown)</li>
@@ -52,27 +76,15 @@
         <li><strong>Legacy codes:</strong> Simplified single-digit identifiers used by some institutions in earlier reporting years</li>
     </ul>
     <p>A given institution, county, and year combination uses only one encoding format. NCRC maps all three formats to the consistent income categories listed above.</p>
-
-    <h5>Table Column Definitions</h5>
-    <ul>
-        <li><strong>Total:</strong> Total number or amount of small business loans</li>
-        <li><strong>&lt;100K / 100-250K / 250K-1M:</strong> Percentage of loans in each size category</li>
-        <li><strong>Sm Biz:</strong> Percentage of loans to businesses with annual revenues under $1 million</li>
-        <li><strong>Low / Mod / Mid/Upper:</strong> Percentage of loans in census tracts of each income level; the source data reports middle- and upper-income tracts together</li>
-    </ul>
-
-    <h4>Calculations</h4>
-
-    <p><strong>Percentage Calculations:</strong> All percentages are calculated as: (category value / total value) &times; 100. For example, the percentage of loans under $100K equals (number of loans under $100K / total number of loans) &times; 100.</p>
-
     <p><strong>Income Tract Percentage Calculations:</strong> Every tract income share in this report (county, state, national and lender) divides by the loans or dollars with a tract income classification, leaving out loans with none; totals include all loans.</p>
+    </section>
 
-    <p><strong>Change Over Time:</strong> Change is calculated as the difference between the final year value and the baseline year value. For percentages, change is expressed in percentage points (pp). Positive changes are displayed in blue; negative changes in red.</p>
-
-    <p><strong>Dollar Amount Aggregation:</strong> Loan amounts are aggregated from individual lender reports. The source reports amounts in thousands of dollars; BizSight converts them to whole dollars. Each figure is shown at its own scale: $25K under $1 million, $361.2M under $1 billion and $26.3B above that. The Excel download holds the full dollar amounts.</p>
-    <p><strong>Amount in LMI tracts:</strong> The header figure is Table 2's "Amount to LMI Tracts" row: dollars lent in low- and moderate-income census tracts. Its share is of dollars in tracts with an income level, the same share Table 2 shows, so it is not the share of all dollars when some loans have no tract classification.</p>
-
-    <h5>Herfindahl-Hirschman Index (HHI)</h5>
+    <section class="app-methods-topic" id="methods-lenders">
+      <h4>Lenders and market concentration</h4>
+      <h5>Definitions</h5>
+    <p><strong>Lender identity:</strong> Every lender figure (top lenders and both HHIs) is computed per lender, identified by its regulator (agency) code and CRA respondent ID together, never by name. A respondent ID is unique only within its agency, so two different banks can share one. Each lender shows the name from its most recent CRA lender record. Where two lenders in a report share a name, each gets its headquarters city and state, or its CRA ID if the record has none.</p>
+      <h5>Calculations</h5>
+    <h6 id="methods-hhi">Herfindahl-Hirschman Index (HHI)</h6>
     <p>A standard measure of market concentration used by regulators including the Department of Justice and Federal Trade Commission. HHI is calculated as the sum of squared market shares of all lenders in a market:</p>
     <p class="app-formula">HHI = &Sigma;(market share<sub>i</sub>)<sup>2</sup></p>
     <p>Market shares are expressed as percentages (0-100), so HHI ranges from 0 to 10,000. Lower values indicate more competitive markets with many lenders. Higher values indicate concentrated markets dominated by few lenders.</p>
@@ -83,8 +95,15 @@
         <li>HHI &gt; 2,500: High concentration</li>
     </ul>
     <p><strong>Note on HHI Calculation:</strong> In this report, HHI is calculated using the dollar amount of small business loans from all lenders that reported CRA data for the county, not just the top lenders shown in the tables. The statewide HHI applies the same calculation to the same lending data and years across every county in the state.</p>
-    <p><strong>Lender identity:</strong> Every lender figure (top lenders and both HHIs) is computed per lender, identified by its regulator (agency) code and CRA respondent ID together, never by name. A respondent ID is unique only within its agency, so two different banks can share one. Each lender shows the name from its most recent CRA lender record. Where two lenders in a report share a name, each gets its headquarters city and state, or its CRA ID if the record has none.</p>
+    </section>
 
+    <section class="app-methods-topic" id="methods-comparisons">
+      <h4>Comparisons and change over time</h4>
+      <h5>Calculations</h5>
+    <p><strong>Change Over Time:</strong> Change is calculated as the difference between the final year value and the baseline year value. For percentages, change is expressed in percentage points (pp). Positive changes are displayed in blue; negative changes in red.</p>
+    </section>
+
+    <section class="app-methods-topic" id="methods-abbreviations">
     <h4>Abbreviations</h4>
     <ul>
         <li><strong>AMFI:</strong> Area Median Family Income</li>
@@ -101,7 +120,9 @@
         <li><strong>PPP:</strong> Paycheck Protection Program</li>
         <li><strong>Sm Biz:</strong> Small Business (revenue under $1M)</li>
     </ul>
+    </section>
 
+    <section class="app-methods-topic" id="methods-report-text">
     <h4>AI Disclosure and Limitations</h4>
     <p><strong>How the report text is written:</strong> The figures, tables and charts in this report come from public data and NCRC&rsquo;s own code. The narrative text marked &ldquo;AI-generated text&rdquo; is written with a woven method. An AI model (Claude Opus 5.5, developed by Anthropic) writes the prose, and every figure, year, lender name, definition and statement of fact in it is filled in by NCRC&rsquo;s code from the tables. Code then checks each sentence: a figure must sit with the group it belongs to, a word such as &ldquo;above&rdquo; or &ldquo;rose&rdquo; must match the figures beside it, and the AI&rsquo;s own words may not add a figure, a cause or a judgment. A second AI model (Claude Haiku 5.5, developed by Anthropic) then reads each narrative beside the figures and statements it was written from, and refuses any sentence they do not support. A narrative that fails either check is written again and told what went wrong, up to six times. If it still fails, the section shows sentences written by code alone, with no mark. The AI never calculates a figure. Because the AI chooses what to write about, the tables may hold findings the text does not mention. The opening paragraph of the overview is written by code. If the AI is not available, all text is written by code. All figures come from FFIEC CRA and Census data. The data tables, calculations and statistical measures are computed directly from FFIEC CRA disclosure data and are not AI-generated.</p>
 
@@ -109,5 +130,6 @@
 
     <p><strong>Suggested Citation:</strong> <span id="bsCitation"></span></p>
     <p class="bs-copyright">&copy; 2026 National Community Reinvestment Coalition</p>
+    </section>
   </div>
 </section>

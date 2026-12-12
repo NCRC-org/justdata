@@ -132,6 +132,16 @@
 .app-methods-body h4:first-child { margin-top: 0; }
 .app-methods-body h5 { font-size: var(--fs-body); font-weight: var(--fw-semibold); margin: var(--s-4) 0 var(--s-1); }
 .app-methods-body ul, .app-methods-body ol { padding-left: var(--s-5); }
+/* Methods by topic (Jay, 2026-12-11): a contents list, a heading per topic, and links under each table that jump to it. */
+.app-methods-body [id] { scroll-margin-top: var(--s-12, 5rem); }
+.app-methods-toc { background: var(--color-bg-subtle, #f4f6fa); border-left: 3px solid var(--ncrc-blue-500); padding: var(--s-3) var(--s-4); margin: 0 0 var(--s-5); }
+.app-methods-toc-title { margin: 0 0 var(--s-2); font-weight: var(--fw-bold); }
+.app-methods-toc ul { margin: 0; padding-left: var(--s-5); }
+.app-methods-topic { margin: 0 0 var(--s-5); }
+.app-methods-body h6 { font-size: var(--fs-body-sm); font-weight: var(--fw-semibold); margin: var(--s-3) 0 var(--s-1); }
+.app-methods-link { margin: var(--s-2) 0 var(--s-4); font-size: var(--fs-body-sm); }
+.app-methods-link-label { font-weight: var(--fw-semibold); margin-right: var(--s-1); }
+@media (pointer: coarse) { .app-methods-link a, .app-methods-toc a { display: inline-block; min-height: 44px; line-height: 44px; } }
 .app-formula { font-family: var(--font-mono); text-align: center; margin: var(--s-3) 0; }
 /* Narrative paragraphs inside results (font and measure come from .report-prose in style.css) */
 .app-results .report-prose p { margin: 0 0 1em; }
