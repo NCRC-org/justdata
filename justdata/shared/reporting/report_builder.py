@@ -14,7 +14,8 @@ import os
 import re
 
 from justdata.shared.utils.report_time import analysis_date, analysis_stamp
-from justdata.shared.utils.no_data import NO_DATA, dash_missing, is_missing
+from justdata.shared.utils.no_data import NO_DATA, apply_text_number_formats, dash_missing, is_missing, text_numbers_to_numbers
+from justdata.shared.utils.excel_columns import YEARS, fix_year_cells, order_columns
 from justdata.shared.utils import fdic_institutions
 from justdata.shared.utils.geo_data import place_label
 from justdata.shared.utils.hhi import hhi_concentration_label
@@ -635,6 +636,25 @@ def create_trend_analysis(df: pd.DataFrame, years: List[int]) -> pd.DataFrame:
     return yearly_totals.round(1)
 
 
+# Excel column order for the BranchSight tables (stored rows come back alphabetical). The bank
+# table follows the web table (br_report.js bankTable).
+BANK_COLUMNS = ['Total Branches', 'Deposits ($ Millions)', 'LMI Only Branches', 'MMCT Only Branches',
+                'Both LMICT/MMCT Branches', 'Net Change', 'Acquired', 'Transferred Out']
+COUNTY_COLUMNS = ['Total Branches', 'LMI Only Branches', 'MMCT Only Branches', 'Both LMICT/MMCT Branches',
+                  'Number of Banks']
+RAW_LABELS = ('bank_name', 'branch_name')
+RAW_COLUMNS = ['address', 'city', 'county', 'county_state', 'geoid5', 'year', 'rssd', 'uninumbr', 'service_type',
+               'total_deposits', 'assets_000s', 'br_lmi', 'br_minority', 'lmict', 'mmct', 'latitude', 'longitude']
+
+
+def _whole_numbers(worksheet) -> None:
+    """Counts of branches and banks: whole numbers with separators."""
+    for row in worksheet.iter_rows(min_row=2):
+        for cell in row:
+            if isinstance(cell.value, (int, float)) and not isinstance(cell.value, bool) and float(cell.value).is_integer():
+                cell.number_format = '#,##0'
+
+
 def save_excel_report(report_data: Dict[str, pd.DataFrame], output_path: str, metadata: Dict[str, Any] = None, app_version: str = None):
     """
     Save the report data to an Excel file with multiple sheets.
@@ -656,7 +676,9 @@ def save_excel_report(report_data: Dict[str, pd.DataFrame], output_path: str, me
         # Write report tables matching the report sections
         # Section 1: Yearly Breakdown
         if 'summary' in report_data and not report_data['summary'].empty:
-            dash_missing(report_data['summary']).to_excel(writer, sheet_name=sanitize_sheet_name('Section 1: Yearly Breakdown'), index=False)
+            dash_missing(order_columns(report_data['summary'], ('Variable',), [YEARS, 'Net Change'])).to_excel(
+                writer, sheet_name=sanitize_sheet_name('Section 1: Yearly Breakdown'), index=False)
+            _whole_numbers(writer.sheets[sanitize_sheet_name('Section 1: Yearly Breakdown')])
         
         # Section 3: Analysis by Bank (Section 2 is the county comparison,
         # added by branchsight/comparison.py). Branch counts are for the last year of
@@ -667,7 +689,10 @@ def save_excel_report(report_data: Dict[str, pd.DataFrame], output_path: str, me
             bank_year = max((str(y) for y in run_years), default='') if isinstance(run_years, (list, tuple)) else str(run_years)
             bank_sheet = f'Section 3: Banks ({bank_year})' if bank_year else 'Section 3: Analysis by Bank'
             bank_sheet = sanitize_sheet_name(bank_sheet)
-            dash_missing(report_data['by_bank']).to_excel(writer, sheet_name=bank_sheet, index=False)
+            bank_table = text_numbers_to_numbers(order_columns(report_data['by_bank'], ('Bank Name',), BANK_COLUMNS))
+            dash_missing(bank_table).to_excel(writer, sheet_name=bank_sheet, index=False)
+            _whole_numbers(writer.sheets[bank_sheet])
+            apply_text_number_formats(writer.sheets[bank_sheet], bank_table)
             if 'Acquired' in report_data['by_bank'].columns:
                 # The one-line note under the table (T4).
                 writer.sheets[bank_sheet].cell(row=len(report_data['by_bank']) + 3, column=1, value=BANK_CHANGE_NOTE)
@@ -682,7 +707,9 @@ def save_excel_report(report_data: Dict[str, pd.DataFrame], output_path: str, me
                     multiple_counties = True
             
             if multiple_counties:
-                dash_missing(report_data['by_county']).to_excel(writer, sheet_name=sanitize_sheet_name('County by County'), index=False)
+                dash_missing(order_columns(report_data['by_county'], ('County',), COUNTY_COLUMNS)).to_excel(
+                    writer, sheet_name=sanitize_sheet_name('County by County'), index=False)
+                _whole_numbers(writer.sheets[sanitize_sheet_name('County by County')])
 
         # Market Concentration: HHI by year, the figures the page's chart draws
         hhi_rows = report_data.get('hhi_by_year')
@@ -690,10 +717,12 @@ def save_excel_report(report_data: Dict[str, pd.DataFrame], output_path: str, me
             hhi_df = pd.DataFrame([{'Year': r.get('year'), 'HHI (deposits)': r.get('hhi_value', r.get('hhi'))}
                                    for r in hhi_rows])
             dash_missing(hhi_df).to_excel(writer, sheet_name=sanitize_sheet_name('Section 4: Market Concentration'), index=False)
+            fix_year_cells(writer.sheets[sanitize_sheet_name('Section 4: Market Concentration')])
 
         # Raw Data sheet
         if 'raw_data' in report_data and not report_data['raw_data'].empty:
-            report_data['raw_data'].to_excel(writer, sheet_name=sanitize_sheet_name('Raw Data'), index=False)
+            order_columns(report_data['raw_data'], RAW_LABELS, RAW_COLUMNS).to_excel(
+                writer, sheet_name=sanitize_sheet_name('Raw Data'), index=False)
         
         # Create Notes sheet with metadata
         workbook = writer.book

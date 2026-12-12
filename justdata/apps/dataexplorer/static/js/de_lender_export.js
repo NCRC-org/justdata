@@ -64,10 +64,10 @@
   }
   function sheet(data, note) {
     if (!data || !data.length) return XLSX.utils.aoa_to_sheet([['No data available']]);
-    var headers = Object.keys(data[0]);
-    // Headers and the Metric column's total row say applications when applications were chosen; a note goes on the first row.
+    var headers = U.headerOrder(Object.keys(data[0]));   // columns in report order (de_units.js)
+    // Headers and the total row say applications when chosen; a note goes on the first row; counts get a separator, a year stays plain.
     var rows = (note ? [[unitText(note)], []] : []).concat([headers.map(unitText)]).concat(data.map(function (r) {
-      return headers.map(function (h) { var v = cell(h, r[h]); return h === 'Metric' && v === 'Total Loans' ? unitText(v) : v; });
+      return headers.map(function (h) { var v = cell(h, r[h]); return typeof v === 'number' && Number.isInteger(v) && !/^year$/i.test(h) ? { t: 'n', v: v, z: F.N0 } : (h === 'Metric' && v === 'Total Loans' ? unitText(v) : v); });
     }));
     var ws = XLSX.utils.aoa_to_sheet(rows);
     ws['!cols'] = autoCols(rows);
@@ -495,6 +495,6 @@
   }
 
   root.DELenderExport = { exportExcel: exportExcel, cell: cell, toNumber: toNumber, notesRows: notesRows, contentsRows: contentsRows, craAoa: craAoa, financialRows: financialRows, costRows: costRows,
-    s2Aoa: s2Aoa, num: num, section1Scope: section1Scope, scopeLine: scopeLine, branchInfo: branchInfo, NATIONWIDE_NOTE: NATIONWIDE_NOTE, SELECTED_NOTE: SELECTED_NOTE, backgroundSheets: backgroundSheets };
+    s2Aoa: s2Aoa, num: num, section1Scope: section1Scope, scopeLine: scopeLine, branchInfo: branchInfo, NATIONWIDE_NOTE: NATIONWIDE_NOTE, SELECTED_NOTE: SELECTED_NOTE, backgroundSheets: backgroundSheets, sheet: sheet };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.DELenderExport;
 })(typeof window !== 'undefined' ? window : this);

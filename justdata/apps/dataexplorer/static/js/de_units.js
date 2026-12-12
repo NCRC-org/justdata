@@ -101,6 +101,20 @@
     });
   }
 
-  root.DEUnits = { isApplications: isApplications, t: t, relabelDom: relabelDom, chosenPurposes: chosenPurposes, purposeViews: purposeViews, drawTabs: drawTabs };
+  // Column order for a plain table sheet. The server's JSON (and a stored report) hands the keys back in
+  // alphabetical order, so the order is set here: name first, then the code, then the numbers; years oldest first.
+  var SHEET_ORDER = ['Metric', 'CBSA Name', 'CBSA Code', 'Peer Name', 'LEI', 'year', 'Year', 'All Loans', 'Home Purchase', 'Refinance', 'Home Equity', 'Originations', 'Applications'];
+  function headerOrder(keys) {
+    function rank(k) {
+      var i = SHEET_ORDER.indexOf(k);
+      if (i !== -1) return i;
+      if (/^\d{4}$/.test(k)) return 100 + Number(k);
+      return /^Change/.test(k) ? 5000 : /^Population Share/.test(k) ? 5001 : 1000;
+    }
+    return keys.map(function (k, i) { return { k: k, i: i }; })
+      .sort(function (a, b) { return (rank(a.k) - rank(b.k)) || (a.i - b.i); })
+      .map(function (x) { return x.k; });
+  }
+  root.DEUnits = { headerOrder: headerOrder, isApplications: isApplications, t: t, relabelDom: relabelDom, chosenPurposes: chosenPurposes, purposeViews: purposeViews, drawTabs: drawTabs };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.DEUnits;
 })(typeof window !== 'undefined' ? window : this);

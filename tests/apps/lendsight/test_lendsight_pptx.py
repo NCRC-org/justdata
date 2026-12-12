@@ -174,3 +174,76 @@ def test_a_role_without_powerpoint_is_refused(client, monkeypatch, fmt):
     client.login('staff')
     resp = client.get(f'/lendsight/download?format={fmt}&job_id=x')
     assert resp.status_code == 403 and 'not available' in resp.get_json()['error']
+
+
+# ---- the race and ethnicity disclosure is on the slide face (Jay, 2026-12-12) -------------------
+
+DISCLOSURE = ('Shares are of loans with race and ethnicity data. 8.8% of loans (721) in 2024 have none and are '
+              'excluded.')
+
+
+def _with_race_rows():
+    r = result()
+    r['report_data']['race_disclosure'] = {'rows': [
+        {'year': 2023, 'total_loans': 8000, 'loans_with_race_data': 7300, 'available': True},
+        {'year': 2024, 'total_loans': 8210, 'loans_with_race_data': 7489, 'available': True}], 'text': ''}
+    return r
+
+
+def _face_text(slide):
+    """Every piece of text drawn on the slide (not the notes), by shape name."""
+    return {sh.name: sh.text_frame.text for sh in slide.shapes if sh.has_text_frame}
+
+
+def test_race_and_top_lender_slides_print_the_disclosure_on_the_slide_with_the_latest_year_figures():
+    r = _with_race_rows()
+    spec = deck_spec(r)
+    prs = check_deck(build_pptx(r), spec)
+    slides = list(prs.slides)
+    by_key = dict(zip(keys(spec), slides[1:-1]))
+    for key in ('race', 'top_lenders'):
+        face = _face_text(by_key[key])
+        assert face.get('Disclosure') == DISCLOSURE, (key, face)
+        assert face['Source'] == next(s for s in spec.slides if s.key == key).source   # Source line unchanged
+    # The other slides carry none.
+    for key in set(keys(spec)) - {'race', 'top_lenders'}:
+        assert 'Disclosure' not in _face_text(by_key[key])
+    # The slide covers the latest year only: the 2023 figure is not used.
+    assert '700' not in _face_text(by_key['race'])['Disclosure']
+
+
+def test_disclosure_is_readable_inside_the_slide_and_the_chart_keeps_its_size():
+    from pptx.util import Emu, Pt
+    r = _with_race_rows()
+    prs, _ = open_deck(build_pptx(r))
+    spec = deck_spec(r)
+    base_chart = None
+    for slide, s in zip(list(prs.slides)[1:-1], spec.slides):
+        chart = next(sh for sh in slide.shapes if sh.has_chart)
+        box = (chart.left, chart.top, chart.width, chart.height)
+        base_chart = base_chart or box
+        assert box == base_chart, f'{s.key}: the chart was moved or resized'
+        if s.key in ('race', 'top_lenders'):
+            d = next(sh for sh in slide.shapes if sh.name == 'Disclosure')
+            assert all(run.font.size >= Pt(T.SOURCE_PT) for p in d.text_frame.paragraphs for run in p.runs)
+            assert Emu(d.top + d.height).inches <= T.SLIDE_H + 1e-6      # inside the slide
+            mark = next(sh for sh in slide.shapes if sh.name == T.MARK_NAME)
+            assert d.left + d.width <= mark.left                         # clear of the NCRC mark
+
+
+def test_a_report_without_a_stored_count_prints_the_rule_with_no_invented_figure():
+    spec = deck_spec(result())
+    for s in spec.slides:
+        if s.key in ('race', 'top_lenders'):
+            assert s.disclosure == 'Shares are of loans with race and ethnicity data. Loans with none are excluded.'
+        else:
+            assert s.disclosure == ''
+
+
+def test_the_disclosure_stays_in_the_notes_too():
+    r = _with_race_rows()
+    prs, _ = open_deck(build_pptx(r))
+    notes = notes_of(prs)
+    spec = deck_spec(r)
+    for key in ('race', 'top_lenders'):
+        assert DISCLOSURE in notes[1 + keys(spec).index(key)]

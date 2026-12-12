@@ -84,10 +84,22 @@ def _rule(slide, y, color=T.CYAN, x=T.MARGIN, w=T.CHART_W, h=0.03):
     return s
 
 
-def _footer(slide, source):
-    _rule(slide, T.RULE_Y)
-    _text(slide, T.MARGIN, T.RULE_Y, T.CHART_W - T.LOGO_W - 0.2, T.FOOTER_H, source, T.SOURCE_PT,
-          color=T.MUTED, anchor=MSO_ANCHOR.MIDDLE, name='Source')
+def _footer(slide, source, disclosure=''):
+    if not disclosure:
+        _rule(slide, T.RULE_Y)
+        _text(slide, T.MARGIN, T.RULE_Y, T.CHART_W - T.LOGO_W - 0.2, T.FOOTER_H, source, T.SOURCE_PT,
+              color=T.MUTED, anchor=MSO_ANCHOR.MIDDLE, name='Source')
+        _mark(slide)
+        return
+    # The source line, then the disclosure in the same style. The footer is lifted a little
+    # (theme.DISCLOSURE_LIFT) so both fit; the mark stays where it is on every slide.
+    rule_y = T.RULE_Y - T.DISCLOSURE_LIFT
+    width = T.CHART_W - T.LOGO_W - 0.2
+    _rule(slide, rule_y)
+    line = T.SOURCE_PT * 1.2 / 72
+    _text(slide, T.MARGIN, rule_y + 0.05, width, line, source, T.SOURCE_PT, color=T.MUTED, name='Source')
+    _text(slide, T.MARGIN, rule_y + 0.05 + line, width, T.DISCLOSURE_H, disclosure, T.SOURCE_PT,
+          color=T.MUTED, name='Disclosure')
     _mark(slide)
 
 
@@ -115,7 +127,7 @@ def _data_slide(prs, spec: SlideSpec):
     _title(s, spec.title)
     _text(s, T.MARGIN, T.SUBTITLE_Y, T.CHART_W, T.SUBTITLE_H, spec.subtitle, T.SUBTITLE_PT, color=T.MUTED,
           name='Subtitle')
-    _footer(s, spec.source)
+    _footer(s, spec.source, spec.disclosure)
     add_chart(s, spec.chart, spec.alt)
     _notes(s, spec.notes)
 

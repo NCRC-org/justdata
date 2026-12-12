@@ -22,6 +22,7 @@ from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
 from openpyxl.utils import get_column_letter
 
 from justdata.shared.utils.no_data import dash_missing
+from justdata.shared.utils.excel_columns import YEARS, fix_year_cells, order_columns
 from justdata.apps.bizsight.money import AMOUNT_LABEL
 
 DOLLAR_FORMAT = '"$"#,##0'
@@ -63,6 +64,12 @@ def write_dollar_rows(writer, df: pd.DataFrame, sheet: str, label_col: str):
             for c in range(2, len(df.columns) + 1):
                 if isinstance(ws.cell(row=r, column=c).value, (int, float)):
                     ws.cell(row=r, column=c).number_format = DOLLAR_FORMAT
+        elif '%' not in str(label):
+            # A count of loans: whole numbers with separators.
+            for c in range(2, len(df.columns) + 1):
+                v = ws.cell(row=r, column=c).value
+                if isinstance(v, (int, float)) and not isinstance(v, bool) and float(v).is_integer():
+                    ws.cell(row=r, column=c).number_format = '#,##0'
 
 
 def write_dollar_columns(writer, df: pd.DataFrame, sheet: str, columns):
@@ -70,6 +77,10 @@ def write_dollar_columns(writer, df: pd.DataFrame, sheet: str, columns):
     dash_missing(df).to_excel(writer, sheet_name=sheet, index=False)
     ws = writer.sheets[sheet]
     for c, name in enumerate(df.columns, start=1):
+        if str(name).startswith('Num ') and name not in columns:
+            for r in range(2, len(df) + 2):
+                if isinstance(ws.cell(row=r, column=c).value, (int, float)):
+                    ws.cell(row=r, column=c).number_format = '#,##0'
         if name in columns:
             for r in range(2, len(df) + 2):
                 if isinstance(ws.cell(row=r, column=c).value, (int, float)):
@@ -313,12 +324,12 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
             # County Summary - Number of Loans
             if number_rows:
                 number_df = pd.DataFrame(number_rows)
-                dash_missing(number_df).to_excel(writer, sheet_name=sanitize_sheet_name('County Summary - Number'), index=False)
+                write_dollar_rows(writer, order_columns(number_df, ('Variable',), [YEARS]), sanitize_sheet_name('County Summary - Number'), 'Variable')
             
             # County Summary - Amount of Loans
             if amount_rows:
                 amount_df = pd.DataFrame(amount_rows)
-                write_dollar_rows(writer, amount_df, sanitize_sheet_name('County Summary - Amount'), 'Variable')
+                write_dollar_rows(writer, order_columns(amount_df, ('Variable',), [YEARS]), sanitize_sheet_name('County Summary - Amount'), 'Variable')
         
         # Section 3: Comparison Table - Split into Number and Amount tabs
         if comparison_table:
@@ -364,7 +375,7 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
             # Top Lenders - Number of Loans
             if number_cols:
                 number_df = lenders_df[number_cols].copy()
-                dash_missing(number_df).to_excel(writer, sheet_name=sanitize_sheet_name(f'Top Lenders - Number ({max(years)})'), index=False)
+                write_dollar_columns(writer, number_df, sanitize_sheet_name(f'Top Lenders - Number ({max(years)})'), set())
             
             # Top Lenders - Amount of Loans
             if amount_cols:
@@ -444,6 +455,7 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
             
             # Freeze header row
             sheet.freeze_panes = 'A2'
+            fix_year_cells(sheet)
 
 
 def download_excel(analysis_result, metadata):

@@ -42,7 +42,7 @@ def notes_of(prs):
 def _floor(shape, slide):
     if shape == slide.shapes.title:
         return T.TITLE_FLOOR_PT
-    if shape.name == 'Source':
+    if shape.name in ('Source', 'Disclosure'):
         return T.SOURCE_PT
     return T.CHART_PT
 
