@@ -8,6 +8,7 @@ import pandas as pd
 import requests
 from requests.exceptions import HTTPError, RequestException, Timeout
 
+from justdata.apps.dataexplorer.report_builder.pooled_medians import MEDIAN_ITEMS, bracket_variables
 from justdata.shared.utils import ct_geography
 from justdata.shared.utils.acs_vintage import ACS5_LATEST_YEAR, acs5_attempt_years
 from justdata.shared.utils.ct_census import census_get
@@ -521,6 +522,38 @@ def fetch_acs_housing_data(geoids: List[str], api_key: Optional[str] = None) -> 
                             except Exception as e:
                                 logger.warning(f"Could not fetch B25091 owner burden data for {geoid5} ({attempt_year}): {e}")
                             
+                            # Bracket counts for the four medians (B19001, B25075, B25063, B25094), one
+                            # request per table. Several counties are combined from these counts instead
+                            # of from the county medians. A table that does not answer is left out, and
+                            # the combined median for that item is then left empty.
+                            median_brackets = {}
+                            for item in MEDIAN_ITEMS:
+                                try:
+                                    bracket_vars = bracket_variables(item, attempt_year)
+                                    bracket_data = _census_api_request_with_retry(
+                                        url=f"https://api.census.gov/data/{attempt_year}/acs/{attempt_type}",
+                                        params={
+                                            'get': ','.join(bracket_vars),
+                                            'for': f'county:{county_fips}',
+                                            'in': f'state:{state_fips}',
+                                            'key': api_key
+                                        },
+                                        max_retries=2,
+                                        base_delay=0.5,
+                                        timeout=15,
+                                        description=f"{MEDIAN_ITEMS[item][0]} brackets for {geoid5} ({attempt_year})"
+                                    )
+                                    time.sleep(_CENSUS_API_DELAY)
+                                    if bracket_data and len(bracket_data) > 1:
+                                        bracket_record = dict(zip(bracket_data[0], bracket_data[1]))
+                                        counts = [bracket_record.get(v) for v in bracket_vars]
+                                        if all(c is not None for c in counts):
+                                            median_brackets[item] = [safe_int(c) for c in counts]
+                                except Exception as e:
+                                    logger.warning(f"Could not fetch {MEDIAN_ITEMS[item][0]} brackets for {geoid5} ({attempt_year}): {e}")
+                            period_data['median_brackets'] = median_brackets
+                            period_data['bracket_year'] = int(attempt_year)
+
                             county_data['time_periods'][period_key] = period_data
                             data_fetched = True
                             logger.info(f"Successfully fetched ACS {attempt_year} housing data for {geoid5}")
