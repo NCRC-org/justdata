@@ -20,6 +20,24 @@ def _wmean(values: pd.Series, weights: pd.Series) -> float:
     return float((v[mask] * w[mask]).sum() / total) if total > 0 else np.nan
 
 
+def cost_weights(df: pd.DataFrame, field: str) -> pd.Series:
+    """Weights for ``avg_<field>``: the loans that report the value (``<field>_count``)
+    when the rows carry that count, else all loans in the row. The SQL averages skip
+    loans with no value, so only those loans should count."""
+    col = f'{field}_count'
+    return df[col] if col in df.columns else df['total_originations']
+
+
+def weighted_downpayment(df: pd.DataFrame) -> float:
+    """Average down payment or equity over loans that report BOTH property value and
+    loan amount. Uses the SQL's paired average and count when present; otherwise the
+    row-level difference of the two averages."""
+    if 'avg_downpayment_equity' in df.columns and 'downpayment_equity_count' in df.columns:
+        return _wmean(df['avg_downpayment_equity'], df['downpayment_equity_count'])
+    both = df[df['avg_property_value'].notna() & df['avg_loan_amount'].notna()]
+    return _wmean(both['avg_property_value'] - both['avg_loan_amount'], both['total_originations'])
+
+
 def create_loan_costs_table(df: pd.DataFrame, years: List[int], exempt_basis_years: List[int] = None) -> pd.DataFrame:
     """
     Create Section 2 Loan Costs table with years as columns.
@@ -115,14 +133,13 @@ def create_loan_costs_table(df: pd.DataFrame, years: List[int], exempt_basis_yea
                 # Weighted averages over rows that report each value (see _wmean).
                 # Down payment is averaged over the same rows that report both
                 # property value and loan amount, not avg value minus avg amount.
-                both = property_value_df[property_value_df['avg_property_value'].notna() & property_value_df['avg_loan_amount'].notna()]
                 year_data[year] = {
-                    'property_value': _wmean(property_value_df['avg_property_value'], property_value_df['total_originations']),
-                    'loan_amount': _wmean(year_df['avg_loan_amount'], year_df['total_originations']),
-                    'interest_rate': _wmean(year_df['avg_interest_rate'], year_df['total_originations']),
-                    'total_loan_costs': _wmean(total_loan_costs_df['avg_total_loan_costs'], total_loan_costs_df['total_originations']),
-                    'origination_charges': _wmean(origination_charges_df['avg_origination_charges'], origination_charges_df['total_originations']),
-                    'downpayment_equity': _wmean(both['avg_property_value'] - both['avg_loan_amount'], both['total_originations']),
+                    'property_value': _wmean(property_value_df['avg_property_value'], cost_weights(property_value_df, 'property_value')),
+                    'loan_amount': _wmean(year_df['avg_loan_amount'], cost_weights(year_df, 'loan_amount')),
+                    'interest_rate': _wmean(year_df['avg_interest_rate'], cost_weights(year_df, 'interest_rate')),
+                    'total_loan_costs': _wmean(total_loan_costs_df['avg_total_loan_costs'], cost_weights(total_loan_costs_df, 'total_loan_costs')),
+                    'origination_charges': _wmean(origination_charges_df['avg_origination_charges'], cost_weights(origination_charges_df, 'origination_charges')),
+                    'downpayment_equity': weighted_downpayment(property_value_df),
                 }
             else:
                 # Simple average
@@ -290,14 +307,13 @@ def create_lender_loan_costs_table(df: pd.DataFrame, latest_year: int, lender_ty
         if total_loans > 0:
             # Weighted averages over rows that report each value (see _wmean).
             # A property value of 0 is not a real value, so it is left out too.
-            w = lender_df['total_originations']
             pv = lender_df['avg_property_value'].where(lender_df['avg_property_value'] > 0)
-            property_value = _wmean(pv, w)
-            loan_amount = _wmean(lender_df['avg_loan_amount'], w)
-            interest_rate = _wmean(lender_df['avg_interest_rate'], w)
-            total_loan_costs = _wmean(lender_df['avg_total_loan_costs'], w)
-            origination_charges = _wmean(lender_df['avg_origination_charges'], w)
-            downpayment_equity = _wmean(pv - lender_df['avg_loan_amount'], w)
+            property_value = _wmean(pv, cost_weights(lender_df, 'property_value'))
+            loan_amount = _wmean(lender_df['avg_loan_amount'], cost_weights(lender_df, 'loan_amount'))
+            interest_rate = _wmean(lender_df['avg_interest_rate'], cost_weights(lender_df, 'interest_rate'))
+            total_loan_costs = _wmean(lender_df['avg_total_loan_costs'], cost_weights(lender_df, 'total_loan_costs'))
+            origination_charges = _wmean(lender_df['avg_origination_charges'], cost_weights(lender_df, 'origination_charges'))
+            downpayment_equity = weighted_downpayment(lender_df.assign(avg_property_value=pv))
             
             lender_data.append({
                 'Lender': lender_name,

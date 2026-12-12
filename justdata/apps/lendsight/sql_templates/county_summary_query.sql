@@ -57,7 +57,7 @@ WHERE county_state = @county
     AND year = @year
     -- Loan purpose filter
     AND (
-        @loan_purpose = 'all'
+        (@loan_purpose = 'all' AND loan_purpose IN ('1','31','32','2','4'))
         OR (@loan_purpose = 'purchase' AND loan_purpose = '1')
         OR (@loan_purpose = 'refinance' AND loan_purpose IN ('31','32'))
         OR (@loan_purpose = 'equity' AND loan_purpose IN ('2','4'))
