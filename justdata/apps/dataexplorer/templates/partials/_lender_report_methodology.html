@@ -199,11 +199,11 @@
             <h4>Loan costs</h4>
             <h5>Calculations</h5>
 <h6 id="methods-loan-costs-calc">Loan Costs Calculations</h6>
-        <p><strong>Weighted Averages:</strong> All loan cost metrics (Property Value, Loan Amount, Interest Rate, Closing Costs, Origination Fees) are calculated as weighted averages, where each loan is weighted by the number of originations in that tract/loan purpose combination</p>
+        <p><strong>Weighted Averages:</strong> All loan cost metrics (Property Value, Loan Amount, Interest Rate, Closing Costs, Origination Fees) are calculated as averages weighted by the loans that report each cost, so a loan with no value for a cost does not count toward that cost. Zero values reported by exempt lenders are left out.</p>
 
         <p><strong>Downpayment/Equity:</strong> Calculated as Property Value - Loan Amount</p>
 
-        <p><strong>Subject vs Peer:</strong> Subject lender values are weighted averages across all loans. Peer values are weighted averages across all peer lenders, where each peer's average is weighted by their total loan volume</p>
+        <p><strong>Subject vs Peer:</strong> Subject lender values are weighted averages across all loans. Peer values are weighted averages across all peer lenders, where each peer's average is weighted by the loans that report that cost</p>
 
         <p><strong>Difference:</strong> Calculated as Subject value - Peer average value. For currency values, shown in dollars. For interest rates, shown in percentage points (pp)</p>
         </section>

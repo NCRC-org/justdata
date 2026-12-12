@@ -214,12 +214,6 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         notes_content.append(('', INCOME_CODE_NOTE))
         notes_content.append(('', ''))
         
-        notes_content.append(('Race and Minority Classifications', ''))
-        notes_content.append(('', 'Minority percentage is calculated using standard deviation of minority population for the entire county.'))
-        notes_content.append(('', 'Categories: Low Minority, Moderate Minority, Middle Minority, Upper Minority'))
-        notes_content.append(('', 'Race categories include: White, Black, Hispanic, Asian, and Other'))
-        notes_content.append(('', ''))
-        
         notes_content.append(('Loan Size Categories', ''))
         notes_content.append(('', 'Under $100K: Loans with original amount < $100,000'))
         notes_content.append(('', '$100K-$250K: Loans with original amount between $100,000 and $250,000'))
@@ -233,6 +227,7 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         notes_content.append(('', '  - HHI < 1,500: Low concentration (competitive market)'))
         notes_content.append(('', '  - HHI 1,500-2,500: Moderate concentration'))
         notes_content.append(('', '  - HHI > 2,500: High concentration'))
+        notes_content.append(('', 'These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines.'))
         notes_content.append(('', 'HHI is calculated using the total dollar amount of loans by all lenders in each year.'))
         notes_content.append(('', 'The statewide HHI applies the same calculation to the same lending data and years across every county in the state.'))
         notes_content.append(('', ''))
@@ -242,11 +237,9 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         notes_content.append(('', 'Percent of dollars to income tracts: (Dollars in income category / Dollars with a tract income classification) × 100'))
         notes_content.append(('', 'Loans with no tract income classification are left out of every tract income share (county, state, national and lender); totals include them.'))
         notes_content.append(('', 'Amounts are in whole dollars.'))
-        notes_content.append(('', 'Quartiles for map layers: Data divided into 4 equal groups (Q1 = lowest, Q4 = highest)'))
         notes_content.append(('', ''))
         
         notes_content.append(('Table Descriptions', ''))
-        notes_content.append(('', 'Section 1: Geographic Overview - Map and summary statistics with treemap visualizations.'))
         notes_content.append(('', f'Section 2: County Summary - County-level aggregate data for {min(years)}-{max(years)}.'))
         notes_content.append(('', '  - Number of Loans tab: Shows loan counts by category and year.'))
         notes_content.append(('', '  - Amount of Loans tab: Shows loan amounts by category and year.'))
@@ -277,7 +270,9 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         notes_content.append(('', ''))
         
         notes_content.append(('Data Access', ''))
-        notes_content.append(('', 'The Raw Data sheet is the county and lender summary the report is built from, with one row per lender, county and year and lending grouped by tract income category. It is not loan-level or tract-level data. Its tract identifier is built from the county, year and lender, and its tract Census columns are empty.'))
+        notes_content.append(('', 'This workbook holds the report tables: County Summary, Comparison and Top Lenders (each with a Number tab and an Amount tab) and HHI by Year. It is not loan-level or tract-level data.'))
+        if not aggregate_df.empty:
+            notes_content.append(('', 'A Raw Data sheet adds the county and lender summary the report is built from, with one row per lender, county and year and lending grouped by tract income category. Its tract identifier is built from the county, year and lender, and its tract Census columns are empty.'))
         notes_content.append(('', 'For official CRA data and documentation, visit the appropriate regulatory agency websites.'))
         notes_content.append(('', ''))
 

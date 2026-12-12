@@ -776,7 +776,7 @@ FOCUS = {
         "family income is well below the area's), and what it "
         "means for those neighborhoods here that their share of loans is where it is."),
     'minority_tracts_discussion': (
-        "What a majority-minority census tract is (a neighborhood where people of color are more than half of "
+        "What a majority-minority census tract is (a neighborhood where people of color are 50% or more of "
         "residents), and what it means for those neighborhoods here that their share of loans is where it is."),
     'top_lenders_detailed_discussion': (
         "Why it matters which lenders do the lending: lenders differ in which borrowers and neighborhoods they "
@@ -837,11 +837,11 @@ def explain_items(fs: FactSet, sections: List[ClaimSection], texts: Dict[str, Co
 
 WEAVE_DEFINITIONS = {
     "def_tract": "a census tract is a neighborhood-sized area drawn by the Census Bureau",
-    "def_lmi_borrower": ("a low- or moderate-income borrower has an income below 80% of the area's median "
+    "def_lmi_borrower": ("a low- or moderate-income borrower has an income at or below 80% of the area's median "
                          "family income"),
-    "def_lmi_tract": ("a low- or moderate-income census tract is one where the median family income is below "
-                      "80% of the area's"),
-    "def_mmct": "a majority-minority census tract is one where people of color are more than half of residents",
+    "def_lmi_tract": ("a low- or moderate-income census tract is one where the median family income is at or "
+                      "below 80% of the area's"),
+    "def_mmct": "a majority-minority census tract is one where people of color are 50% or more of residents",
     "def_quartile": ("the minority-share quartiles sort every census tract in the metro area into four groups by "
                      "the share of residents who are people of color"),
 }

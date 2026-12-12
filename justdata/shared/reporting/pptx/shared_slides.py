@@ -12,7 +12,8 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from justdata.shared.analysis.narrative.claims import ap
-from justdata.shared.analysis.narrative.glossary import HHI_HIGH, HHI_MODERATE, hhi_band
+from justdata.shared.analysis.narrative.glossary import HHI_HIGH, HHI_MODERATE
+from justdata.shared.utils.hhi import hhi_level
 from justdata.shared.reporting.area_comparison import AREAS
 from justdata.shared.reporting.pptx import notes as N
 from justdata.shared.reporting.pptx import theme as T
@@ -280,7 +281,7 @@ def hhi(ctx: Context, key: str, title: str, county: Dict[int, Optional[float]],
     missing = [t for t in (HHI_MODERATE, HHI_HIGH) if t not in lines_drawn]
     if missing:
         crowded = [t for t in missing if t in wanted]
-        scale.append(f'The highest value is {num(top)}, {hhi_band(top)}. The chart leaves out the '
+        scale.append(f'The highest value is {num(top)}, {hhi_level(top)} concentration. The chart leaves out the '
                      f'{join([f"{t:,}" for t in missing])} threshold line{"s" if len(missing) > 1 else ""} '
                      + ('so the values stay readable.' if crowded else
                         'so the lines stay readable. Drawn to that scale, they would sit flat near the bottom.'))

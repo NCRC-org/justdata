@@ -874,9 +874,9 @@ def generate_bizsight_pdf(result_data, metadata):
         'The HHI is a standard measure of market concentration calculated by '
         'summing the squares of each lender\u2019s market share.<br/><br/>'
         '<b>How to read:</b><br/>'
-        '&bull; &lt;1,500 = Competitive market<br/>'
-        '&bull; 1,500\u20132,500 = Moderately concentrated<br/>'
-        '&bull; &gt;2,500 = Highly concentrated<br/><br/>'
+        '&bull; &lt;1,500 = Low concentration<br/>'
+        '&bull; 1,500\u20132,500 = Moderate concentration<br/>'
+        '&bull; &gt;2,500 = High concentration<br/><br/>'
         'Based on total loan amounts (dollars). Range: 0\u201310,000.'
     )
     _hhi_info_style = ParagraphStyle(
@@ -920,8 +920,8 @@ def generate_bizsight_pdf(result_data, metadata):
         story.append(hhi_info_box)
 
     story.append(_caption(
-        'Source: FFIEC CRA Data. HHI &lt;1,500 = Competitive, '
-        '1,500\u20132,500 = Moderate, &gt;2,500 = Concentrated'
+        'Source: FFIEC CRA Data. HHI &lt;1,500 = low concentration, '
+        '1,500\u20132,500 = moderate concentration, &gt;2,500 = high concentration'
     ))
 
     # County beside statewide HHI, same lending data and years
@@ -1002,8 +1002,8 @@ def generate_bizsight_pdf(result_data, metadata):
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>Low-to-Moderate Income (LMI) Census Tract:</b> A census tract where the median '
-        'family income is below 80% of the area median family income for the MSA or '
-        'nonmetropolitan area.',
+        'family income is below 80% of the area median family income (AMFI). It combines '
+        'low and moderate income tracts.',
         _METHODS_COMPACT))
 
     meth_elements.append(Paragraph('Census Tract Income Categories', _meth_h4))
@@ -1014,6 +1014,11 @@ def generate_bizsight_pdf(result_data, metadata):
         'Upper Income Tract: 120% of area median or more',
     ]:
         meth_elements.append(Paragraph(f'&bull; {line}', _meth_bullet))
+    meth_elements.append(Paragraph(
+        'The FFIEC CRA disclosure data reports lending by census tract income category. NCRC adds the '
+        'separately reported middle- and upper-income codes together, so they appear as one Mid/Upper '
+        'column.',
+        _METHODS_COMPACT))
     for key in ('methods', 'metro_counties'):
         if lmi_text.get(key):
             meth_elements.append(Paragraph(pdf_text(lmi_text[key]), _METHODS_COMPACT))
@@ -1024,7 +1029,8 @@ def generate_bizsight_pdf(result_data, metadata):
         '<b>Herfindahl-Hirschman Index (HHI):</b> A standard measure of market concentration. '
         'HHI = \u03a3(market share)<sup>2</sup>. Based on total loan origination amounts. '
         'Ranges 0\u201310,000. '
-        '&lt;1,500 = Competitive; 1,500\u20132,500 = Moderate; &gt;2,500 = Concentrated.',
+        '&lt;1,500 = low concentration; 1,500\u20132,500 = moderate concentration; &gt;2,500 = high concentration.'
+        ' These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines.',
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>Percentages:</b> Calculated as the count or amount for a category divided by '
@@ -1032,11 +1038,21 @@ def generate_bizsight_pdf(result_data, metadata):
         'with a tract income level as the denominator, and leave out loans with none. Shown to '
         'one decimal place.',
         _METHODS_COMPACT))
+    meth_elements.append(Paragraph(
+        '<b>Change over time:</b> For total loans and total dollars, change is the percent change '
+        'from the baseline year to the final year. For shares, change is the final year share minus '
+        'the baseline year share, in percentage points (pp).',
+        _METHODS_COMPACT))
+    meth_elements.append(Paragraph(
+        '<b>Small counts:</b> The report is not run when the latest year has fewer than 30 small '
+        'business loans. The narrative text makes no comparison involving a lender with fewer than '
+        '30 loans. The PowerPoint leaves out a slide whose base is under 30 loans.',
+        _METHODS_COMPACT))
 
     # AI Disclosure
     meth_elements.append(Paragraph('How the report text is written', _meth_h3))
     meth_elements.append(Paragraph(
-        'The figures, tables and charts in this report come from public data and NCRC\u2019s own code. The narrative text marked \u201cAI-generated text\u201d is written with a woven method. An AI model (Claude Opus 5.5, developed by Anthropic) writes the prose, and every figure, year, lender name, definition and statement of fact in it is filled in by NCRC\u2019s code from the tables. Code then checks each sentence: a figure must sit with the group it belongs to, a word such as \u201cabove\u201d or \u201crose\u201d must match the figures beside it, and the AI\u2019s own words may not add a figure, a cause or a judgment. A second AI model (Claude Haiku 5.5, developed by Anthropic) then reads each narrative beside the figures and statements it was written from, and refuses any sentence they do not support. A narrative that fails either check is written again and told what went wrong, up to six times. If it still fails, the section shows sentences written by code alone, with no mark. The AI never calculates a figure. Because the AI chooses what to write about, the tables may hold findings the text does not mention. The opening paragraph of the overview is written by code. If the AI is not available, all text is written by code. All figures come from FFIEC CRA and Census data.',
+        'The figures, tables and charts in this report come from public data and NCRC\u2019s own code. The narrative text marked \u201cAI-generated text\u201d is written with a woven method. An AI model (Claude Opus 5.5, developed by Anthropic) writes the prose, and every figure, year, lender name, definition and statement of fact in it is filled in by NCRC\u2019s code from the tables. Code then checks each sentence: a figure must sit with the group it belongs to, a word such as \u201cabove\u201d or \u201crose\u201d must match the figures beside it, and the AI\u2019s own words may not add a figure, a cause or a judgment. A second AI model (Claude Haiku 5.5, developed by Anthropic) then reads each narrative beside the figures and statements it was written from, and refuses any sentence they do not support. A narrative that fails either check is written again and told what went wrong, up to six times. If it still fails, the section shows sentences written by code alone, with no mark. The AI never calculates a figure. Because the AI chooses what to write about, the tables may hold findings the text does not mention. The opening paragraph of the overview is written by code. If the AI is not available, all text is written by code. All figures come from CRA small business lending data (FFIEC).',
         _METHODS_COMPACT))
 
     # Suggested Citation

@@ -13,7 +13,7 @@
         <li><a href="#methods-race-ethnicity">Race and ethnicity</a></li>
         <li><a href="#methods-lenders">Lenders and market concentration</a></li>
         <li><a href="#methods-comparisons">Comparisons and change over time</a></li>
-        <li><a href="#methods-geography">Geography notes (Connecticut)</a></li>
+        <li id="lsGeographyNavItem"><a href="#methods-geography">Geography notes (Connecticut)</a></li>
         <li><a href="#methods-report-text">How the report text is written</a></li>
         <li><a href="#methods-abbreviations">Abbreviations</a></li>
       </ul>
@@ -23,7 +23,7 @@
       <h4>Mortgage loan data (HMDA)</h4>
       <h5>Sources</h5>
     <p><strong>HMDA Data:</strong> This report uses data from the Home Mortgage Disclosure Act (HMDA), which requires financial institutions to report information about mortgage loan applications and originations. HMDA data is collected and made publicly available by the Consumer Financial Protection Bureau (CFPB). The data used in this report is sourced from NCRC's curated HMDA databases, compiled and maintained by NCRC Research staff. For more information about HMDA data collection and reporting requirements, visit the <a href="https://www.consumerfinance.gov/data-research/hmda/" target="_blank" rel="noopener">CFPB HMDA website</a>.</p>
-    <p><strong>HMDA Data Coverage:</strong> This analysis includes mortgage loan originations (action taken = 1) for owner-occupied, site-built, 1-4 unit properties. <span id="lsLoanPurposeCoverage">The analysis includes home purchase loans (loan purpose = 1).</span> Reverse mortgages are excluded from the analysis.</p>
+    <p><strong>HMDA Data Coverage:</strong> This analysis includes mortgage loan originations (action taken = 1) for owner-occupied, site-built, 1-4 unit properties. <span id="lsLoanPurposeCoverage">The analysis covers the loan purposes selected for the report. The default is home purchase only. Home purchase is loan purpose 1, refinance and cash-out refinance are 31 and 32, and home equity lending is 2 and 4.</span> Reverse mortgages are excluded from the analysis.</p>
       <h5>Definitions</h5>
     <p><strong>Loan Originations:</strong> Completed mortgage loans where action taken = 1. This excludes applications, denials, and withdrawn/incomplete applications.</p>
     <p><strong>Data Filters Applied:</strong> The following filters are automatically applied to all analyses:</p>
@@ -43,7 +43,7 @@
       <h5>Definitions</h5>
       <h6 id="methods-population-who">Who is counted in the population figures</h6>
       <p>The population figures in this report count all persons of all ages who live in the area.</p>
-    <p><strong>Population Share:</strong> The percentage of the population in each category. For borrower income it comes from HUD Low-Mod Summary Data; for tract income and minority categories it is the share of the county’s people living in tracts of that category, from FFIEC census tract populations. A tract without a population figure is left out.</p>
+    <p><strong>Population Share:</strong> The percentage of the population in each category. For borrower income it comes from HUD Low-Mod Summary Data; for tract income and minority categories it is the share of the county’s people living in tracts of that category, from FFIEC census tract populations. A tract without a population figure is left out. Tracts with no income level on the FFIEC record are placed by the tract income ratio in the loan records, and a tract with neither is left out of the income shares.</p>
     </section>
 
     <section class="app-methods-topic" id="methods-income">

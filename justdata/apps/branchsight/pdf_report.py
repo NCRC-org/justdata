@@ -752,9 +752,9 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
             'The HHI measures market concentration by summing the squares of '
             'each bank\u2019s deposit market share.<br/><br/>'
             '<b>How to read:</b><br/>'
-            '&bull; &lt;1,500 = Competitive market<br/>'
-            '&bull; 1,500\u20132,500 = Moderately concentrated<br/>'
-            '&bull; &gt;2,500 = Highly concentrated<br/><br/>'
+            '&bull; &lt;1,500 = Low concentration<br/>'
+            '&bull; 1,500\u20132,500 = Moderate concentration<br/>'
+            '&bull; &gt;2,500 = High concentration<br/><br/>'
             'Based on total deposit amounts. Range: 0\u201310,000.'
         )
         _hhi_info_style = ParagraphStyle(
@@ -797,8 +797,8 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
             story.append(hhi_info_box)
 
         story.append(_caption(
-            'Source: FDIC Summary of Deposits. HHI &lt;1,500 = Competitive, '
-            '1,500\u20132,500 = Moderate, &gt;2,500 = Concentrated'
+            'Source: FDIC Summary of Deposits. HHI &lt;1,500 = low concentration, '
+            '1,500\u20132,500 = moderate concentration, &gt;2,500 = high concentration'
         ))
 
         # HHI table
@@ -916,8 +916,9 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
     meth_elements.append(Paragraph('Herfindahl-Hirschman Index (HHI)', _meth_h4))
     meth_elements.append(Paragraph(
         'HHI = \u03a3(market share)<sup>2</sup>. Based on total deposit amounts. '
-        'Ranges 0\u201310,000. &lt;1,500 = Competitive; 1,500\u20132,500 = Moderate; '
-        '&gt;2,500 = Concentrated.',
+        'Ranges 0\u201310,000. &lt;1,500 = low concentration; 1,500\u20132,500 = moderate concentration; '
+        '&gt;2,500 = high concentration.'
+        ' These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines.',
         _METHODS_COMPACT))
 
     # Abbreviations
