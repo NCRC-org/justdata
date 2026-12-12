@@ -118,8 +118,13 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # DataExplorer 9, BizSight 30: the census population is all persons of all ages, not adults
 # 18 and older (2026-12-11). Race and ethnicity shares are unchanged. The Area Report holds the
 # headcount; BizSight keeps the same census figures in its stored metadata.
-REPORT_REVISIONS = {'bizsight': 30, 'lendsight': 30, 'branchsight': 21, 'mergermeter': 5,
-                    'dataexplorer': 9}
+# BizSight 31, LendSight 31, BranchSight 22, DataExplorer 10: calculation fixes from an audit of
+# the code against the published methods (2026-12-11). Minority quartiles and tract population
+# shares use every tract of the area; loan cost averages weight by loans that report; housing
+# structure, owner burden and multi-county burden rates corrected; HHI 2,500 is moderate; income
+# category edges are inclusive; 'all loan purposes' is the exact purchase, refinance and equity set.
+REPORT_REVISIONS = {'bizsight': 31, 'lendsight': 31, 'branchsight': 22, 'mergermeter': 5,
+                    'dataexplorer': 10}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 # analysis_results.status. A run whose tables are stored while its narratives
