@@ -164,7 +164,12 @@ def _log_exhausted(app_name: str, job_id: str, restarts: int) -> None:
 
 def _rewrite(app_name: str, job_id: str) -> None:
     """Write a claimed run's narratives again from its stored inputs, with a
-    heartbeat like the first writer's, so a live restart is never claimed again."""
+    heartbeat like the first writer's, so a live restart is never claimed again.
+
+    The first writer logged the run's usage row when it finished, so what this
+    second writing costs is added to that row afterwards (record_late_cost)."""
+    from justdata.shared.utils.query_context import set_query_context, take_run_cost
+    set_query_context(app=app_name, job_id=job_id)
     try:
         with _Heartbeat(app_name, job_id):
             job = staged_results.load_narrative_job(app_name, job_id)
@@ -182,6 +187,12 @@ def _rewrite(app_name: str, job_id: str) -> None:
         print(f"[narrative-restart] {job_id} failed: {exc!r}", flush=True)
         traceback.print_exc()
     finally:
+        try:
+            from justdata.backend.reports import record_late_cost
+            record_late_cost(app_name, job_id, take_run_cost(job_id))
+        except Exception as exc:  # usage logging never fails a narrative
+            print(f"[narrative-restart] {job_id}: could not log its cost: {exc!r}", flush=True)
+        set_query_context()
         with _restarting_lock:
             _restarting.discard(job_id)
 

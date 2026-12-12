@@ -15,6 +15,8 @@ from justdata.shared.utils.unified_env import get_unified_config
 from .config import TEMPLATES_DIR, STATIC_DIR
 from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 from .version import __version__
+from justdata.shared.utils.query_context import set_query_context
+from justdata.shared.utils.request_metering import metered_request
 
 # FDIC BankFind Suite has required an API key on every request since 2026-09-08
 FDIC_API_KEY = os.environ.get('FDIC_API_KEY', '')
@@ -65,6 +67,19 @@ def configure_template_loader(state):
         blueprint_loader,  # Blueprint templates first (highest priority)
         app.jinja_loader   # Main app loader (already includes shared templates)
     ])
+
+
+@branchmapper_bp.before_request
+def _label_bigquery_jobs():
+    """Every BigQuery job a BranchMapper request submits carries app=branchmapper
+    (labels feed the Analytics cost page). Cleared again when the request ends so a
+    reused server thread never carries it into another app's request."""
+    set_query_context(app='branchmapper')
+
+
+@branchmapper_bp.teardown_request
+def _clear_bigquery_labels(_exc=None):
+    set_query_context()
 
 
 @branchmapper_bp.route('/')
@@ -767,6 +782,10 @@ def api_census_tracts_by_state(state_fips):
 @branchmapper_bp.route('/api/branches')
 @login_required
 @require_access('branchmapper', 'limited')
+@metered_request('branchmapper', lambda: {
+    'counties': request.args.get('county', '').strip(),
+    'years': [request.args.get('year', '').strip()],
+})
 def api_branches():
     """Return branch data with coordinates for map display"""
     try:
@@ -981,6 +1000,10 @@ def api_bank_list():
 @branchmapper_bp.route('/api/branches-by-bank')
 @login_required
 @require_access('branchmapper', 'limited')
+@metered_request('branchmapper', lambda: {
+    'bank_name': request.args.get('bank_name', '').strip(),
+    'years': [request.args.get('year', str(SOD_LATEST_YEAR))],
+})
 def api_branches_by_bank():
     """Return all branches for a specific bank nationwide."""
     try:

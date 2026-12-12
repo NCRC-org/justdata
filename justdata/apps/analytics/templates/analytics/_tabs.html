@@ -1,9 +1,10 @@
 {# Tabs across the top of every Analytics page (Jay, 2026-12-04). The including
-   page sets `active` to 'monitor', 'dataexplorer' or 'stored'. #}
+   page sets `active` to 'monitor', 'dataexplorer', 'stored' or 'pricing'. #}
 <nav class="tm-tabs" aria-label="Analytics pages">
   {% for key, label, endpoint in [('monitor', 'Sight apps', 'analytics.dashboard'),
                                   ('dataexplorer', 'DataExplorer', 'analytics.dataexplorer_usage'),
-                                  ('stored', 'Stored reports', 'analytics.stored_reports')] %}
-  <a href="{{ url_for(endpoint) }}" class="tm-tab{% if active == key %} is-active{% endif %}"{% if active == key %} aria-current="page"{% endif %}>{{ label }}</a>
+                                  ('stored', 'Stored reports', 'analytics.stored_reports'),
+                                  ('pricing', 'Pricing', 'analytics.dashboard')] %}
+  <a href="{{ url_for(endpoint) }}{% if key == 'pricing' %}pricing{% endif %}" class="tm-tab{% if active == key %} is-active{% endif %}"{% if active == key %} aria-current="page"{% endif %}>{{ label }}</a>
   {% endfor %}
 </nav>

@@ -14,6 +14,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, List, Sequence, TypeVar
 
+from justdata.shared.utils.query_context import in_current_context
+
 T = TypeVar('T')
 R = TypeVar('R')
 
@@ -60,6 +62,8 @@ def map_in_order(func: Callable[[T], R], items: Sequence[T],
     def run(item):
         gate.wait()
         return func(item)
+
+    run = in_current_context(run)
 
     with ThreadPoolExecutor(max_workers=min(max_workers, len(items))) as pool:
         return list(pool.map(run, items))

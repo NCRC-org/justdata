@@ -78,8 +78,8 @@ def _write(kind, payload, caller, job_id, started_at, error, cache_hit=False) ->
         except Exception as e:
             logger.warning("DataExplorer usage: could not record cost on job %s: %s", job_id, e)
         if costs:
-            params["measured"] = {"bytes_billed": costs.get("bytes_billed", 0),
-                                  "queries": costs.get("queries", 0)}
+            from justdata.shared.utils.query_context import measured_params
+            params = measured_params(params, costs)
         log_usage(
             user_type=caller.user_type, app_name=APP,
             params=params, costs=costs,

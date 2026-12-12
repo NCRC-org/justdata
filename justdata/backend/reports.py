@@ -136,15 +136,45 @@ def record_completion(app_name: str, params: Dict[str, Any], caller: Caller,
          job_id, started_at, request_id, costs=costs, error_message=error_message)
 
 
+def record_late_cost(app_name: str, job_id: str, costs: Optional[Dict[str, float]]) -> None:
+    """Add cost that arrived after the run's usage row was written (narratives
+    written again after a restart, MergerMeter's on-demand summary) to that row.
+
+    One UPDATE of the run's own usage_log row; no new table. Never raises: usage
+    logging must not fail a report or a narrative."""
+    if not job_id or not costs or not (costs.get('ai') or costs.get('bigquery')):
+        return
+    try:
+        from google.cloud import bigquery
+        from justdata.shared.utils.analysis_cache import PROJECT_ID, USAGE_TABLE, get_bigquery_client
+        client = get_bigquery_client(PROJECT_ID)
+        sql = f"""
+        UPDATE `{USAGE_TABLE}`
+        SET bigquery_cost_usd = IFNULL(bigquery_cost_usd, 0) + @bq,
+            ai_cost_usd = IFNULL(ai_cost_usd, 0) + @ai,
+            total_cost_usd = IFNULL(total_cost_usd, 0) + @bq + @ai
+        WHERE job_id = @job_id AND app_name = @app AND cache_hit = FALSE
+        """
+        client.query(sql, job_config=bigquery.QueryJobConfig(query_parameters=[
+            bigquery.ScalarQueryParameter("bq", "FLOAT64", float(costs.get('bigquery') or 0.0)),
+            bigquery.ScalarQueryParameter("ai", "FLOAT64", float(costs.get('ai') or 0.0)),
+            bigquery.ScalarQueryParameter("job_id", "STRING", job_id),
+            bigquery.ScalarQueryParameter("app", "STRING", app_name.lower()),
+        ])).result()
+    except Exception as e:
+        print(f"[WARN] {app_name}: could not add late cost to job {job_id}: {e}")
+
+
 def _log(app_name, params, caller, cache_key, cache_hit, job_id, started_at,
          request_id, costs=None, error_message=None) -> None:
     # Usage logging is telemetry: a failure here must never surface as a failed
     # analysis to the user.
     try:
+        from justdata.shared.utils.query_context import measured_params
         log_usage(
             user_type=caller.user_type,
             app_name=app_name,
-            params=params,
+            params=measured_params(params, costs),
             cache_key=cache_key,
             cache_hit=cache_hit,
             job_id=job_id,

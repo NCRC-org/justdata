@@ -111,7 +111,8 @@ class RunCostMeter:
                       if now - v["started"] > _ENTRY_TTL_SECONDS]:
             del self._runs[stale]
         return self._runs.setdefault(
-            job_id, {"started": now, "jobs": [], "ai_usd": 0.0})
+            job_id, {"started": now, "jobs": [], "ai_usd": 0.0,
+                     "ai_calls": 0, "input_tokens": 0, "output_tokens": 0})
 
     def add_bq_job(self, job_id: Optional[str], query_job) -> None:
         if not job_id or query_job is None:
@@ -119,11 +120,16 @@ class RunCostMeter:
         with self._lock:
             self._entry(job_id)["jobs"].append(query_job)
 
-    def add_ai_cost(self, job_id: Optional[str], usd: float) -> None:
+    def add_ai_cost(self, job_id: Optional[str], usd: float,
+                    input_tokens: int = 0, output_tokens: int = 0) -> None:
         if not job_id or not usd:
             return
         with self._lock:
-            self._entry(job_id)["ai_usd"] += float(usd)
+            entry = self._entry(job_id)
+            entry["ai_usd"] += float(usd)
+            entry["ai_calls"] += 1
+            entry["input_tokens"] += int(input_tokens or 0)
+            entry["output_tokens"] += int(output_tokens or 0)
 
     def take(self, job_id: Optional[str]) -> Optional[Dict[str, float]]:
         """Remove and return {'bigquery', 'ai', 'total'} for a run, or None if
@@ -149,7 +155,9 @@ class RunCostMeter:
         ai = entry["ai_usd"]
         return {"bigquery": round(bq, 6), "ai": round(ai, 6),
                 "total": round(bq + ai, 6), "bytes_billed": billed,
-                "queries": len(entry["jobs"])}
+                "queries": len(entry["jobs"]), "ai_calls": entry["ai_calls"],
+                "input_tokens": entry["input_tokens"],
+                "output_tokens": entry["output_tokens"]}
 
 
 run_costs = RunCostMeter()
@@ -159,9 +167,20 @@ def take_run_cost(job_id: Optional[str]) -> Optional[Dict[str, float]]:
     return run_costs.take(job_id)
 
 
-def add_ai_cost(usd: float) -> None:
-    """Add an AI call's cost to the run in this thread, if there is one."""
-    run_costs.add_ai_cost(_job.get(), usd)
+def measured_params(params: Optional[dict], costs: Optional[dict]) -> dict:
+    """params plus a "measured" entry (BigQuery bytes and queries, AI calls and
+    tokens) for the usage row, so Analytics can show them per run. Returns
+    params unchanged when nothing was metered."""
+    params = dict(params or {})
+    if costs:
+        params["measured"] = {k: costs.get(k, 0) for k in
+                              ("bytes_billed", "queries", "ai_calls", "input_tokens", "output_tokens")}
+    return params
+
+
+def add_ai_cost(usd: float, input_tokens: int = 0, output_tokens: int = 0) -> None:
+    """Add an AI call's cost (and tokens) to the run in this thread, if there is one."""
+    run_costs.add_ai_cost(_job.get(), usd, input_tokens, output_tokens)
 
 
 def instrument_client(client):
@@ -179,3 +198,21 @@ def instrument_client(client):
     client.query = query
     client._justdata_instrumented = True
     return client
+
+
+def in_current_context(fn):
+    """Wrap fn so it runs inside a copy of the caller's context.
+
+    A worker thread starts with an empty context, so a BigQuery job it submits
+    carries no app or job label and never reaches the run's cost meter. Wrap
+    the callable on the thread that owns the run, then hand the wrapper to the
+    pool or thread:  pool.submit(in_current_context(fn), arg).
+    Each call gets its own copy, so one wrapper may be submitted several times.
+    """
+    ctx = contextvars.copy_context()
+
+    def run(*args, **kwargs):
+        return ctx.copy().run(fn, *args, **kwargs)
+
+    run.__name__ = getattr(fn, "__name__", "run")
+    return run
