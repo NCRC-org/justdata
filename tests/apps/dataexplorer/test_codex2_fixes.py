@@ -272,7 +272,7 @@ def test_area_workbook_applies_formats_and_writes_the_income_note():
     assert '20 loans that did not report an income' in out['sheet']
     assert 'Borrower income shares are of loans that reported an income above zero' in out['notes']
     assert '25th, 50th and 75th percentile' in out['notes']
-    assert 'fewer than 1,000 loans in the selected area' in out['notes']
+    assert 'including values of zero' in out['notes'] and 'fewer than 1,000' not in out['notes']
     assert 'ordered by LEI and then by lender name' in out['notes']
 
 
@@ -290,12 +290,12 @@ LENDER_METHODS = DE / 'templates' / 'partials' / '_lender_report_methodology.htm
 
 def test_area_cost_rule_is_described_as_the_loan_count_rule_it_is():
     text = _read(AREA_METHODS)
-    assert 'fewer than 1,000 loans in the selected area across the years shown' in text
-    assert 'not a check of whether the lender is exempt' in text
+    assert 'Averages count every loan that reports the value, including values of zero.' in text
+    assert 'fewer than 1,000' not in text
     for blob in (_read(JS / 'de_area_export.js'), _read(JS / 'de_area_tables.js')):
         assert 'exempt lenders' not in blob and 'Partially exempt' not in blob
     assert 'exempt lenders' not in _read(LENDER_METHODS) and 'exempt lenders' not in _read(JS / 'de_lender_export.js')
-    assert 'does not apply the small-lender rule' in _read(LENDER_METHODS)
+    assert 'including values of zero' in _read(LENDER_METHODS) and 'small-lender rule' not in _read(LENDER_METHODS)
 
 
 def test_minority_bands_wording_says_percentiles_and_ties():

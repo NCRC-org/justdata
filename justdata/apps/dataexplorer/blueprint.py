@@ -706,6 +706,14 @@ def api_generate_lender_report():
         if not lender.get('lei'):
             return jsonify({'success': False, 'error': 'Lender LEI is required'}), 400
 
+        # Peers chosen by the user: checked here, never trusted from the browser. The cleaned
+        # list stays in the request, so it is part of the stored report's identity.
+        from justdata.apps.dataexplorer.lender_analysis.custom_peers import CustomPeerError, apply_custom_peers
+        try:
+            apply_custom_peers(data)
+        except CustomPeerError as e:
+            return jsonify({'success': False, 'error': str(e), 'error_type': 'invalid_peers'}), e.status
+
         # Who asked, read now: the worker thread has no request (Analytics > DataExplorer).
         from justdata.backend.reports import identify_caller
         from .usage import NO_DATA, log_report
@@ -876,6 +884,19 @@ def lender_report_sources(metadata, report_data=None):
     return ['HMDA', 'FDIC', 'CRA exams', 'GLEIF']
 
 
+# The page lists at most this many peers; the Excel Peers sheet lists all of them.
+PEER_LIST_PAGE_LIMIT = 500
+
+
+def peer_list_for_page(result):
+    """{'rows': the largest peers, 'total': all peers} for the page's peer list, or None
+    (older stored reports have no list)."""
+    peers = (result or {}).get('peer_list') or []
+    if not peers:
+        return None
+    return {'rows': peers[:PEER_LIST_PAGE_LIMIT], 'total': len(peers)}
+
+
 def render_report_page(job_id, result):
     """The finished Lender or Area Report page for a stored result. Also used by the public
     share view (shared/sharing), which passes the share token as job_id so the page never
@@ -893,6 +914,7 @@ def render_report_page(job_id, result):
                              report_data=report_data,
                              metadata=metadata,
                              job_id=job_id,
+                             peer_list=peer_list_for_page(result),
                              app=app_entry,
                              header_sources=lender_report_sources(metadata, report_data),
                              group_label=group_label,
@@ -1169,6 +1191,7 @@ def export_lender_report_excel():
             metadata = cached_result.get('metadata', {})
             all_metros_data = cached_result.get('all_metros_data', [])
             peer_data = cached_result.get('peer_data', [])
+            peer_list = cached_result.get('peer_list', [])
         else:
             # Need to regenerate - use wizard_data to run analysis
             logger.info("No cached data found, running analysis for Excel export")
@@ -1187,6 +1210,7 @@ def export_lender_report_excel():
             metadata = result.get('metadata', {})
             all_metros_data = result.get('all_metros_data', [])
             peer_data = result.get('peer_data', [])
+            peer_list = result.get('peer_list', [])
         
         # If all_metros_data or peer_data is missing, we already have it from the result above
         # No need to query again - the result from run_lender_analysis already includes these
@@ -1217,6 +1241,7 @@ def export_lender_report_excel():
             'report_data': report_data,
             'all_metros_data': formatted_metros,
             'peer_data': peer_data if peer_data else [],
+            'peer_list': peer_list or [],
             'metadata': metadata
         }))
         

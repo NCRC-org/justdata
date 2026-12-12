@@ -44,7 +44,7 @@ def test_one_type_per_lender_and_the_pre_fix_label_reads_as_bank_or_affiliate():
 def test_two_leis_with_one_name_stay_apart():
     out = canonicalize_lenders(_rows())
     names = set(out[out['lei'].isin(['A1', 'A2'])]['lender_name'])
-    assert names == {'First Bank (LEI ...A1)', 'First Bank (LEI ...A2)'}
+    assert names == {'First Bank (1)', 'First Bank (2)'}
 
 
 def test_income_not_reported_closes_the_bands_to_100():

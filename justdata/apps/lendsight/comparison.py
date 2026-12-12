@@ -20,6 +20,7 @@ import pandas as pd
 
 from justdata.shared.reporting.area_comparison import (
     change_column, column, comparison_wording as _shared_wording, metro_info, order_columns, ordered_rows)
+from justdata.shared.utils import race_disclosure as race_data
 from justdata.shared.utils.geo_data import is_dc, place_label
 from justdata.shared.utils.no_data import is_missing
 
@@ -195,6 +196,39 @@ def trend_by_year(row: Dict[str, Any], raw_df: Optional[pd.DataFrame], years: Li
     return {label: [None if is_missing(v.get(label)) else v.get(label) for v in per_year] for label in LABELS}
 
 
+def race_text(row: Dict[str, Any], metro: Optional[Dict], dc: bool) -> str:
+    """The sentence under the Section 3 table: race and ethnicity shares are of
+    loans with race and ethnicity data, with the loans left out for each column
+    the comparison query counted (county, then metro, state and nation). A
+    column with no usable count is left out of the sentence, never estimated."""
+    from justdata.shared.utils.race_disclosure import disclosure_sentence, excluded_clause
+    sums = {a: area_sums(row, a) for a in ('county', 'metro', 'state', 'national')}
+
+    def figure(area):
+        return excluded_clause(sums[area].get('total'), sums[area].get('loans_with_demographic_data'),
+                               'loans', '')
+
+    county = disclosure_sentence(sums['county'].get('total'), sums['county'].get('loans_with_demographic_data'),
+                                 'loans', 'in the county')
+    if figure('county') is None:
+        return county.replace('Loans with none are excluded.', 'Loans with none are excluded for the county column.')
+    parts = []
+    for area, name, shown in (('metro', 'the rest of the metro area', bool(metro)), ('state', 'the state', not dc),
+                              ('national', 'the nation', True)):
+        if not shown or figure(area) is None:
+            continue
+        total, with_data = int(sums[area]['total']), int(sums[area]['loans_with_demographic_data'])
+        excluded = total - with_data
+        if excluded == 0:
+            parts.append(f'none in {name}')
+        else:
+            from justdata.shared.utils.race_disclosure import count_text, percent_text
+            parts.append(f'{percent_text(excluded, total)} ({count_text(excluded)}) in {name}')
+    if not parts:
+        return county
+    return county + ' The share without the data is ' + ', '.join(parts[:-1]) + (' and ' if len(parts) > 1 else '') + parts[-1] + '.'
+
+
 def build_comparison(row: Optional[Dict[str, Any]], raw_df: Optional[pd.DataFrame], county: str,
                      years: List[int], loan_purpose) -> Dict[str, Any]:
     """report_data entries for Section 3: 'comparison' (the rows) and
@@ -214,6 +248,7 @@ def build_comparison(row: Optional[Dict[str, Any]], raw_df: Optional[pd.DataFram
             'title': words['title'], 'metro_label': words['metro_label'], 'metro_note': words['metro_note'],
             'areas': words['areas'], 'intro': comparison_intro(county, last, first, loan_purpose, metro),
             'bases': BASES,
+            'race_text': race_text(row, metro, dc),
             'county_n': bases(area_sums(row, 'county')),
             # The county's values by year, for the change column's sparkline:
             # the report's own rows for earlier years, the query for the last.
@@ -309,7 +344,7 @@ def write_comparison_sheet(workbook, report_data: Dict[str, Any], index: int, sh
                 cell.number_format = PP_FORMAT if '%' in metric else PCT_CHANGE_FORMAT
             else:
                 cell.number_format = '0.0' if '%' in metric else '#,##0'
-    notes = [info.get('intro', '')]
+    notes = [info.get('intro', ''), info.get('race_text') or race_data.disclosure_sentence(None, None)]
     note_row = len(rows) + 3
     for i, text in enumerate(n for n in notes if n):
         ws.cell(row=note_row + i, column=1, value=('Note: ' + text))

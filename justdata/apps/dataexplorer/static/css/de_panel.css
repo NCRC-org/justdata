@@ -65,3 +65,17 @@
 @media (min-width: 1101px) {
   .app-controls { max-height: max(320px, calc(100vh - 200px)); }
 }
+
+/* Choose your own peers: chips are buttons (remove). 44 px targets on touch screens. */
+.de-peers-body { margin-top: var(--s-2); }
+.de-chips { list-style: none; margin: var(--s-2) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.de-chip { display: inline-flex; align-items: center; gap: var(--s-2); max-width: 100%; padding: var(--s-1) var(--s-3); border: 1px solid var(--color-divider);
+  border-radius: 999px; background: var(--color-bg-brand-soft); font: inherit; font-size: var(--fs-body-sm); cursor: pointer; text-align: left; }
+.de-chip:hover, .de-chip:focus-visible { border-color: var(--color-fg-muted); }
+.de-chip-name { overflow-wrap: anywhere; }
+.de-chip-x { font-weight: var(--fw-bold); }
+@media (pointer: coarse) {
+  .de-chip { min-height: 44px; }
+  .de-p-results [role="option"] { min-height: 44px; }
+  #dePPeers .app-check { min-height: 44px; }
+}

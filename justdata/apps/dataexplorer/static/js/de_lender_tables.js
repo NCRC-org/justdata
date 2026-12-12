@@ -168,7 +168,7 @@
     var peers = metadata.peer_count;
     document.getElementById('deSection2Intro').textContent =
       'Each table compares the lender with its peer group, year by year. Peers: ' + (metadata.peer_selection_method || 'see Methods') +
-      (peers !== undefined ? ' (' + Number(peers).toLocaleString('en-US') + (Number(peers) === 1 ? ' lender)' : ' lenders)') : '') + ', in the same geography and with the same filters.' +
+      (peers !== undefined && !metadata.peers_chosen_by_user ? ' (' + Number(peers).toLocaleString('en-US') + (Number(peers) === 1 ? ' lender)' : ' lenders)') : '') + ', in the same geography and with the same filters.' +
       (peers !== undefined && Number(peers) < 5 ? ' This peer group is small, so the peer figures reflect only ' + (Number(peers) === 1 ? 'one lender' : Number(peers) + ' lenders') + ' and can swing widely from year to year.' : '');
     // Tabs follow the purposes chosen (see DEUnits.purposeViews). One purpose: no tab bar.
     var pv = U.purposeViews(APPS, (metadata.hmda_filters || {}).loan_purpose, Object.keys((s2 && s2.by_purpose) || { all: 1 }));

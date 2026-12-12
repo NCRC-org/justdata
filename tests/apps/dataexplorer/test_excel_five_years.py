@@ -200,7 +200,7 @@ def test_area_workbook_writes_five_year_columns_and_says_so():
     assert [r[0] for r in book['S4 HHI'][1:]] == FIVE
     notes = json.dumps(book['Notes & Methods'])
     assert 'This workbook covers 2021 to 2025. The web page shows the latest 3 years, 2023 to 2025.' in notes
-    assert 'fewer than 1,000 loans' in notes
+    assert 'including values of zero' in notes and 'fewer than 1,000' not in notes
     added = json.dumps([r for r in book['Notes & Methods'] if r and r[0] in ('Web page years', 'Workbook years', 'Loan costs by year')])
     assert added.count('"') > 6 and not re.search('[—;]', added)
     three = _area_book(False)                      # an older stored report: the page years only

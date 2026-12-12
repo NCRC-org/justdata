@@ -293,7 +293,7 @@ def test_area_page_labels_both_ways():
     assert '<th scope="row">Total applications</th>' in apps['s2']
     assert not re.search(r'\bLoans\b|\bloans\b', apps['s2'])
     assert 'applications in the area' in apps['intro'] and 'loans' not in apps['intro']
-    assert 'The 10 lenders with the most applications' in apps['s3']
+    assert re.search(r'The \d+ lenders with the most applications', apps['s3'])   # the count is the number of lenders in view
     assert not re.search(r'\bloans\b', apps['s3'].replace('Acme Loans Inc', ''))
     orig = _s2_and_s3(False)
     assert re.findall(r'<h4[^>]*>(.*?)</h4>', orig['s2']) == ['Table 1: Loans by race and ethnicity', 'Table 2: Loans by borrower income']

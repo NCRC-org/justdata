@@ -243,9 +243,9 @@
       ['METHODS'],
       ['Section 2', 'Every lender in the selected counties, by year. Race and ethnicity shares are of loans with race and ethnicity data. Borrower income shares are of loans that reported an income above zero and fall in an income group; the note under each borrower income sheet gives how many loans were left out. A report whose data lacks the reported-income counts uses all loans as the base.'],
       ['Race and ethnicity data', RD.METHODS],
-      ['Section 3', s3Scope + ' Lenders are identified by LEI, so a lender that changed its name is counted under its latest name for every year. Loans and shares add up ' + (longer ? 'the years on the web page, ' + pageYears : 'all years shown') + '. Loan costs use the latest year. Lenders with the same loan count are ordered by LEI and then by lender name.'],
+      ['Section 3', s3Scope + ' Lenders are identified by LEI, so a lender that changed its name is counted under its latest name for every year. The web page does not show LEIs. Lenders that share a name are numbered in LEI order. Loans and shares add up ' + (longer ? 'the years on the web page, ' + pageYears : 'all years shown') + '. Loan costs use the latest year. Lenders with the same loan count are ordered by LEI and then by lender name.'],
       ['Small numbers', 'The web page does not show a share based on fewer than 30 loans. This workbook keeps every figure so it can be checked. Use small counts with care.'],
-      ['Loan costs', 'Averages weighted by loans, counting only loans that report each value. Down payment or equity is averaged over loans that report both property value and loan amount. A lender with fewer than 1,000 loans in the selected area across the years shown is treated as a small lender: its zero average property value, closing costs and origination fees are left out, and so of the down payment or equity average. This is a rule on loan counts in the report’s area, not a check of whether the lender is exempt from reporting. A blank means no loans reported the value. When either end year of the change rests on fewer than 50 loans, the Costs sheet says so, because a few large loans can move these averages a lot. The Nationally column is the same average for the whole nation with the same filters in the latest year.'],
+      ['Loan costs', 'Averages weighted by loans, counting only loans that report each value. Down payment or equity is averaged over loans that report both property value and loan amount. Averages count every loan that reports the value, including values of zero. Lenders that are exempt from reporting a cost leave it blank, and blank values are not counted. A blank means no loans reported the value. When either end year of the change rests on fewer than 50 loans, the Costs sheet says so, because a few large loans can move these averages a lot. The Nationally column is the same average for the whole nation with the same filters in the latest year.'],
       ['HHI', 'The sum of each lender’s squared share of the area’s loan dollar volume, from 0 to 10,000. Below 1,500 is low concentration, 1,500 to 2,500 moderate and above 2,500 high. These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines.'],
       ['Connecticut', 'This report uses Connecticut’s nine planning regions in place of its eight former counties. The Census Bureau has treated planning regions as the state’s county equivalents since 2022, and mortgage and branch data have reported them since 2024. Records from earlier years are placed in a planning region by census tract. About 0.1% of Connecticut loans from 2018 to 2023 have a census tract that cannot be placed in a planning region. Those loans are counted in nationwide totals only.'],
       ['Connecticut housing', 'Where a Connecticut planning region is in the report, a blank housing figure means the Census Bureau did not publish it for planning regions in that period. Counts for 2016 to 2020 are the sum of the region’s census tracts. Medians cannot be added up, so they are blank before 2022. The 2006 to 2010 ACS uses older census tracts that cannot be placed in a planning region, so that period is blank. No change is computed from a blank figure.'],
@@ -277,8 +277,7 @@
         ', so their Change columns run from ' + ys[0] + ' to ' + ys[ys.length - 1] + '. Population shares and the minority quartile cutoffs are the same as on the web page, ' +
         'so the tract groups do not change by year. Section 3 sheets add up the web page years, ' + pageYears + '.']);
       m = rows.map(function (r) { return r[0]; }).indexOf('Workbook years');
-      rows.splice(m + 1, 0, ['Loan costs by year', unitText('Loan cost averages leave out zero averages from small lenders, meaning lenders with fewer than 1,000 loans in the selected area. In this workbook that list of lenders is set by their loans in ' +
-        pageYears + ', the web page years, and the same list is used for ' + ys[0] + ' to ' + (pageYs[0] - 1) + ', so the web page years match the page exactly.')]);
+      rows.splice(m + 1, 0, ['Loan costs by year', unitText('Averages count every loan that reports the value, including values of zero. Lenders that are exempt from reporting a cost leave it blank, and blank values are not counted.')]);
     }
     return rows;
   }
@@ -393,6 +392,8 @@
       var all = full[p];
       if (!top && !all) return;
       var src = all || top;
+      // The report page carries up to 250 ranked lenders; the fallback keeps the 10 largest, as the notes say.
+      var keepTen = function (rows) { return all ? rows : (rows || []).filter(function (r) { return r._rank === undefined || r._rank < 10; }); };
       var scope = all ? 'every lender' : 'the 10 largest lenders';
       // Lender type for the Costs sheet, which does not carry it.
       var types = {};
@@ -400,14 +401,14 @@
         (src[k] || []).forEach(function (r) { if (r.Lender && r['Lender Type']) types[r.Lender] = r['Lender Type']; });
       });
       S3.forEach(function (t) {
-        var rows = src[t[0]];
+        var rows = keepTen(src[t[0]]);
         if (rows && rows.length) {
           var s3aoa = rowsToAoa(rows);
           if (t[0] === 'loans_by_race_ethnicity' && src.race_disclosure && src.race_disclosure.text) s3aoa.push([], [unitText(src.race_disclosure.text)]); if (t[0] === 'loans_by_borrower_income' && src.income_exclusion_note) s3aoa.push([], [unitText(src.income_exclusion_note)]);
           push('S3 ' + viewShort(p, chosen) + ' ' + t[1], 'Section 3, ' + viewWords(p, chosen) + ': ' + scope + ' (' + rows.length.toLocaleString('en-US') + '), ' + t[2] + '.', s3aoa);
         }
       });
-      var costs = all ? all.loans_by_loan_costs : ((top || {}).loans_by_loan_costs || {}).All;
+      var costs = all ? all.loans_by_loan_costs : keepTen(((top || {}).loans_by_loan_costs || {}).All);
       if (costs && costs.length) {
         push('S3 ' + viewShort(p, chosen) + ' Costs', 'Section 3, ' + viewWords(p, chosen) + ': ' + scope + ' (' + costs.length.toLocaleString('en-US') + '), average loan costs in the latest year.',
           rowsToAoa(costs, { 'Lender Type': function (r) { return types[r.Lender] || null; } }));

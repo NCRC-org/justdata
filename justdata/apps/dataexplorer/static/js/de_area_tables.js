@@ -97,7 +97,7 @@
     { key: 'loans_by_neighborhood_demographics', title: 'Loans by neighborhood demographics', pop: 'Population share',
       note: 'Shares are of all loans. Population share is the share of the area’s people living in each kind of tract.' },
     { key: 'loans_by_loan_costs', title: 'Loan costs', pop: null, costs: true,
-      note: 'Averages weighted by loans, counting only loans that report each value. Zero average property value, closing costs and origination fees from lenders with fewer than 1,000 loans in the area across the years shown are left out of these averages.' }
+      note: 'Averages weighted by loans, counting only loans that report each value. Averages count every loan that reports the value, including values of zero. Lenders that are exempt from reporting a cost leave it blank, and blank values are not counted.' }
   ];
 
   /** True when a change from years[0] to the latest year rests on fewer than CAUTION_BASE loans at either end. */
@@ -186,17 +186,43 @@
       .concat(keys.filter(function (k) { return FIRST_COLS.indexOf(k) === -1; }).sort(function (a, b) { return orderRank(a) - orderRank(b); }));
   }
 
-  function sortableBlock(apps, id, n, title, rows, cols, fmt, caption) {
+  // The Show menu on the Section 3 lender tables: top 10 by default, then 25, 50 and all (up to the cap the report carries).
+  var S3_SIZES = [10, 25, 50];
+
+  function byRank(a, b) {
+    var x = a._rank, y = b._rank;
+    return (x === undefined || y === undefined) ? 0 : x - y;
+  }
+
+  /** "Top 250 of 412 lenders" when the report carries fewer rows than the area has, else "All lenders (37)". */
+  function allLabel(rowsLen, lenderTotal, noun) {
+    return function (total) {
+      return lenderTotal && lenderTotal > total ? 'Top ' + total + ' of ' + lenderTotal.toLocaleString('en-US') + ' ' + noun : 'All ' + noun + ' (' + total + ')';
+    };
+  }
+
+  /** Key of the per-size notes the report holds: "all" when every row is in view, else the size. */
+  function sizeKey(shown, total) { return shown >= total ? 'all' : String(shown); }
+
+  /**
+   * One sortable lender table with its Show menu. view: {rowsLen, lenderTotal, noun, onShown(shown, total, caption)}.
+   * The caption is built by onShown each time the view changes.
+   */
+  function sortableBlock(apps, id, n, title, rows, cols, fmt, caption, view) {
+    view = view || {};
     var wrap = document.createElement('div');
     wrap.className = 'de-s3-block';
     wrap.innerHTML = '<h4 class="app-table-title">Table ' + n + ': ' + esc(U.t(apps, title)) + '</h4>' +
+      '<div class="de-s3-tools"><button type="button" class="btn btn-ghost btn-sm" aria-expanded="false" hidden>Show all lenders</button></div>' +
       '<div class="app-table-wrap"><table class="app-table de-area-table de-s3" id="' + id + '"><thead></thead><tbody></tbody></table></div>' +
       '<p class="app-caption">' + caption + '</p>';
     return { el: wrap, draw: function () {
       R.sortableTable(wrap.querySelector('table'), rows, cols.map(function (k, i) {
         return { key: k, label: k === 'Total Loans' ? U.t(apps, 'Loans') : k === 'Lender Type' ? 'Type' : label(k), numeric: i >= 2 || k === 'Total Loans',
           format: function (v, row) { return fmt(k, v, row); } };
-      }));
+      }), { topN: 10, sizes: S3_SIZES, expandButton: wrap.querySelector('.de-s3-tools button'), defaultSort: byRank,
+        labels: { noun: view.noun || 'lenders' }, allLabel: allLabel(rows.length, view.lenderTotal, view.noun || 'lenders'),
+        onView: function (shown, total) { if (view.onShown) view.onShown(shown, total, wrap.querySelector('.app-caption')); } });
     } };
   }
 
@@ -224,20 +250,34 @@
         var x = num(v);
         return x === null ? DASH : x.toFixed(1) + '%';
       };
-      var note = def.base && (purposeData || {}).race_disclosure && purposeData.race_disclosure.text ? purposeData.race_disclosure.text : def.note;
-      if (def.income && (purposeData || {}).income_exclusion_note) note += ' ' + purposeData.income_exclusion_note;
-      var caption = '<strong>Source:</strong> HMDA, ' + esc(yearsLabel(years)) + '. ' + esc(U.t(apps, 'The 10 lenders with the most loans in ' + latest + ' for ' + purposeLabel + '. Loans and shares add up ' + yearsLabel(years) + '. ' + note));
-      var b = sortableBlock(apps, 'deS3_' + def.key, n, def.title, rows, columnsFor(rows), fmt, caption);
+      var by = (purposeData || {});
+      var capHtml = function (shown, total) {
+        var key = sizeKey(shown, total);
+        var note = def.note;
+        if (def.base) {
+          var rd = (by.race_disclosure_by_size || {})[key] || by.race_disclosure;
+          if (rd && rd.text) note = rd.text;
+        }
+        if (def.income) {
+          var inc = ((by.income_exclusion_note_by_size || {})[key]);
+          if (inc === undefined) inc = by.income_exclusion_note;
+          if (inc) note += ' ' + inc;
+        }
+        var scope = 'The ' + shown + ' lenders with the most loans in ' + latest + ' for ' + purposeLabel + '.' +
+          (by.lender_total && by.lender_total > total && shown >= total ? ' The report carries the ' + total + ' largest of ' + by.lender_total.toLocaleString('en-US') + ' lenders.' : '') +
+          ' Loans and shares add up ' + yearsLabel(years) + '. ' + note + (hidden ? ' A dash marks a lender with fewer than ' + MIN_BASE + ' loans here, too few to report shares.' : '');
+        return '<strong>Source:</strong> HMDA, ' + esc(yearsLabel(years)) + '. ' + esc(U.t(apps, scope));
+      };
+      var onShown = function (shown, total, cap) { cap.innerHTML = capHtml(shown, total); hidden = 0; };
+      var b = sortableBlock(apps, 'deS3_' + def.key, n, def.title, rows, columnsFor(rows), fmt, capHtml(Math.min(10, rows.length), rows.length), { lenderTotal: by.lender_total, onShown: onShown });
       container.appendChild(b.el);
       b.draw();
-      if (hidden) {
-        b.el.querySelector('.app-caption').insertAdjacentHTML('beforeend', esc(U.t(apps, ' A dash marks a lender with fewer than ' + MIN_BASE + ' loans here, too few to report shares.')));
-      }
       blocks.push(b);
     });
     // Loan costs: latest year, with a lender-type choice.
     n++;
     var costs = (purposeData || {}).loans_by_loan_costs || {};
+    var costTotals = (purposeData || {}).costs_lender_total;
     var types = ['All', 'Bank', 'Mortgage Company', 'Credit Union'].filter(function (t) { return costs[t] && costs[t].length; });
     var holder = document.createElement('div');
     holder.className = 'de-s3-costs';
@@ -264,12 +304,16 @@
         return v && v !== 'N/A' ? v : DASH;
       };
       body.innerHTML = '';
-      var b = sortableBlock(apps, 'deS3_costs', '', '', rows, columnsFor(rows), fmt,
-        '<strong>Source:</strong> HMDA, ' + latest + '. ' + esc(U.t(apps, 'The 10 ' + (captionNames[type] || names[type].toLowerCase()) + ' with the most loans in ' + latest + ' for ' + purposeLabel + '. Averages weighted by loans, counting only loans that report each value.')));
+      var capHtml = function (shown) {
+        var scope = 'The ' + shown + ' ' + (captionNames[type] || names[type].toLowerCase()) + ' with the most loans in ' + latest + ' for ' + purposeLabel + '. Averages weighted by loans, counting only loans that report each value.' +
+          (hidden ? ' A dash marks a lender with fewer than ' + MIN_BASE + ' loans in ' + latest + ', too few to report averages.' : '');
+        return '<strong>Source:</strong> HMDA, ' + latest + '. ' + esc(U.t(apps, scope));
+      };
+      var onShown = function (shown, total, cap) { cap.innerHTML = capHtml(shown); hidden = 0; };
+      var b = sortableBlock(apps, 'deS3_costs', '', '', rows, columnsFor(rows), fmt, capHtml(Math.min(10, rows.length)), { lenderTotal: (costTotals || {})[type], noun: captionNames[type], onShown: onShown });
       b.el.querySelector('.app-table-title').remove();
       body.appendChild(b.el);
       b.draw();
-      if (hidden) b.el.querySelector('.app-caption').insertAdjacentHTML('beforeend', esc(U.t(apps, ' A dash marks a lender with fewer than ' + MIN_BASE + ' loans in ' + latest + ', too few to report averages.')));
     }
     holder.querySelector('select').addEventListener('change', function (e) { drawCosts(e.target.value); });
     drawCosts(types[0]);
@@ -313,7 +357,7 @@
       ? 'The area’s lending for each year, compared with its population, for ' + pv.single + '.'
       : 'The area’s lending for each year, compared with its population. Choose a loan purpose to see each table for that purpose.';
     document.getElementById('deSection3Intro').textContent = U.t(apps,
-      'The lenders with the most loans in the area in ' + (y3[y3.length - 1] || DASH) + ', chosen separately for each loan purpose. Select a column heading to sort.');
+      'The lenders with the most loans in the area in ' + (y3[y3.length - 1] || DASH) + ', chosen separately for each loan purpose. Select a column heading to sort, or use Show to see more lenders.');
     if (pv.single) {
       // One purpose: the section headings name it instead of a tab bar.
       ['deSection2', 'deSection3'].forEach(function (id) {
@@ -321,7 +365,7 @@
         if (h) h.textContent += ', ' + pv.single;
       });
       document.getElementById('deSection3Intro').textContent = U.t(apps,
-        'The lenders with the most loans in the area in ' + (y3[y3.length - 1] || DASH) + ' for ' + pv.single + '. Select a column heading to sort.');
+        'The lenders with the most loans in the area in ' + (y3[y3.length - 1] || DASH) + ' for ' + pv.single + '. Select a column heading to sort, or use Show to see more lenders.');
     }
 
     document.querySelectorAll('.de-tabs').forEach(function (list) {

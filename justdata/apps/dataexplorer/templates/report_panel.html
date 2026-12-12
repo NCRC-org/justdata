@@ -102,6 +102,21 @@
           <label class="app-check"><input type="radio" name="cmp" value="mortgage"><span>Mortgage companies</span></label>
           <label class="app-check"><input type="radio" name="cmp" value="credit_unions"><span>Credit unions</span></label>
         </fieldset>
+        <fieldset class="de-p-group" id="dePPeers">
+          <legend class="app-field-label">Peers</legend>
+          <label class="app-check"><input type="checkbox" id="dePPeersOn" name="peerson" value="1"><span>Choose your own peers<span class="app-check-hint">Pick 1 to 50 lenders. The report then compares the lender with exactly these peers, in the same markets and with the same filters.</span></span></label>
+          <div id="dePPeersBody" class="de-peers-body" hidden>
+            <div class="app-field de-p-search">
+              <label for="dePPeersSearch" class="visually-hidden">Search lenders to add as peers</label>
+              <input type="text" id="dePPeersSearch" autocomplete="off" placeholder="Search by name or LEI"
+                     role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="dePPeersResults">
+              <ul class="de-p-results" id="dePPeersResults" role="listbox" hidden></ul>
+            </div>
+            <p class="app-check-hint" id="dePPeersCount">0 of 50 peers chosen. Choose at least 1.</p>
+            <p class="app-check-hint" id="dePPeersMessage" role="status" aria-live="polite"></p>
+            <ul class="de-chips" id="dePPeersChips" aria-label="Chosen peers"></ul>
+          </div>
+        </fieldset>
         <fieldset class="de-p-group">
           <legend class="app-field-label">Loans counted</legend>
           <label class="app-check"><input type="radio" name="act" value="origination" checked><span>Originations</span></label>
@@ -156,13 +171,15 @@
     // de_panel_util.js is not listed: it is the loader, so it cannot retry itself. If it is missing, the panel shows the load error.
     scripts: {
       picker: {{ url_for('dataexplorer.static', filename='js/de_picker.js')|tojson }},
-      payload: {{ url_for('dataexplorer.static', filename='js/de_panel_payload.js')|tojson }}
+      payload: {{ url_for('dataexplorer.static', filename='js/de_panel_payload.js')|tojson }},
+      peers: {{ url_for('dataexplorer.static', filename='js/de_peers.js')|tojson }}
     }
   };
 </script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_picker.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_panel_util.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_panel_payload.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_peers.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_panel.js') }}"></script>
 {% with tour_name='dataexplorer' %}{% include "partials/tour_script.html" %}{% endwith %}
 {% endblock %}

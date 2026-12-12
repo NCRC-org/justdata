@@ -19,8 +19,13 @@ Headquarters = Callable[[Iterable[str]], Dict[str, str]]
 
 def display_names(df: pd.DataFrame, key: str, name_col: str = 'lender_name',
                   headquarters: Optional[Headquarters] = None,
-                  id_label: str = 'ID') -> Dict[str, str]:
-    """{identifier: name to show} for every identifier in df."""
+                  id_label: Optional[str] = 'ID') -> Dict[str, str]:
+    """{identifier: name to show} for every identifier in df.
+
+    id_label names the identifier shown when a headquarters place is not
+    available. None shows a number instead ("First Bank (2)") so the page never
+    prints an identifier such as an LEI (2026-12-12).
+    """
     if df is None or df.empty or key not in df.columns or name_col not in df.columns:
         return {}
     rows = df[[c for c in ('year', key, name_col) if c in df.columns]].copy()
@@ -44,15 +49,23 @@ def display_names(df: pd.DataFrame, key: str, name_col: str = 'lender_name',
             hq = headquarters(shared) or {}
         except Exception:  # the identifier is shown instead
             hq = {}
+    ordinal: Dict[str, int] = {}
+    for group in by_name.values():
+        for number, ident in enumerate(sorted(group), start=1):
+            ordinal[ident] = number
+
+    def fallback(ident: str) -> str:
+        return f'{id_label} {ident}' if id_label else str(ordinal[ident])
+
     for ident in shared:
-        names[ident] = f"{names[ident]} ({hq.get(ident) or f'{id_label} {ident}'})"
+        names[ident] = f"{names[ident]} ({hq.get(ident) or fallback(ident)})"
     seen: Dict[str, List[str]] = {}
     for ident in shared:
         seen.setdefault(names[ident].casefold(), []).append(ident)
     for group in seen.values():
         if len(group) > 1:
             for ident in group:
-                names[ident] = f"{names[ident][:-1]}; {id_label} {ident})"
+                names[ident] = f"{names[ident][:-1]}; {fallback(ident)})"
     return names
 
 
