@@ -215,6 +215,7 @@ def calculate_hhi(df: pd.DataFrame, names: Optional[Dict[str, str]] = None) -> D
     
     return {
         'hhi': round(hhi, 2),
+        'hhi_exact': float(hhi),
         'concentration_level': concentration_level,
         'year': int(latest_year),
         'total_deposits': int(total_deposits),
@@ -260,7 +261,9 @@ def calculate_hhi_by_year(df: pd.DataFrame, years: Optional[List[int]] = None) -
 
         results.append({
             'year': int(year),
-            'hhi_value': round(hhi, 2)
+            'hhi_value': round(hhi, 2),
+            # Unrounded, for the band. hhi_value is for display only.
+            'hhi_value_exact': float(hhi),
         })
 
     return results
@@ -571,7 +574,8 @@ def create_county_summary(df: pd.DataFrame, counties: List[str] = None, years: L
         both = county_df[(county_df['br_lmi'] == 1) & (county_df['br_minority'] == 1)]['uninumbr'].nunique()
         
         # Count unique banks
-        num_banks = county_df['bank_name'].nunique()
+        # Banks are RSSDs; a name only labels one (nine RSSDs are "Pinnacle Bank").
+        num_banks = county_df[_bank_key(county_df)].nunique()
         
         # Calculate percentages
         lmi_only_pct = round((lmi_only / total_unique * 100), 1) if total_unique > 0 else None

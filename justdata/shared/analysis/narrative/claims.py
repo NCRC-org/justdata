@@ -295,7 +295,11 @@ def hhi_claims(fs: FactSet, market: str, prefix: str = "hhi") -> List[Claim]:
     lf = fs.get(f"{prefix}.{last}")
     if not isinstance(lf.value, (int, float)) or not 0 < float(lf.value) <= 10000:
         return []                  # zero means no lending, not a competitive market
-    band = hhi_band_name(lf.value)
+    def band_of(year, fact):
+        # The band fact is made from the unrounded HHI; the fact's value is rounded.
+        b = fs.get(f"{prefix}.band.{year}")
+        return hhi_band_name(fact.value) if b is None else b.display
+    band = band_of(last, lf)
     area = area_word(fs.place)
     out = [Claim(f"{prefix}.level", (
         f"The HHI for {market} was {lf.display} in {last}, which falls in the {band} band of the DOJ/FTC bands.",
@@ -313,7 +317,7 @@ def hhi_claims(fs: FactSet, market: str, prefix: str = "hhi") -> List[Claim]:
                 f"The HHI {word} from {ff.display} in {first} to {lf.display} in {last}.",
                 f"Between {first} and {last}, the HHI {word} from {ff.display} to {lf.display}.",
             ), priority=6))
-        b0 = hhi_band_name(a)
+        b0 = band_of(first, ff)
         out.append(Claim(f"{prefix}.band_change", (
             (f"The market had {band} in both {first} and {last}." if b0 == band else
              f"The market went from {b0} in {first} to {band} in {last}."),
