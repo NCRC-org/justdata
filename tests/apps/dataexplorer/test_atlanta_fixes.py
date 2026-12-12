@@ -77,8 +77,8 @@ def test_adult_age_groups_are_18_and_over():
     assert ADULT_AGE_VARS_ACS[19] == 'B01001_031E' and ADULT_AGE_VARS_ACS[-1] == 'B01001_049E'
     assert len(ADULT_AGE_VARS_ACS) == 38
     src = open('justdata/shared/utils/census_historical_utils.py', encoding='utf-8').read()
-    assert "f'P012{n:03d}' for n in list(range(7, 26)) + list(range(31, 50))" in src
-    assert "f'P12_{n:03d}N' for n in list(range(7, 26)) + list(range(31, 50))" in src
+    # The 2010 and 2020 age tables are no longer fetched: the headcount is all persons.
+    assert 'P012' not in src and 'P12_' not in src
 
 
 def test_acs_release_comes_from_one_setting():

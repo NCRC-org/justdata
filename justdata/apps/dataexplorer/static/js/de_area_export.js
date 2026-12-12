@@ -196,7 +196,7 @@
       [],
       ['SOURCES'],
       ['Mortgage lending', 'Home Mortgage Disclosure Act (HMDA) loan records, ' + hmdaYears + ', from NCRC’s curated HMDA database. Tract income and minority fields are the FFIEC census tract values that come with the HMDA records.'],
-      ['Population', 'U.S. Census Bureau, 2010 Census (SF1) and 2020 Census (DHC), adults 18 and older; American Community Survey (ACS) 5-year estimates, ' + acs + '.'],
+      ['Population', 'U.S. Census Bureau, 2010 Census (SF1) and 2020 Census (DHC), all persons of all ages; American Community Survey (ACS) 5-year estimates, ' + acs + '.'],
       ['Housing', 'ACS 5-year estimates for 2006 to 2010, 2016 to 2020 and ' + acs + '.'],
       ['Income benchmarks', 'Borrower income bands use the FFIEC area median family income (AMFI). Population shares by income band use HUD low and moderate income summary data (based on ACS 2016 to 2020).'],
       ['Tract population', 'FFIEC census tract file (total persons and minority share by tract).'],
@@ -312,7 +312,7 @@
     function push(name, desc, aoa, cols) { sheets.push({ name: sheetName(name), desc: unitText(desc), aoa: aoa, cols: cols }); }
 
     // Section 1
-    var popRows = [['County GEOID', 'Period', 'Adults (18 and older)', 'White (%)', 'Black (%)', 'Hispanic (%)', 'Asian (%)', 'Native American (%)', 'Hawaiian or Pacific Islander (%)', 'Multiracial (%)']];
+    var popRows = [['County GEOID', 'Period', 'Population (all ages)', 'White (%)', 'Black (%)', 'Hispanic (%)', 'Asian (%)', 'Native American (%)', 'Hawaiian or Pacific Islander (%)', 'Multiracial (%)']];
     Object.keys(census || {}).forEach(function (geoid) {
       var tp = (census[geoid] || {}).time_periods || {};
       Object.keys(tp).forEach(function (k) {
@@ -323,7 +323,7 @@
             .map(function (f) { return round(d[f] === undefined ? null : d[f], 1); })));
       });
     });
-    if (popRows.length > 1) push('S1 Population', 'Section 1. Adult population by race and ethnicity, by county and period.', popRows);
+    if (popRows.length > 1) push('S1 Population', 'Section 1. Population by race and ethnicity, by county and period.', popRows);
     if (rd.loan_purpose_over_time) push('S1 Loan Purpose', 'Section 1. Originations by loan purpose and year.', rowsToAoa(keepPurposes(rd.loan_purpose_over_time)));
     if (rd.loan_amount_purpose_over_time) push('S1 Loan Amounts', 'Section 1. Dollar volume by loan purpose and year.', rowsToAoa(keepPurposes(rd.loan_amount_purpose_over_time)));
     if (rd.housing_costs && rd.housing_costs.length) push('S1 Housing Costs', 'Section 1. Housing costs and cost burden.', section1Aoa(rd.housing_costs));

@@ -1,8 +1,8 @@
 """Methods by topic in BizSight, BranchSight and both DataExplorer reports (Jay, 2026-12-11; LendSight has its own test).
 
 Each methods section has a heading per topic, with Sources, Definitions and Calculations under it, a contents list, and a
-"Methods:" link under each table that jumps to the right heading. The population wording differs on purpose: LendSight
-counts all persons of all ages, the DataExplorer area report counts adults 18 and older."""
+"Methods:" link under each table that jumps to the right heading. Every report counts all persons of all ages
+as the population (Jay, 2026-12-11)."""
 import re
 from pathlib import Path
 
@@ -59,11 +59,15 @@ def test_every_link_under_a_table_lands_on_a_heading(name, methods_rel, report_r
 
 def test_population_wording_matches_what_each_app_counts():
     area = " ".join(re.sub(r"<[^>]+>", "", read("dataexplorer/templates/partials/_de_area_methods.html")).split())
-    assert "count adults, people 18 and older, not all ages and not households" in area
+    assert "The population figures in this report count all persons of all ages who live in the area." in area
+    assert "adult" not in area.lower()
     lend = " ".join(re.sub(r"<[^>]+>", "", read("lendsight/templates/partials/lendsight_methods.html")).split())
-    assert "all persons of all ages" in lend
+    assert "The population figures in this report count all persons of all ages who live in the area." in lend
+    assert "adult" not in lend.lower()
     # The area report's own table title agrees with its methods.
-    assert "Adult population by race and ethnicity" in read("dataexplorer/templates/area_report.html")
+    page = read("dataexplorer/templates/area_report.html")
+    assert "Table 1: Population by race and ethnicity" in page and "Share of the population" in page
+    assert "adult" not in page.lower()
 
 
 def test_shared_styles_exist_for_the_contents_list_and_links():

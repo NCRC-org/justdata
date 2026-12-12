@@ -205,11 +205,11 @@ def get_census_data_for_county(
             'time_periods': {}
         }
         
-        # 1. Fetch most recent ACS estimates using shared utility for adult population (18+)
+        # 1. Fetch most recent ACS estimates using the shared utility (total_population is all persons, all ages)
         try:
             from justdata.shared.utils.census_adult_demographics import get_adult_population_demographics_for_county
             
-            logger.info(f"Fetching adult population (18+) demographics from ACS for {display_name}...")
+            logger.info(f"Fetching population demographics from ACS for {display_name}...")
             acs_adult_data = get_adult_population_demographics_for_county(
                 state_fips=state_fips,
                 county_fips=county_fips,
@@ -217,7 +217,7 @@ def get_census_data_for_county(
                 api_key=api_key
             )
             
-            if acs_adult_data and acs_adult_data.get('adult_population', 0) > 0:
+            if acs_adult_data and acs_adult_data.get('total_population', 0) > 0:
                 # Extract year from data_source (e.g., "ACS 2023 5-year" -> "2023 ACS")
                 data_source = acs_adult_data.get('data_source', '')
                 data_year = acs_adult_data.get('data_year', '')
@@ -231,7 +231,7 @@ def get_census_data_for_county(
                     'year': f"{acs_year_str} ACS",
                     'data_year': data_year,
                     'demographics': {
-                        'total_population': acs_adult_data['adult_population'],  # Using adult population
+                        'total_population': acs_adult_data['total_population'],  # All persons, all ages
                         'white_percentage': acs_adult_data['demographics']['white_percentage'],
                         'black_percentage': acs_adult_data['demographics']['black_percentage'],
                         'asian_percentage': acs_adult_data['demographics']['asian_percentage'],
@@ -241,9 +241,9 @@ def get_census_data_for_county(
                         'hispanic_percentage': acs_adult_data['demographics']['hispanic_percentage']
                     }
                 }
-                logger.info(f"Successfully fetched adult population ACS data for {display_name}: adult_pop={acs_adult_data['adult_population']}")
+                logger.info(f"Successfully fetched population ACS data for {display_name}: total_pop={acs_adult_data['total_population']}")
             else:
-                logger.warning(f"Could not fetch adult population ACS data for {display_name}")
+                logger.warning(f"Could not fetch population ACS data for {display_name}")
         except ImportError:
             logger.warning("Could not import shared.utils.census_adult_demographics - falling back to total population")
             # Fallback to old method if shared utility not available
@@ -339,59 +339,13 @@ def get_census_data_for_county(
                     logger.warning(f"Failed to fetch ACS {attempt_year} {acs_label} data for {display_name}: {e}")
                     continue
         except Exception as e:
-            logger.error(f"Error fetching adult population ACS data for {display_name}: {e}")
+            logger.error(f"Error fetching population ACS data for {display_name}: {e}")
             import traceback
             traceback.print_exc()
         
-        # 2. Fetch 2020 Decennial Census (PL94-171) - Adult Population (18+)
+        # 2. Fetch 2020 Decennial Census (PL94-171), total population (all ages)
         try:
-            logger.info(f"Fetching 2020 Decennial Census (adult population 18+) for {display_name}...")
-            
-            # First, get adult population (18+) from P12 table (Sex by Age) in DHC dataset
-            # P12 variables for age groups 18+:
-            # Male: P12_005N (18-19), P12_006N (20-24), P12_007N (25-29), P12_008N (30-34),
-            #       P12_009N (35-39), P12_010N (40-44), P12_011N (45-49), P12_012N (50-54),
-            #       P12_013N (55-59), P12_014N (60-64), P12_015N (65-69), P12_016N (70-74),
-            #       P12_017N (75-79), P12_018N (80-84), P12_019N (85+)
-            # Female: P12_029N (18-19), P12_030N (20-24), P12_031N (25-29), P12_032N (30-34),
-            #         P12_033N (35-39), P12_034N (40-44), P12_035N (45-49), P12_036N (50-54),
-            #         P12_037N (55-59), P12_038N (60-64), P12_039N (65-69), P12_040N (70-74),
-            #         P12_041N (75-79), P12_042N (80-84), P12_043N (85+)
-            
-            # 2020 DHC P12: men 18+ are P12_007N to P12_025N, women P12_031N to P12_049N.
-            # Until 2026-12-03 this used _005N to _019N and _029N to _043N (ages 10 to 17
-            # counted, the oldest groups dropped).
-            adult_age_vars_2020 = [f'P12_{n:03d}N' for n in list(range(7, 26)) + list(range(31, 50))]
-            
-            url_age = f"https://api.census.gov/data/2020/dec/dhc"
-            params_age = {
-                'get': ','.join(adult_age_vars_2020),
-                'for': f'county:{county_fips}',
-                'in': f'state:{state_fips}',
-                'key': api_key
-            }
-            
-            response_age = census_get(url_age, params=params_age, timeout=10)
-            if response_age.status_code == 503:
-                logger.warning(f"2020 Census age API returned 503 (Service Unavailable) for {display_name}")
-                raise HTTPError(f"2020 Census age API returned 503")
-            response_age.raise_for_status()
-            data_age = response_age.json()
-            
-            adult_pop = 0
-            if data_age and len(data_age) > 1:
-                headers_age = data_age[0]
-                row_age = data_age[1]
-                record_age = dict(zip(headers_age, row_age))
-                
-                # Sum all adult age groups
-                for var in adult_age_vars_2020:
-                    adult_pop += _safe_int(record_age.get(var, 0))
-            
-            if adult_pop == 0:
-                logger.warning(f"Could not calculate adult population for 2020 Census for {display_name}, using total population")
-                # Fallback to total population
-                adult_pop = None
+            logger.info(f"Fetching 2020 Decennial Census (total population) for {display_name}...")
             
             # Get race/ethnicity data
             url = f"https://api.census.gov/data/2020/dec/pl"
@@ -433,10 +387,9 @@ def get_census_data_for_county(
                 multi_racial_idx = headers.index('P2_011N')
                 
                 total_pop = _safe_int(row[total_pop_idx])
-                # IMPORTANT: Race/ethnicity data is for ALL ages, so we must use total_pop as denominator
-                # Using adult_pop as denominator would inflate percentages since race counts include children
-                # We display adult_pop in the chart title, but percentages are calculated from total population
-                pop_denominator = total_pop  # Always use total population for percentage calculations
+                # Race/ethnicity counts are for ALL ages, so total_pop (all persons) is both
+                # the displayed total and the denominator for the percentages.
+                pop_denominator = total_pop
                 
                 if pop_denominator and pop_denominator > 0:
                     white = _safe_int(row[white_idx])
@@ -449,9 +402,9 @@ def get_census_data_for_county(
                     
                     result['time_periods']['census2020'] = {
                         'year': '2020 Census',
-                        'data_year': '2020 (Decennial Census - Adult Population 18+)' if adult_pop else '2020 (Decennial Census)',
+                        'data_year': '2020 (Decennial Census)',
                         'demographics': {
-                            'total_population': adult_pop if adult_pop and adult_pop > 0 else total_pop,  # Display adult pop if available
+                            'total_population': total_pop,  # All persons, all ages
                             'white_percentage': round((white / pop_denominator * 100) if white else 0, 1),
                             'black_percentage': round((black / pop_denominator * 100) if black else 0, 1),
                             'asian_percentage': round((asian / pop_denominator * 100) if asian else 0, 1),
@@ -461,79 +414,15 @@ def get_census_data_for_county(
                             'hispanic_percentage': round((hispanic / pop_denominator * 100) if hispanic else 0, 1)
                         }
                     }
-                    logger.info(f"Successfully fetched 2020 Census data for {display_name}: {'adult_pop=' + str(adult_pop) if adult_pop else 'total_pop=' + str(total_pop)}")
+                    logger.info(f"Successfully fetched 2020 Census data for {display_name}: total_pop={total_pop}")
         except Exception as e:
             logger.warning(f"Failed to fetch 2020 Census data for {display_name}: {e}")
             import traceback
             traceback.print_exc()
         
-        # 3. Fetch 2010 Decennial Census (SF1) - Adult Population (18+)
+        # 3. Fetch 2010 Decennial Census (SF1), total population (all ages)
         try:
-            logger.info(f"Fetching 2010 Decennial Census (adult population 18+) for {display_name}...")
-            
-            # First, get adult population (18+) from P12 table (Sex by Age)
-            # Correct 2010 SF1 P12 variables for age groups 18+ (6-digit codes):
-            # Male: P012007 (18-19), P012008 (20), P012011 (25-29), P012012 (30-34),
-            #       P012013 (35-39), P012014 (40-44), P012015 (45-49), P012016 (50-54),
-            #       P012017 (55-59), P012018 (60-61), P012020 (65-66), P012022 (70-74),
-            #       P012023 (75-79), P012024 (80-84), P012025 (85+)
-            # Female: P012031 (18-19), P012032 (20), P012035 (25-29), P012036 (30-34),
-            #         P012037 (35-39), P012038 (40-44), P012039 (45-49), P012040 (50-54),
-            #         P012041 (55-59), P012042 (60-61), P012044 (65-66), P012046 (70-74),
-            #         P012047 (75-79), P012048 (80-84), P012049 (85+)
-            # 2010 SF1 P12: men 18+ are P012007 to P012025, women P012031 to P012049. SF1
-            # does have the 21, 22-24, 62-64 and 67-69 groups; until 2026-12-03 this list
-            # skipped them, so 2010 adults ran about 13% to 15% low.
-            adult_age_vars_2010 = [f'P012{n:03d}' for n in list(range(7, 26)) + list(range(31, 50))]
-            
-            url_age = f"https://api.census.gov/data/2010/dec/sf1"
-            params_age = {
-                'get': ','.join(adult_age_vars_2010),
-                'for': f'county:{county_fips}',
-                'in': f'state:{state_fips}',
-                'key': api_key
-            }
-            
-            logger.info(f"[2010 Census] Fetching age data from: {url_age}")
-            logger.info(f"[2010 Census] Params: for=county:{county_fips}, in=state:{state_fips}")
-            
-            adult_pop = None  # Default to None (will use total population)
-            try:
-                response_age = census_get(url_age, params=params_age, timeout=10)
-                logger.info(f"[2010 Census] Age API response status: {response_age.status_code}")
-                
-                if response_age.status_code == 200:
-                    data_age = response_age.json()
-                    logger.info(f"[2010 Census] Age API response data length: {len(data_age) if data_age else 0}")
-                    
-                    if data_age and len(data_age) > 1:
-                        headers_age = data_age[0]
-                        row_age = data_age[1]
-                        record_age = dict(zip(headers_age, row_age))
-                        
-                        # Sum all adult age groups
-                        adult_pop = 0
-                        for var in adult_age_vars_2010:
-                            adult_pop += _safe_int(record_age.get(var, 0))
-                        
-                        if adult_pop == 0:
-                            logger.warning(f"[2010 Census] Could not calculate adult population for {display_name} (sum was 0), using total population")
-                            adult_pop = None
-                        else:
-                            logger.info(f"[2010 Census] Successfully calculated adult population: {adult_pop}")
-                    else:
-                        logger.warning(f"[2010 Census] Age API returned empty data, will use total population")
-                else:
-                    logger.warning(f"[2010 Census] Age API returned status {response_age.status_code}, will use total population")
-                    # Try to get error details
-                    try:
-                        error_data = response_age.json()
-                        logger.warning(f"[2010 Census] Age API error response: {error_data}")
-                    except:
-                        logger.warning(f"[2010 Census] Age API error text: {response_age.text[:200]}")
-            except Exception as age_error:
-                logger.warning(f"[2010 Census] Failed to fetch age data for {display_name}: {age_error}, will use total population")
-                adult_pop = None
+            logger.info(f"Fetching 2010 Decennial Census (total population) for {display_name}...")
             
             # Get race/ethnicity data
             url = f"https://api.census.gov/data/2010/dec/sf1"
@@ -592,10 +481,9 @@ def get_census_data_for_county(
                     pass
                 
                 total_pop = _safe_int(row[total_pop_idx])
-                # IMPORTANT: Race/ethnicity data is for ALL ages, so we must use total_pop as denominator
-                # Using adult_pop as denominator would inflate percentages since race counts include children
-                # We display adult_pop in the chart title, but percentages are calculated from total population
-                pop_denominator = total_pop  # Always use total population for percentage calculations
+                # Race/ethnicity counts are for ALL ages, so total_pop (all persons) is both
+                # the displayed total and the denominator for the percentages.
+                pop_denominator = total_pop
                 
                 if pop_denominator and pop_denominator > 0:
                     white = _safe_int(row[white_idx])
@@ -628,9 +516,9 @@ def get_census_data_for_county(
                     
                     result['time_periods']['census2010'] = {
                         'year': '2010 Census',
-                        'data_year': '2010 (Decennial Census - Adult Population 18+)' if adult_pop else '2010 (Decennial Census)',
+                        'data_year': '2010 (Decennial Census)',
                         'demographics': {
-                            'total_population': adult_pop if adult_pop and adult_pop > 0 else total_pop,  # Display adult pop if available
+                            'total_population': total_pop,  # All persons, all ages
                             'white_percentage': round((white / pop_denominator * 100) if white else 0, 1),
                             'black_percentage': round((black / pop_denominator * 100) if black else 0, 1),
                             'asian_percentage': round((asian / pop_denominator * 100) if asian else 0, 1),
@@ -640,7 +528,7 @@ def get_census_data_for_county(
                             'hispanic_percentage': round((hispanic / pop_denominator * 100) if hispanic else 0, 1)
                         }
                     }
-                    logger.info(f"✓ Successfully fetched 2010 Census data for {display_name}: adult_pop={adult_pop if adult_pop else 'N/A'}, total_pop={total_pop}, pop_denominator={pop_denominator}")
+                    logger.info(f"✓ Successfully fetched 2010 Census data for {display_name}: total_pop={total_pop}, pop_denominator={pop_denominator}")
                     logger.info(f"[2010 Census] Demographics: white={white}, black={black}, asian={asian}, hispanic={hispanic}, multi_racial={multi_racial}")
         except Exception as e:
             logger.error(f"Failed to fetch 2010 Census data for {display_name}: {e}")

@@ -31,7 +31,7 @@ def format_demographic_data_for_prompt(historical_census_data: Dict[str, Dict[st
         'census2010': {}
     }
     
-    total_adult_pop = {'acs': 0, 'census2020': 0, 'census2010': 0}
+    total_pop_by_period = {'acs': 0, 'census2020': 0, 'census2010': 0}
     
     for geoid5, county_data in historical_census_data.items():
         time_periods = county_data.get('time_periods', {})
@@ -40,10 +40,10 @@ def format_demographic_data_for_prompt(historical_census_data: Dict[str, Dict[st
             period_data = time_periods.get(period_key)
             if period_data and period_data.get('demographics'):
                 demo = period_data['demographics']
-                pop = demo.get('total_population', 0)  # This is adult pop for ACS, adult pop for 2020/2010
+                pop = demo.get('total_population', 0)  # All persons, all ages
                 
                 if pop > 0:
-                    total_adult_pop[period_key] += pop
+                    total_pop_by_period[period_key] += pop
                     
                     # Aggregate percentages (weighted by population)
                     if not time_periods_data[period_key]:
@@ -64,12 +64,12 @@ def format_demographic_data_for_prompt(historical_census_data: Dict[str, Dict[st
     formatted_data = []
     
     for period_key, period_label in [('acs', 'Most Recent ACS'), ('census2020', '2020 Census'), ('census2010', '2010 Census')]:
-        if time_periods_data[period_key] and total_adult_pop[period_key] > 0:
-            pop = total_adult_pop[period_key]
+        if time_periods_data[period_key] and total_pop_by_period[period_key] > 0:
+            pop = total_pop_by_period[period_key]
             data = time_periods_data[period_key]
             
-            formatted_data.append(f"\n{period_label} (Adult Population 18+):")
-            formatted_data.append(f"  Total Adult Population: {int(pop):,}")
+            formatted_data.append(f"\n{period_label} (Population, all ages):")
+            formatted_data.append(f"  Total Population: {int(pop):,}")
             formatted_data.append(f"  White: {(data['white'] / pop * 100):.1f}%")
             formatted_data.append(f"  Black: {(data['black'] / pop * 100):.1f}%")
             formatted_data.append(f"  Asian: {(data['asian'] / pop * 100):.1f}%")
@@ -95,7 +95,7 @@ def generate_demographic_analysis_prompt(historical_census_data: Dict[str, Dict[
     
     prompt = f"""# Cursor Prompt: Demographic Trend Analysis
 
-Analyze the demographic data comparing three time periods (most recent ACS, 2020 Census, 2010 Census) and write a 2-paragraph plain English discussion of trends. All data represents adult population (18+).
+Analyze the demographic data comparing three time periods (most recent ACS, 2020 Census, 2010 Census) and write a 2-paragraph plain English discussion of trends. All data represents all persons of all ages.
 
 ## Data to Analyze
 

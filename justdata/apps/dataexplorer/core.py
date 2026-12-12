@@ -226,7 +226,7 @@ def run_area_analysis(
                     if 'acs' not in hist_time_periods and census_data[geoid]:
                         # Add ACS data from census_data to historical_census_data
                         acs_data = census_data[geoid]
-                        if 'adult_population' in acs_data and 'demographics' in acs_data:
+                        if 'total_population' in acs_data and 'demographics' in acs_data:
                             # Convert census_data format to historical_census_data format
                             data_year = acs_data.get('data_year', '')
                             data_source = acs_data.get('data_source', '')
@@ -239,7 +239,7 @@ def run_area_analysis(
                                 'year': f"{acs_year_str} ACS",
                                 'data_year': data_year or f"{acs_year_str} (ACS 5-year estimates)",
                                 'demographics': {
-                                    'total_population': acs_data.get('adult_population', 0),
+                                    'total_population': acs_data.get('total_population', 0),
                                     'white_percentage': acs_data['demographics'].get('white_percentage', 0),
                                     'black_percentage': acs_data['demographics'].get('black_percentage', 0),
                                     'asian_percentage': acs_data['demographics'].get('asian_percentage', 0),
@@ -369,7 +369,7 @@ def run_area_analysis(
                             if 'acs' not in hist_time_periods:
                                 # Add ACS data from census_data to historical_census_data
                                 acs_data = census_data[geoid]
-                                if 'adult_population' in acs_data and 'demographics' in acs_data:
+                                if 'total_population' in acs_data and 'demographics' in acs_data:
                                     # Convert census_data format to historical_census_data format
                                     data_year = acs_data.get('data_year', '')
                                     data_source = acs_data.get('data_source', '')
@@ -385,7 +385,7 @@ def run_area_analysis(
                                         'year': f"{acs_year_str} ACS",
                                         'data_year': data_year or f"{acs_year_str} (ACS 5-year estimates)",
                                         'demographics': {
-                                            'total_population': acs_data.get('adult_population', 0),
+                                            'total_population': acs_data.get('total_population', 0),
                                             'white_percentage': acs_data['demographics'].get('white_percentage', 0),
                                             'black_percentage': acs_data['demographics'].get('black_percentage', 0),
                                             'asian_percentage': acs_data['demographics'].get('asian_percentage', 0),
@@ -427,7 +427,7 @@ def run_area_analysis(
             for geoid in validated_geoids:
                 if geoid in census_data and census_data[geoid]:
                     acs_data = census_data[geoid]
-                    if 'adult_population' in acs_data and 'demographics' in acs_data:
+                    if 'total_population' in acs_data and 'demographics' in acs_data:
                         data_year = acs_data.get('data_year', '')
                         data_source = acs_data.get('data_source', '')
                         import re
@@ -440,7 +440,7 @@ def run_area_analysis(
                                     'year': f"{acs_year_str} ACS",
                                     'data_year': data_year or f"{acs_year_str} (ACS 5-year estimates)",
                                     'demographics': {
-                                        'total_population': acs_data.get('adult_population', 0),
+                                        'total_population': acs_data.get('total_population', 0),
                                         'white_percentage': acs_data['demographics'].get('white_percentage', 0),
                                         'black_percentage': acs_data['demographics'].get('black_percentage', 0),
                                         'asian_percentage': acs_data['demographics'].get('asian_percentage', 0),
@@ -799,14 +799,14 @@ def run_area_analysis(
                     acs_data = county_data['time_periods']['acs']
                     demographics = acs_data.get('demographics', {})
                     # Note: The key is 'total_population' not 'total_persons' in the demographics dict
-                    adult_pop = demographics.get('total_population', 0)
-                    logger.info(f"[Census Fallback] geoid {geoid}: ACS demographics keys={list(demographics.keys())}, total_population={adult_pop}")
+                    total_pop = demographics.get('total_population', 0)
+                    logger.info(f"[Census Fallback] geoid {geoid}: ACS demographics keys={list(demographics.keys())}, total_population={total_pop}")
                     census_data[geoid] = {
                         'county_fips': county_data.get('county_fips'),
                         'county_name': county_data.get('county_name'),
                         'state_fips': county_data.get('state_fips'),
                         'demographics': demographics,
-                        'adult_population': adult_pop,
+                        'total_population': total_pop,
                         'data_year': acs_data.get('data_year', ''),
                         'data_source': 'Extracted from historical_census_data ACS'
                     }

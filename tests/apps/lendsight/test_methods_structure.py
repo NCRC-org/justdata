@@ -54,8 +54,7 @@ def test_population_section_says_who_is_counted():
     who = re.search(r'<h6 id="methods-population-who">.*?</h6>\s*<p>(.*?)</p>', METHODS, re.S)
     assert who, "the 'who is counted' heading is missing"
     text = flat(who.group(1))
-    assert "all persons of all ages" in text and "not limited to adults" in text and "not households" in text
-    assert "B01003" in text and "B03002" in text and "P005" in text
+    assert text == "The population figures in this report count all persons of all ages who live in the area."
 
 
 def test_every_methods_link_under_a_table_lands_on_a_real_heading():
@@ -87,4 +86,4 @@ def test_the_original_definitions_and_calculations_are_still_there():
 
 def test_metro_income_heading_always_has_a_sentence_under_it():
     block = re.search(r'<h6 id="methods-metro-income">.*?</h6>\s*<p>(.*?)</p>', METHODS, re.S)
-    assert block and "area median family income" in flat(block.group(1)) and "metro area" in flat(block.group(1))
+    assert block and "area median family income" in flat(block.group(1)) and "metro counties" in flat(block.group(1))

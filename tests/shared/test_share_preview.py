@@ -141,7 +141,7 @@ def test_area_population_table_used_when_no_lending_table():
     from justdata.shared.sharing.preview import first_table
 
     t = first_table("dataexplorer", _area_result())
-    assert t.heading == "Table 1: Adult population by race and ethnicity"
+    assert t.heading == "Table 1: Population by race and ethnicity"
     assert t.columns == ["Group", "2020 Census", "2019 to 2023 ACS"]
     assert t.rows == [["Population", "4,000", "4,000"], ["White", "60.0%", "50.0%"], ["Black", "40.0%", "50.0%"]]
 

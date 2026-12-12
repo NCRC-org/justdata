@@ -80,7 +80,7 @@
 
   var S2_TABLES = [
     { key: 'loans_by_race_ethnicity', title: 'Loans by race and ethnicity', pop: 'Population share',
-      note: 'Shares are of loans with race and ethnicity data. Population share is the adult population from the latest Census data.' },
+      note: 'Shares are of loans with race and ethnicity data. Population share is the share of all persons in the latest Census data.' },
     { key: 'loans_by_borrower_income', title: 'Loans by borrower income', pop: 'Population share',
       note: 'Shares are of all loans. Population share is the share of the area’s people in each income band, from HUD data.' },
     { key: 'loans_by_neighborhood_income', title: 'Loans by neighborhood income', pop: 'Population share',
