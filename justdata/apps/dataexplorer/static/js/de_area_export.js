@@ -146,6 +146,25 @@
     }));
   }
 
+  var HOME_RACES = [['white', 'White'], ['black', 'Black'], ['hispanic', 'Hispanic'], ['asian', 'Asian'],
+    ['native_american', 'Native American'], ['hopi', 'Hawaiian or Pacific Islander'], ['multi', 'Multiracial']];
+
+  /** Homeownership by race and ethnicity: one column per group (the groups the web table shows: at least 1% of the
+   *  population), read from the nested owner_occupied_by_race values. */
+  function homeownershipAoa(rows) {
+    if (!rows || !rows.length) return [['No data available']];
+    var shares = (rows[rows.length - 1] || {}).population_shares || {};
+    var races = HOME_RACES.filter(function (k) {
+      return (shares[k[0]] || 0) >= 1 && rows.some(function (r) { return (r.owner_occupied_by_race || {})[k[0]] !== undefined; });
+    });
+    return [['Period', 'All households (%)'].concat(races.map(function (k) { return k[1] + ' households (%)'; }))].concat(rows.map(function (r) {
+      return [acsPeriod(r.time_period, r.year), round(cell(r.owner_occupied_pct_overall), 1)].concat(races.map(function (k) {
+        var v = (r.owner_occupied_by_race || {})[k[0]];
+        return round(cell(v === undefined ? null : v), 1);
+      }));
+    }));
+  }
+
   function populationPeriod(label) {
     var s = String(label || '');
     if (/census/i.test(s)) return s.replace(/(\d{4}).*/, '$1 Census');
@@ -327,7 +346,7 @@
     if (rd.loan_purpose_over_time) push('S1 Loan Purpose', 'Section 1. Originations by loan purpose and year.', rowsToAoa(keepPurposes(rd.loan_purpose_over_time)));
     if (rd.loan_amount_purpose_over_time) push('S1 Loan Amounts', 'Section 1. Dollar volume by loan purpose and year.', rowsToAoa(keepPurposes(rd.loan_amount_purpose_over_time)));
     if (rd.housing_costs && rd.housing_costs.length) push('S1 Housing Costs', 'Section 1. Housing costs and cost burden.', section1Aoa(rd.housing_costs));
-    if (rd.owner_occupancy && rd.owner_occupancy.length) push('S1 Homeownership', 'Section 1. Homeownership by race and ethnicity.', section1Aoa(rd.owner_occupancy));
+    if (rd.owner_occupancy && rd.owner_occupancy.length) push('S1 Homeownership', 'Section 1. Homeownership by race and ethnicity.', homeownershipAoa(rd.owner_occupancy));
     if (rd.housing_units && rd.housing_units.length) push('S1 Housing Units', 'Section 1. Housing units by structure type.', section1Aoa(rd.housing_units));
 
     // Section 2
@@ -436,5 +455,5 @@
       .catch(function () { done(null); });
   }
 
-  root.DEAreaExport = { exportExcel: exportExcel, build: build, withExcelYears: withExcelYears, cell: cell, notesAoa: notesAoa, acsPeriod: acsPeriod, populationPeriod: populationPeriod };
+  root.DEAreaExport = { exportExcel: exportExcel, build: build, withExcelYears: withExcelYears, cell: cell, notesAoa: notesAoa, acsPeriod: acsPeriod, populationPeriod: populationPeriod, homeownershipAoa: homeownershipAoa };
 })(window);
