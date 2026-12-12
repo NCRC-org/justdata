@@ -2,20 +2,48 @@
 <section class="app-result-section" id="methodsSection">
   <h3>Methods</h3>
   <div class="app-methods-body">
-    <h4>Data Sources</h4>
+    <nav class="app-methods-toc" aria-label="On this page">
+      <p class="app-methods-toc-title">On this page</p>
+      <ul>
+        <li><a href="#methods-branch-data">Branch data (FDIC Summary of Deposits)</a></li>
+        <li><a href="#methods-neighborhoods">Neighborhood data (census tracts)</a></li>
+        <li><a href="#methods-comparisons">Comparisons</a></li>
+        <li><a href="#methods-lenders">Bank networks and market concentration</a></li>
+        <li><a href="#methods-geography">Geography notes</a></li>
+        <li><a href="#methods-report-text">How the report text is written</a></li>
+        <li><a href="#methods-abbreviations">Abbreviations</a></li>
+      </ul>
+    </nav>
+
+    <section class="app-methods-topic" id="methods-branch-data">
+      <h4>Branch data (FDIC Summary of Deposits)</h4>
+      <h5>Sources</h5>
     <p><strong>FDIC Summary of Deposits:</strong> This report uses data from the Federal Deposit Insurance Corporation (FDIC) Summary of Deposits (SOD). Branch-level data is sourced from the FDIC's annual survey of all FDIC-insured institutions, compiled and maintained in NCRC's curated databases.</p>
-
     <p><strong>Branch Service Types:</strong> This analysis includes all branch service types reported in the FDIC Summary of Deposits, including Full Service Branches, Limited Service Branches, Drive-Through Branches, and other branch service types. No service type filtering is applied to the data.</p>
-
-    <p><strong>Census Data:</strong> Census tract characteristics (income level, minority share and population) come from the FFIEC census data. The branch flags and the Geography Context table use the same data and definitions.</p>
-
-    <p><strong>Connecticut:</strong> Connecticut can be analyzed by old county (for example, Hartford County) or by planning region (for example, Capitol Planning Region). The state abolished county government in 1960, and in 2022 the Census Bureau replaced the eight old counties with nine planning regions as county equivalents. Planning region borders do not follow the old county lines, so a region is not a group of old counties. The Summary of Deposits codes Connecticut branches by old county through 2023 and by planning region from 2024, so each branch is placed by the census tract it sits in, which lies in exactly one old county and one planning region. This gives both geographies every year. A branch with no census tract keeps the county code the FDIC reported.</p>
-
-    <h4>Definitions</h4>
-
+      <h5>Definitions</h5>
     <p><strong>Branch:</strong> A unique physical branch location identified using the FDIC unique institution number (uninumbr). Branch counts represent distinct physical locations, not transactions or accounts.</p>
+    <h6 id="methods-branch-categories">Branch Category Classifications (Mutually Exclusive)</h6>
+    <ul>
+      <li><strong>LMI Only Branches:</strong> Branches located in Low-to-Moderate Income Census Tracts that are not Majority-Minority Census Tracts</li>
+      <li><strong>MMCT Only Branches:</strong> Branches located in Majority-Minority Census Tracts that are not Low-to-Moderate Income Census Tracts</li>
+      <li><strong>Both LMICT/MMCT Branches:</strong> Branches located in census tracts that are both Low-to-Moderate Income and Majority-Minority</li>
+      <li><strong>Other Branches:</strong> Branches that are neither LMICT nor MMCT</li>
+    </ul>
+    <p><strong>Note:</strong> Each branch is counted in only one category based on its census tract characteristics.</p>
+    <p><strong>Deposits:</strong> Total deposits held at each branch location, expressed in millions of dollars, as reported in the FDIC Summary of Deposits.</p>
+      <h5>Calculations</h5>
+    <p id="methods-branch-counts"><strong>Branch Counts:</strong> Unique branches are identified using the unique institution number (uninumbr). Branch counts represent distinct physical branch locations.</p>
+    <p><strong>Net Change:</strong> Calculated as the difference between branch counts in the first year and the final year of the analysis period. In the bank table, banks are matched across years on their FDIC RSSD ID, not their name, and the latest year's name is shown.</p>
+    <p id="methods-acquired"><strong>Acquired:</strong> The number of a bank's latest-year branches that another institution held in the first year, matched on the FDIC branch number (UNINUMBR). <strong>Transferred out</strong> is the number of a bank's first-year branches that another institution held in the latest year. Net change counts all of a bank's branches. Acquired shows how many came from another institution. Acquired and transferred show branches that moved between institutions. A bank with no branches in the first year and none acquired is shown as new to this county.</p>
+    <p><strong>Percentage of Total Branches:</strong> Calculated as (branches in category / total branches) × 100.</p>
+    </section>
 
-    <h5>Census Tract Income Categories</h5>
+    <section class="app-methods-topic" id="methods-neighborhoods">
+      <h4>Neighborhood data (census tracts)</h4>
+      <h5>Sources</h5>
+    <p><strong>Census Data:</strong> Census tract characteristics (income level, minority share and population) come from the FFIEC census data. The branch flags and the Geography Context table use the same data and definitions.</p>
+      <h5>Definitions</h5>
+    <h6 id="methods-tract-income">Census Tract Income Categories</h6>
     <p>Census tract income levels are determined by comparing the tract's median family income to the Area Median Family Income (AMFI):</p>
     <ul>
       <li><strong>Low Income Tract:</strong> Median family income below 50% of AMFI</li>
@@ -24,41 +52,26 @@
       <li><strong>Upper Income Tract:</strong> Median family income 120% of AMFI or more</li>
       <li><strong>Low-to-Moderate Income Census Tract (LMICT or LMI Tract):</strong> Census tracts where median family income is below 80% of AMFI (combines Low and Moderate income tracts)</li>
     </ul>
+      <h6 id="methods-metro-income">Area median income for this report</h6>
+      <p>Census tract income is compared with the area median family income (AMFI). The low- and moderate-income cutoff in dollars and the counties in the comparison metro area are listed here when they are available.</p>
     <div id="brLmiMethods" hidden></div>
-
     <p><strong>Majority-Minority Census Tract (MMCT):</strong> Census tracts where minority populations represent 50% or more of the total population.</p>
-
-    <h5>Branch Category Classifications (Mutually Exclusive)</h5>
-    <ul>
-      <li><strong>LMI Only Branches:</strong> Branches located in Low-to-Moderate Income Census Tracts that are not Majority-Minority Census Tracts</li>
-      <li><strong>MMCT Only Branches:</strong> Branches located in Majority-Minority Census Tracts that are not Low-to-Moderate Income Census Tracts</li>
-      <li><strong>Both LMICT/MMCT Branches:</strong> Branches located in census tracts that are both Low-to-Moderate Income and Majority-Minority</li>
-      <li><strong>Other Branches:</strong> Branches that are neither LMICT nor MMCT</li>
-    </ul>
-    <p><strong>Note:</strong> Each branch is counted in only one category based on its census tract characteristics.</p>
-
     <p><strong>2020 Census Boundary Changes:</strong> The 2020 census boundaries that took effect in 2022 resulted in a 30% increase in the number of majority-minority census tracts nationally. The vast majority of these newly designated majority-minority tracts are not low-to-moderate income tracts. When analyzing changes between 2021 and 2022, this census boundary update should be considered as it may create apparent shifts that reflect statistical reclassification rather than actual changes.</p>
+    </section>
 
-    <p><strong>Deposits:</strong> Total deposits held at each branch location, expressed in millions of dollars, as reported in the FDIC Summary of Deposits.</p>
-
-    <h4>Calculations</h4>
-
-    <p><strong>Branch Counts:</strong> Unique branches are identified using the unique institution number (uninumbr). Branch counts represent distinct physical branch locations.</p>
-
-    <p><strong>Net Change:</strong> Calculated as the difference between branch counts in the first year and the final year of the analysis period. In the bank table, banks are matched across years on their FDIC RSSD ID, not their name, and the latest year's name is shown.</p>
-
-    <p><strong>Acquired:</strong> The number of a bank's latest-year branches that another institution held in the first year, matched on the FDIC branch number (UNINUMBR). <strong>Transferred out</strong> is the number of a bank's first-year branches that another institution held in the latest year. Net change counts all of a bank's branches. Acquired shows how many came from another institution. Acquired and transferred show branches that moved between institutions. A bank with no branches in the first year and none acquired is shown as new to this county.</p>
-
-    <p><strong>Percentage of Total Branches:</strong> Calculated as (branches in category / total branches) × 100.</p>
-
-    <h5>County, Metro, State and National Comparison (Section 2)</h5>
+    <section class="app-methods-topic" id="methods-comparisons">
+      <h4>Comparisons</h4>
+      <h5>Calculations</h5>
+    <h6 id="methods-comparison">County, Metro, State and National Comparison (Section 2)</h6>
     <p>Section 2 sets the county beside the rest of its metro area, its state and the nation in the latest Summary of Deposits year. It shows the total number of branches and each area’s share of its branches in the three tract types of Section 1, with the same flags, so the county column equals Section 1’s latest year. Change is the county’s change since the first year: percent for the total, percentage points for the shares. Deposits are not compared, because banks book deposits at the office they choose. Branches in census tracts with no FFIEC income level are not counted as LMI, so they count in the total only, or in the majority-minority row when their tract is majority-minority, as in Section 1.</p>
-
     <p><strong>Metro:</strong> The other counties of the county’s core-based statistical area (metro or micropolitan area), not counting the county itself. A county outside any metro or micropolitan area, or alone in one, has no metro column. Connecticut old counties and planning regions are compared only with others of the same kind, with branches placed by census tract.</p>
-
     <p><strong>Washington, DC:</strong> DC is its own state, so its comparison has no State column.</p>
+    </section>
 
-    <h5>Herfindahl-Hirschman Index (HHI)</h5>
+    <section class="app-methods-topic" id="methods-lenders">
+      <h4>Bank networks and market concentration</h4>
+      <h5>Calculations</h5>
+    <h6 id="methods-hhi">Herfindahl-Hirschman Index (HHI)</h6>
     <p>A standard measure of market concentration used by regulators including the Department of Justice and Federal Trade Commission. HHI is calculated as the sum of squared market shares of all banks in a market:</p>
     <p class="app-formula">HHI = Σ(market share<sub>i</sub>)<sup>2</sup></p>
     <p>Market shares are expressed as percentages (0-100), so HHI ranges from 0 to 10,000. Lower values indicate more competitive markets with many banks. Higher values indicate concentrated markets dominated by few banks.</p>
@@ -70,12 +83,21 @@
       <li>HHI &gt; 2,500: High concentration</li>
     </ul>
     <p><strong>Note on HHI Calculation:</strong> The HHI calculation uses deposit data from all banks in the study area, not just the banks shown in the report tables.</p>
+    </section>
 
+    <section class="app-methods-topic" id="methods-geography">
+      <h4>Geography notes</h4>
+      <h5>Definitions</h5>
+    <p><strong>Connecticut:</strong> Connecticut can be analyzed by old county (for example, Hartford County) or by planning region (for example, Capitol Planning Region). The state abolished county government in 1960, and in 2022 the Census Bureau replaced the eight old counties with nine planning regions as county equivalents. Planning region borders do not follow the old county lines, so a region is not a group of old counties. The Summary of Deposits codes Connecticut branches by old county through 2023 and by planning region from 2024, so each branch is placed by the census tract it sits in, which lies in exactly one old county and one planning region. This gives both geographies every year. A branch with no census tract keeps the county code the FDIC reported.</p>
     <p><strong>Geographic Identifiers:</strong> Counties are identified using geoid5, a 5-digit code where the first 2 digits represent the state FIPS code and the next 3 digits represent the county FIPS code.</p>
+    </section>
 
+    <section class="app-methods-topic" id="methods-report-text">
     <h4>How the report text is written</h4>
     <p>The figures, tables and charts in this report come from public data and NCRC&rsquo;s own code. The narrative text marked &ldquo;AI-generated text&rdquo; is written with a woven method. An AI model (Claude Opus 5.5, developed by Anthropic) writes the prose, and every figure, year, bank name, definition and statement of fact in it is filled in by NCRC&rsquo;s code from the tables. Code then checks each sentence: a figure must sit with the group it belongs to, a word such as &ldquo;above&rdquo; or &ldquo;rose&rdquo; must match the figures beside it, and the AI&rsquo;s own words may not add a figure, a cause or a judgment. A second AI model (Claude Haiku 5.5, developed by Anthropic) then reads each narrative beside the figures and statements it was written from, and refuses any sentence they do not support. A narrative that fails either check is written again and told what went wrong, up to six times. If it still fails, the section shows sentences written by code alone, with no mark. The AI never calculates a figure. Because the AI chooses what to write about, the tables may hold findings the text does not mention. Key Findings are written by code alone. The opening paragraph of the overview is written by code. If the AI is not available, all text is written by code. All figures come from FDIC and Census data.</p>
+    </section>
 
+    <section class="app-methods-topic" id="methods-abbreviations">
     <h4>Abbreviations</h4>
     <ul>
       <li><strong>FDIC:</strong> Federal Deposit Insurance Corporation</li>
@@ -86,6 +108,7 @@
       <li><strong>MMCT:</strong> Majority-Minority Census Tract</li>
       <li><strong>SOD:</strong> Summary of Deposits</li>
     </ul>
+    </section>
 
     {# AI disclosure: the placeholder block was removed 2026-10-07 (Workflow
        item 11108736907). The approved disclosure text returns here once Legal

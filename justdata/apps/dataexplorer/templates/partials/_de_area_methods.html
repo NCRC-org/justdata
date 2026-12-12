@@ -1,23 +1,69 @@
 {# Methods for the Area Report (area_report.html). Plain language, NCRC style. #}
 <div class="methods-card">
-  <h3>Data sources</h3>
+  <nav class="app-methods-toc" aria-label="On this page">
+    <p class="app-methods-toc-title">On this page</p>
+    <ul>
+        <li><a href="#methods-loan-data">Mortgage lending data (HMDA)</a></li>
+        <li><a href="#methods-small-numbers">Small numbers</a></li>
+        <li><a href="#methods-population">Population and housing data (Census)</a></li>
+        <li><a href="#methods-income">Income data (area median income and HUD)</a></li>
+        <li><a href="#methods-neighborhoods">Neighborhood data (census tracts)</a></li>
+        <li><a href="#methods-race-ethnicity">Race and ethnicity</a></li>
+        <li><a href="#methods-geography">Geography</a></li>
+        <li><a href="#methods-lenders">Top lenders and market concentration</a></li>
+        <li><a href="#methods-comparisons">Change over time</a></li>
+    </ul>
+  </nav>
+
+  <section class="app-methods-topic" id="methods-loan-data">
+    <h4>Mortgage lending data (HMDA)</h4>
+    <h5>Sources</h5>
   <p><strong>Mortgage lending.</strong> Home Mortgage Disclosure Act (HMDA) data, compiled and maintained in NCRC&rsquo;s curated databases. The report covers the three most recent HMDA years unless other years were chosen.</p>
-  <p><strong>Population and housing.</strong> U.S. Census Bureau 2010 and 2020 Censuses (adult population, 18 and older) and American Community Survey (ACS) 5-year estimates for 2006 to 2010, 2016 to 2020 and the latest release.</p>
-  <p><strong>Income benchmarks.</strong> HUD low and moderate income data and the FFIEC metro median family income (AMFI).</p>
+    <h5>Definitions</h5>
+<h6 id="methods-loan-purpose">Loan purpose</h6>
+  <ul>
+    <li><strong>Home purchase.</strong> HMDA loan purpose 1.</li>
+    <li><strong>Refinance.</strong> HMDA loan purposes 31 and 32 (refinance and cash-out refinance).</li>
+    <li><strong>Home equity.</strong> HMDA loan purposes 2 and 4 (home improvement and other purpose). This label is a platform convention for these two purposes.</li>
+  </ul>
+  <p data-keep-unit>Loans with no applicable loan purpose (HMDA code 5) are not included. There were about 1,100 such originations nationwide in 2025, under 0.02% of the total.</p>
+    <h5>Calculations</h5>
+    <ul>
+    <li><strong>Shares.</strong> Loans in a group divided by all loans for that year, purpose and area.</li>
+    <li><strong>Loan costs.</strong> Averages weighted by loans, counting only loans that report each value. Down payment or equity is property value minus loan amount, averaged over loans that report both.</li>
+    </ul>
+  </section>
 
-  <h3>Geography</h3>
-  <p>The report covers the counties chosen for it, all within one metro area (CBSA) or one state&rsquo;s counties outside any metro. Figures add up every selected county. The title says how many of the metro&rsquo;s counties were included.</p>
-
-  <h3>Small numbers</h3>
+  <section class="app-methods-topic" id="methods-small-numbers">
+    <h4>Small numbers</h4>
   <p>Shares based on few loans can swing widely and say little about a market. The report does not show a share when it rests on fewer than 30 loans. A dash takes its place, with a note under the table.</p>
   <ul>
     <li><strong>Section 2.</strong> A year with fewer than 30 loans for the loan purpose shown has no shares and no change over time.</li>
     <li><strong>Section 3.</strong> A lender with fewer than 30 loans in the area over the years shown (for race and ethnicity, fewer than 30 loans with race and ethnicity data) is listed with its loan count, but its shares are not shown. Average loan costs are not shown for a lender with fewer than 30 loans in the latest year.</li>
     <li><strong>Section 4.</strong> HHI is not shown for a loan purpose and year with fewer than 30 loans in the area.</li>
   </ul>
+  </section>
 
-  <h3>Definitions</h3>
-  <h4>Borrower income</h4>
+  <section class="app-methods-topic" id="methods-population">
+    <h4>Population and housing data (Census)</h4>
+    <h5>Sources</h5>
+  <p><strong>Population and housing.</strong> U.S. Census Bureau 2010 and 2020 Censuses (adult population, 18 and older) and American Community Survey (ACS) 5-year estimates for 2006 to 2010, 2016 to 2020 and the latest release.</p>
+    <h5>Definitions</h5>
+    <h6 id="methods-population-who">Who is counted in the population figures</h6>
+    <p>The population figures in this report count <strong>adults, people 18 and older</strong>, not all ages and not households. Population shares compare each group&rsquo;s share of the adult population with its share of loans.</p>
+    <h5>Calculations</h5>
+    <ul>
+    <li><strong>Population share.</strong> The share of the area&rsquo;s population in the same group, from Census and HUD data, for comparison with the lending shares.</li>
+    <li id="methods-housing-tables"><strong>Housing tables.</strong> County figures combined across the selected counties. Medians are weighted medians of county medians. For Connecticut planning regions, counts for 2016 to 2020 are the sum of the region&rsquo;s census tracts, and a dash marks a figure the Census Bureau did not publish for planning regions in that period.</li>
+    </ul>
+  </section>
+
+  <section class="app-methods-topic" id="methods-income">
+    <h4>Income data (area median income and HUD)</h4>
+    <h5>Sources</h5>
+  <p><strong>Income benchmarks.</strong> HUD low and moderate income data and the FFIEC metro median family income (AMFI).</p>
+    <h5>Definitions</h5>
+<h6 id="methods-borrower-income">Borrower income</h6>
   <ul>
     <li><strong>Low income.</strong> 50% of AMFI or less.</li>
     <li><strong>Moderate income.</strong> More than 50% and up to 80% of AMFI.</li>
@@ -25,41 +71,55 @@
     <li><strong>Upper income.</strong> More than 120% of AMFI.</li>
     <li><strong>Low to moderate income (LMI).</strong> Low and moderate income together, 80% of AMFI or less.</li>
   </ul>
-  <h4>Neighborhood income</h4>
+  </section>
+
+  <section class="app-methods-topic" id="methods-neighborhoods">
+    <h4>Neighborhood data (census tracts)</h4>
+    <h5>Definitions</h5>
+<h6 id="methods-tract-income">Neighborhood income</h6>
   <p>Census tracts use the same bands, based on the tract&rsquo;s median family income as a share of AMFI.</p>
-  <h4>Race and ethnicity</h4>
+<h6 id="methods-neighborhood-demographics">Neighborhood demographics</h6>
+  <ul>
+    <li><strong>Majority-minority census tracts.</strong> Tracts where people of color are at least half the population.</li>
+    <li><strong>Low, moderate, middle and high minority tracts.</strong> The area&rsquo;s tracts split into four equal groups by their share of people of color. The cutoffs come from the selected area, so they differ from area to area. Each table label shows them.</li>
+  </ul>
+  </section>
+
+  <section class="app-methods-topic" id="methods-race-ethnicity">
+    <h4>Race and ethnicity</h4>
+    <h5>Definitions</h5>
   <ul>
     <li><strong>Hispanic.</strong> Borrowers who reported Hispanic or Latino ethnicity, whatever race they reported.</li>
     <li><strong>Black, Asian, Native American, Hawaiian or Pacific Islander and White.</strong> Non-Hispanic borrowers by their first reported race.</li>
     <li><strong>Multiracial.</strong> Non-Hispanic borrowers who reported two or more main race groups.</li>
     <li>Race and ethnicity shares are of loans with race and ethnicity data. Groups under 1% of loans are not shown.</li>
   </ul>
-  <h4>Neighborhood demographics</h4>
-  <ul>
-    <li><strong>Majority-minority census tracts.</strong> Tracts where people of color are at least half the population.</li>
-    <li><strong>Low, moderate, middle and high minority tracts.</strong> The area&rsquo;s tracts split into four equal groups by their share of people of color. The cutoffs come from the selected area, so they differ from area to area. Each table label shows them.</li>
-  </ul>
-  <h4>Loan purpose</h4>
-  <ul>
-    <li><strong>Home purchase.</strong> HMDA loan purpose 1.</li>
-    <li><strong>Refinance.</strong> HMDA loan purposes 31 and 32 (refinance and cash-out refinance).</li>
-    <li><strong>Home equity.</strong> HMDA loan purposes 2 and 4 (home improvement and other purpose). This label is a platform convention for these two purposes.</li>
-  </ul>
-  <p data-keep-unit>Loans with no applicable loan purpose (HMDA code 5) are not included. There were about 1,100 such originations nationwide in 2025, under 0.02% of the total.</p>
+  </section>
 
-  <h3>Calculations</h3>
-  <ul>
-    <li><strong>Shares.</strong> Loans in a group divided by all loans for that year, purpose and area.</li>
-    <li><strong>Population share.</strong> The share of the area&rsquo;s population in the same group, from Census and HUD data, for comparison with the lending shares.</li>
-    <li><strong>Change over time.</strong> For shares, the difference in percentage points from the first year to the last. For counts and dollars, the percent change.</li>
-    <li><strong>Loan costs.</strong> Averages weighted by loans, counting only loans that report each value. Down payment or equity is property value minus loan amount, averaged over loans that report both.</li>
-    <li><strong>Housing tables.</strong> County figures combined across the selected counties. Medians are weighted medians of county medians. For Connecticut planning regions, counts for 2016 to 2020 are the sum of the region&rsquo;s census tracts, and a dash marks a figure the Census Bureau did not publish for planning regions in that period.</li>
-    <li><strong>HHI.</strong> The sum of each lender&rsquo;s squared share of the area&rsquo;s loan dollar volume, from 0 to 10,000. Below 1,500 is low concentration, 1,500 to 2,500 moderate and above 2,500 high.</li>
-  </ul>
-
-  <h3>Top lenders</h3>
-  <p>Section 3 lists the 10 lenders with the most loans in the latest year, chosen separately for each loan purpose. Their tables then add up all the years shown. The loan cost table uses the latest year only and can be narrowed to banks, mortgage companies or credit unions, with the top 10 of each type.</p>
-
-  <h3>Connecticut</h3>
+  <section class="app-methods-topic" id="methods-geography">
+    <h4>Geography</h4>
+    <h5>Definitions</h5>
+  <p>The report covers the counties chosen for it, all within one metro area (CBSA) or one state&rsquo;s counties outside any metro. Figures add up every selected county. The title says how many of the metro&rsquo;s counties were included.</p>
+    <h6 id="methods-connecticut">Connecticut</h6>
   <p>This report uses Connecticut&rsquo;s nine planning regions in place of its eight former counties. The Census Bureau has treated planning regions as the state&rsquo;s county equivalents since 2022, and mortgage and branch data have reported them since 2024. Records from earlier years are placed in a planning region by census tract. About 0.1% of Connecticut loans from 2018 to 2023 have a census tract that cannot be placed in a planning region. Those loans are counted in nationwide totals only.</p>
+  </section>
+
+  <section class="app-methods-topic" id="methods-lenders">
+    <h4>Top lenders and market concentration</h4>
+    <h5>Definitions</h5>
+  <p>Section 3 lists the 10 lenders with the most loans in the latest year, chosen separately for each loan purpose. Their tables then add up all the years shown. The loan cost table uses the latest year only and can be narrowed to banks, mortgage companies or credit unions, with the top 10 of each type.</p>
+    <h5>Calculations</h5>
+    <ul>
+    <li id="methods-hhi"><strong>HHI.</strong> The sum of each lender&rsquo;s squared share of the area&rsquo;s loan dollar volume, from 0 to 10,000. Below 1,500 is low concentration, 1,500 to 2,500 moderate and above 2,500 high.</li>
+    </ul>
+  </section>
+
+  <section class="app-methods-topic" id="methods-comparisons">
+    <h4>Change over time</h4>
+    <h5>Calculations</h5>
+    <ul>
+    <li><strong>Change over time.</strong> For shares, the difference in percentage points from the first year to the last. For counts and dollars, the percent change.</li>
+    </ul>
+  </section>
+
 </div>
