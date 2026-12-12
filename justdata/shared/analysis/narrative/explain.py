@@ -97,8 +97,9 @@ class ExplainItem:
     # Market concentration: the HHI's change is code's; the paragraph may not
     # say it rose or fell, but may speak of more or fewer lenders.
     concentration: bool = False
-    # The area's DOJ/FTC band in the last year ("unconcentrated", "moderately
-    # concentrated", "highly concentrated"), when code knows it (2026-12-07).
+    # The area's DOJ/FTC band in the last year (hhi_band's words, "unconcentrated",
+    # "moderately concentrated" or "highly concentrated"; the new names also
+    # work), when code knows it (2026-12-07).
     band: str = ""
 
 
@@ -150,11 +151,17 @@ _GAP_TREND = re.compile(r"\b(?:narrow\w*|widen\w*|improv\w*|worsen\w*|clos(?:e|e
 _CONCENTRATED = re.compile(r"\b(?:is|are|was|were|remains?|stays?|becomes?|grew|being)\s+(?:\w+\s+)?concentrated\b"
                            r"|\bconcentrated\s+(?:among|in the hands of|with|in a few|in few)\b", re.I)
 # The DOJ/FTC bands as the paragraph might name them.
+# The check accepts both the report's words (low, moderate, high concentration)
+# and the older DOJ/FTC words, so a narrative that still uses an older phrase is
+# not flagged for the wording. The keys are the older words, as hhi_band() returns.
+_NOT_OF = r"(?!\s+(?:of|among|in|with)\b)"      # "a high concentration of lending" is not a band
 _BANDS = {
-    "unconcentrated": re.compile(r"\bunconcentrated\b", re.I),
-    "moderately concentrated": re.compile(r"\bmoderately concentrated\b", re.I),
-    "highly concentrated": re.compile(r"\bhighly concentrated\b", re.I),
+    "unconcentrated": re.compile(r"\bunconcentrated\b|\blow concentration\b" + _NOT_OF, re.I),
+    "moderately concentrated": re.compile(r"\bmoderately concentrated\b|\bmoderate concentration\b" + _NOT_OF, re.I),
+    "highly concentrated": re.compile(r"\bhighly concentrated\b|\bhigh concentration\b" + _NOT_OF, re.I),
 }
+_BAND_OLD_ONLY = {k: re.compile(v.pattern.split("|")[0], re.I) for k, v in _BANDS.items()}
+from justdata.shared.analysis.narrative.glossary import HHI_BAND_NAMES as _HHI_BAND_NAMES
 _FIRST_PERSON = re.compile(r"\b(?:I|we|our|us)\b")
 # Loans made in a year are not loans people hold, and the report cannot say
 # who is left out (live run, 2026-12-07: "who holds a home loan here", "who is
@@ -385,8 +392,10 @@ def check_explanation(raw: str, item: ExplainItem, names: Sequence[str] = (),
             problems.append(f"say how concentrated lending is only in the concentration section: {s_raw[:60]!r}")
             continue
         named_bands = {b for b, rx in _BANDS.items() if rx.search(own_s)}
-        if item.concentration and item.band and len(named_bands) == 1 and item.band not in named_bands:
-            problems.append(f"the market here is {item.band}, not {next(iter(named_bands))}: {s_raw[:60]!r}")
+        item_band = {v: k for k, v in _HHI_BAND_NAMES.items()}.get(item.band, item.band)   # old or new name
+        if item.concentration and item.band and len(named_bands) == 1 and item_band not in named_bands:
+            problems.append(f"the market here has {_HHI_BAND_NAMES.get(item.band, item.band)}, not "
+                            f"{_HHI_BAND_NAMES.get(next(iter(named_bands)), next(iter(named_bands)))}: {s_raw[:60]!r}")
             continue
         if item.concentration and _TREND_WORD.search(s) and re.search(r"\b(?:HHI|score|index)\b", s, re.I):
             problems.append(f"do not say the HHI rose or fell (the sentences above say it): {s[:60]!r}")
@@ -497,7 +506,8 @@ Rules (code checks every one; a paragraph that breaks one is not shown):
   Say what such a gap means in general.
 - Never say that {domain.whole} rose, fell, grew or contracted; the sentences above say it.
 - Say whether lending is concentrated only in the market concentration section, and only with the band the
-  sentences above give; never in another section.
+  sentences above give; never in another section. Name a band as "low concentration", "moderate concentration"
+  or "high concentration", never "unconcentrated", "moderately concentrated" or "highly concentrated".
 - Do not name any lender, bank or credit union. Say "some lenders" or "the lenders in the table".
 - No ranking words: largest, smallest, most, least, highest, lowest, top, leading.
 - Never say in your own words that a group or kind of neighborhood got more or fewer loans, or gained or

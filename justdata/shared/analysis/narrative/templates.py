@@ -10,7 +10,7 @@ could pass three returns its sentences for the caller to split).
 from typing import Iterable, List, Optional, Sequence
 
 from justdata.shared.analysis.narrative.facts import SMALL_SAMPLE, NO_DATA, parse_number, round_half_up
-from justdata.shared.analysis.narrative.glossary import hhi_band, HHI_MODERATE, HHI_HIGH
+from justdata.shared.analysis.narrative.glossary import hhi_band, HHI_BAND_NAMES, HHI_MODERATE, HHI_HIGH
 
 
 _WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
@@ -162,8 +162,7 @@ def ranked_list(names_values: Sequence[tuple], measure: str, year, noun: str = "
 
 
 # The static text names the HHI bands as the Methods do.
-_BAND_NAMES = {"unconcentrated": "low concentration", "moderately concentrated": "moderate concentration",
-               "highly concentrated": "high concentration"}
+_BAND_NAMES = HHI_BAND_NAMES
 
 
 def hhi(year, value: Optional[float], place: str, market: str, show_value: bool = True) -> str:

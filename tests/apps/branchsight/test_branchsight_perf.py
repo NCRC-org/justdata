@@ -62,7 +62,7 @@ def test_one_model_call_and_sections_from_templates(monkeypatch):
     assert len(calls) <= 1
     assert set(ai["table_narratives"]) == {"table1", "table2"}
     # The HHI value is stated with its band (Jay, 2026-12-06: the band alone read as empty).
-    assert "highly concentrated" in ai["hhi_trends_discussion"] and "5,000" in ai["hhi_trends_discussion"]
+    assert "high concentration" in ai["hhi_trends_discussion"] and "5,000" in ai["hhi_trends_discussion"]
     stages = {p["stage"] for p in out["metadata"]["perf"]}
     assert "narrative:all" in stages
 

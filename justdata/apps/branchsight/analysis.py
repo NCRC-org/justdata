@@ -509,9 +509,9 @@ def overview_intro(fs: FactSet) -> str:
 # By the HHI, which counts deposits where banks book them (see BOOKED_NOTE): the
 # sentence never says a few banks hold most of what people keep here.
 HHI_PLAIN = {
-    "unconcentrated": "Deposits booked here were unconcentrated by the HHI, spread across many banks.",
-    "moderately concentrated": "Deposits booked here were moderately concentrated by the HHI.",
-    "highly concentrated": "Deposits booked here were highly concentrated by the HHI.",
+    "unconcentrated": "Deposits booked here had low concentration by the HHI, spread across many banks.",
+    "moderately concentrated": "Deposits booked here had moderate concentration by the HHI.",
+    "highly concentrated": "Deposits booked here had high concentration by the HHI.",
 }
 
 

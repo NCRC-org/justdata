@@ -309,7 +309,7 @@ def hhi_facts(fs: FactSet, prefix: str, by_year: Dict[int, Optional[float]], mar
     for the last year with a value, and the direction across years.
     show_value False (BranchSight) keeps the bands and leaves the values out,
     so a narrative cannot state an HHI figure."""
-    from justdata.shared.analysis.narrative.glossary import hhi_band
+    from justdata.shared.analysis.narrative.glossary import hhi_band, hhi_band_name
     years = sorted(y for y, v in by_year.items() if v is not None)
     if not years:
         return
@@ -319,11 +319,11 @@ def hhi_facts(fs: FactSet, prefix: str, by_year: Dict[int, Optional[float]], mar
             fs.add(Fact(f"{prefix}.{y}", f"HHI for {market}, {y}", v, f"{v:,}", "hhi", (y,)))
     last = years[-1]
     fs.add(Fact(f"{prefix}.band.{last}", f"Concentration band (DOJ/FTC) for {market}, {last}",
-                hhi_band(by_year[last]), hhi_band(by_year[last]), "text", (last,)))
+                hhi_band(by_year[last]), hhi_band_name(by_year[last]), "text", (last,)))
     if len(years) > 1:
         first = years[0]
         fs.add(Fact(f"{prefix}.band.{first}", f"Concentration band (DOJ/FTC) for {market}, {first}",
-                    hhi_band(by_year[first]), hhi_band(by_year[first]), "text", (first,)))
+                    hhi_band(by_year[first]), hhi_band_name(by_year[first]), "text", (first,)))
         # Every year in the span, gaps included: a table with only the first and
         # last years cannot support "every year" (live-model check, 2026-12-04).
         d = series_direction([by_year.get(y) for y in range(first, last + 1)])

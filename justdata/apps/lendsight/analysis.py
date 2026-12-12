@@ -686,9 +686,9 @@ def overview_total_claim(fs: FactSet) -> Optional[Claim]:
 
 HHI_PLAIN = {
     "unconcentrated": "Mortgage lending here was spread across many lenders rather than held by a few.",
-    "moderately concentrated": "Mortgage lending here was moderately concentrated: a few large lenders held a "
+    "moderately concentrated": "Mortgage lending here had moderate concentration: a few large lenders held a "
                                "sizable part of the market.",
-    "highly concentrated": "Mortgage lending here was highly concentrated: a few lenders held most of the market.",
+    "highly concentrated": "Mortgage lending here had high concentration: a few lenders held most of the market.",
 }
 
 

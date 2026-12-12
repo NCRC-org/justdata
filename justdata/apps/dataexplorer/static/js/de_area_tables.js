@@ -82,7 +82,7 @@
     { key: 'loans_by_race_ethnicity', title: 'Loans by race and ethnicity', pop: 'Population share',
       note: 'Shares are of loans with race and ethnicity data. Population share is the share of all persons in the latest Census data.' },
     { key: 'loans_by_borrower_income', title: 'Loans by borrower income', pop: 'Population share',
-      note: 'Shares are of loans that reported an income above zero. Loans with income left blank or reported as zero or less are left out of these shares and stay in Total Loans. Population share is the share of the area’s people in each income band, from HUD data.' },
+      note: 'Shares are of loans that reported an income above zero. Loans with income left blank or reported as zero or less are left out of these shares and stay in Total Loans. Population share is the share of the area’s people in each income band, from HUD Low-Mod Summary Data (ACS 2016 to 2020). HUD sets its own income limits by household size, so these shares are not measured against the FFIEC area median used for the lending shares. Compare them with care in high-income areas.' },
     { key: 'loans_by_neighborhood_income', title: 'Loans by neighborhood income', pop: 'Population share',
       note: 'Shares are of all loans. Population share is the share of the area’s people living in tracts of each income band (FFIEC tract populations).' },
     { key: 'loans_by_neighborhood_demographics', title: 'Loans by neighborhood demographics', pop: 'Population share',

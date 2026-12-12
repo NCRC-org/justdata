@@ -92,7 +92,8 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
         methods_content.append(('', 'U.S. Census Bureau American Community Survey (ACS) 5-Year Estimates for demographic context'))
         methods_content.append(('', 'Census data retrieved via U.S. Census Bureau API (https://api.census.gov)'))
         methods_content.append(('', 'Census tract income and minority classifications and tract populations: FFIEC census tract data'))
-        methods_content.append(('', 'Borrower income population shares: U.S. Department of Housing and Urban Development (HUD) Low-Mod Summary Data'))
+        methods_content.append(('', 'Borrower income population shares: U.S. Department of Housing and Urban Development (HUD) Low-Mod Summary Data (ACS 2016 to 2020)'))
+        methods_content.append(('', 'HUD sets its own income limits by household size, so these shares are not measured against the FFIEC area median used for the lending shares. Compare them with care in high-income areas.'))
         methods_content.append(('', CENSUS_FILES))
         methods_content.append(('', POPULATION_WHO))
         if is_connecticut(metadata):

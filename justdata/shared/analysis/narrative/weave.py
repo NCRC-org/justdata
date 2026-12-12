@@ -174,7 +174,7 @@ def check(raw: str, section: WeaveSection) -> List[str]:
         tag = sent[:60]
         used = [_slot_key(m) for m in SLOT.finditer(sent)]
         facts_here = [k for k in used if k in section.facts]
-        if used and any(rx.search(SLOT.sub(" ", sent)) for rx in E._BANDS.values()):
+        if used and any(rx.search(SLOT.sub(" ", sent)) for rx in E._BAND_OLD_ONLY.values()):
             problems.append(f"name a concentration band only through a statement or definition slot: {tag!r}")
         if facts_here:
             # A statement opens its sentence; the model's words after it add
