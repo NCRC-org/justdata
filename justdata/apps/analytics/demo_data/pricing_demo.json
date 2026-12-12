@@ -17,8 +17,7 @@
   "apps_with_ai": [
     "lendsight",
     "bizsight",
-    "branchsight",
-    "mergermeter"
+    "branchsight"
   ],
   "labels": {
     "lendsight": "LendSight",
@@ -516,7 +515,7 @@
           "avg_total_usd_when_ai": 0.0,
           "estimated_runs": 0,
           "measured_runs": 22,
-          "note": ""
+          "note": "no AI narratives in the run (the AI summary is optional and added when requested)"
         }
       },
       "60": {
@@ -553,7 +552,7 @@
           "avg_total_usd_when_ai": 0.0,
           "estimated_runs": 0,
           "measured_runs": 22,
-          "note": ""
+          "note": "no AI narratives in the run (the AI summary is optional and added when requested)"
         }
       },
       "90": {
@@ -590,7 +589,7 @@
           "avg_total_usd_when_ai": 0.0,
           "estimated_runs": 0,
           "measured_runs": 22,
-          "note": ""
+          "note": "no AI narratives in the run (the AI summary is optional and added when requested)"
         }
       }
     },
@@ -10390,7 +10389,7 @@
   "notes": [
     "An original run is a report built new. Cache hits and failed runs are left out.",
     "Rows logged before measured costs began on December 2, 2026 are flat estimates ($2.00 or $3.00 BigQuery and $0.30 or $0.50 AI). They are counted as estimated runs and left out of every dollar total and average.",
-    "The headline figures are complete reports: for LendSight, BizSight, BranchSight and MergerMeter, original runs with AI (AI cost above zero). DataExplorer and BranchMapper have no AI narratives, so every original run counts. The all-runs figures, which include runs without AI (AI switched off or narratives that did not finish), are shown separately.",
+    "The headline figures are complete reports: for LendSight, BizSight and BranchSight, original runs with AI narratives (AI cost above zero). DataExplorer, BranchMapper and MergerMeter have no AI narratives in the run, so every original run counts. The all-runs figures, which include runs without AI (AI switched off or narratives that did not finish), are shown separately.",
     "BigQuery cost is bytes billed at $6.25 per TiB, the list price. The first TiB each month is free at the account level, so Google bills less than these figures.",
     "AI cost by model and narrative section comes from the per-call log. It does not record the environment, so it covers production and testing together. Duplicate rows written before December 12, 2026 are removed by counting distinct calls.",
     "BranchMapper logs one run for each county or bank a user loads on the map. MergerMeter's AI summary is added to its run when a user asks for it.",

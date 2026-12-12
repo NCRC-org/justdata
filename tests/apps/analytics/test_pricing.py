@@ -127,7 +127,7 @@ def test_complete_reports_need_ai_for_the_ai_apps_and_nothing_for_the_rest():
             row("dataexplorer", bq=1.0, ai=0.0), row("branchmapper", bq=0.01, ai=0.0),
             row("mergermeter", bq=0.5, ai=0.0)]
     data = build(rows)
-    assert data["apps_with_ai"] == ["lendsight", "bizsight", "branchsight", "mergermeter"]
+    assert data["apps_with_ai"] == ["lendsight", "bizsight", "branchsight"]
     s = data["summary"]
     ls = s["lendsight"]["30"]
     assert ls["runs"] == 2 and ls["complete"]["runs"] == 1
@@ -138,9 +138,8 @@ def test_complete_reports_need_ai_for_the_ai_apps_and_nothing_for_the_rest():
     assert s["dataexplorer"]["30"]["complete"]["runs"] == 1
     assert s["dataexplorer"]["30"]["complete"]["note"] == "no AI narratives"
     assert s["branchmapper"]["30"]["complete"]["note"] == "no AI narratives"
-    assert s["mergermeter"]["30"]["complete"]["runs"] == 0            # an AI app: the run without AI is not complete
-    assert s["mergermeter"]["30"]["complete"]["note"] == ""
-    assert s["combined"]["30"]["complete"]["runs"] == 4               # the three runs without AI are left out
+    assert "no AI narratives" in s["mergermeter"]["30"]["complete"]["note"]
+    assert s["combined"]["30"]["complete"]["runs"] == 5               # the two runs without AI are left out
 
 
 def test_median_p90_and_max():
