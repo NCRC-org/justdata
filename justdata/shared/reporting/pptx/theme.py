@@ -12,6 +12,11 @@ SLIDE_W, SLIDE_H = 10.0, 5.625          # inches, the NCRC template size (16:9)
 MARGIN = 0.4
 FOOTER_H = 0.6
 RULE_Y = SLIDE_H - FOOTER_H             # the cyan rule above the source line
+# A slide with a disclosure line (race and ethnicity data) lifts its footer rule by this much, into
+# the chart frame's empty bottom padding (the plot ends about 0.15 in above the frame's edge), so
+# the chart is not resized or moved and the source line stays one line (Jay, 2026-12-12).
+DISCLOSURE_LIFT = 0.17
+DISCLOSURE_H = 0.45                     # two lines at SOURCE_PT
 TITLE_Y, TITLE_H = 0.28, 0.55
 SUBTITLE_Y, SUBTITLE_H = 0.86, 0.35
 CHART_Y = 1.3
@@ -37,6 +42,7 @@ SOURCE_PT = 14                          # the only slide text under 18 pt
 TITLE_MAX = 36
 SUBTITLE_MAX = 65
 SOURCE_MAX = 75
+DISCLOSURE_MAX = 140                    # two lines at SOURCE_PT beside the mark
 
 # ---- colors (hex, no #) --------------------------------------------------------
 

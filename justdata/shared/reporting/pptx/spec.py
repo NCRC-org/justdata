@@ -67,9 +67,14 @@ class SlideSpec:
     chart: Chart
     alt: str                            # alt text for the chart
     notes: Notes = field(default_factory=list)
+    # A sentence printed in the footer under the Source line (the race and ethnicity
+    # data disclosure); two lines at most.
+    disclosure: str = ''
 
     def validate(self) -> None:
         where = f'slide {self.key!r}'
+        if len(self.disclosure) > T.DISCLOSURE_MAX:
+            raise SpecError(f'{where}: disclosure is over {T.DISCLOSURE_MAX} characters')
         if not self.title or len(self.title) > T.TITLE_MAX:
             raise SpecError(f'{where}: title {self.title!r} is over {T.TITLE_MAX} characters')
         if not self.subtitle or len(self.subtitle) > T.SUBTITLE_MAX:

@@ -216,9 +216,11 @@ class _Builder:
                   if pop_year else self.ctx.source(latest=True))
         alt = (f'{title}. Bar chart comparing each group\'s share of {last} {self.series.lower()} with its '
                f'share of the population in {self.ctx.place_text}.')
-        return S.paired_bars(self.ctx, 'race', title, names, ('Share of loans', [g[1] for g in drawn]),
+        spec = S.paired_bars(self.ctx, 'race', title, names, ('Share of loans', [g[1] for g in drawn]),
                              ('Share of population', [g[2] for g in drawn]), what, numbers, alt,
                              caveats=caveats, source=source)
+        spec.disclosure = self.race_note()   # on the slide face, for the year the slide covers
+        return spec
 
     def loans_by_year(self) -> Optional[SlideSpec]:
         title = 'Home loans by year'
@@ -313,12 +315,14 @@ class _Builder:
             return None
         if self.small(title, self.totals.get(self.ctx.last)):
             return None
-        return S.top_bars(self.ctx, 'top_lenders', title, ranked, self.series, self.what(
+        spec = S.top_bars(self.ctx, 'top_lenders', title, ranked, self.series, self.what(
             'top_lenders_detailed_discussion'), 'lenders',
             ['The LMI share for each lender is the share of its loans, among those with reported income above '
              'zero, made to low- and moderate-income (LMI) borrowers. It is left out for a lender with fewer '
              'than 30 such loans.'] + N.lmi_lines(self.lmi, tract=False),
-            ['Lender names are as reported in HMDA.'])
+            ['Lender names are as reported in HMDA.', self.race_note()])
+        spec.disclosure = self.race_note()   # the lender table's race shares follow the same rule
+        return spec
 
     def hhi(self) -> Optional[SlideSpec]:
         title = 'Market concentration (HHI)'

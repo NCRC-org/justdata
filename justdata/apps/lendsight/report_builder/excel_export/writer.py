@@ -20,6 +20,7 @@ from justdata.apps.lendsight.report_builder.sections.concentration import HHI_ME
 from justdata.shared.utils.hhi import SOURCE_SENTENCE
 from justdata.shared.utils.no_data import apply_text_number_formats, dash_missing, text_numbers_to_numbers
 from justdata.shared.utils import race_disclosure as race_data
+from justdata.shared.utils.excel_columns import YEARS, fix_year_cells, order_columns
 from justdata.shared.utils.report_time import analysis_date, analysis_stamp
 from justdata.apps.lendsight.report_builder.excel_export.demographic import (
     create_demographic_overview_table_for_excel,
@@ -29,6 +30,25 @@ from justdata.apps.lendsight.report_builder.excel_export.top_lenders import (
     create_top_lenders_table_for_excel,
     create_top_lenders_by_year_table_for_excel,
 )
+
+# Section 4 columns in the web table's order (ls_tables.js): name, type, total, the race
+# groups, then the income and neighborhood shares. Multi-Racial follows the race groups
+# (as in the PDF) and No Data comes last.
+TOP_LENDER_LABELS = ('Lender Name',)
+TOP_LENDER_ORDER = ['Lender Type', 'Total Loans', 'Hispanic (%)', 'Black (%)', 'White (%)', 'Asian (%)',
+                    'Native American (%)', 'Hawaiian/Pacific Islander (%)', 'Multi-Racial (%)',
+                    'LMIB (%)', 'LMICT (%)', 'MMCT (%)', 'No Data (%)']
+
+
+def _by_metric(table: pd.DataFrame) -> pd.DataFrame:
+    """A year-by-year table (stored rows come back with alphabetical columns):
+    Metric first, the years oldest to newest, Change, then Population Share."""
+    return order_columns(table, ('Metric',), [YEARS, 'Change Over Time', 'Change', 'Population Share (%)'])
+
+
+def _top_lenders(table: pd.DataFrame) -> pd.DataFrame:
+    return order_columns(table, TOP_LENDER_LABELS, TOP_LENDER_ORDER)
+
 
 def _add_note(worksheet, n_rows: int, text: str) -> None:
     """A note line two rows below a table (the LMI definition in dollars)."""
@@ -254,7 +274,7 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
             if isinstance(demographic_overview, list):
                 demographic_overview = pd.DataFrame(demographic_overview)
             if not demographic_overview.empty:
-                demo_table = text_numbers_to_numbers(demographic_overview)
+                demo_table = text_numbers_to_numbers(_by_metric(demographic_overview))
                 demo_table.to_excel(writer, sheet_name=s1_name, index=False)
                 post_formats.append((s1_name, demo_table))
         if not demo_table.empty:
@@ -279,7 +299,7 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
             income_borrowers = pd.DataFrame(income_borrowers)
         if not income_borrowers.empty:
             # The page holds these cells as text ("14,754", "47.3%"); Excel gets real numbers.
-            income_borrowers = text_numbers_to_numbers(income_borrowers)
+            income_borrowers = text_numbers_to_numbers(_by_metric(income_borrowers))
             income_borrowers.to_excel(writer, sheet_name=sanitize_sheet_name('Section 2a - Income Borrowers'), index=False)
             post_formats.append((sanitize_sheet_name('Section 2a - Income Borrowers'), income_borrowers))
             _add_note(writer.sheets[sanitize_sheet_name('Section 2a - Income Borrowers')], len(income_borrowers),
@@ -290,7 +310,7 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
         if isinstance(income_tracts, list):
             income_tracts = pd.DataFrame(income_tracts)
         if not income_tracts.empty:
-            income_tracts = text_numbers_to_numbers(income_tracts)
+            income_tracts = text_numbers_to_numbers(_by_metric(income_tracts))
             income_tracts.to_excel(writer, sheet_name=sanitize_sheet_name('Section 2b - Income Tracts'), index=False)
             post_formats.append((sanitize_sheet_name('Section 2b - Income Tracts'), income_tracts))
             _add_note(writer.sheets[sanitize_sheet_name('Section 2b - Income Tracts')], len(income_tracts),
@@ -301,7 +321,7 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
         if isinstance(minority_tracts, list):
             minority_tracts = pd.DataFrame(minority_tracts)
         if not minority_tracts.empty:
-            minority_tracts = text_numbers_to_numbers(minority_tracts)
+            minority_tracts = text_numbers_to_numbers(_by_metric(minority_tracts))
             minority_tracts.to_excel(writer, sheet_name=sanitize_sheet_name('Section 2c - Minority Tracts'), index=False)
             post_formats.append((sanitize_sheet_name('Section 2c - Minority Tracts'), minority_tracts))
         
@@ -310,7 +330,7 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
         if raw_df is not None:
             top_lenders_table = create_top_lenders_table_for_excel(raw_df, years)
             if not top_lenders_table.empty:
-                dash_missing(top_lenders_table).to_excel(writer, sheet_name=sanitize_sheet_name(f'Section 4 - Top Lenders ({max(years)})'), index=False)
+                dash_missing(_top_lenders(top_lenders_table)).to_excel(writer, sheet_name=sanitize_sheet_name(f'Section 4 - Top Lenders ({max(years)})'), index=False)
 
             # Section 4b: Top 10 Lenders Over Time - Excel Export Only
             # Guard to the exposed HMDA year range (see shared/core/hmda_years.py).
@@ -331,7 +351,7 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
                 top_lenders_detailed = pd.DataFrame(top_lenders_detailed)
             if not top_lenders_detailed.empty:
                 # The report holds these cells as text ("1,234", "12.3"); Excel gets real numbers.
-                top_lenders_numbers = text_numbers_to_numbers(top_lenders_detailed)
+                top_lenders_numbers = text_numbers_to_numbers(_top_lenders(top_lenders_detailed))
                 top_lenders_numbers.to_excel(writer, sheet_name=sanitize_sheet_name(f'Section 4 - Top Lenders ({max(years)})'), index=False)
                 post_formats.append((sanitize_sheet_name(f'Section 4 - Top Lenders ({max(years)})'), top_lenders_numbers))
         
@@ -398,11 +418,19 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
                                     # All other rows (demographic percentages): format as percentage
                                     elif '(%)' in metric_str:
                                         cell.number_format = percentage_format
+                            # A Year column shows 2021, never 2,021.00
+                            elif header_str.strip().lower() == 'year':
+                                if isinstance(cell.value, (int, float)):
+                                    cell.number_format = '0'
                             # Check if it's a percentage column
                             elif '%' in header_str or 'percent' in header_str.lower() or 'Population Share' in header_str:
                                 # Format as percentage with 2 decimal places
                                 if isinstance(cell.value, (int, float)):
                                     cell.number_format = percentage_format
+                            # Dollar amounts in thousands are whole numbers
+                            elif header_str.endswith('Amount ($000s)'):
+                                if isinstance(cell.value, (int, float)):
+                                    cell.number_format = integer_format
                             # Check if it's a year column - format based on row type
                             elif header_str.isdigit() or 'year' in header_str.lower():
                                 # Year columns - format based on metric row
@@ -459,6 +487,11 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
         _after = [i for i, n in enumerate(workbook.sheetnames) if n.startswith(('Section 1', 'Section 2'))]
         write_comparison_sheet(workbook, report_data, (_after[-1] + 1) if _after else len(workbook.sheetnames),
                                sanitize_sheet_name('Section 3 - Comparison'))
+
+        # Year cells are plain years on every sheet.
+        for _name in writer.sheets:
+            if _name != 'Methods and Definitions':
+                fix_year_cells(writer.sheets[_name])
 
         # Auto-adjust column widths
         for sheet_name in writer.sheets:
