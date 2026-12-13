@@ -245,3 +245,24 @@ def test_section_3_race_columns_are_the_same_for_every_loan_purpose():
     shared = shown_race_groups(purchase) | shown_race_groups(refinance)
     together = [set(c for c in create_lender_race_ethnicity_table(f, [2025], groups=shared).columns if c.endswith('(%)') and not c.startswith('_')) for f in (purchase, refinance)]
     assert together[0] == together[1] == shared
+
+
+def test_race_columns_follow_the_areas_population_not_its_loans():
+    """Jay, 2026-12-13: a group is a column when it is at least 1% of the area's population."""
+    from justdata.apps.dataexplorer.report_builder.sections.lender_race_ethnicity import population_race_groups
+    def county(pop, **shares):
+        base = {k: 0 for k in ('white_percentage', 'hispanic_percentage', 'black_percentage', 'asian_percentage',
+                               'native_american_percentage', 'hopi_percentage', 'multi_racial_percentage')}
+        base.update(shares, total_population=pop)
+        return {'time_periods': {'acs': {'demographics': base}}}
+    census = {'a': county(900_000, white_percentage=70, black_percentage=20, asian_percentage=5, hopi_percentage=0.1),
+              'b': county(100_000, white_percentage=50, black_percentage=30, hopi_percentage=0.5, native_american_percentage=2)}
+    groups = population_race_groups(census)
+    # Weighted by population: Native American is 0.2% of the area and Hawaiian/Pacific Islander 0.14%, both under 1%.
+    assert groups == {'White (%)', 'Black (%)', 'Asian (%)'}
+    census['b']['time_periods']['acs']['demographics']['native_american_percentage'] = 20
+    assert 'Native American (%)' in population_race_groups(census)                  # 2.0% of the area
+    # The 2020 Census is used when there is no ACS, and no census figures means no answer (the loans decide).
+    fallback = {'a': {'time_periods': {'census2020': {'demographics': {'total_population': 10, 'white_percentage': 100}}}}}
+    assert population_race_groups(fallback) == {'White (%)'}
+    assert population_race_groups({}) is None and population_race_groups(None) is None

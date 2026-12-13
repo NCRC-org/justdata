@@ -27,6 +27,34 @@ def shown_race_groups(df: pd.DataFrame) -> set:
             if src in df.columns and int(df[src].sum()) / total * 100 >= 1.0}
 
 
+_POPULATION_SOURCE = ['white_percentage', 'hispanic_percentage', 'black_percentage', 'asian_percentage',
+                      'native_american_percentage', 'hopi_percentage', 'multi_racial_percentage']
+
+
+def population_race_groups(census_data: Optional[Dict]) -> Optional[set]:
+    """The race columns a lender table shows by the area's population (Jay, 2026-12-13): a group is a column when
+    it is at least 1% of the area's people. The same census figures as the Population Share column (ACS, else the
+    2020 Census, else the older layout), weighted by each county's population. None when there are no census
+    figures, so the caller falls back to the loans."""
+    total, by_group = 0.0, [0.0] * len(_POPULATION_SOURCE)
+    for county_census in (census_data or {}).values():
+        periods = (county_census or {}).get('time_periods')
+        if periods is not None:
+            demographics = ((periods.get('acs') or {}).get('demographics')
+                            or (periods.get('census2020') or {}).get('demographics'))
+        else:
+            demographics = (county_census or {}).get('demographics')
+        pop = (demographics or {}).get('total_population') or 0
+        if not demographics or pop <= 0:
+            continue
+        total += pop
+        for i, key in enumerate(_POPULATION_SOURCE):
+            by_group[i] += (demographics.get(key) or 0) / 100 * pop
+    if total <= 0:
+        return None
+    return {col for col, n in zip(RACE_COLUMNS, by_group) if n / total * 100 >= 1.0}
+
+
 def create_lender_race_ethnicity_table(df: pd.DataFrame, years: List[int], census_data: Dict = None,
                                        all_groups: bool = False, groups=None) -> pd.DataFrame:
     """

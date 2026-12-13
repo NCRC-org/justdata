@@ -34,6 +34,7 @@ from justdata.apps.dataexplorer.report_builder.sections.lender_neighborhood_inco
 )
 from justdata.apps.dataexplorer.report_builder.sections.lender_race_ethnicity import (
     create_lender_race_ethnicity_table,
+    population_race_groups,
     shown_race_groups,
 )
 from justdata.apps.dataexplorer.report_builder.sections.loan_costs import (
@@ -462,10 +463,13 @@ def _build_area_report(
     else:
         section3_tables = {}
         # The race columns Section 3 shows are the same for every loan purpose: a group is a column when it is at
-        # least 1% of the area's loans in any purpose view (Jay, 2026-12-13).
-        stable_race_groups = set()
-        for _p in loan_purposes:
-            stable_race_groups |= shown_race_groups(filter_df_by_loan_purpose(df, _p))
+        # least 1% of the area's population (Jay, 2026-12-13). With no census figures, the loans decide: a group
+        # that is at least 1% of the area's loans in any purpose view.
+        stable_race_groups = population_race_groups(historical_census_data if historical_census_data else census_data)
+        if stable_race_groups is None:
+            stable_race_groups = set()
+            for _p in loan_purposes:
+                stable_race_groups |= shown_race_groups(filter_df_by_loan_purpose(df, _p))
 
         for purpose in loan_purposes:
             logger.info(f"[DEBUG] Building Section 3 tables for loan purpose: {purpose}")
