@@ -291,7 +291,7 @@ def create_app():
           "request" signed in but without app access (public_registered)
           "signin"  signed out
         """
-        from justdata.main.landing_content import DATA_INVENTORY, count_words
+        from justdata.main.landing_content import DATA_INVENTORY, citation_text, count_words
 
         user_type = get_user_type()
         if is_privileged_user(user_type) or is_tester(user_type):
@@ -309,6 +309,7 @@ def create_app():
                 'into analysis that holds up in a hearing, a newsroom or a negotiation.'
             ),
             data_inventory=DATA_INVENTORY,
+            citation=citation_text(),
             hero_cta=hero_cta,
             count_words=count_words,
         )

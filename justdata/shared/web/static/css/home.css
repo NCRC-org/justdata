@@ -117,46 +117,32 @@
 .home-roster-purpose { font-size: var(--fs-body-sm); color: var(--color-fg-muted); }
 .home-chip { font-size: var(--fs-caption); font-weight: var(--fw-semibold); letter-spacing: var(--ls-wide); text-transform: uppercase; border: 1px solid var(--color-border); padding: 1px 6px; border-radius: var(--r-pill); color: var(--color-fg-muted); white-space: nowrap; }
 
-/* D: what's inside (data inventory) */
-.home-inside-copy { grid-column: 1 / span 5; }
-.home-inventory-list { grid-column: 6 / span 7; margin: 0; border-top: 2px solid var(--color-border-strong); }
-.home-inventory-row { display: flex; justify-content: space-between; gap: var(--s-4); padding: var(--s-3) 0; border-bottom: 1px solid var(--color-divider); }
-.home-inventory-row dt { margin: 0; }
-.home-inventory-row dd { margin: 0; color: var(--color-fg-muted); font-family: var(--font-mono); font-size: var(--fs-caption); white-space: nowrap; }
+/* E: built to be cited, beside the funding ask (Jay, 2026-12-13) */
+.home-panels { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--gutter); align-items: stretch; }
+.home-panel { padding: var(--s-7); display: flex; flex-direction: column; gap: var(--s-4); }
+.home-panel .home-h2 { margin: 0; }
+.home-panel-text { margin: 0; font-size: var(--fs-body-lg); line-height: var(--lh-normal); }
+.home-panel--cite { background: var(--color-bg-muted); }
+.home-citation { margin: 0; background: var(--color-bg); border: 2px solid var(--color-border-strong); padding: var(--s-4) var(--s-5); font-size: var(--fs-body-lg); line-height: var(--lh-normal); }
+.home-copy-status { font-size: var(--fs-body-sm); color: var(--color-fg-muted); }
+.home-panel--fund { background: var(--color-bg-dark); color: var(--color-fg-on-dark); }
+.home-panel--fund .btn { align-self: flex-start; margin-top: auto; }
 
-/* E: built to be cited */
-.home-cited-copy { grid-column: 1 / span 5; }
-.home-principles { grid-column: 6 / span 7; list-style: none; margin: 0; padding: 0; border-top: 2px solid var(--color-border-strong); }
-.home-principles li { display: grid; grid-template-columns: 56px 1fr; gap: 0 var(--s-4); padding: var(--s-5) 0; border-bottom: 1px solid var(--color-divider); }
-.home-principle-n { font-family: var(--font-display); font-size: var(--fs-h3); font-weight: var(--fw-black); color: var(--ncrc-cyan-700); grid-row: 1 / span 2; line-height: 1; }
-.home-principles h3, .home-steps h3 { font-family: var(--font-display); font-size: var(--fs-h4); font-weight: var(--fw-bold); text-transform: uppercase; letter-spacing: var(--ls-wide); margin: 0 0 var(--s-1); }
-.home-principles p, .home-steps p, .home-aud p { margin: 0; color: var(--color-fg-muted); line-height: var(--lh-normal); }
-
-/* F: how it works */
-.home-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--gutter); }
-.home-steps li { background: var(--color-bg); border: 1px solid var(--color-border); padding: var(--s-5); }
-.home-step-n { display: inline-block; width: 36px; height: 36px; line-height: 36px; text-align: center; background: var(--color-bg-dark); color: var(--color-fg-on-dark); font-family: var(--font-display); font-weight: var(--fw-black); font-size: var(--fs-h4); margin-bottom: var(--s-3); }
-
-/* G: audiences */
+/* G: audiences, now three labels (Jay, 2026-12-13) */
 .home-aud-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--gutter); border-top: 2px solid var(--color-border-strong); padding-top: var(--s-6); }
 .home-aud h3 { font-family: var(--font-display); font-size: var(--fs-h3); font-weight: var(--fw-bold); text-transform: uppercase; letter-spacing: var(--ls-tight); line-height: var(--lh-tight); margin: 0 0 var(--s-3); }
 
-/* H: closing band (the footer is also blue, so a hairline separates them) */
-.home-closing { border-bottom: 1px solid var(--color-overlay-border); }
-.home-closing-inner { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gutter); align-items: center; }
-.home-closing-grid { height: 160px; background: url('../img/tract-grid.svg') right center / contain no-repeat; opacity: 0.8; }
-
 @media (max-width: 900px) {
     .home-grid { grid-template-columns: repeat(6, 1fr); }
-    .home-inside-copy, .home-inventory-list, .home-cited-copy, .home-principles { grid-column: 1 / -1; }
+    .home-panels { grid-template-columns: 1fr; }
+    .home-panel { padding: var(--s-6); }
     .home-app-grid, .home-roster-grid { grid-template-columns: 1fr; }
     /* One column: each group takes the full row; the tab stays on its box. */
     .home-app-group--reports, .home-app-group--premium { flex: 1 1 100%; }
     .home-roster-row { grid-template-columns: 1fr; gap: var(--s-1); }
 }
 @media (max-width: 800px) {
-    .home-steps, .home-aud-grid, .home-closing-inner { grid-template-columns: 1fr; }
-    .home-closing-grid { display: none; }
+    .home-aud-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 560px) {
     .home-grid { grid-template-columns: 1fr; }
