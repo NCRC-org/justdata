@@ -9,7 +9,7 @@
            place (early-access.js moves the note into #homeHeroSide). Under 1100px it stacks below the headline. #}
         <div id="homeHeroSide" class="home-hero-side"><p class="home-lead">Pick a report, choose a county and years, and get analysis you can cite in a hearing, a newsroom or a negotiation.</p></div>
         {% if hero_cta != 'apps' %}
-        <div class="home-ctas">{% with register_only = true %}{% include "partials/home_ctas.html" %}{% endwith %}</div>
+        <div class="home-ctas">{% with register_only = true %}{% include "partials/home_ctas.html" %}{% endwith %}<a href="#cited" class="btn btn-ghost-light btn-lg">How to cite</a></div>
         {% endif %}
     </div>
 </section>

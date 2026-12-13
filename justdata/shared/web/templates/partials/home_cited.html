@@ -1,17 +1,20 @@
-{# JustData platform principles, approved 2026-10-07. No platform methodology
-   page yet (held for review), so the link goes to the launcher. #}
-<section id="cited" class="home-band" aria-labelledby="home-cited-h">
-    <div class="home-container home-grid">
-        <div class="home-cited-copy">
-            <p class="home-eyebrow">Methodology</p>
+{# Built to be cited and the funding ask, side by side (Jay, 2026-12-13). The citation names JustData as a whole,
+   not an app. main/landing_content.py builds the text with today's date; home_cite.js copies it. #}
+<section id="cited" class="home-band home-band--tight" aria-labelledby="home-cited-h">
+    <div class="home-container home-panels">
+        <div class="home-panel home-panel--cite">
             <h2 id="home-cited-h" class="home-h2">Built to be cited</h2>
-            <p class="home-lead">Every figure on this platform comes from a public federal source, named on the page where it appears. When a record cannot be matched with confidence, we leave it out.</p>
-            <a href="/apps" class="home-link">How each tool is built →</a>
+            <p class="home-panel-text">Every report lists its sources, filters and definitions. Cite JustData:</p>
+            <p id="homeCitation" class="home-citation">{{ citation }}</p>
+            <div class="home-ctas">
+                <button type="button" class="btn btn-primary" data-copy-citation>Copy citation</button>
+                <span class="home-copy-status" role="status" aria-live="polite"></span>
+            </div>
         </div>
-        <ol class="home-principles">
-            <li><span class="home-principle-n">01</span><h3>Public sources only</h3><p>HMDA, FDIC, FFIEC and Census, all public federal sources, so every result can be checked against the original record.</p></li>
-            <li><span class="home-principle-n">02</span><h3>Precision over coverage</h3><p>We exclude ambiguous matches, so every number can be defended.</p></li>
-            <li><span class="home-principle-n">03</span><h3>Correlation is not causation</h3><p>Where a view places data side by side, we say what it shows. The reports document disparities.</p></li>
-        </ol>
+        <div id="funding" class="home-panel home-panel--fund">
+            <h2 class="home-h2">Help us expand JustData</h2>
+            <p class="home-panel-text">NCRC is looking for funding to expand JustData. Contact NCRC for more information.</p>
+            <a class="btn btn-accent" href="https://ncrc.org/contact/" target="_blank" rel="noopener noreferrer">Contact NCRC</a>
+        </div>
     </div>
 </section>

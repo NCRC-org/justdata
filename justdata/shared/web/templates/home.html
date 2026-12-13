@@ -10,15 +10,13 @@
 
 {% block extra_js %}
 {% with tour_name='home' %}{% include "partials/tour_script.html" %}{% endwith %}
+<script src="{{ url_for('static', filename='js/home_cite.js') }}" defer></script>
 {% endblock %}
 
 {% block content %}
 {% include "partials/home_hero.html" %}
 {% include "partials/home_apps.html" %}
 {% include "partials/home_roster.html" %}
-{% include "partials/home_inside.html" %}
-{% include "partials/home_cited.html" %}
-{% include "partials/home_how.html" %}
 {% include "partials/home_audiences.html" %}
-{% include "partials/home_closing.html" %}
+{% include "partials/home_cited.html" %}
 {% endblock %}

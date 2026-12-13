@@ -41,3 +41,22 @@ NUMBER_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "
 def count_words(n):
     """NCRC style: spell out one to nine, figures for 10 and up."""
     return NUMBER_WORDS[n] if 0 <= n < 10 else str(n)
+
+
+_AP_MONTHS = ("Jan.", "Feb.", "March", "April", "May", "June", "July", "Aug.", "Sept.", "Oct.", "Nov.", "Dec.")
+
+
+def citation_text(now=None) -> str:
+    """The citation for JustData as a whole (Jay, 2026-12-13), not for one app:
+    "National Community Reinvestment Coalition. JustData. Washington, DC: NCRC, 2026.
+    https://justdata.org. Accessed Dec. 13, 2026." The date is today's, Eastern time, in AP style."""
+    from datetime import datetime, timezone
+    now = now or datetime.now(timezone.utc)
+    try:
+        from zoneinfo import ZoneInfo
+        today = now.astimezone(ZoneInfo("America/New_York"))
+    except Exception:
+        from datetime import timedelta
+        today = now.astimezone(timezone(timedelta(hours=-5)))
+    return (f"National Community Reinvestment Coalition. JustData. Washington, DC: NCRC, {today.year}. "
+            f"https://justdata.org. Accessed {_AP_MONTHS[today.month - 1]} {today.day}, {today.year}.")
