@@ -130,8 +130,20 @@ def test_area_page_unchanged_and_export_has_five_years(area_offline):
     before = _area(xy.rows_for_years(rows, PAGE), PAGE)
     after = _area(rows, PAGE, export_years=FIVE)
     excel = after.pop(xy.EXCEL_KEY)
-    _same(before, after)                       # the page is what it was with only the page rows
-    assert after['section2']['years'] == PAGE
+    # The page is what it was with only the page rows, except Section 2: its tables now show every year the
+    # download holds (Jay, 2026-12-13), with the same figures for the page years.
+    before_s2, after_s2 = before.pop('section2'), after.pop('section2')
+    _same(before, after)
+    after['section2'] = after_s2
+    assert before_s2['years'] == PAGE and after['section2']['years'] == FIVE
+    for purpose, tables in before_s2['by_purpose'].items():
+        for name, rows in tables.items():
+            if isinstance(rows, list):
+                longer = {r['Metric']: r for r in after_s2['by_purpose'][purpose][name]}
+                for r in rows:
+                    for k in ('2023', '2024', '2025', 'Population Share (%)'):
+                        if k in r:
+                            _same(r[k], longer[r['Metric']][k], f'{purpose}.{name}.{r["Metric"]}.{k}')
     assert excel['years'] == FIVE and excel['page_years'] == PAGE and excel['section2']['years'] == FIVE
     assert [r['year'] for r in excel['loan_purpose_over_time']] == FIVE
     assert [r['year'] for r in excel['section4']['hhi_by_year_purpose']] == FIVE

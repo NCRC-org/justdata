@@ -161,7 +161,7 @@
       trend: function (row) { return raw[row.Metric] || null; },
       peek: function (metric, y) {
         var v = num((behind[metric] || {})[y]);
-        return v === null ? null : /^amount/i.test(metric) ? money(v) : fmtInt(v) + (v === 1 ? ' loan' : ' loans');
+        return v === null ? null : /^amount/i.test(metric) ? money(v) : fmtInt(v);
       }
     });
   }
@@ -191,7 +191,7 @@
     return function (row) {
       var v = num(row[key.replace(/ %$/, '')]);
       if (v === null) v = num(row['_n:' + key]);
-      return v === null ? '' : amounts ? money(v) : fmtInt(v) + (v === 1 ? ' loan' : ' loans');
+      return v === null ? '' : amounts ? money(v) : fmtInt(v);
     };
   }
 

@@ -79,7 +79,7 @@ def test_section_2_share_cells_carry_the_loans_behind_them():
       console.log(JSON.stringify({ html: html, none: none, small: small }));
     """)
     assert out['html'].count('data-peek=') == 2
-    assert 'data-peek="400 loans"' in out['html'] and 'data-peek="300 loans"' in out['html']
+    assert 'data-peek="400"' in out['html'] and 'data-peek="300"' in out['html']
     assert 'data-peek' not in out['none']                       # an older stored report has no counts: no hover
     assert out['small'].count('data-peek=') == 1                # the dashed year (fewer than 30 loans) shows nothing
     # The total row, the population share and the change column are not shares of loans: no hover on them.
@@ -164,7 +164,7 @@ def test_lender_report_tables_carry_the_loans_behind_each_column_of_shares():
       var old = T.tableHtml({ key: 'loans_by_race_ethnicity', title: 'Race' }, rows.map(function (r) { return { Metric: r.Metric, '2025_Subject': r['2025_Subject'], '2025_Peer': r['2025_Peer'], '2025_Diff': r['2025_Diff'] }; }), 0, [2025], {}, '', '');
       console.log(JSON.stringify({ html: html, old: old }));
     """)
-    assert 'data-peek="60 loans"' in out['html'] and 'data-peek="300 loans"' in out['html']
+    assert 'data-peek="60"' in out['html'] and 'data-peek="300"' in out['html']
     assert out['html'].count('data-peek=') == 2                 # total row and the Diff column are left alone
     assert 'data-peek' not in out['old']                        # a report stored before the counts were kept
 
@@ -193,3 +193,35 @@ def test_lender_report_summary_gets_the_minority_tile_before_the_lmi_tracts_tile
     src = (JS / 'de_lender_report.js').read_text(encoding='utf-8')
     assert "label: 'To minority borrowers, ' + y" in src and "indexOf('In LMI census tracts') === 0" in src
     assert 'DECounts.minorityShare(white, y' in src
+
+
+def test_income_band_definitions_leave_the_row_names_and_go_in_the_source_line():
+    """Jay, 2026-12-13: Section 2 Tables 2 and 3 name the band, and the source sentence under the table says what it is."""
+    out = _node(r"""
+      global.window = global; window.AppReport = { esc: function (x) { return x; }, charts: {} };
+      require('./de_units.js'); require('./de_counts.js'); require('./de_area_tables.js');
+      var T = window.DEAreaTables;
+      var def = { key: 'loans_by_borrower_income', title: 'Loans by borrower income', pop: 'Population share', income: true, bands: 'Borrower income bands', note: 'Shares are of loans.' };
+      var rows = [{ Metric: 'Total Loans', '2024': '1,000' },
+                  { Metric: 'Low to Moderate Income Borrowers (≤80% of AMFI)', '2024': '40.0%' },
+                  { Metric: 'Moderate Income Borrowers (>50% and ≤80% of AMFI)', '2024': '15.0%' }];
+      var html = T.s2Table(def, rows, [2024], { 2024: 1000 }, false, 2, null, '', '', null);
+      var heads = (html.match(/<th scope="row">[^<]*<\/th>/g) || []);
+      var caption = html.slice(html.indexOf('<p class="app-caption">'));
+      console.log(JSON.stringify({ heads: heads, caption: caption }));
+    """)
+    assert out['heads'] == ['<th scope="row">Total loans</th>', '<th scope="row">Low to Moderate Income Borrowers</th>',
+                            '<th scope="row">Moderate Income Borrowers</th>']
+    assert ('Borrower income bands: Low to Moderate Income Borrowers, 80% of AMFI or less; '
+            'Moderate Income Borrowers, more than 50% to 80% of AMFI.') in out['caption']
+    src = (JS / 'de_area_tables.js').read_text(encoding='utf-8')
+    assert "bands: 'Neighborhood income bands'" in src and src.count("bands: 'Borrower income bands'") == 2
+
+
+def test_hover_text_is_the_number_alone():
+    out = _node(r"""
+      global.window = global;
+      var C = require('./de_counts.js');
+      console.log(JSON.stringify([C.peekText(false, 1234), C.peekText(true, '1'), C.peekText(false, null), C.peekText(false, 'x')]));
+    """)
+    assert out == ['1,234', '1', None, None]

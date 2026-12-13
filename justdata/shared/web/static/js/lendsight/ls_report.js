@@ -112,7 +112,7 @@
     ((data.loan_counts || {})[key] || []).forEach(function (r) { by[r.Metric] = r; });
     return function (metric, y) {
       var v = (by[metric] || {})[y];
-      return v === undefined || v === null || v === '' || v === '\u2014' ? null : v + (v === '1' ? ' loan' : ' loans');
+      return v === undefined || v === null || v === '' || v === '\u2014' ? null : v;
     };
   }
 
