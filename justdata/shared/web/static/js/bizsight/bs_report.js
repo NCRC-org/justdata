@@ -272,8 +272,11 @@
     summary(res.summary_table || {}, county, years);
     intro(md, years);
 
-    var numberRows = county.filter(function (r) { var v = r.Variable || ''; return v.indexOf('Loans') >= 0 && v.indexOf('Amount') < 0; });
-    var amountRows = county.filter(function (r) { return (r.Variable || '').indexOf('Amount') >= 0; });
+    // "Total loan amount" has a lowercase "amount" and no "Loans", so it used to match neither table
+    // and Table 2 had no total row (Jay, 2026-12-13). Match the dollar rows without regard to case.
+    var isDollarRow = function (r) { return /amount/i.test(r.Variable || ''); };
+    var numberRows = county.filter(function (r) { return !isDollarRow(r) && (r.Variable || '').indexOf('Loans') >= 0; });
+    var amountRows = county.filter(isDollarRow);
     countyTable($('bsCountyNumberTable'), numberRows, years);
     countyTable($('bsCountyAmountTable'), amountRows, years);
     $('bsCountyNumberIntro').textContent = 'Table 1 presents the number of small business loans originated or purchased in ' + inText(place) + ' from ' + first + '-' + last + '. The data is broken down by loan size category and shows lending to businesses with gross annual revenue of $1 million or less. The rightmost column shows the percentage change comparing ' + last + ' to the ' + first + ' baseline.';
