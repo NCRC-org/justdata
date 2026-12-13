@@ -38,3 +38,10 @@ def test_bars_replace_the_population_share_column():
 def test_the_three_section_2_tables_ask_for_the_bars():
     src = (JS / 'ls_report.js').read_text(encoding='utf-8')
     assert src.count("mode: 'shareBar', hidePopShare: true") == 4        # race (Section 1) and the three Section 2 tables
+
+
+def test_first_column_and_bars_heading_can_wrap_so_the_tables_do_not_scroll_sideways():
+    css = (JS.parents[1] / 'css/lendsight.css').read_text(encoding='utf-8')
+    assert '.ls-table th[scope="row"], .ls-table thead th:first-child, .ls-table thead th.ls-bars-col { white-space: normal; }' in css
+    # Numbers and years still never wrap.
+    assert '.ls-table th, .ls-table td { padding: 6px 6px; white-space: nowrap; }' in css

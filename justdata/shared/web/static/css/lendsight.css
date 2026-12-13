@@ -23,6 +23,9 @@
 /* Year-by-year tables: compact so five years, trend and change fit the results column at 1440 */
 .ls-table { font-size: 13px; }
 .ls-table th, .ls-table td { padding: 6px 6px; white-space: nowrap; }
+/* The first column and the bars heading may wrap, so a table with the population bars fits its box with no
+   sideways scroll (Jay, 2026-12-13); numbers and years stay on one line. */
+.ls-table th[scope="row"], .ls-table thead th:first-child, .ls-table thead th.ls-bars-col { white-space: normal; }
 .ls-table th[scope="row"] { text-align: left; font-family: var(--font-body); font-size: 13px; letter-spacing: 0; text-transform: none; font-weight: var(--fw-regular); background: transparent; border-bottom: 1px solid var(--color-divider); white-space: normal; min-width: 7em; max-width: 11em; line-height: 1.3; }
 .ls-table .ls-total th, .ls-table .ls-total td { font-weight: var(--fw-semibold); background: var(--color-bg-muted); }
 .ls-table .ls-aggregate th, .ls-table .ls-aggregate td { font-weight: var(--fw-semibold); border-top: 2px solid var(--color-border); }
