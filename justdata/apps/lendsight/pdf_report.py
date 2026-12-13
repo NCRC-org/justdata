@@ -1397,7 +1397,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
             cmp_table, _caption(_esc(('Source: HMDA data and FFIEC census tract data. '
                                       + (cmp_info.get('race_text') or _race_data.disclosure_sentence(None, None)) + ' '
                                       + (cmp_info.get('bases') or '') + ' '
-                                      + (cmp_info.get('metro_note') or '')).strip())),
+                                      + (cmp_info.get('metro_note') or '') + ' ' + (cmp_info.get('scope_note') or '')).strip())),
         ] + _narrative_for('comparison_discussion'), cmp_table))
     else:
         story.extend(_narrative_for('comparison_discussion'))

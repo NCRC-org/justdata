@@ -290,6 +290,11 @@
     comparisonTable($('bsComparisonAmountTable'), comp.filter(function (r) { return (r.Metric || '').toLowerCase().indexOf('amount') >= 0; }), words.metroLabel, md.comparison_trend);
     $('bsComparisonTitle').textContent = 'Section 3: ' + words.title;
     $('bsComparisonNumberIntro').textContent = 'Table 1 compares the number of small business loans in ' + inText(place) + ' with ' + words.areas + (isDc ? ' (DC is its own state)' : '') + ' for ' + last + '. ' + (words.metroNote ? words.metroNote + ' ' : '') + 'This comparison helps identify whether local lending patterns are consistent with broader trends or represent unique local market conditions.';
+    // State and National include the county; Metro leaves it out. Said in the source line under each table.
+    ['bsComparisonNumberCaption', 'bsComparisonAmountCaption'].forEach(function (id) {
+      var cap = $(id);
+      if (cap && !cap.getAttribute('data-scope')) { cap.textContent += ' ' + words.scopeNote; cap.setAttribute('data-scope', '1'); }
+    });
     var unclassified = num((res.summary_table || {}).unclassified_loans);
     if (unclassified) {
       $('bsUnclassifiedNote').textContent = 'Excludes ' + fmtInt(unclassified) + ' loan' + (unclassified === 1 ? '' : 's') + ' with no tract classification.';

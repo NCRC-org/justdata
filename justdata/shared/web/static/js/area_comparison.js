@@ -40,7 +40,9 @@
       title: parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] + ' Comparison',
       areas: areas.length === 1 ? areas[0] : areas.slice(0, -1).join(', ') + ' and ' + areas[areas.length - 1],
       metroLabel: label,
-      metroNote: note
+      metroNote: note,
+      // State and National include the county; Metro leaves it out (Jay, 2026-12-13).
+      scopeNote: dc ? 'National includes ' + (placeText || 'DC') + '.' : 'State and National include ' + (placeText || 'the county') + '.'
     };
   }
 

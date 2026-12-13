@@ -188,7 +188,7 @@
     $('lsComparisonTitle').textContent = 'Section 3: ' + words.title;
     $('lsComparisonIntro').textContent = info.intro || '';
     $('lsComparisonCaption').innerHTML = esc(info.race_text || 'Shares are of loans with race and ethnicity data. Loans with none are excluded.') +
-      ' <strong>Source:</strong> HMDA data and FFIEC census tract data. ' + esc(info.bases || '') + (words.metroNote ? ' ' + esc(words.metroNote) : '');
+      ' <strong>Source:</strong> HMDA data and FFIEC census tract data. ' + esc(info.bases || '') + (words.metroNote ? ' ' + esc(words.metroNote) : '') + ' ' + esc(words.scopeNote);
     $('lsSection3').hidden = false;
   }
 

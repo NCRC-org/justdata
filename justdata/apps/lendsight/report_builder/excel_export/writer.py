@@ -187,6 +187,8 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
             methods_content.append(('', COMPARISON_METHOD))
             if _cmp.get('metro_note'):
                 methods_content.append(('', _cmp['metro_note']))
+            if _cmp.get('scope_note'):
+                methods_content.append(('', _cmp['scope_note']))
             if lmi_texts(report_data)['metro_counties']:
                 methods_content.append(('', lmi_texts(report_data)['metro_counties']))
             methods_content.append(('', ''))

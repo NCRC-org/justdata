@@ -141,7 +141,10 @@ def comparison_wording(dc: bool, metro: Optional[Dict], place_text: str = 'the c
         others = 'the one other county' if n == 1 else f'the other {n} counties'
         area = 'micropolitan area' if kind == 'micro' else 'metro area'
         note = f"{label}: {others} of the {metro.get('name')} {area}, not counting {place_text}."
-    return {'title': title, 'areas': areas_text, 'metro_label': label, 'metro_note': note}
+    # State and National are whole areas, so they include the county; Metro leaves it out
+    # (Jay, 2026-12-13). Said under every comparison table, whether or not it has a Metro column.
+    scope = (f"National includes {place_text}." if dc else f"State and National include {place_text}.")
+    return {'title': title, 'areas': areas_text, 'metro_label': label, 'metro_note': note, 'scope_note': scope}
 
 
 def metro_phrase(metro: Optional[Dict]) -> str:

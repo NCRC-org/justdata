@@ -293,7 +293,8 @@ class _Builder:
                  for a, n in areas]) + '.')
         definitions = N.lmi_lines(self.lmi, app='lendsight') + [
             'A majority-minority census tract is one where 50% or more of residents are people of color '
-            '(anyone other than non-Hispanic White).'] + ([info['metro_note']] if info.get('metro_note') else [])
+            '(anyone other than non-Hispanic White).'] + ([info['metro_note']] if info.get('metro_note') else []) \
+            + ([info['scope_note']] if info.get('scope_note') else [])
         if self.place.dc:
             definitions.append('DC is its own state, so the chart has no state bar.')
         caveats = ['The LMI borrower share is of loans with reported income above zero. Census tract shares are '

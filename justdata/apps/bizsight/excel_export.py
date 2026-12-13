@@ -276,6 +276,7 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         notes_content.append(('', f"Section 3: Comparison - Compares {'DC' if _dc else 'county'} {max(years)} data with {_w['areas']}" + (' (DC is its own state).' if _dc else '.')))
         if _w['metro_note']:
             notes_content.append(('', '  - ' + _w['metro_note']))
+        notes_content.append(('', '  - ' + _w['scope_note']))
         notes_content.append(('', '  - Number of Loans tab: Loan count comparisons.'))
         notes_content.append(('', '  - Amount of Loans tab: Loan amount comparisons.'))
         notes_content.append(('', f'  - Change Since {min(years)}: for share rows (% of total or % of classified), the change in percentage points (pp); for total rows, the percent change.'))
