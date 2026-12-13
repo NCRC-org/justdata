@@ -1,4 +1,4 @@
-"""BranchSight fifth summary card: net change in branches over the study period (Jay, 2026-12-13)."""
+"""BranchSight net change summary card, second after Total Branches: net change in branches over the study period (Jay, 2026-12-13)."""
 import json
 import pathlib
 import shutil
@@ -41,21 +41,23 @@ def _rows(first, last):
 
 
 @pytest.mark.skipif(NODE is None, reason='node not installed')
-def test_fifth_card_shows_loss_over_the_study_period():
+def test_card_shows_loss_over_the_study_period():
     html = _cards(_rows(120, 104), ['2021', '2025'])
     assert html.count('app-summary-figure') == 5
     assert '-16' in html and 'Net change in branches, 2021 to 2025' in html
     assert '120 in 2021, 104 in 2025' in html
+    # Second card, right after Total Branches.
+    assert html.index('Net change in branches') < html.index('LMI only') and html.index('Branches, 2025') < html.index('Net change in branches')
 
 
 @pytest.mark.skipif(NODE is None, reason='node not installed')
-def test_fifth_card_shows_gain_with_a_plus_sign():
+def test_card_shows_gain_with_a_plus_sign():
     html = _cards(_rows(80, 95), ['2021', '2025'])
     assert '+15' in html and html.count('app-summary-figure') == 5
 
 
 @pytest.mark.skipif(NODE is None, reason='node not installed')
-def test_no_fifth_card_for_a_single_year_or_missing_year():
+def test_no_card_for_a_single_year_or_missing_year():
     assert _cards(_rows(80, 95), ['2025']).count('app-summary-figure') == 4
     rows = _rows(80, 95)
     rows[0]['2021'] = None
