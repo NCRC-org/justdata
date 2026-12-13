@@ -175,13 +175,20 @@
   function lenders(table, data, controls) {
     if (!table || !data || !data.length) return;
     var base = ['Lender Name', 'Lender Type', 'Total Loans'];
-    var rest = Object.keys(data[0]).filter(function (c) { return base.indexOf(c) < 0; });
+    // Hidden "_n:" and "_base" fields carry the loan counts behind each share; they are never columns.
+    var rest = Object.keys(data[0]).filter(function (c) { return base.indexOf(c) < 0 && c.charAt(0) !== '_'; });
     var cols = ordered(rest, RACE_ORDER, function (c) { return /Hispanic|Black|White|Asian|Native American|Hawaiian/.test(c); })
       .concat(ordered(rest, INDICATOR_ORDER, function (c) { return /LMIB|LMICT|MMCT/.test(c); }));
     var columns = [{ key: 'Lender Name', label: 'Lender' },
                    { key: 'Lender Type', label: 'Type' },
                    { key: 'Total Loans', label: 'Total', numeric: true }]
-      .concat(cols.map(function (c) { return { key: c, label: shortCol(c), numeric: true }; }));
+      .concat(cols.map(function (c) {
+        // A column of shares shows each lender's loans on hover (app_peek.js; Jay, 2026-12-13).
+        return { key: c, label: shortCol(c), numeric: true, peek: function (row) {
+          var n = Number(row['_n:' + c]);
+          return row['_n:' + c] === undefined || row['_n:' + c] === null || isNaN(n) || String(row[c]) === NO_DATA ? '' : n.toLocaleString('en-US') + (n === 1 ? ' loan' : ' loans');
+        } };
+      }));
     var view = root.AppReport.sortableTable(table, data, columns, {
       topN: LENDERS_SHOWN,
       expandButton: controls.expand,

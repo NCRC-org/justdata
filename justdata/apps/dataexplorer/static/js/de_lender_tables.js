@@ -11,6 +11,7 @@
 
   var esc = root.AppReport.esc;
   var U = root.DEUnits || (typeof require === 'function' ? require('./de_units.js') : null);
+  var C = root.DECounts || (typeof require === 'function' ? require('./de_counts.js') : null);
   var DASH = '—';
   // HMDA reports these fields only for loans that were made, so in an applications report they describe originations.
   var COSTS_APPS_NOTE = 'HMDA reports loan costs only for loans that were made, so this table describes originations, not all applications.';
@@ -121,7 +122,14 @@
           subj = '<span class="de-muted">' + subj + '</span><span class="de-nt" title="' + esc(U.t(APPS, 'Fewer than ' + CAUTION_BASE + ' lender loans this year')) + '">&Dagger;</span>';
           c = c.replace('<span class="de-change">', '<span class="de-change de-muted">');
         }
-        return '<td class="num' + yc(y) + '">' + subj + '</td><td class="num' + yc(y) + '">' + value(r[y + '_Peer'], isTotal) + '</td>' +
+        // A column of shares shows the loans behind each on hover (app_peek.js; Jay, 2026-12-13); the Diff column,
+        // the Total row and the cost averages are not shares of loans.
+        var pk = function (who, shown) {
+          var t = isTotal || spec.neutral || shown === DASH ? null : C.peekText(APPS, r[y + '_' + who + '_n']);
+          return t ? ' data-peek="' + esc(t) + '"' : '';
+        };
+        var peerShown = value(r[y + '_Peer'], isTotal);
+        return '<td class="num' + yc(y) + '"' + pk('Subject', subj) + '>' + subj + '</td><td class="num' + yc(y) + '"' + pk('Peer', peerShown) + '>' + peerShown + '</td>' +
           c.replace('class="num de-diff"', 'class="num de-diff' + yc(y) + '"');
       }).join('');
       // Share rows say "(%)" in the measure name, so their figures are not read as

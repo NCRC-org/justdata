@@ -13,6 +13,7 @@ from justdata.apps.dataexplorer.report_builder.sections.loan_costs import create
 from justdata.apps.dataexplorer.report_builder.income_switch import (
     exclusion_note, income_bases, use_reported_income)
 from justdata.apps.dataexplorer.shared.filters import filter_df_by_loan_purpose
+from justdata.shared.reporting import loan_counts as LC
 from justdata.shared.utils.race_disclosure import disclosure as race_disclosure, year_rows as race_year_rows
 from justdata.apps.lendsight.report_builder import (
     create_demographic_overview_table,
@@ -186,6 +187,17 @@ def build_section2_tables(
         # Table 5: loan costs
         costs = create_loan_costs_table(purpose_df, recent_years, exempt_basis_years=cost_exempt_years)
 
+        # The loan counts behind each share table, with the same row labels as the table, for the
+        # hover on the page and the numbers sheets in the Excel download (Jay, 2026-12-13).
+        loan_counts = {}
+        for key, table, labels in (('loans_by_race_ethnicity', race_all if not race_all.empty else race, None),
+                                   ('loans_by_borrower_income', borrower, BORROWER_INCOME_LABELS),
+                                   ('loans_by_neighborhood_income', tract_income, TRACT_INCOME_LABELS),
+                                   ('loans_by_neighborhood_demographics', minority, None)):
+            count_rows = LC.taken(table)
+            if count_rows:
+                loan_counts[key] = [dict(r, Metric=(labels or {}).get(r['Metric'], r['Metric'])) for r in count_rows]
+
         tables[purpose] = {
             'loans_by_race_ethnicity': race,
             'loans_by_race_ethnicity_all': race_all,
@@ -195,6 +207,7 @@ def build_section2_tables(
             'income_exclusion_note': income_note,
             'loans_by_neighborhood_income': tract_income,
             'loans_by_neighborhood_demographics': minority,
-            'loans_by_loan_costs': costs
+            'loans_by_loan_costs': costs,
+            'loan_counts': loan_counts
         }
     return tables

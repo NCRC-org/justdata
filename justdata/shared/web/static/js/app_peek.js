@@ -14,11 +14,24 @@
   var TOUCH_MS = 4000;
   var current = null, timer = null;          // { table, index, cells, head }
 
-  /** The table and column index under a pointer, or null. */
+  /** Body columns the last header row sits to the right of (a heading with rowspan fills the first ones). */
+  function headOffset(table, row) {
+    var body = table.tBodies && table.tBodies[0] && table.tBodies[0].rows && table.tBodies[0].rows[0];
+    return body && body.cells && row && row.cells ? Math.max(body.cells.length - row.cells.length, 0) : 0;
+  }
+
+  /** The table and column index under a pointer, or null. A heading that spans columns, or sits in a header
+   *  row above the last one, is not one column and is left alone. */
   function columnOf(target) {
     var c = target && target.closest ? target.closest('td, th') : null;
     var table = c && c.closest ? c.closest('table') : null;
-    return table && typeof c.cellIndex === 'number' ? { table: table, index: c.cellIndex } : null;
+    if (!table || typeof c.cellIndex !== 'number') return null;
+    var row = c.parentNode, section = row && row.parentNode;
+    if (section && section.tagName === 'THEAD') {
+      if (c.colSpan > 1 || section.rows[section.rows.length - 1] !== row) return null;
+      return { table: table, index: c.cellIndex + headOffset(table, row) };
+    }
+    return { table: table, index: c.cellIndex };
   }
 
   function peekCells(col) {
@@ -53,7 +66,8 @@
       cell.classList.add('is-peek');
     });
     var rows = col.table.tHead && col.table.tHead.rows;
-    var head = rows && rows.length ? rows[rows.length - 1].cells[col.index] : null;
+    var last = rows && rows.length ? rows[rows.length - 1] : null;
+    var head = last ? last.cells[col.index - headOffset(col.table, last)] : null;
     if (head) head.classList.add('is-peek-col');
     current = { table: col.table, index: col.index, cells: cells, head: head };
     timer = setTimeout(hide, TOUCH_MS);

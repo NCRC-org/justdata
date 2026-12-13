@@ -17,6 +17,7 @@
 
   var U = root.DEUnits || (typeof require === 'function' ? require('./de_units.js') : null);
   var RD = root.DERaceDisclosure || (typeof require === 'function' ? require('./de_race_disclosure.js') : null);
+  var C = root.DECounts || (typeof require === 'function' ? require('./de_counts.js') : null);
   // Sheets follow the loan purposes chosen (DEUnits.purposeViews): no empty or repeated purpose sheets.
   var SHORT = { purchase: 'HP', refinance: 'Refi', equity: 'HE' };
   var WORDS = { purchase: 'home purchase', refinance: 'refinance', equity: 'home equity' };
@@ -370,6 +371,9 @@
         if (rows && rows.length) {
           var aoa = t[0] === 'loans_by_loan_costs' ? costsAoa(d, rd.section2 || {}, p) : rowsToAoa(rows);
           if (t[0] === 'loans_by_race_ethnicity' && d.race_disclosure && d.race_disclosure.text) aoa.push([], [unitText(d.race_disclosure.text)]); if (t[0] === 'loans_by_borrower_income' && d.income_exclusion_note) aoa.push([], [unitText(d.income_exclusion_note)]);
+          // The numbers behind the shares, in a second block under the table (Jay, 2026-12-13).
+          var nums = (d.loan_counts || {})[t[0]];
+          if (nums && nums.length) C.appendBlock(aoa, rowsToAoa(nums), unitText('Number of loans behind each share'));
           push('S2 ' + viewShort(p, chosen) + ' ' + t[1], 'Section 2, ' + viewWords(p, chosen) + ': ' + t[2] + ', by year.', aoa);
         }
         if (t[0] === 'loans_by_race_ethnicity') {
@@ -405,6 +409,8 @@
         if (rows && rows.length) {
           var s3aoa = rowsToAoa(rows);
           if (t[0] === 'loans_by_race_ethnicity' && src.race_disclosure && src.race_disclosure.text) s3aoa.push([], [unitText(src.race_disclosure.text)]); if (t[0] === 'loans_by_borrower_income' && src.income_exclusion_note) s3aoa.push([], [unitText(src.income_exclusion_note)]);
+          var counts3 = C.lenderRows(rows);
+          if (counts3) C.appendBlock(s3aoa, rowsToAoa(counts3), unitText('Number of loans behind each share'));
           push('S3 ' + viewShort(p, chosen) + ' ' + t[1], 'Section 3, ' + viewWords(p, chosen) + ': ' + scope + ' (' + rows.length.toLocaleString('en-US') + '), ' + t[2] + '.', s3aoa);
         }
       });

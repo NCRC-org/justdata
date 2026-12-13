@@ -47,7 +47,8 @@
       for (var c = 0; c < aoa[r].length; c++) {
         if (typeof aoa[r][c] !== 'number') continue;
         var cellRef = ws[X.utils.encode_cell({ r: r, c: c })];
-        if (cellRef) cellRef.z = formatFor(aoa, r, c, sheet);
+        // A block of loan counts under the table (de_counts.js appendBlock) is whole numbers, never shares.
+        if (cellRef) cellRef.z = aoa.countsFrom !== undefined && r >= aoa.countsFrom ? F.N0 : formatFor(aoa, r, c, sheet);
       }
     }
     return ws;

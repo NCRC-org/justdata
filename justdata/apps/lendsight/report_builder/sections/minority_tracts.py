@@ -3,6 +3,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
+from justdata.shared.reporting import loan_counts as LC
 import numpy as np
 
 from justdata.apps.lendsight.report_builder.sections.income_indicators import (
@@ -131,6 +132,7 @@ def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
         ('high_minority', f'High Minority Census Tracts ({q75_str}-100%)', quartile_shares.get('high'), False),
     ]
     
+    _cnt = {}
     # Calculate for each metric
     for metric_key, metric_label, pop_share, needs_asterisk in metrics:
         # Add asterisk if this category doesn't exist
@@ -148,6 +150,7 @@ def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
                 pct = (count / total * 100) if total > 0 else None
                 result_data[str(year)].append(fmt_share(pct))
                 metric_changes.append((count, pct))
+                _cnt.setdefault(display_label, {})[year] = count
             else:
                 result_data[str(year)].append(NO_DATA)
                 metric_changes.append((None, None))
@@ -201,6 +204,7 @@ def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
     result = pd.DataFrame(result_data)
     total_loans_df = pd.DataFrame([total_loans_row])
     result = pd.concat([total_loans_df, result], ignore_index=True)
+    LC.attach(result, LC.rows(years, {y: next((d['total'] for d in yearly_data if d['year'] == y), None) for y in years}, list(_cnt.items())))
     
     return result
 

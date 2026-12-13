@@ -154,6 +154,7 @@ def create_county_summary_table(df: pd.DataFrame, years: List[int]) -> pd.DataFr
             'num_250k_1m': num_250k_1m,
             'numsb_under_1m': numsbrev_under_1m,
             'lmi_tract_pct': lmi_tract_pct,
+            'lmi_tract_loans': lmi_tract_loans,
             'amt_total': amt_total,
             'lmi_tract_amount': lmi_tract_amount,
             'amt_under_100k': amt_under_100k,
@@ -201,6 +202,18 @@ def create_county_summary_table(df: pd.DataFrame, years: List[int]) -> pd.DataFr
         table_rows.append(row)
     
     result_df = pd.DataFrame(table_rows)
+    # The loans and whole dollars behind each share row, in the table's labels: hover and Excel block (Jay, 2026-12-13).
+    _behind = [('Loans Under $100K (% of Total)', 'num_under_100k', 1), ('Loans $100K-$250K (% of Total)', 'num_100k_250k', 1),
+               ('Loans $250K-$1M (% of Total)', 'num_250k_1m', 1),
+               ('Loans to Businesses Under $1M Revenue (% of Total)', 'numsb_under_1m', 1),
+               ('Loans to LMI Tracts (% of Classified Loans)', 'lmi_tract_loans', 1),
+               ('Amount Under $100K (% of Total)', 'amt_under_100k', 1000), ('Amount $100K-$250K (% of Total)', 'amt_100k_250k', 1000),
+               ('Amount $250K-$1M (% of Total)', 'amt_250k_1m', 1000),
+               ('Amount to Businesses Under $1M Revenue (% of Total)', 'amtsb_under_1m', 1000),
+               ('Amount to LMI Tracts (% of Classified Amount)', 'lmi_tract_amount', 1000)]
+    result_df.attrs['loan_counts'] = [
+        dict({'Variable': label}, **{str(y): (round(year_data_dict[y].get(key, 0) * scale) if y in year_data_dict else None)
+                                     for y in sorted(years)}) for label, key, scale in _behind]
     print(f"DEBUG: create_county_summary_table: Created {len(result_df)} rows, {len(result_df.columns)} columns")
     if not result_df.empty:
         print(f"DEBUG: create_county_summary_table: First row: {result_df.iloc[0].to_dict()}")
@@ -844,7 +857,12 @@ def create_top_lenders_table(df: pd.DataFrame, year: int = BizSightConfig.SB_LAT
             'Amount to LMI Tracts': lmi_tract_amt_pct,
             'Low Income Amt %': low_income_amt_pct,
             'Moderate Income Amt %': moderate_income_amt_pct,
-            'Middle or Upper Income Amt %': upper_income_amt_pct
+            'Middle or Upper Income Amt %': upper_income_amt_pct,
+            # Loans and whole dollars behind the income shares (no count column of their own); hover and Excel block.
+            '_n:Low Income %': low_income_num, '_n:Moderate Income %': moderate_income_num,
+            '_n:Middle or Upper Income %': upper_income_num,
+            '_n:Low Income Amt %': round(low_income_amt * 1000), '_n:Moderate Income Amt %': round(moderate_income_amt * 1000),
+            '_n:Middle or Upper Income Amt %': round(upper_income_amt * 1000)
         }
         
         lender_data.append(lender_row)

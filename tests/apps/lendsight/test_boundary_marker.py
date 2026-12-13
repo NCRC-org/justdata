@@ -37,5 +37,5 @@ def test_boundary_marker_only_on_tract_tables():
 def test_race_and_borrower_income_tables_opt_out():
     page = (JS.parent / 'ls_report.js').read_text(encoding='utf-8')
     assert "metricLabel: 'Race / Ethnicity', boundary: false" in page
-    assert "boundary: false, metricLabel: 'Borrower Income'" in page
+    assert "boundary: false, peek: peekFor(data, 'income_borrowers'), metricLabel: 'Borrower Income'" in page
     assert page.count('boundary: false') == 2     # the two tract tables are not opted out

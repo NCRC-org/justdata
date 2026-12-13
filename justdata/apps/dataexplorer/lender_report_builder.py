@@ -311,6 +311,13 @@ def create_lender_comparison_table(
             
             row[f'{year}_Subject'] = subject_str
             row[f'{year}_Peer'] = peer_str
+            if metric_format == 'percentage':
+                # The loans behind each share and the base it is taken over, for the hover on the page and the
+                # numbers sheets in the Excel download (Jay, 2026-12-13).
+                row[f'{year}_Subject_n'] = subject_with_count
+                row[f'{year}_Subject_base'] = int(subject_base) if subject_base is not None else None
+                row[f'{year}_Peer_n'] = peer_with_count
+                row[f'{year}_Peer_base'] = int(peer_base) if peer_base is not None else None
             # Don't calculate diff for Total Loans
             if metric_name == 'Total Loans':
                 row[f'{year}_Diff'] = '—'  # Use em dash to indicate no diff
@@ -535,6 +542,10 @@ def create_lender_neighborhood_demographics_comparison_table(
         
         mmct_row[f'{year}_Subject'] = f"{subject_pct:.1f}%"
         mmct_row[f'{year}_Peer'] = f"{peer_pct:.1f}%"
+        mmct_row[f'{year}_Subject_n'] = subject_mmct_count
+        mmct_row[f'{year}_Subject_base'] = subject_total_count
+        mmct_row[f'{year}_Peer_n'] = peer_mmct_count
+        mmct_row[f'{year}_Peer_base'] = peer_total_count
         mmct_row[f'{year}_Diff'] = diff_str
         mmct_row[f'{year}_Diff_Significant'] = is_significant
         mmct_row[f'{year}_Diff_Tested'] = is_significant is not None
@@ -592,6 +603,10 @@ def create_lender_neighborhood_demographics_comparison_table(
         
         high_row[f'{year}_Subject'] = f"{subject_pct:.1f}%"
         high_row[f'{year}_Peer'] = f"{peer_pct:.1f}%"
+        high_row[f'{year}_Subject_n'] = subject_high
+        high_row[f'{year}_Subject_base'] = subject_total
+        high_row[f'{year}_Peer_n'] = peer_high
+        high_row[f'{year}_Peer_base'] = peer_total
         high_row[f'{year}_Diff'] = diff_str
         high_row[f'{year}_Diff_Significant'] = is_significant
         high_row[f'{year}_Diff_Tested'] = is_significant is not None
@@ -648,6 +663,10 @@ def create_lender_neighborhood_demographics_comparison_table(
         
         middle_row[f'{year}_Subject'] = f"{subject_pct:.1f}%"
         middle_row[f'{year}_Peer'] = f"{peer_pct:.1f}%"
+        middle_row[f'{year}_Subject_n'] = subject_middle
+        middle_row[f'{year}_Subject_base'] = subject_total
+        middle_row[f'{year}_Peer_n'] = peer_middle
+        middle_row[f'{year}_Peer_base'] = peer_total
         middle_row[f'{year}_Diff'] = diff_str
         middle_row[f'{year}_Diff_Significant'] = is_significant
         middle_row[f'{year}_Diff_Tested'] = is_significant is not None
@@ -704,6 +723,10 @@ def create_lender_neighborhood_demographics_comparison_table(
         
         moderate_row[f'{year}_Subject'] = f"{subject_pct:.1f}%"
         moderate_row[f'{year}_Peer'] = f"{peer_pct:.1f}%"
+        moderate_row[f'{year}_Subject_n'] = subject_moderate
+        moderate_row[f'{year}_Subject_base'] = subject_total
+        moderate_row[f'{year}_Peer_n'] = peer_moderate
+        moderate_row[f'{year}_Peer_base'] = peer_total
         moderate_row[f'{year}_Diff'] = diff_str
         moderate_row[f'{year}_Diff_Significant'] = is_significant
         moderate_row[f'{year}_Diff_Tested'] = is_significant is not None
@@ -760,6 +783,10 @@ def create_lender_neighborhood_demographics_comparison_table(
         
         low_row[f'{year}_Subject'] = f"{subject_pct:.1f}%"
         low_row[f'{year}_Peer'] = f"{peer_pct:.1f}%"
+        low_row[f'{year}_Subject_n'] = subject_low
+        low_row[f'{year}_Subject_base'] = subject_total
+        low_row[f'{year}_Peer_n'] = peer_low
+        low_row[f'{year}_Peer_base'] = peer_total
         low_row[f'{year}_Diff'] = diff_str
         low_row[f'{year}_Diff_Significant'] = is_significant
         low_row[f'{year}_Diff_Tested'] = is_significant is not None

@@ -3,6 +3,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
+from justdata.shared.reporting import loan_counts as LC
 import numpy as np
 
 from justdata.apps.lendsight.report_builder.formatting import map_lender_type
@@ -148,6 +149,7 @@ def create_income_borrowers_table(df: pd.DataFrame, years: List[int], hud_data: 
         ('upper', 'Upper Income Borrowers', hud_upper_pct, False),
     ]
     
+    _cnt = {}
     # Calculate for each metric
     for metric_key, metric_label, hud_pct, is_calculated in metrics:
         result_data['Metric'].append(metric_label)
@@ -167,6 +169,7 @@ def create_income_borrowers_table(df: pd.DataFrame, years: List[int], hud_data: 
                 pct = (count / total * 100) if total > 0 else None
                 result_data[str(year)].append(fmt_share(pct))
                 metric_changes.append((count, pct))
+                _cnt.setdefault(metric_label, {})[year] = count
             else:
                 result_data[str(year)].append(NO_DATA)
                 metric_changes.append((None, None))
@@ -225,6 +228,8 @@ def create_income_borrowers_table(df: pd.DataFrame, years: List[int], hud_data: 
     result = pd.DataFrame(result_data)
     total_loans_df = pd.DataFrame([total_loans_row])
     result = pd.concat([total_loans_df, result], ignore_index=True)
+    LC.attach(result, LC.rows(years, {y: next((d['total'] for d in yearly_data if d['year'] == y), None) for y in years}, list(_cnt.items()),
+                              base=('Loans with reported income', {y: next((d['base'] for d in yearly_data if d['year'] == y), None) for y in years})))
 
     return result
 

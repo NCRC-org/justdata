@@ -77,6 +77,14 @@ def create_lender_neighborhood_demographics_table(df: pd.DataFrame, years: List[
             f'Middle Minority ({q50_str}-{q75_str}) (%)': f"{(middle_minority / denominator * 100):.1f}",
             f'High Minority ({q75_str}-100%) (%)': f"{(high_minority / denominator * 100):.1f}"
         })
+        # The loan count behind each share, in hidden _n: columns, for the hover and the Excel numbers sheet (Jay, 2026-12-13).
+        lender_data[-1].update({
+            '_n:Majority Minority (%)': mmct,
+            f'_n:Low Minority (0-{q25_str}) (%)': low_minority,
+            f'_n:Moderate Minority ({q25_str}-{q50_str}) (%)': moderate_minority,
+            f'_n:Middle Minority ({q50_str}-{q75_str}) (%)': middle_minority,
+            f'_n:High Minority ({q75_str}-100%) (%)': high_minority,
+        })
     
     lender_data.sort(key=lambda x: int(x['Total Loans'].replace(',', '')), reverse=True)
     
