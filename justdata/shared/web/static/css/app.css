@@ -36,6 +36,7 @@
 .app-header-link:focus-visible { outline: 2px solid var(--color-fg-on-dark); outline-offset: 2px; }
 
 /* Workbench */
+.app-header-inner, .app-workbench { max-width: 1320px; }
 .app-workbench { display: grid; grid-template-columns: 360px 1fr; gap: var(--gutter); padding-top: var(--s-7); padding-bottom: var(--s-9); align-items: start; }
 @media (max-width: 1100px) { .app-workbench { grid-template-columns: 1fr; } }
 /* Two columns: the controls stick below the header and scroll inside

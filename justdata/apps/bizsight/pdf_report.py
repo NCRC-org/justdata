@@ -750,9 +750,7 @@ def generate_bizsight_pdf(result_data, metadata):
             _h2('Lending to Small Businesses'),
             Paragraph(
                 'CRA data includes information on loans to businesses with gross annual '
-                'revenue of $1 million or less. This is a key indicator of lending to truly '
-                'small businesses, as opposed to larger companies that also receive small-dollar '
-                'loans. A higher percentage of lending to businesses with revenue of $1 million or less '
+                'revenue of $1 million or less. A higher percentage of lending to businesses with revenue of $1 million or less '
                 'may indicate stronger support for small enterprises.',
                 _TABLE_INTRO,
             ),
@@ -997,8 +995,7 @@ def generate_bizsight_pdf(result_data, metadata):
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>Revenue Under $1 Million:</b> Loans to businesses with gross annual revenue '
-        'of $1 million or less. This helps distinguish lending to truly small businesses '
-        'from larger companies receiving small-dollar loans.',
+        'of $1 million or less.',
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>Low-to-Moderate Income (LMI) Census Tract:</b> A census tract where the median '

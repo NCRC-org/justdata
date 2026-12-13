@@ -243,7 +243,7 @@ def test_cre_cell_marker_and_caption():
     assert out['below'] == '299.9%' and 'de-flag' not in out['none'] and 'de-flag' in out['cons']
     cap = out['cap']
     assert 'managing-commercial-real-estate-concentrations' in cap and '2006 interagency guidance' in cap
-    assert 'not a limit' in cap and 'violat' not in cap
+    assert 'screen for closer supervisory review' in cap and 'violat' not in cap
     assert 'Both parts of the commercial real estate screen were met on Dec. 31, 2025' in cap
     assert 'community bank leverage ratio' in cap
     assert 'not directly comparable' in out['old']
@@ -263,7 +263,7 @@ def test_excel_costs_and_financials_carry_the_same_context():
       var race = [{Metric: 'Total Loans', '2024_Subject': '12'}];
       console.log(JSON.stringify({fin: E.financialRows(fin), old: E.financialRows([{report_date: 'x'}]), costs: E.costRows(costs, race)}));
     """)
-    assert '2006 interagency guidance' in out['fin'][-1]['report_date'] and 'not a limit' in out['fin'][-1]['report_date']
+    assert '2006 interagency guidance' in out['fin'][-1]['report_date'] and 'screen for closer supervisory review' in out['fin'][-1]['report_date']
     assert 'not directly comparable' in out['old'][-1]['report_date']
     assert out['costs'][1] == {'Metric': 'Lender loans counted', '2024_Subject': 12}
     assert 'fewer than 50 loans in 2024' in out['costs'][-1]['Metric']

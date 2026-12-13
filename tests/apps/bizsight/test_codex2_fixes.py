@@ -79,7 +79,7 @@ def test_revenue_boundary_is_one_million_or_less_everywhere():
     assert 'gross annual revenue of $1 million or less' in methods
     assert 'less than $1 million' not in methods and 'revenues under $1 million' not in methods
     assert 'revenues of less than $1 million' not in pdf and 'revenues under $1 million' not in pdf
-    assert 'of $1 million or less. This helps' in pdf
+    assert 'of $1 million or less.\',' in pdf
     assert 'Small business loans under $1,000,000' not in excel
     assert 'gross annual revenue of $1 million or less' in excel
     assert 'revenues under $1 million' not in _read(JS)

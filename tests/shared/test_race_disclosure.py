@@ -145,7 +145,7 @@ def test_methods_heading_has_an_id_a_contents_entry_and_the_text(name):
     for paragraph in rd.METHODS_PARAGRAPHS:
         assert paragraph in flat
     # What is counted and excluded, why, and the one caveat.
-    assert 'lower for every group and cannot be compared with the population' in flat
+    assert 'This is the base to compare with the population' in flat
     assert 'varies by lender and by year' in flat and 'less reliable' in flat
     for vendor in ('Anthropic', 'Claude', 'OpenAI', 'Google'):
         assert vendor not in ' '.join(rd.METHODS_PARAGRAPHS)

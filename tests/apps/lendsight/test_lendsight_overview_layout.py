@@ -31,7 +31,7 @@ def test_the_intro_says_what_the_report_covers_and_where_the_figures_come_from()
     assert text.startswith("This report describes home mortgage lending in Baltimore City, Maryland, from 2021 "
                            "through 2025.")
     assert "Home Mortgage Disclosure Act (HMDA)" in text and "Census Bureau" in text
-    assert "not applications" in text
+    assert "called originations" in text
 
 
 def test_the_headline_is_a_whole_percentage():

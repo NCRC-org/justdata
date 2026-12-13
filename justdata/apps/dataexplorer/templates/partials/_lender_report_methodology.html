@@ -35,7 +35,7 @@
         <ul>
             <li><strong>Home Purchase:</strong> Loans for the purchase of a home (loan purpose code 1)</li>
             <li><strong>Refinance:</strong> Loans that refinance existing mortgages (loan purpose codes 31, 32)</li>
-            <li><strong>Home Equity:</strong> Home improvement loans (loan purpose code 2) and other purpose loans (code 4). HMDA has no separate home equity purpose. NCRC groups these two codes under this label, the same way LendSight does. Many of these loans are home equity lines of credit or closed-end second liens, but not all of them.</li>
+            <li><strong>Home Equity:</strong> Home improvement loans (loan purpose code 2) and other purpose loans (code 4). Many of these loans are home equity lines of credit or closed-end second liens, but not all of them.</li>
         </ul>
         <p data-keep-unit>Loans with no applicable loan purpose (HMDA code 5) are not included. There were about 1,100 such originations nationwide in 2025, under 0.02% of the total.</p>
 <h6 id="methods-hmda-filters">HMDA Filters Applied</h6>
@@ -75,7 +75,7 @@
             <h4>Peer selection</h4>
             <h5>Definitions</h5>
         {% if metadata.peers_chosen_by_user %}
-        <p><strong>Peers chosen by the user ({{ metadata.custom_peers|length }} {{ 'lender' if metadata.custom_peers|length == 1 else 'lenders' }}):</strong> The person who ran this report chose the peers. The report uses exactly those lenders in every peer figure: the peer shares, the peer loan costs and the chi-squared comparisons. Loan volume and lender type do not change the list. The peers are compared over the same counties, years and filters as the lender. A peer with no loans in them adds nothing to the peer figures. The peer list under Section 2 and the Peers sheet in the Excel download name each peer.</p>
+        <p><strong>Peers chosen by the user ({{ metadata.custom_peers|length }} {{ 'lender' if metadata.custom_peers|length == 1 else 'lenders' }}):</strong> The person who ran this report chose the peers. The report uses exactly those lenders in every peer figure: the peer shares, the peer loan costs and the chi-squared comparisons. The peers are compared over the same counties, years and filters as the lender. A peer with no loans in them adds nothing to the peer figures. The peer list under Section 2 and the Peers sheet in the Excel download name each peer.</p>
         <p><strong>Default rule:</strong> When peers are not chosen, the report uses lenders with loan volumes between 50% and 200% of the subject lender's volume in the selected geography.</p>
         {% else %}
         <p><strong>Custom option:</strong> On the setup page, "Choose your own peers" replaces the rule below with 1 to 50 lenders you pick. The report then says "Peers chosen by the user."</p>
@@ -90,13 +90,13 @@
         <section class="app-methods-topic" id="methods-population">
             <h4>Census data</h4>
             <h5>Sources</h5>
-        <p><strong>Census Data:</strong> The Lender Report does not use Census Bureau population data. Census tract income and minority fields are the FFIEC census tract values that come with the HMDA records.</p>
+        <p><strong>Census Data:</strong> Census tract income and minority fields are the FFIEC census tract values that come with the HMDA records.</p>
         </section>
 
         <section class="app-methods-topic" id="methods-income">
             <h4>Income data (area median income and HUD)</h4>
             <h5>Sources</h5>
-        <p><strong>Income Benchmarks:</strong> FFIEC MSA/MD median family income, for borrower and neighborhood income classifications. The Lender Report does not use HUD data.</p>
+        <p><strong>Income Benchmarks:</strong> FFIEC MSA/MD median family income, for borrower and neighborhood income classifications.</p>
             <h5>Definitions</h5>
 <h6 id="methods-borrower-income">Borrower Income Categories</h6>
         <ul>
@@ -128,12 +128,12 @@
             <li><strong>Moderate Minority Census Tracts:</strong> Census tracts where minority population is 20-50%</li>
             <li><strong>Low Minority Census Tracts:</strong> Census tracts where minority population <20%</li>
         </ul>
-        <p><strong>Note:</strong> Lender analysis uses fixed percentage thresholds (not quartiles) because the analysis may span dozens of CBSAs. Fixed thresholds ensure consistent categorization across different geographic contexts.</p>
+        <p><strong>Note:</strong> Tracts are grouped by fixed minority-share thresholds: high 80% or more, middle 50% to under 80%, moderate 20% to under 50%, low under 20%.</p>
             <h5>Calculations</h5>
 <h6 id="methods-minority-categories">Minority Population Categorization</h6>
         <p><strong>Minority Population Calculation:</strong> Minority population percentage is calculated as (total_persons - total_white) / total_persons × 100, where total_white is the non-Hispanic White population in the census tract.</p>
 
-        <p><strong>Categorization Method:</strong> Lender analysis uses fixed percentage thresholds (not quartiles) because the analysis may span dozens of CBSAs. Fixed thresholds ensure consistent categorization across different geographic contexts, allowing meaningful comparison of lender performance across different markets.</p>
+        <p><strong>Categorization Method:</strong> Tracts are grouped by fixed minority-share thresholds: high 80% or more, middle 50% to under 80%, moderate 20% to under 50%, low under 20%. The same thresholds apply in every market.</p>
 
         <p><strong>Fixed Thresholds:</strong></p>
         <ul>
@@ -162,7 +162,7 @@
             <h4>Race and ethnicity data</h4>
             <h5>Calculations</h5>
             <p>Loans with race and ethnicity data are counted. Loans with none are left out of the base for race and ethnicity shares and are never shown as a group. Each share is the loans in a group divided by loans with race and ethnicity data. When no loan has race and ethnicity data, the share shows a dash and no comparison is made.</p>
-            <p>The lending shares and the population shares must describe the same group of people. A lending share computed over all loans, including those with no race and ethnicity data, is lower for every group and cannot be compared with the population.</p>
+            <p>Lending shares are computed over loans that have race and ethnicity data. This is the base to compare with the population.</p>
             <p>The share of loans with no race and ethnicity data varies by lender and by year. A lender with a high excluded share has a less reliable race and ethnicity share.</p>
         </section>
 
@@ -172,7 +172,7 @@
 <h6 id="methods-peer-calcs">Percentage Calculations</h6>
         <p><strong>Subject Lender Percentages:</strong> Calculated as (metric count / loans in the base) × 100 for each year. The base is total loans for most rows. Race and ethnicity shares use loans with race and ethnicity data. Borrower income shares use loans that reported an income above zero and fall in an income group. When the base is zero the share shows a dash and no comparison is made. A note under the borrower income table gives how many loans were left out. Rows without the reported-income counts use total loans.</p>
 
-        <p><strong>Peer Shares:</strong> Pooled across all peer lenders. The peer share is all peer loans with the characteristic divided by all peer loans in the same base (see Subject Lender Percentages), so larger peers count for more. The peer Total Loans row is the combined count for every peer lender, not the count for a typical peer.</p>
+        <p><strong>Peer Shares:</strong> Pooled across all peer lenders. The peer share is all peer loans with the characteristic divided by all peer loans in the same base (see Subject Lender Percentages), so larger peers count for more. The peer Total Loans row is the combined count for every peer lender.</p>
 
         <p><strong>No Peer Data:</strong> When the peer group has no loans in a year, the peer and difference cells show a dash. No comparison is made for that year.</p>
 
@@ -220,7 +220,7 @@
             <h4>Loan costs</h4>
             <h5>Calculations</h5>
 <h6 id="methods-loan-costs-calc">Loan Costs Calculations</h6>
-        <p><strong>Weighted Averages:</strong> All loan cost metrics (Property Value, Loan Amount, Interest Rate, Closing Costs, Origination Fees) are calculated as averages weighted by the loans that report each cost, so a loan with no value for a cost does not count toward that cost. Every average counts the loans that report that value, and no lender is left out. Averages count every loan that reports the value, including values of zero. Lenders that are exempt from reporting a cost leave it blank, and blank values are not counted.</p>
+        <p><strong>Weighted Averages:</strong> All loan cost metrics (Property Value, Loan Amount, Interest Rate, Closing Costs, Origination Fees) are calculated as averages weighted by the loans that report each cost, so a loan with no value for a cost does not count toward that cost. Every average counts the loans that report that value. Averages count every loan that reports the value, including values of zero. Lenders that are exempt from reporting a cost leave it blank, and blank values are not counted.</p>
 
         <p><strong>Downpayment/Equity:</strong> Calculated as Property Value - Loan Amount</p>
 

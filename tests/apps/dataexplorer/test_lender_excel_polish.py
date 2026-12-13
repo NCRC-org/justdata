@@ -123,7 +123,7 @@ def test_bank_background_sheets_follow_the_page_tables_units_and_labels():
     fin = {r[0]: r[1:] for r in sh['BG-Financials'] if len(r) > 1 and isinstance(r[0], str)}
     assert fin['Total assets ($M)'] == [_n(161166, '$#,##0')]
     assert fin['Commercial real estate to total risk-based capital'][0]['z'].startswith('[>=300]')
-    assert any('2006 interagency guidance' in str(r[0]) and 'not a limit' in str(r[0]) for r in sh['BG-Financials'] if r)
+    assert any('2006 interagency guidance' in str(r[0]) and 'screen for closer supervisory review' in str(r[0]) for r in sh['BG-Financials'] if r)
     br = sh['BG-Branches']
     assert br[0] == ['Year (as of June 30)', 'Branches', 'Deposits ($M)', 'In LMI tracts', 'Share in LMI tracts', 'In majority-minority tracts', 'Share in majority-minority tracts']
     assert br[1][2] == _n(132002, '$#,##0') and br[1][6] is None                                   # suppressed share is empty

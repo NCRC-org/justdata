@@ -904,7 +904,7 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
     meth_elements.append(Paragraph(
         '<b>Net Change:</b> Difference between branch counts in the first year and '
         'the final year of the analysis period. In the bank table, banks are matched '
-        'across years on their FDIC RSSD ID, not their name. A bank '
+        'across years on their FDIC RSSD ID. A bank '
         'with no first-year branches and none that another institution held is shown as new to this county.',
         _METHODS_COMPACT))
 

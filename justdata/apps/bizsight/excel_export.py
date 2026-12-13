@@ -240,7 +240,6 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         notes_content.append(('Data Sources', ''))
         notes_content.append(('', 'Community Reinvestment Act (CRA) small business lending disclosure data from the FFIEC, summarized by NCRC by lender, county and year and accessed through NCRC\'s BigQuery data warehouse'))
         notes_content.append(('', 'The area median family income and the dollar cutoffs shown for tract income groups come from the FFIEC census tract file. Which counties form a metro area comes from the CBSA crosswalk.'))
-        notes_content.append(('', 'The workbook holds no Section 1071 data and no American Community Survey (ACS) tables.'))
         notes_content.append(('', ''))
         
         notes_content.append(('Report Configuration', ''))
@@ -329,14 +328,14 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         notes_content.append(('', '  - Number of Loans tab: Loan count comparisons.'))
         notes_content.append(('', '  - Amount of Loans tab: Loan amount comparisons.'))
         notes_content.append(('', f'  - Change Since {min(years)}: for share rows (% of total or % of classified), the change in percentage points (pp); for total rows, the percent change.'))
-        notes_content.append(('', f'Section 4: Top Lenders - Lenders for {max(years)} only. Each tab lists every lender, ranked independently by number of loans or by dollar amount. The web report shows the top ten of each ranking. The loan size columns hold counts or dollars; the web report shows them as percentages.'))
+        notes_content.append(('', f'Section 4: Top Lenders - Lenders for {max(years)} only. Each tab lists every lender, ranked independently by number of loans or by dollar amount. The loan size columns hold counts or dollars.'))
         notes_content.append(('', '  - Number of Loans tab: Loan count metrics by lender.'))
         notes_content.append(('', '  - Amount of Loans tab: Loan amount metrics by lender, ranked by total loan amount.'))
         notes_content.append(('', f'Section 5: Market Concentration Trends - HHI by year from {min(years)} to {max(years)}.'))
         notes_content.append(('', ''))
         
         notes_content.append(('How the Report Text Is Written', ''))
-        notes_content.append(('', 'This workbook holds the data only. The figures, tables and charts in the report come from public data and NCRC\u2019s own code.'))
+        notes_content.append(('', 'The figures and tables come from public data and NCRC\u2019s own code.'))
         notes_content.append(('', 'The narrative text in the web and PDF report marked \u201cAI-generated text\u201d is written with a woven method. An AI model (Claude Opus 5.5, developed by Anthropic) writes the prose, and every figure, year, lender name, definition and statement of fact in it is filled in by NCRC\u2019s code from the tables.'))
         notes_content.append(('', 'Code then checks each sentence: a figure must sit with the group it belongs to, a word such as \u201cabove\u201d or \u201crose\u201d must match the figures beside it, and the AI\u2019s own words may not add a figure, a cause or a judgment. A second AI model (Claude Haiku 5.5, developed by Anthropic) then reads each narrative beside the figures and statements it was written from, and refuses any sentence they do not support.'))
         notes_content.append(('', 'A narrative that fails either check is written again and told what went wrong, up to six times. If it still fails, the section shows sentences written by code alone, with no mark. The AI never calculates a figure. If the AI is not available, all text is written by code.'))
@@ -345,7 +344,7 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
         notes_content.append(('', ''))
         
         notes_content.append(('Data Access', ''))
-        notes_content.append(('', 'This workbook holds the report tables: County Summary, Comparison and Top Lenders (each with a Number tab and an Amount tab) and HHI by Year. It is not loan-level or tract-level data.'))
+        notes_content.append(('', 'This workbook holds the report tables: County Summary, Comparison and Top Lenders (each with a Number tab and an Amount tab) and HHI by Year.'))
         if not aggregate_df.empty:
             notes_content.append(('', 'A Raw Data sheet adds the county and lender summary the report is built from, with one row per lender, county and year and lending grouped by tract income category. Its tract identifier is built from the county, year and lender, and its tract Census columns are empty.'))
         notes_content.append(('', 'For official CRA data and documentation, visit the appropriate regulatory agency websites.'))

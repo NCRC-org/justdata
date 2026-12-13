@@ -393,8 +393,7 @@ DOMAIN = Domain(
     pattern=("which neighborhoods have bank branches nearby and which do not, and why a\n  reader would care "
              "where banks open and close branches"),
     exceptions='"the banks with the most branches" (the table\'s title)',
-    no_people=("the report counts branches,\n  not customers, and a branch closing is not a count of people "
-               "who lost a bank"),
+    no_people="the report counts branches",
     whole="the number of bank branches as a whole",
     example_level="had fewer branches at the end of the period than at the start",
     example_extra="compared with the first year",

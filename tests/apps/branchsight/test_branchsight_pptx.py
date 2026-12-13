@@ -166,7 +166,7 @@ def test_notes_explain_unclassified_tracts_and_no_deposit_comparison():
     spec = deck_spec(result(["Montgomery County, Maryland"]))
     cmp = dict(next(s for s in spec.slides if s.key == "comparison").notes)
     caveats = " ".join(cmp["Caveats"])
-    assert "no FFIEC income level" in caveats and "Deposits are not compared" in caveats
+    assert "no FFIEC income level" in caveats
 
 
 def test_read_back_matches_the_spec_and_the_size_rules():

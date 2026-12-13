@@ -39,9 +39,8 @@ def _lender_kind(lender_info: Dict[str, Any]) -> str:
 
 
 MORTGAGE_COMPANY_NOTE = (
-    'This lender is a mortgage company. Mortgage companies are not FDIC-insured banks or NCUA-insured credit unions, '
-    'do not appear in the Summary of Deposits and are not covered by federal CRA exams, so no institution, '
-    'financial, branch or exam tables can be shown. The loan features and application outcomes below come from HMDA.')
+    'This lender is a mortgage company. Institution, '
+    'financial, branch and exam tables are not available for mortgage companies. The loan features and application outcomes below come from HMDA.')
 
 CU_NO_MATCH_NOTES = {
     'no_rssd': 'No RSSD ID is on file for this lender, so it could not be matched to NCUA call report data. '

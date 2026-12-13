@@ -149,16 +149,16 @@ def test_excel_top_lenders_sheet_has_no_hidden_columns_and_a_counts_block(tmp_pa
     assert ws.cell(row=n + 8, column=block_head.index('White (loans)') + 1).number_format == '#,##0'
 
 
-def test_borrower_income_population_share_says_people_not_households():
-    """Jay, 2026-12-13: HUD's file counts persons by their household's income band, so the note under the table says people,
-    not households. Checked against the HUD file's columns (Total Persons and the persons in each band)."""
+def test_borrower_income_population_share_says_who_is_counted():
+    """Jay, 2026-12-13: HUD's file counts persons by their household's income band, so the note under the table says
+    "the share of people in each income band". Checked against the HUD file's columns (Total Persons and the persons in each band)."""
     import pathlib
     root = pathlib.Path(__file__).parents[3] / 'justdata'
     page = (root / 'apps/lendsight/templates/partials/lendsight_report_template.html').read_text(encoding='utf-8')
-    assert 'id="lsIncomeBorrowersPopulation"' in page and 'share of people, not households' in page
+    assert 'id="lsIncomeBorrowersPopulation"' in page and '<strong>Population share:</strong> The share of people in each income band.' in page
     assert page.index('id="lsIncomeBorrowersTable"') < page.index('id="lsIncomeBorrowersPopulation"')   # below the table
     assert 'county residents that are in each income bracket' not in page
-    assert 'share of people, not households' in (root / 'apps/lendsight/pdf_report.py').read_text(encoding='utf-8')
-    assert 'share of people, not households' in (root / 'apps/dataexplorer/static/js/de_area_tables.js').read_text(encoding='utf-8')
+    assert 'Population share is the share of people in each income band.' in (root / 'apps/lendsight/pdf_report.py').read_text(encoding='utf-8')
+    assert 'Population share is the share of people in each income band.' in (root / 'apps/dataexplorer/static/js/de_area_tables.js').read_text(encoding='utf-8')
     src = (root / 'apps/lendsight/hud_processor.py').read_text(encoding='utf-8')
     assert "'Total Persons'" in src and "row['Low Income'] / total_persons" in src

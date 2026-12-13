@@ -35,7 +35,7 @@
   }
 
   var CUSTOM_RULE = 'The person who ran this report chose the peers. The report uses exactly those lenders in every peer figure: peer shares, peer loan costs and chi-squared comparisons. ' +
-    'Loan volume and lender type do not change the list. The peers are compared over the same counties, years and filters as the lender. The Peers sheet lists each one.';
+    'The peers are compared over the same counties, years and filters as the lender. The Peers sheet lists each one.';
   var CUSTOM_OPTION = 'On the setup page, "Choose your own peers" replaces the default rule with 1 to 50 lenders chosen by the user. The report then says "Peers chosen by the user." The Peers sheet lists the peers either way.';
 
   /** Notes rows with the peer rule that applies. Chosen peers replace the default rule text; otherwise the custom option is described. */
