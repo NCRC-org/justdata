@@ -69,7 +69,19 @@
       return '<div><p class="app-summary-figure">' + esc(fmtInt(n)) + '</p>' +
         '<p class="app-summary-label">' + esc(c[1] + ', ' + last + share) + '</p>' +
         (num(r['Net Change']) === null ? '' : '<p class="app-summary-note">' + esc(signed(r['Net Change']) + ' since ' + first) + '</p>') + '</div>';
-    }).join('');
+    }).join('') + netChangeCard(rows, years);
+  }
+
+  /** Fifth card (Jay, 2026-12-13): the gain or loss of branches over the whole study period,
+   *  last year minus first year, with the two counts behind it. Nothing when either year is missing. */
+  function netChangeCard(rows, years) {
+    var first = years[0], last = years[years.length - 1];
+    var r = rowFor(rows, 'Total Branches');
+    var a = r ? num(r[first]) : null, b = r ? num(r[last]) : null;
+    if (a === null || b === null || first === last) return '';
+    return '<div><p class="app-summary-figure">' + esc(signed(b - a)) + '</p>' +
+      '<p class="app-summary-label">' + esc('Net change in branches, ' + first + ' to ' + last) + '</p>' +
+      '<p class="app-summary-note">' + esc(fmtInt(a) + ' in ' + first + ', ' + fmtInt(b) + ' in ' + last) + '</p></div>';
   }
 
   // ---- Executive summary ----------------------------------------------------
@@ -282,5 +294,5 @@
   }
 
   root.BranchSight = root.BranchSight || {};
-  root.BranchSight.report = { display: display, narratives: narratives, yearsOf: yearsOf };
+  root.BranchSight.report = { display: display, narratives: narratives, yearsOf: yearsOf, summary: summary };
 })(window);
