@@ -69,9 +69,12 @@ def test_excel_shows_the_em_dash(tmp_path):
     wb = load_workbook(path)
     sheet = wb[[n for n in wb.sheetnames if n.startswith('Section 1')][0]]
     head = [c.value for c in sheet[1]]
-    rows = list(sheet.iter_rows(min_row=2, values_only=True))
+    # The counts block is the first four rows; the share block sits beneath it (Jay, 2026-12-13).
+    rows = list(sheet.iter_rows(min_row=2, max_row=1 + len(summary), values_only=True))
     assert all(r[head.index('2023')] == NO_DATA for r in rows)
     assert [r for r in rows if r[0] == 'LMI Only Branches'][0][head.index('2024')] == 0
+    shares = [r for r in sheet.iter_rows(min_row=2 + len(summary), values_only=True) if r[0] and '% of total branches' in str(r[0])]
+    assert len(shares) == 3 and all(r[head.index('2023')] == NO_DATA for r in shares)
 
 
 def test_screen_draws_gaps_and_dashes():

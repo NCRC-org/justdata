@@ -17,6 +17,7 @@ Everything else flows naturally with Spacer(1, 24) between sections.
 """
 
 import os
+import re
 from io import BytesIO
 from datetime import datetime
 
@@ -362,7 +363,7 @@ def _build_bank_table(bank_data, max_rows=20):
     bank_data: DataFrame or list of dicts from create_bank_summary.
     Columns: Bank Name, Total Branches, Deposits ($ Millions),
              LMI Only Branches, MMCT Only Branches, Both LMICT/MMCT Branches,
-             Net Change, Acquired
+             Net Change
     """
     rows = _df_to_dicts(bank_data)
     if not rows:
@@ -372,13 +373,13 @@ def _build_bank_table(bank_data, max_rows=20):
     rows = sorted(rows, key=lambda x: int(str(x.get('_total_branches', x.get('Total Branches', 0))).replace(',', '') or 0),
                   reverse=True)[:max_rows]
 
+    _TRACT_KEYS = ('LMI Only Branches', 'MMCT Only Branches', 'Both LMICT/MMCT Branches')
     # (data_key, header_label, width_pt). Bank Name takes the rest of the page width, so names and
     # "New to this county" stay on one line and the list fits one landscape page (Jay, 2026-12-06).
     _COL_DEFS = [
         ('Bank Name', 'Bank Name', 0), ('Total Branches', 'Branches', 56), ('Deposits ($ Millions)', 'Deposits ($M)', 60),
         ('LMI Only Branches', 'LMI Only', 64), ('MMCT Only Branches', 'MMCT Only', 64),
-        ('Both LMICT/MMCT Branches', 'Both', 64), ('Net Change', 'Net Chg.', 78),
-        ('Acquired', 'Acquired', 56), ('Transferred Out', 'Transf. Out', 56)]
+        ('Both LMICT/MMCT Branches', 'Both', 64), ('Net Change', 'Net Chg.', 78)]
 
     # Filter to columns that exist in data
     sample = rows[0]
@@ -430,8 +431,10 @@ def _build_bank_table(bank_data, max_rows=20):
                 cells.append(Paragraph(pdf_text(val), _new_bank))
             elif col == 'Net Change':
                 cells.append(_fmt_change(val))
-            elif col in ('Acquired', 'Transferred Out'):
-                cells.append(NO_DATA if is_missing(val) or val in ('', NO_DATA) else f'{int(val):,}')
+            elif col in _TRACT_KEYS:
+                # The PDF shows shares only; counts are on the page's Number view and in Excel (Jay, 2026-12-13).
+                _m = re.search(r'\(\s*([\d.]+)%\s*\)', str(val))
+                cells.append(f'{_m.group(1)}%' if _m else str(val))
             else:
                 cells.append(str(val))
         table_data.append(cells)
@@ -716,11 +719,9 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
                 + (f' in {bank_year}, the most recent year in this report' if bank_year else '')
                 + '. '
                 'Deposits are in millions of dollars. LMI Only, MMCT Only, and Both '
-                'columns show counts with percentages in parentheses. Net Change is '
+                'columns show the share of each bank\'s branches in those tracts. Net Change is '
                 'the difference in a bank\'s total branches between the first and last year, '
-                'matched on its FDIC RSSD ID. Acquired counts branches that another '
-                'institution held in the first year; Transferred Out counts first-year '
-                'branches another institution held in the last year.',
+                'matched on its FDIC RSSD ID.',
                 _TABLE_INTRO,
             ),
         ]))
@@ -903,11 +904,8 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
     meth_elements.append(Paragraph(
         '<b>Net Change:</b> Difference between branch counts in the first year and '
         'the final year of the analysis period. In the bank table, banks are matched '
-        'across years on their FDIC RSSD ID, not their name. <b>Acquired:</b> a bank\'s '
-        'latest-year branches that another institution held in the first year. '
-        '<b>Transferred Out:</b> a bank\'s first-year branches that another institution '
-        'held in the final year. A bank '
-        'with no first-year branches and none acquired is shown as new to this county.',
+        'across years on their FDIC RSSD ID, not their name. A bank '
+        'with no first-year branches and none that another institution held is shown as new to this county.',
         _METHODS_COMPACT))
 
     meth_elements.append(Paragraph('County, Metro, State and National Comparison (Section 2)', _meth_h4))

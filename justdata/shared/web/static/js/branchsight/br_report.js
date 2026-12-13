@@ -38,8 +38,7 @@
   // A bank's net change, or "New to this county" (T4), as the server sends it.
   function netChange(v) { return typeof v === 'string' && !/^[-+\d.,\s]+$/.test(v) && v !== NO_DATA ? v : signed(v); }
   // Branch change footnote, the same line as the PDF and Excel (report_builder.BANK_CHANGE_NOTE).
-  var BANK_CHANGE_NOTE = "Net change counts all of a bank's branches. Acquired shows how many came from another institution. " +
-    "Acquired and transferred show branches that moved between institutions.";
+  var BANK_CHANGE_NOTE = "Net change counts all of a bank's branches.";
 
   function fill(attr, value) {
     Array.prototype.forEach.call(document.querySelectorAll('[data-br="' + attr + '"]'), function (el) { el.textContent = value; });
@@ -116,15 +115,30 @@
   function summaryTable(rows, years, place, lmi) {
     var first = years[0], last = years[years.length - 1];
     // Drawn by LendSight's year-by-year table (trend line, colored change), so the apps match.
-    var data = rows.map(function (r) {
-      var row = { Metric: r.Variable };
-      years.forEach(function (y) { row[y] = fmtInt(r[y]); });
-      row.Change = signed(r['Net Change']);
-      return row;
-    });
-    root.LendSight.tables.unified($('brSummaryTable'), data, {
-      metricLabel: 'Variable', isTotal: function (m) { return m === 'Total Branches'; }
-    });
+    // Percent view (the default, Jay 2026-12-13): each tract type as a share of that year's total
+    // branches; the Total row stays a count. Number view: the counts. The trend line and the Net
+    // Change column are the same in both views.
+    var totalRow = rowFor(rows, 'Total Branches') || {};
+    var raw = {};
+    rows.forEach(function (r) { raw[r.Variable] = years.map(function (y) { return num(r[y]); }); });
+    function draw(view) {
+      var data = rows.map(function (r) {
+        var row = { Metric: r.Variable };
+        years.forEach(function (y) {
+          var n = num(r[y]), t = num(totalRow[y]);
+          row[y] = view === 'percent' && r.Variable !== 'Total Branches'
+            ? (n === null || !t ? NO_DATA : (n / t * 100).toFixed(1) + '%') : fmtInt(r[y]);
+        });
+        row.Change = signed(r['Net Change']);
+        return row;
+      });
+      root.LendSight.tables.unified($('brSummaryTable'), data, {
+        metricLabel: 'Variable', isTotal: function (m) { return m === 'Total Branches'; },
+        trend: function (row) { return raw[row.Metric] || null; }
+      });
+    }
+    R.viewToggle($('brSummaryViewToggle'), { onChange: draw });
+    draw('percent');
     $('brSummaryIntro').innerHTML = '<p>' + esc(
       'This table presents the yearly summary of bank branch activity in ' + inText(place) + ' from ' + first + ' to ' + last + '. ' +
       'The data shows total branch counts, as well as branches located in Low-to-Moderate Income (LMI) census tracts, ' +
@@ -132,7 +146,8 @@
       'The Net Change column shows the difference between the first and last year of the analysis period, ' +
       'helping identify overall trends in branch presence across different community types.') + '</p>' +
       ((lmi || {}).tract ? '<p>' + esc(lmi.tract) + '</p>' : '');
-    $('brSummaryCaption').textContent = 'Source: FDIC Summary of Deposits. County: ' + place + '. Years: ' + first + '-' + last + '.';
+    $('brSummaryCaption').textContent = 'Source: FDIC Summary of Deposits. County: ' + place + '. Years: ' + first + '-' + last +
+      '. Percent shows each tract type as a share of that year\'s total branches; Number shows branch counts. The trend line and Net Change are branch counts either way.';
   }
 
   /* LMI in dollars and the metro's counties, written by code on the server (lmi_definition). */
@@ -182,22 +197,41 @@
       $('brBankCaption').textContent = '';
       return;
     }
+    // The tract columns arrive as "3 (30.0%)". Split them so the table shows one or the other
+    // (Percent by default, Number on the switch; Jay 2026-12-13) and each sorts on what it shows.
+    var TRACT = ['LMI Only Branches', 'MMCT Only Branches', 'Both LMICT/MMCT Branches'];
+    var fmtShare = function (v) { return v === null || v === undefined ? NO_DATA : v.toFixed(1) + '%'; };
+    var fmtCount = function (v) { return v === null || v === undefined ? NO_DATA : Math.round(v).toLocaleString(); };
+    var split = rows.map(function (r) {
+      var out = Object.assign({}, r);
+      TRACT.forEach(function (k) {
+        var m = String(r[k] === null || r[k] === undefined ? '' : r[k]).match(/^\s*([\d,]+)\s*(?:\(\s*([\d.]+)%\s*\))?/);
+        out[k + ' #'] = m ? parseInt(m[1].replace(/,/g, ''), 10) : null;
+        out[k + ' %'] = m && m[2] !== undefined ? parseFloat(m[2]) : null;
+      });
+      return out;
+    });
     var columns = [
       { key: 'Bank Name', label: 'Bank' },
       { key: 'Total Branches', label: 'Branches', numeric: true, format: fmtInt },
       { key: 'Deposits ($ Millions)', label: 'Deposits ($M)', numeric: true, format: fmtInt },
-      { key: 'LMI Only Branches', label: 'LMI only', numeric: true },
-      { key: 'MMCT Only Branches', label: 'MMCT only', numeric: true },
-      { key: 'Both LMICT/MMCT Branches', label: 'Both', numeric: true },
-      { key: 'Net Change', label: 'Net change', numeric: true, format: netChange },
-      { key: 'Acquired', label: 'Acquired', numeric: true, format: fmtInt },
-      { key: 'Transferred Out', label: 'Transferred out', numeric: true, format: fmtInt }
+      { key: TRACT[0] + ' %', label: 'LMI only', numeric: true, format: fmtShare },
+      { key: TRACT[1] + ' %', label: 'MMCT only', numeric: true, format: fmtShare },
+      { key: TRACT[2] + ' %', label: 'Both', numeric: true, format: fmtShare },
+      { key: 'Net Change', label: 'Net change', numeric: true, format: netChange }
     ];
-    R.sortableTable($('brBankTable'), rows, columns, {
+    var bankView = R.sortableTable($('brBankTable'), split, columns, {
       topN: 10, expandButton: $('brBankExpand'),
       labels: { noun: 'banks' },
       defaultSort: function (a, b) { return num(b['Total Branches']) - num(a['Total Branches']); }
     });
+    R.viewToggle($('brBankViewToggle'), { onChange: function (view) {
+      TRACT.forEach(function (k, i) {
+        columns[3 + i].key = k + (view === 'percent' ? ' %' : ' #');
+        columns[3 + i].format = view === 'percent' ? fmtShare : fmtCount;
+      });
+      bankView.render(true);
+    } });
     $('brBankIntro').innerHTML = '<p>' + esc(
       'This table shows the top bank networks by branch count in ' + inText(place) + ', ranked by total branches in the most recent year (' + last + '). ' +
       'The table includes branch distribution across LMI and majority-minority census tracts, as well as net changes over the analysis period.') +
@@ -205,7 +239,7 @@
       'Large changes in branch counts may reflect mergers, acquisitions, divestitures, or branch network restructuring rather than organic growth or decline. ' +
       'Researchers should consult FDIC merger records for the ' + first + ' to ' + last + ' period to identify specific transactions that may have affected these figures.') + '</p>';
     $('brBankCaption').textContent = 'Source: FDIC Summary of Deposits. Year: ' + last + ' (most recent year in report). ' +
-      'Deposits in millions of dollars. LMI only, MMCT only and Both show branches and their share of the bank\'s branches; ' +
+      'Deposits in millions of dollars. LMI only, MMCT only and Both show each bank\'s share of its branches in those tracts, or the number of branches when Number is selected; ' +
       'Both means tracts that are LMI and majority-minority. Net change is ' + first + ' to ' + last +
       ', with banks matched across years on their FDIC RSSD ID. ' + BANK_CHANGE_NOTE;
   }

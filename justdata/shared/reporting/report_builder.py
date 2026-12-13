@@ -384,9 +384,7 @@ def create_summary_table(df: pd.DataFrame, counties: List[str], years: List[int]
 # RSSD, never the name: the 2026 SOD table publishes names in title case and
 # 2017 to 2025 in upper case, banks rename, and unrelated banks share names.
 NEW_TO_COUNTY = 'New to this county'
-BANK_CHANGE_NOTE = ("Net change counts all of a bank's branches. "
-                    "Acquired shows how many came from another institution. "
-                    "Acquired and transferred show branches that moved between institutions.")
+BANK_CHANGE_NOTE = "Net change counts all of a bank's branches."
 
 
 def bank_branch_changes(df: pd.DataFrame, first_year: int, latest_year: int) -> Dict[str, Dict[str, Any]]:
@@ -642,13 +640,45 @@ def create_trend_analysis(df: pd.DataFrame, years: List[int]) -> pd.DataFrame:
 
 # Excel column order for the BranchSight tables (stored rows come back alphabetical). The bank
 # table follows the web table (br_report.js bankTable).
-BANK_COLUMNS = ['Total Branches', 'Deposits ($ Millions)', 'LMI Only Branches', 'MMCT Only Branches',
-                'Both LMICT/MMCT Branches', 'Net Change', 'Acquired', 'Transferred Out']
+BANK_TRACT_COLUMNS = ['LMI Only Branches', 'MMCT Only Branches', 'Both LMICT/MMCT Branches']
+# Each tract column is split in the workbook into the branch count and the share of the bank's branches
+# (Jay, 2026-12-13); the Acquired and Transferred Out columns are no longer shown.
+BANK_COLUMNS = ['Total Branches', 'Deposits ($ Millions)'] + [
+    c for k in BANK_TRACT_COLUMNS for c in (k, k + ' (% of bank branches)')] + ['Net Change']
 COUNTY_COLUMNS = ['Total Branches', 'LMI Only Branches', 'MMCT Only Branches', 'Both LMICT/MMCT Branches',
                   'Number of Banks']
 RAW_LABELS = ('bank_name', 'branch_name')
 RAW_COLUMNS = ['address', 'city', 'county', 'county_state', 'geoid5', 'year', 'rssd', 'uninumbr', 'service_type',
                'total_deposits', 'assets_000s', 'br_lmi', 'br_minority', 'lmict', 'mmct', 'latitude', 'longitude']
+
+
+def split_bank_tract_columns(bank: pd.DataFrame) -> pd.DataFrame:
+    """The bank table's tract cells read "3 (30.0%)". The workbook gets the branch count in the
+    column and the share of the bank's branches in a second numeric column (Jay, 2026-12-13)."""
+    import re
+    out = bank.copy()
+    for col in BANK_TRACT_COLUMNS:
+        if col not in out.columns:
+            continue
+        parsed = out[col].astype(str).str.extract(r'^\s*([\d,]+)\s*(?:\(\s*([\d.]+)%\s*\))?')
+        out[col + ' (% of bank branches)'] = pd.to_numeric(parsed[1], errors='coerce')
+        out[col] = pd.to_numeric(parsed[0].str.replace(',', '', regex=False), errors='coerce')
+    return out
+
+
+def summary_share_block(summary: pd.DataFrame) -> pd.DataFrame:
+    """Section 1 as shares: each tract type as a percent of that year's total branches, beneath the
+    counts (Jay, 2026-12-13). The Total Branches row is left out; the counts above carry it."""
+    yrs = [c for c in summary.columns if str(c).isdigit()]
+    total = summary[summary['Variable'] == 'Total Branches']
+    if total.empty or not yrs:
+        return pd.DataFrame()
+    block = summary[summary['Variable'] != 'Total Branches'][['Variable'] + yrs].copy()
+    block['Variable'] = block['Variable'] + ' (% of total branches)'
+    for y in yrs:
+        t = pd.to_numeric(total.iloc[0][y], errors='coerce')
+        block[y] = (pd.to_numeric(block[y], errors='coerce') / t * 100).round(1) if t and t == t else None
+    return block.reset_index(drop=True)
 
 
 def _whole_numbers(worksheet) -> None:
@@ -680,9 +710,19 @@ def save_excel_report(report_data: Dict[str, pd.DataFrame], output_path: str, me
         # Write report tables matching the report sections
         # Section 1: Yearly Breakdown
         if 'summary' in report_data and not report_data['summary'].empty:
+            _s1 = sanitize_sheet_name('Section 1: Yearly Breakdown')
             dash_missing(order_columns(report_data['summary'], ('Variable',), [YEARS, 'Net Change'])).to_excel(
-                writer, sheet_name=sanitize_sheet_name('Section 1: Yearly Breakdown'), index=False)
-            _whole_numbers(writer.sheets[sanitize_sheet_name('Section 1: Yearly Breakdown')])
+                writer, sheet_name=_s1, index=False)
+            _whole_numbers(writer.sheets[_s1])
+            # Second block under the counts: each tract type as a share of total branches.
+            _shares = summary_share_block(report_data['summary'])
+            if not _shares.empty:
+                _top = len(report_data['summary']) + 3
+                dash_missing(_shares).to_excel(writer, sheet_name=_s1, index=False, startrow=_top)
+                for _row in writer.sheets[_s1].iter_rows(min_row=_top + 2, max_row=_top + 1 + len(_shares)):
+                    for _c in _row[1:]:
+                        if isinstance(_c.value, (int, float)):
+                            _c.number_format = '0.0'
         
         # Section 3: Analysis by Bank (Section 2 is the county comparison,
         # added by branchsight/comparison.py). Branch counts are for the last year of
@@ -693,11 +733,13 @@ def save_excel_report(report_data: Dict[str, pd.DataFrame], output_path: str, me
             bank_year = max((str(y) for y in run_years), default='') if isinstance(run_years, (list, tuple)) else str(run_years)
             bank_sheet = f'Section 3: Banks ({bank_year})' if bank_year else 'Section 3: Analysis by Bank'
             bank_sheet = sanitize_sheet_name(bank_sheet)
-            bank_table = text_numbers_to_numbers(order_columns(report_data['by_bank'], ('Bank Name',), BANK_COLUMNS))
+            bank_table = text_numbers_to_numbers(order_columns(
+                split_bank_tract_columns(report_data['by_bank']).drop(
+                    columns=['Acquired', 'Transferred Out'], errors='ignore'), ('Bank Name',), BANK_COLUMNS))
             dash_missing(bank_table).to_excel(writer, sheet_name=bank_sheet, index=False)
             _whole_numbers(writer.sheets[bank_sheet])
             apply_text_number_formats(writer.sheets[bank_sheet], bank_table)
-            if 'Acquired' in report_data['by_bank'].columns:
+            if 'Net Change' in report_data['by_bank'].columns:
                 # The one-line note under the table (T4).
                 writer.sheets[bank_sheet].cell(row=len(report_data['by_bank']) + 3, column=1, value=BANK_CHANGE_NOTE)
         
@@ -800,8 +842,6 @@ def save_excel_report(report_data: Dict[str, pd.DataFrame], output_path: str, me
         notes_content.append(('', ''))
         notes_content.append(('Branch Deduplication:', 'Each branch (uninumbr) appears only once per year. LMI Only, MMCT Only, and Both LMICT/MMCT categories are mutually exclusive.'))
         notes_content.append(('Net Change Calculation:', 'Difference between the first year and final year of the analysis period. Positive values indicate growth, negative values indicate decline. In the bank table, banks are matched across years on their FDIC RSSD ID, not their name, and the latest year\'s name is shown.'))
-        notes_content.append(('Acquired:', 'In the bank table, the number of a bank\'s latest-year branches that another institution held in the first year (same FDIC branch number, UNINUMBR). ' + BANK_CHANGE_NOTE))
-        notes_content.append(('Transferred Out:', 'In the bank table, the number of a bank\'s first-year branches that another institution held in the latest year (same UNINUMBR).'))
         notes_content.append(('New to this County:', 'A bank with no branches in the first year and none acquired. Its branch count is not shown as a change.'))
         notes_content.append(('HHI (Herfindahl-Hirschman Index):', 'Calculated for every year in the report (the HHI sheet lists each year) using deposit shares of all banks in the study area. HHI < 1,500 = Low concentration; HHI 1,500-2,500 = Moderate concentration; HHI > 2,500 = High concentration. These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines. Each bank is one FDIC RSSD ID, never a name; same-named banks show their headquarters city and state.'))
         notes_content.append(('LMI Classification:', 'Branches located in Low-to-Moderate Income (LMI) census tracts'))

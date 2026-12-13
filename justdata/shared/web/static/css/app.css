@@ -207,3 +207,12 @@
 .app-state-elapsed { font-family: var(--font-mono); font-size: var(--fs-caption); color: var(--color-fg-muted); }
 .app-state--error { border-left: 4px solid var(--color-danger); align-items: flex-start; text-align: left; }
 .app-state--error h3 { color: var(--color-danger-text); }
+
+/* Percent | Number switch above a table (Jay, 2026-12-13). */
+.app-view-toggle { display: inline-flex; align-items: center; gap: var(--s-2); margin: 0 0 var(--s-2); font-size: var(--fs-body-sm); }
+.app-view-toggle-label { color: var(--color-fg-muted); }
+.app-view-toggle-buttons { display: inline-flex; border: 1px solid var(--color-border, #c8ccd2); border-radius: 6px; overflow: hidden; }
+.app-view-toggle-btn { appearance: none; background: transparent; border: 0; padding: 4px 12px; font: inherit; font-weight: var(--fw-semibold); cursor: pointer; color: inherit; }
+.app-view-toggle-btn + .app-view-toggle-btn { border-left: 1px solid var(--color-border, #c8ccd2); }
+.app-view-toggle-btn[aria-pressed="true"] { background: var(--ncrc-blue-500, #1f4e79); color: #fff; }
+.app-view-toggle-btn:focus-visible { outline: 2px solid var(--ncrc-gold, #c9a227); outline-offset: -2px; }

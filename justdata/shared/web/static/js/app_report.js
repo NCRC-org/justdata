@@ -276,7 +276,8 @@
       opts.expandButton.addEventListener('click', function () { state.limit = state.limit === 0 ? (opts.topN || 0) : 0; render(); });
     }
     render();
-    return { render: function () { state.key = null; render(); } };
+    // render(true) keeps the user's sort (a Percent / Number switch redraws the same rows).
+    return { render: function (keepSort) { if (keepSort !== true) state.key = null; render(); } };
   }
 
   root.AppReport = {

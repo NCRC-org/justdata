@@ -259,8 +259,12 @@ def test_branchsight_yearly_breakdown_variable_first_net_change_last(tmp_path, h
 def test_branchsight_banks_read_name_first_in_the_web_order(tmp_path, how):
     wb = _branchsight_wb(tmp_path, how)
     ws = _sheet(wb, 'Section 3')
-    assert _header(ws) == ['Bank Name', 'Total Branches', 'Deposits ($ Millions)', 'LMI Only Branches',
-                           'MMCT Only Branches', 'Both LMICT/MMCT Branches', 'Net Change', 'Acquired', 'Transferred Out']
+    # Branch counts and the share of the bank's branches side by side; Acquired and Transferred Out are
+    # no longer shown (Jay, 2026-12-13).
+    assert _header(ws) == ['Bank Name', 'Total Branches', 'Deposits ($ Millions)',
+                           'LMI Only Branches', 'LMI Only Branches (% of bank branches)',
+                           'MMCT Only Branches', 'MMCT Only Branches (% of bank branches)',
+                           'Both LMICT/MMCT Branches', 'Both LMICT/MMCT Branches (% of bank branches)', 'Net Change']
     assert ws['A2'].value == 'Truist Bank' and ws['C2'].value == 4812 and ws['C2'].number_format == '#,##0'
 
 
