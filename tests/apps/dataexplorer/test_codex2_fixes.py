@@ -319,3 +319,48 @@ def test_methods_describe_the_reported_income_base_and_the_tie_break():
     assert 'Lenders with the same loan count are ordered by LEI and then by lender name.' in area
     assert 'Borrower income shares use loans that reported an income above zero' in lender
     assert 'total originations) × 100' not in lender
+
+
+# ---- A significant difference gets the asterisk whether the lender is above or below peers (Jay, 2026-12-13) --
+
+def _lmi_diff_row(peer_lmib, peer_reported, fake):
+    subject = [{**r, **_income_row()} for r in _rows(1, 1)]
+    peers = [{**r, **_income_row(lei='P1', lender_name='Peer Bank', total_originations=1000,
+                                 lmib_reported_originations=peer_lmib, income_reported_originations=peer_reported,
+                                 low_income_borrower_reported_originations=peer_lmib // 2,
+                                 moderate_income_borrower_reported_originations=peer_lmib - peer_lmib // 2,
+                                 upper_income_borrower_reported_originations=peer_reported - peer_lmib)}
+             for r in _rows(2, 1, lei='P1', name='Peer Bank')]
+    report = _lender(subject, peers, [2024])
+    tables = report['section2']['by_purpose']['all']
+    return next(r for r in tables['loans_by_borrower_income'] if r['Metric'].startswith('Low to Moderate'))
+
+
+def test_a_significantly_higher_share_than_peers_gets_the_asterisk(fake_cbsa):
+    row = _lmi_diff_row(100, 400, fake_cbsa)                 # lender 62.5% against peers 25.0%
+    assert row['2024_Diff'] == '+37.5pp*'
+    assert row['2024_Diff_Significant'] is True and row['2024_Diff_Tested'] is True
+
+
+def test_a_significantly_lower_share_than_peers_still_gets_the_asterisk(fake_cbsa):
+    row = _lmi_diff_row(360, 400, fake_cbsa)                 # lender 62.5% against peers 90.0%
+    assert row['2024_Diff'] == '-27.5pp*'
+    assert row['2024_Diff_Significant'] is True
+
+
+def test_a_higher_share_that_is_not_significant_has_no_asterisk(fake_cbsa):
+    row = _lmi_diff_row(48, 80, fake_cbsa)                   # lender 62.5% against peers 60.0%
+    assert row['2024_Diff'] == '+2.5pp'
+    assert row['2024_Diff_Significant'] is False and row['2024_Diff_Tested'] is True
+
+
+def test_the_page_and_the_workbook_describe_the_asterisk_for_both_directions():
+    tables = _read(JS / 'de_lender_tables.js')
+    assert "isTrue(row[year + '_Diff_Significant']) ? (up ? 'is-up' : 'is-down') : 'is-flat'" in tables
+    export = _read(JS / 'de_lender_export.js')
+    assert 'Statistically significant difference from peers, higher or lower' in export
+    assert 'lender below peers' not in export and 'negative difference' not in export
+    page = _read(DE / 'templates' / 'lender_report.html')
+    assert 'statistically significant difference from peers' in page and 'lower than peers and statistically' not in page
+    methods = _read(DE / 'templates' / 'partials' / '_lender_report_methodology.html')
+    assert 'AND negative' not in methods and 'significant negative difference' not in methods

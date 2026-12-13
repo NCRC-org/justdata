@@ -119,7 +119,7 @@
   }
 
   // Section 2 sheet: Metric, then Lender, Peers, Difference per year. Numbers carry formats; a blank cell has no value. The Note column holds
-  // * (significantly below peers), the dagger (too few loans to test) and, for loan costs, the double dagger (average rests on fewer than 50 loans).
+  // * (significantly different from peers), the dagger (too few loans to test) and, for loan costs, the double dagger (average rests on fewer than 50 loans).
   var DAG = '†', DDAG = '‡';
   function s2Aoa(rows, costs) {
     var years = Object.keys(rows[0]).map(function (k) { var m = k.match(/^(\d{4})_Subject$/); return m && m[1]; }).filter(Boolean).sort();
@@ -151,7 +151,7 @@
     });
     // The legend follows the rows, so only the marks that were used are explained.
     var legend = [[], [unitText('Blank cells have no value, for example when the peer group had no loans that year.')]];
-    if (used['*']) legend.push(['* Statistically significant difference, lender below peers (chi-squared test, alpha = 0.05).']);
+    if (used['*']) legend.push(['* Statistically significant difference from peers, higher or lower (chi-squared test, alpha = 0.05).']);
     if (used[DAG]) legend.push([unitText(DAG + ' Too few loans to test whether the gap is statistically significant (fewer than 30 lender loans that year, or fewer than 5 expected loans in the group), so no claim is made.')]);
     if (used[DDAG]) legend.push([unitText(DDAG + ' The lender’s average rests on fewer than ' + COST_CAUTION_BASE + ' loans that year. A few large loans can move these averages a lot, so treat it and its gap with caution.')]);
     return { aoa: [head].concat(body, legend), cols: cols };
@@ -365,7 +365,7 @@
       ['Peer Shares:', 'Pooled across all peer lenders. The peer share is all peer loans with the characteristic divided by all peer loans, so larger peers count for more. The peer Total Loans row is the combined count for every peer lender.'],
       ['No Peer Data:', 'When the peer group has no loans in a year, the peer and difference cells are blank. No comparison is made for that year.'],
       ['Difference:', 'Subject percentage - Peer average percentage, shown in percentage points (pp)'],
-      ['Statistical Significance:', 'Chi-squared test of independence (SciPy chi2_contingency, default continuity correction for 2x2 tables), significance level \u03b1 = 0.05, applied to race and ethnicity, neighborhood income and borrower income comparisons. An asterisk (*) indicates a statistically significant negative difference (subject lender below peers).'],
+      ['Statistical Significance:', 'Chi-squared test of independence (SciPy chi2_contingency, default continuity correction for 2x2 tables), significance level \u03b1 = 0.05, applied to race and ethnicity, neighborhood income and borrower income comparisons. An asterisk (*) indicates a statistically significant difference, higher or lower than peers.'],
       ['When No Test Is Run:', 'The test runs only when the lender has at least 30 loans in the year and every expected cell in the table is at least 5. Otherwise the gap is shown with a dagger (\u2020, in the Note column of the Excel sheet) and no claim is made about it. In the Excel sheets the Note column also carries the asterisk, and for loan costs a double dagger (\u2021) where the lender average rests on fewer than 50 loans. No test is run when the peer group has no loans or the test cannot be computed.'],
       ['Loan Costs:', 'Averages weighted by the loans that report each cost. Averages count every loan that reports the value, including values of zero. Lenders that are exempt from reporting a cost leave it blank, and blank values are not counted. Downpayment/Equity is Property Value - Loan Amount. Peer values are weighted by the loans each peer reports for that cost. The difference is Subject - Peer, in dollars, or in percentage points (pp) for interest rates.'],
       ['Top Metros Table:', 'Covers all of the lender\u2019s loans nationwide, regardless of the geographic scope selected for the main analysis. Metros holding at least 1% of the lender\u2019s loans are listed individually, up to 10. If none reach 1%, the 10 largest are listed. All other metros are combined in one row and non-metro areas in another. The Excel download lists every metro and each state\u2019s non-metro area.'],

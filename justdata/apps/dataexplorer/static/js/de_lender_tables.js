@@ -2,8 +2,8 @@
  * DataExplorer Lender Report, Section 2: subject lender against peers, by loan
  * purpose. Rows, numbers and significance flags come from the server
  * (lender_report_builder.py) unchanged. Display rules:
- *   higher than peers: blue up arrow; lower and significant: red down arrow
- *   with the server's asterisk; lower, not significant: neutral down arrow.
+ *   significant difference: blue up arrow (higher) or red down arrow (lower), with the server's
+ *   asterisk; difference not significant: neutral arrow in the same direction.
  *   Loan cost differences carry no color (higher is not better or worse).
  */
 (function (root) {
@@ -60,7 +60,7 @@
     var up = !zero && signed.charAt(0) === '+';
     var down = !zero && (signed.charAt(0) === '-' || isTrue(row[year + '_Diff_IsNegative']));
     if (neutral || zero || (!up && !down)) return '<td class="num de-diff"><span class="de-change">' + esc(s) + '</span></td>';
-    var cls = up ? 'is-up' : (isTrue(row[year + '_Diff_Significant']) ? 'is-down' : 'is-flat');
+    var cls = isTrue(row[year + '_Diff_Significant']) ? (up ? 'is-up' : 'is-down') : 'is-flat';
     // Too few loans to test: show the gap, make no claim about it.
     var untested = row[year + '_Diff_Tested'] === false;
     return '<td class="num de-diff"><span class="de-change ' + cls + '">' + (up ? '&#9650; ' : '&#9660; ') + esc(s) +
