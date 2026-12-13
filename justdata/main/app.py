@@ -38,7 +38,6 @@ EXEMPT_PATHS = [
 
 # Error references are 8 hex characters (shared/utils/error_ref.py); job ids
 # can also be passed. Anything else is ignored rather than echoed.
-CONTACT_REF_RE = re.compile(r'[A-Za-z0-9_-]{1,64}')
 
 
 # Role text in the header account menu. Keep in step with typeLabels in
@@ -374,13 +373,10 @@ def create_app():
     # Contact page route
     @app.route('/contact')
     def contact():
-        """Contact Us page. ?ref=<id> (from an app's "Report a problem" link)
-        is shown above the form and included in the email it builds."""
-        ref = (request.args.get('ref') or '').strip()
+        """Contact Us page: NCRC's address, phone and website. No message form;
+        feedback goes through Send feedback (main/support/contact.py)."""
         return render_template(
             'contact.html',
-            error_ref=ref if CONTACT_REF_RE.fullmatch(ref) else None,
-            form_enabled=contact_enabled(),
             app_description=(
                 'Contact JustData and the National Community Reinvestment Coalition '
                 'for questions, support, or partnership opportunities.'

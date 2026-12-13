@@ -9,50 +9,7 @@
 </div>
 
 <section class="contact-section">
-    <div class="contact-grid">
-        <div class="contact-form-card">
-            <h2>Send us a Message</h2>
-            {% if error_ref %}
-            <p class="contact-ref" id="contactRef">Reference: <span>{{ error_ref }}</span></p>
-            {% endif %}
-            <form id="contactForm" class="contact-form" data-to="{{ ncrc_contact.email }}"{% if error_ref %} data-ref="{{ error_ref }}"{% endif %}{% if form_enabled %} data-api="/support/contact"{% endif %}>
-                <div class="form-group">
-                    <label for="name">Name <span class="required">*</span></label>
-                    <input type="text" id="name" name="name" required placeholder="Your full name">
-                </div>
-                <div class="form-group">
-                    <label for="email">Email <span class="required">*</span></label>
-                    <input type="email" id="email" name="email" required placeholder="your.email@example.com">
-                </div>
-                <div class="form-group">
-                    <label for="subject">Subject <span class="required">*</span></label>
-                    <select id="subject" name="subject" required>
-                        <option value="">Select a subject</option>
-                        <option value="general">General Inquiry</option>
-                        <option value="support"{% if error_ref %} selected{% endif %}>Technical Support</option>
-                        <option value="partnership">Partnership Opportunity</option>
-                        <option value="data">Data Question</option>
-                        <option value="feedback">Feedback</option>
-                        <option value="other">Other</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label for="message">Message <span class="required">*</span></label>
-                    <textarea id="message" name="message" rows="6" required placeholder="Tell us how we can help..."></textarea>
-                </div>
-                {% if form_enabled %}
-                <div class="form-group" style="position: absolute; left: -9999px;" aria-hidden="true">
-                    <label for="website">Leave this field empty</label>
-                    <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
-                </div>
-                {% endif %}
-                <button type="submit" class="submit-btn">
-                    <i data-lucide="send" aria-hidden="true"></i> Send Message
-                </button>
-                <div id="formMessage" class="form-message" role="status" hidden></div>
-            </form>
-        </div>
-
+    <div class="contact-grid contact-grid--single">
         <div class="contact-info-card">
             <h2>Contact Information</h2>
             <div class="contact-info">
@@ -62,15 +19,6 @@
                         <p>{{ ncrc_contact.address_lines|join('<br>'|safe) }}</p>
                     </div>
                 </div>
-                {% if not form_enabled %}
-                <div class="info-item">
-                    <i data-lucide="mail" aria-hidden="true"></i>
-                    <div>
-                        <h3>Email</h3>
-                        <p><a href="mailto:{{ ncrc_contact.email }}">{{ ncrc_contact.email }}</a></p>
-                    </div>
-                </div>
-                {% endif %}
                 <div class="info-item">
                     <i data-lucide="phone" aria-hidden="true"></i>
                     <div>
@@ -88,7 +36,7 @@
 
             <div class="contact-note">
                 <h3>Need Help?</h3>
-                <p>For technical support with JustData applications, please include details about the issue you're experiencing, including:</p>
+                <p>For technical support with JustData applications, sign in and use Send feedback in the early access note. Please include:</p>
                 <ul>
                     <li>Which application you're using</li>
                     <li>Steps to reproduce the issue</li>
@@ -98,79 +46,4 @@
         </div>
     </div>
 </section>
-{% endblock %}
-
-{% block extra_js %}
-<script>
-    // The page has no mail backend: the form opens the visitor's email app
-    // with the message addressed to data-to, including the error reference
-    // (?ref=) when the visitor came from an app's "Report a problem" link.
-    function buildContactMailto(form) {
-        const ref = form.dataset.ref || '';
-        const subjectSelect = form.elements.subject;
-        const subjectLabel = subjectSelect.options[subjectSelect.selectedIndex].text;
-        const lines = [
-            'Name: ' + form.elements.name.value,
-            'Email: ' + form.elements.email.value,
-            'Subject: ' + subjectLabel,
-        ];
-        if (ref) lines.push('Reference: ' + ref);
-        lines.push('', form.elements.message.value);
-        const subject = 'JustData: ' + subjectLabel + (ref ? ' (reference ' + ref + ')' : '');
-        return 'mailto:' + form.dataset.to + '?subject=' + encodeURIComponent(subject) +
-            '&body=' + encodeURIComponent(lines.join('\n'));
-    }
-    window.buildContactMailto = buildContactMailto;
-
-    // When the contact doors are on, the form posts to JustData, which emails the team's
-    // Slack channel. No email app opens.
-    function submitToApi(form) {
-        const box = document.getElementById('formMessage');
-        const button = form.querySelector('button[type="submit"]');
-        const subjectSelect = form.elements.subject;
-        const payload = {
-            name: form.elements.name.value,
-            email: form.elements.email.value,
-            topic: subjectSelect.value,
-            message: form.elements.message.value,
-            website: form.elements.website ? form.elements.website.value : '',
-            ref: form.dataset.ref || ''
-        };
-        button.disabled = true;
-        fetch(form.dataset.api, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-        }).then(function(resp) {
-            return resp.json().catch(function() { return {}; }).then(function(data) {
-                return { ok: resp.ok, data: data };
-            });
-        }).then(function(result) {
-            if (result.ok) {
-                box.textContent = 'Thanks. Your message reached the JustData team. We will reply by email.';
-                form.reset();
-            } else {
-                box.textContent = (result.data && result.data.error) || 'Your message didn\'t go through. Please try again in a minute.';
-            }
-        }).catch(function() {
-            box.textContent = 'Your message didn\'t go through. Please check your connection and try again.';
-        }).then(function() {
-            box.hidden = false;
-            button.disabled = false;
-        });
-    }
-
-    document.getElementById('contactForm').addEventListener('submit', function(e) {
-        e.preventDefault();
-        if (this.dataset.api) { return submitToApi(this); }
-        const to = this.dataset.to;
-        const ref = this.dataset.ref || '';
-        window.location.href = buildContactMailto(this);
-
-        const formMessage = document.getElementById('formMessage');
-        formMessage.textContent = 'Your email app should open with this message addressed to ' + to +
-            '. If nothing opens, email ' + to + ' directly' + (ref ? ' and include reference ' + ref : '') + '.';
-        formMessage.hidden = false;
-    });
-</script>
 {% endblock %}

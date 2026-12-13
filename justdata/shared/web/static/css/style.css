@@ -2505,6 +2505,11 @@ body.menu-open .header {
     margin-top: 2rem;
 }
 
+.contact-grid--single {
+    grid-template-columns: minmax(0, 40rem);
+    justify-content: center;
+}
+
 .contact-form-card,
 .contact-info-card {
     background: white;

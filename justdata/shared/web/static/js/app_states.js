@@ -211,7 +211,8 @@
         if (present(ref)) {
           setText(node, '#errorRef', ref);
           node.querySelector('#errorRefLine').hidden = false;
-          node.querySelector('#errorReport').href = '/contact?ref=' + encodeURIComponent(ref);
+          var report = node.querySelector('#errorReport');
+          if (report && report.hasAttribute('data-ea-feedback')) report.setAttribute('data-ea-ref', ref);
         }
       });
       setBusy(false);

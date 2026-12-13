@@ -124,12 +124,17 @@
       if (!openDialog(faq)) window.location.href = '/contact';
     });
   });
-  Array.prototype.forEach.call(document.querySelectorAll('[data-ea-feedback]'), function (el) {
-    el.addEventListener('click', function () {
-      closeDialog(faq);
-      resetFeedback();
-      openDialog(feedback);
-    });
+  // Delegated, so a Send feedback button drawn later (the error screen's Report a problem) works too.
+  // data-ea-ref on the button puts the error reference at the top of the message.
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest ? e.target.closest('[data-ea-feedback]') : null;
+    if (!el) return;
+    closeDialog(faq);
+    resetFeedback();
+    var ref = el.getAttribute('data-ea-ref');
+    if (ref && form && !form.elements.message.value) form.elements.message.value = 'Reference: ' + ref + '\n\n';
+    openDialog(feedback);
+    if (ref && form) form.elements.message.focus();
   });
   Array.prototype.forEach.call(document.querySelectorAll('[data-ea-close-dialog]'), function (el) {
     el.addEventListener('click', function () { closeDialog(el.closest('dialog')); });

@@ -1,4 +1,4 @@
-"""The contact doors: feedback form and Contact page email #justdata-support (main/support/contact.py)."""
+"""The feedback door: the Send feedback form emails #justdata-support (main/support/contact.py)."""
 import re
 from types import SimpleNamespace
 from urllib.parse import parse_qs, unquote, urlparse
@@ -57,11 +57,12 @@ def client(doors):
         yield c
 
 
-def post_contact(client, **fields):
-    body = {"name": "Pat Visitor", "email": "pat@example.org", "topic": "support",
-            "message": "I can't sign in.", "website": ""}
+def post_feedback(client, **fields):
+    """A signed-in feedback post (the Contact page has no message form any more)."""
+    sign_in(client)
+    body = {"message": "I can't sign in.", "page_url": "", "website": ""}
     body.update(fields)
-    return client.post("/support/contact", json=body)
+    return client.post("/support/feedback", json=body)
 
 
 def sent(doors):
@@ -74,50 +75,39 @@ def recipients(message):
 
 # ------------------------------------------------------------------ the message
 
-def test_contact_posts_a_labeled_email_to_the_channel_without_signing_in(client, doors):
-    r = post_contact(client)
+def test_feedback_posts_a_labeled_email_to_the_channel(client, doors):
+    r = post_feedback(client)
     assert r.status_code == 200 and r.get_json() == {"ok": True}
     [msg] = sent(doors)
     assert recipients(msg) == [CHANNEL]
-    assert msg["subject"] == "JustData contact from Pat Visitor"
+    assert msg["subject"] == "JustData feedback from Pat Doe"
     assert msg["body"]["contentType"] == "HTML"
     body = msg["body"]["content"]
     assert body.startswith("<p><strong>STAFF: This arrived by email. Replying in this Slack thread will NOT reach the user.")
-    assert "Reply to: pat@example.org" in body
-    assert "Topic: Technical support" in body
+    assert "Reply to: u1@example.org" in body
     assert "I can&#x27;t sign in." in body
 
 
 def test_reply_link_goes_to_the_user_with_the_channel_in_bcc(client, doors):
-    post_contact(client)
+    post_feedback(client)
     body = sent(doors)[0]["body"]["content"]
     href = re.search(r'<a href="([^"]+)">Reply to Pat</a>', body).group(1).replace("&amp;", "&")
     url = urlparse(href)
     query = parse_qs(url.query)
-    assert url.scheme == "mailto" and url.path == "pat@example.org"
+    assert url.scheme == "mailto" and url.path == "u1@example.org"
     assert query["bcc"] == [CHANNEL]                      # hidden from the user
-    assert query["subject"] == ["Re: JustData contact from Pat Visitor"]
+    assert query["subject"] == ["Re: JustData feedback from Pat Doe"]
     assert CHANNEL not in unquote(body.split("<a href")[0])  # the address is not shown in the text
 
 
-def test_user_text_is_escaped_and_cannot_break_the_subject(client, doors):
-    r = post_contact(client, name='Pat\r\nBcc: x@evil.test <b>X</b>', message='<script>alert(1)</script>\nline two')
+def test_user_text_is_escaped(client, doors):
+    r = post_feedback(client, message='<script>alert(1)</script>\nline two')
     assert r.status_code == 200
     msg = sent(doors)[0]
     assert "\r" not in msg["subject"] and "\n" not in msg["subject"]
     body = msg["body"]["content"]
     assert "<script>" not in body and "&lt;script&gt;" in body
-    assert "<b>X</b>" not in body
     assert "line two" in body and "<br>" in body
-
-
-def test_reference_and_topic_are_included_only_when_valid(client, doors):
-    post_contact(client, ref="abc-123", topic="data")
-    body = sent(doors)[0]["body"]["content"]
-    assert "Reference: abc-123" in body and "Topic: Data question" in body
-    post_contact(client, ref="bad ref!", topic="nonsense")
-    body = sent(doors)[1]["body"]["content"]
-    assert "Reference" not in body and "Topic" not in body
 
 
 def test_feedback_needs_sign_in_and_uses_the_account_details(client, doors):
@@ -162,7 +152,7 @@ def test_chat_header_says_staff_replies_reach_the_user():
 @pytest.mark.parametrize("value", ["", "unset", "placeholder", "not an address", "a@b"])
 def test_off_without_a_real_channel_address(client, doors, value):
     doors.patch.setenv("SUPPORT_CHANNEL_EMAIL", value)
-    assert post_contact(client).status_code == 404
+    assert post_feedback(client).status_code == 404
     sign_in(client)
     assert client.post("/support/feedback", json={"message": "hi"}).status_code == 404
     assert not doors.graph.sends
@@ -170,36 +160,20 @@ def test_off_without_a_real_channel_address(client, doors, value):
 
 def test_off_without_graph_settings(client, doors):
     doors.patch.delenv("GRAPH_TENANT_ID", raising=False)
-    assert post_contact(client).status_code == 404
+    assert post_feedback(client).status_code == 404
 
 
 def test_validation(client, doors):
-    assert post_contact(client, name="  ").status_code == 400
-    assert post_contact(client, email="not-an-email").status_code == 400
-    assert post_contact(client, email="a@b.org, c@d.org").status_code == 400
-    assert post_contact(client, message="   ").status_code == 400
-    assert post_contact(client, message="x" * (config.MAX_MESSAGE_CHARS + 1)).status_code == 400
-    assert client.post("/support/contact", data="name=x", content_type="application/x-www-form-urlencoded").status_code == 415
+    assert post_feedback(client, message="   ").status_code == 400
+    assert post_feedback(client, message="x" * (config.MAX_MESSAGE_CHARS + 1)).status_code == 400
+    assert client.post("/support/feedback", data="message=x", content_type="application/x-www-form-urlencoded").status_code == 415
     assert not doors.graph.sends
 
 
 def test_filled_hidden_field_is_dropped_quietly(client, doors):
-    r = post_contact(client, website="http://spam.example")
+    r = post_feedback(client, website="http://spam.example")
     assert r.status_code == 200 and r.get_json() == {"ok": True}
     assert not doors.graph.sends
-
-
-def test_public_rate_limit_is_per_address_and_uses_the_last_forwarded_entry(client, doors):
-    for _ in range(config.CONTACT_RATE_LIMIT_PUBLIC):
-        r = client.post("/support/contact", json={"name": "A", "email": "a@x.org", "message": "hi"},
-                        headers={"X-Forwarded-For": "6.6.6.6, 9.9.9.9"})
-        assert r.status_code == 200
-    r = client.post("/support/contact", json={"name": "A", "email": "a@x.org", "message": "hi"},
-                    headers={"X-Forwarded-For": "1.2.3.4, 9.9.9.9"})   # the first entry is not trusted
-    assert r.status_code == 429 and r.get_json()["code"] == "rate_limited"
-    r = client.post("/support/contact", json={"name": "A", "email": "a@x.org", "message": "hi"},
-                    headers={"X-Forwarded-For": "5.5.5.5"})
-    assert r.status_code == 200
 
 
 def test_feedback_rate_limit_per_user(client, doors):
@@ -215,41 +189,44 @@ def test_failed_channel_send_goes_to_the_fallback_marked_not_posted(client, door
     doors.patch.setenv("SUPPORT_FALLBACK_EMAIL", FALLBACK)
     flaky = FlakyGraph(refuse={CHANNEL})
     doors.patch.setattr(notify, "http_post", flaky)
-    assert post_contact(client).status_code == 200
+    assert post_feedback(client).status_code == 200
     first, second = [s["message"] for s in flaky.sends]
     assert recipients(first) == [CHANNEL] and recipients(second) == [FALLBACK]
-    assert second["subject"] == "NOT POSTED TO SLACK: JustData contact from Pat Visitor"
+    assert second["subject"] == "NOT POSTED TO SLACK: JustData feedback from Pat Doe"
     assert "NOT posted to Slack" in second["body"]["content"]
 
 
 def test_failure_everywhere_is_a_502_with_a_plain_message(client, doors):
     doors.patch.setenv("SUPPORT_FALLBACK_EMAIL", FALLBACK)
     doors.patch.setattr(notify, "http_post", FlakyGraph(refuse={CHANNEL, FALLBACK}))
-    r = post_contact(client)
+    r = post_feedback(client)
     assert r.status_code == 502 and "didn't go through" in r.get_json()["error"]
 
 
 def test_failure_without_a_fallback_is_a_502(client, doors):
     doors.patch.setattr(notify, "http_post", FlakyGraph(refuse={CHANNEL}))
-    assert post_contact(client).status_code == 502
+    assert post_feedback(client).status_code == 502
 
 
 # ------------------------------------------------------------------ pages
 
-def test_contact_page_posts_to_the_api_and_hides_the_research_address(client, doors):
+def test_contact_page_has_no_message_form_and_hides_the_research_address(client, doors):
     doors.patch.setenv("JUSTDATA_ENV", "testing")
     html = client.get("/contact").get_data(as_text=True)
-    assert 'data-api="/support/contact"' in html
-    assert 'name="website"' in html
+    assert 'id="contactForm"' not in html and "data-api" not in html and 'name="website"' not in html
+    assert "Send us a Message" not in html and "buildContactMailto" not in html
     assert 'href="mailto:research@ncrc.org"' not in html
+    assert "(202) 628-8866" in html or "tel:" in html
+    assert client.post("/support/contact", json={"name": "A", "email": "a@x.org", "message": "hi"}).status_code == 404
+    assert not doors.graph.sends
 
 
-def test_contact_page_keeps_the_mailto_form_while_the_doors_are_off(client, doors):
+def test_contact_page_looks_the_same_while_the_doors_are_off(client, doors):
     doors.patch.setenv("JUSTDATA_ENV", "testing")
     doors.patch.setenv("SUPPORT_CHANNEL_EMAIL", "unset")
     html = client.get("/contact").get_data(as_text=True)
-    assert "data-api" not in html
-    assert 'href="mailto:research@ncrc.org"' in html
+    assert 'id="contactForm"' not in html and "Send us a Message" not in html
+    assert "data-to=" not in html   # the footer may show the mailbox while the doors are off; the page has no form
 
 
 def test_footer_and_refused_page_point_to_contact_when_on(client, doors):

@@ -25,7 +25,7 @@ def test_footer_and_contact_page_render_the_config():
     html = client.get("/contact").get_data(as_text=True)
     assert "(202) 628-8866" in html and 'href="tel:+12026288866"' in html
     assert "740 15th Street NW, Suite 400<br>Washington, DC 20005" in html
-    assert 'data-to="research@ncrc.org"' in html and "mailto:research@ncrc.org" in html
+    assert 'data-to=' not in html and 'id="contactForm"' not in html   # the page has no message form
     assert "464-4600" not in html and "628-6270" not in html and "info@ncrc.org" not in html
 
 
