@@ -79,6 +79,15 @@
     }
     var lmib = find(data.income_borrowers, function (m) { return /Low[- ]to[- ]Moderate/.test(m); });
     if (lmib && lmib[latest] !== undefined) items.push({ figure: lmib[latest], label: 'To low- and moderate-income borrowers, ' + latest });
+    // Minority borrowers (Jay, 2026-12-13): borrowers who reported a race or ethnicity and are not
+    // non-Hispanic White, over loans with race and ethnicity data (the race table's base). Read from the
+    // stored race rows, which carry every group; hidden when that year has no race count.
+    var raceRows = ((data.race_disclosure || {}).rows || []).filter(function (r) { return String(r.year) === latest; })[0];
+    if (raceRows && raceRows.available && raceRows.loans_with_race_data > 0 && raceRows.white !== undefined && raceRows.white <= raceRows.loans_with_race_data) {
+      var minorityShare = (raceRows.loans_with_race_data - raceRows.white) / raceRows.loans_with_race_data * 100;
+      items.push({ figure: minorityShare.toFixed(1) + '%', label: 'To minority borrowers, ' + latest,
+                   note: 'Of loans with race and ethnicity data' });
+    }
     var lmict = find(data.income_tracts, function (m) { return /Low[- ]to[- ]Moderate/.test(m); });
     if (lmict && lmict[latest] !== undefined) items.push({ figure: lmict[latest], label: 'In low- and moderate-income tracts, ' + latest });
     var mmct = find(data.minority_tracts, function (m) { return /Majority Minority/.test(m); });
