@@ -1317,12 +1317,11 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
                 'time period. ' + (_esc(_lmi['borrower']) or 'Borrower income is classified relative to '
                 'the area median family income (AMFI) for the Metropolitan Statistical Area (MSA) or '
                 'Metropolitan Division (MD) in which the property is located. Income thresholds are '
-                'determined using FFIEC median family income data.') + ' Population share refers to the percentage '
-                'of the county residents that are in each income bracket. For borrower income, it comes from HUD '
+                'determined using FFIEC median family income data.') + ' Population share is explained in the note below the table. For borrower income, it comes from HUD '
                 'Low-Mod Summary Data (ACS 2016 to 2020). HUD sets its own income limits by household size, so these shares are not measured against the FFIEC area median used for the lending shares. Compare them with care in high-income areas.',
                 _TABLE_INTRO,
             ),
-            s2t1, _caption(' '.join(x for x in ('Source: HMDA data.', _income_note(report_data)) if x)),
+            s2t1, _caption(' '.join(x for x in ('Source: HMDA data.', _income_note(report_data), _esc('Population share is the share of people, not households, in each income band. Each person is counted in the band of the household they live in, from HUD Low-Mod Summary Data (ACS 2016 to 2020). The lending columns count loans by the borrower\'s income, so the two measure different things.')) if x)),
         ] + _narrative_for('income_borrowers_discussion'), s2t1))
     else:
         story.extend(_narrative_for('income_borrowers_discussion'))
@@ -1575,7 +1574,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     meth_elements.append(Paragraph(
         '<b>HUD Data:</b> Income category population shares are sourced from the U.S. '
         'Department of Housing and Urban Development (HUD) Low-Mod Summary Data, which shows '
-        'the percentage of county residents in each income bracket based on ACS 2016 to 2020 data. '
+        'the share of people, not households, by the income band of the household each person lives in, based on ACS 2016 to 2020 data. '
         'HUD sets its own income limits by household size, so these shares are not measured against the FFIEC area median used for the lending shares. Compare them with care in high-income areas.',
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(_esc(CENSUS_FILES + ' ' + POPULATION_WHO), _METHODS_COMPACT))
