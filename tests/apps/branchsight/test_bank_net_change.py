@@ -131,9 +131,9 @@ def test_note_is_on_screen_in_excel_and_in_the_pdf(tmp_path, counties):
     from openpyxl import load_workbook
     root = Path(__file__).resolve().parents[3] / "justdata"
     js = (root / "shared/web/static/js/branchsight/br_report.js").read_text()
-    assert "'Acquired'" in js and "'Transferred Out'" in js
-    assert "Acquired shows how many came from another institution." in js
-    assert "Acquired and transferred show branches that moved between institutions." in js
+    # The Acquired and Transferred Out columns are no longer shown (Jay, 2026-12-13); the data stays in by_bank.
+    assert "'Acquired'" not in js and "'Transferred Out'" not in js
+    assert BANK_CHANGE_NOTE in js
     assert "BANK_CHANGE_NOTE" in (root / "apps/branchsight/pdf_report.py").read_text()
 
     df = counties["Grainger County, Tennessee"]
@@ -143,8 +143,10 @@ def test_note_is_on_screen_in_excel_and_in_the_pdf(tmp_path, counties):
     save_excel_report(report, str(out), metadata={"years": YEARS, "counties": ["Grainger County, Tennessee"]})
     sheet = next(ws for ws in load_workbook(out).worksheets if ws.title.startswith("Section 3"))
     values = [c.value for row in sheet.iter_rows() for c in row]
-    assert "Acquired" in values and "Transferred Out" in values and BANK_CHANGE_NOTE in values
-    assert "Acquired and transferred show branches that moved between institutions." in BANK_CHANGE_NOTE
+    assert "Acquired" not in values and "Transferred Out" not in values and BANK_CHANGE_NOTE in values
+    # Each tract column is split into the branch count and the share of the bank's branches.
+    assert "LMI Only Branches (% of bank branches)" in values
+    assert BANK_CHANGE_NOTE == "Net change counts all of a bank's branches."
 
 
 @pytest.mark.parametrize("county", DECK + [MERGER])

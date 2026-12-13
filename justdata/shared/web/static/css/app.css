@@ -207,3 +207,8 @@
 .app-state-elapsed { font-family: var(--font-mono); font-size: var(--fs-caption); color: var(--color-fg-muted); }
 .app-state--error { border-left: 4px solid var(--color-danger); align-items: flex-start; text-align: left; }
 .app-state--error h3 { color: var(--color-danger-text); }
+
+/* Peek (Jay, 2026-12-13): hovering a column turns its percentages into numbers. */
+.app-table [data-peek] { font-variant-numeric: tabular-nums; }
+.app-table [data-peek].is-peek { background: var(--ncrc-gold-100, #fbf1cf); font-weight: var(--fw-semibold); }
+.app-table th.is-peek-col { background: var(--ncrc-gold-100, #fbf1cf); }
