@@ -178,7 +178,7 @@
 
         <p><strong>Difference:</strong> Calculated as Subject percentage - Peer average percentage, shown in percentage points (pp)</p>
 
-        <p><strong>Statistical Significance:</strong> Chi-squared tests are performed for demographic and income metrics. An asterisk (*) indicates a statistically significant negative difference (p < 0.05) where the subject lender's percentage is significantly lower than peers.</p>
+        <p><strong>Statistical Significance:</strong> Chi-squared tests are performed for demographic and income metrics. An asterisk (*) indicates a statistically significant difference (p < 0.05) between the subject lender's percentage and the peers', higher or lower.</p>
 <h6 id="methods-significance">Chi-Squared Test for Statistical Significance</h6>
         <p><strong>Test Used:</strong> Chi-squared test of independence (scipy.stats.chi2_contingency). For these 2x2 tables, the test uses SciPy&rsquo;s default continuity correction (Yates).</p>
 
@@ -211,7 +211,7 @@
             <li>Borrower income comparisons</li>
         </ul>
 
-        <p><strong>Visual Indicator:</strong> When the difference is both statistically significant AND negative (subject underperforming peers), an asterisk (*) is appended to the difference value (e.g., -5.2pp*)</p>
+        <p><strong>Visual Indicator:</strong> When the difference is statistically significant, an asterisk (*) is appended to the difference value (e.g., -5.2pp* or +3.1pp*)</p>
 
         <p><strong>When No Test Is Run:</strong> The test runs only when the lender has at least 30 loans in the year and every expected cell in the table is at least 5. Otherwise the gap is shown with a dagger (&dagger;) and no claim is made about it. No test is run when the peer group has no loans or the test cannot be computed.</p>
         </section>

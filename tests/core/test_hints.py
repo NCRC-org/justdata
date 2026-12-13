@@ -35,7 +35,7 @@ def test_no_hints_outside_the_testing_deploy(client, doors, path):
 def test_dataexplorer_lender_report_has_the_asterisk_hint_next_to_its_legend():
     html = (REPO / "justdata/apps/dataexplorer/templates/lender_report.html").read_text(encoding="utf-8")
     legend = html.split('class="de-legend"', 1)[1].split("</p>", 1)[0]
-    assert "partials/app_hint.html" in legend and "An asterisk marks a share that is lower than peers" in legend
+    assert "partials/app_hint.html" in legend and "An asterisk marks a share that differs from peers" in legend
 
 
 def test_concentration_hint_matches_every_methods_section():

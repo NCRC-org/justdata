@@ -283,8 +283,8 @@ def create_lender_comparison_table(
                     is_significant = None
                 else:
                     diff_str = f"{difference:+.1f}pp"
-                    # Add asterisk if significant and negative
-                    if is_significant and difference < 0:
+                    # Add asterisk if the difference is significant, higher or lower
+                    if is_significant:
                         diff_str += '*'
             elif metric_format == 'currency':
                 subject_str = f"${subject_value:,.0f}"
@@ -537,7 +537,7 @@ def create_lender_neighborhood_demographics_comparison_table(
             )
         
         diff_str = f"{difference:+.1f}pp"
-        if is_significant and difference < 0:
+        if is_significant:
             diff_str += '*'
         
         mmct_row[f'{year}_Subject'] = f"{subject_pct:.1f}%"
@@ -598,7 +598,7 @@ def create_lender_neighborhood_demographics_comparison_table(
             )
         
         diff_str = f"{difference:+.1f}pp"
-        if is_significant and difference < 0:
+        if is_significant:
             diff_str += '*'
         
         high_row[f'{year}_Subject'] = f"{subject_pct:.1f}%"
@@ -658,7 +658,7 @@ def create_lender_neighborhood_demographics_comparison_table(
             )
         
         diff_str = f"{difference:+.1f}pp"
-        if is_significant and difference < 0:
+        if is_significant:
             diff_str += '*'
         
         middle_row[f'{year}_Subject'] = f"{subject_pct:.1f}%"
@@ -718,7 +718,7 @@ def create_lender_neighborhood_demographics_comparison_table(
             )
         
         diff_str = f"{difference:+.1f}pp"
-        if is_significant and difference < 0:
+        if is_significant:
             diff_str += '*'
         
         moderate_row[f'{year}_Subject'] = f"{subject_pct:.1f}%"
@@ -778,7 +778,7 @@ def create_lender_neighborhood_demographics_comparison_table(
             )
         
         diff_str = f"{difference:+.1f}pp"
-        if is_significant and difference < 0:
+        if is_significant:
             diff_str += '*'
         
         low_row[f'{year}_Subject'] = f"{subject_pct:.1f}%"
