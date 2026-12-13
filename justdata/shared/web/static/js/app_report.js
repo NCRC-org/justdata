@@ -246,7 +246,7 @@
       table.tBodies[0].innerHTML = view.map(function (row) {
         return '<tr>' + columns.map(function (c, i) {
           var v = esc(c.format ? c.format(row[c.key], row) : row[c.key]);
-          return i === 0 ? '<th scope="row">' + v + '</th>' : '<td class="' + (c.numeric ? 'num' : '') + '">' + v + '</td>';
+          return i === 0 ? '<th scope="row">' + v + '</th>' : '<td class="' + (c.numeric ? 'num' : '') + '"' + (c.peek && c.peek(row) ? ' data-peek="' + esc(c.peek(row)) + '"' : '') + '>' + v + '</td>';
         }).join('') + '</tr>';
       }).join('');
       if (opts.onView) opts.onView(view.length, list.length);   // lets a caption name how many rows are shown

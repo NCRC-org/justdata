@@ -142,7 +142,8 @@
           var n = amount(val);
           if (!isNaN(n)) spark.push(n);
         }
-        cells += '<td class="' + yearClass(y) + (heat ? ' ls-heat' : '') + '"' + heat + '>' + esc(val) + '</td>';
+        var pk = opts.peek && !total ? opts.peek(metric, y) : null;   // the number behind a percentage (Jay, 2026-12-13)
+        cells += '<td class="' + yearClass(y) + (heat ? ' ls-heat' : '') + '"' + heat + (pk ? ' data-peek="' + esc(pk) + '"' : '') + '>' + esc(val) + '</td>';
       });
       if (trend) { var raw = trend(row); if (raw) spark = raw.filter(function (n) { return typeof n === 'number' && isFinite(n); }); }
       cells += '<td class="is-latest">' + sparkline(spark) + '</td>';
