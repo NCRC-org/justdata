@@ -243,9 +243,10 @@ class _Builder:
         extra = [line('Total loans', total, 'count')]
         extra += [line(label, by[m], unit) for m, label, unit in NOTES_ROWS if m in by]
         definitions = [REVENUE] + N.lmi_lines(self.lmi, borrower=False)
-        note = comparison_wording(self.place.dc, metro, 'DC' if self.place.dc else 'this county')['metro_note']
-        if note:
-            definitions.append(note)
+        words = comparison_wording(self.place.dc, metro, 'DC' if self.place.dc else 'this county')
+        if words['metro_note']:
+            definitions.append(words['metro_note'])
+        definitions.append(words['scope_note'])
         if self.place.dc:
             definitions.append('DC is its own state, so the chart has no state bar.')
         what = self.what_compare()

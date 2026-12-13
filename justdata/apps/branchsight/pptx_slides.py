@@ -188,10 +188,11 @@ class _Builder:
         extra = ['Total branches: ' + join([f'{n.lower() if a != "State" and n != "DC" else n} '
                                             f'{num(parse(total.get(f"{a} ({year})")))}' for a, n in areas]) + '.']
         definitions = TYPE_DEFINITIONS + N.lmi_lines(self.lmi, borrower=False)
+        from justdata.shared.reporting.area_comparison import comparison_wording
+        words = comparison_wording(self.place.dc, metro, 'DC' if self.place.dc else 'this county')
         if metro:
-            from justdata.shared.reporting.area_comparison import comparison_wording
-            note = comparison_wording(self.place.dc, metro, 'DC' if self.place.dc else 'this county')['metro_note']
-            definitions.append(note)
+            definitions.append(words['metro_note'])
+        definitions.append(words['scope_note'])
         if self.place.dc:
             definitions.append('DC is its own state, so the chart has no state bar.')
         caveats = ['Each bar is a share of all branches in that area.', UNCLASSIFIED, NO_DEPOSITS]

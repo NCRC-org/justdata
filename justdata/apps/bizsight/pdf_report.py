@@ -826,7 +826,7 @@ def generate_bizsight_pdf(result_data, metadata):
             s4_table, _caption(('Source: FFIEC CRA Small Business Lending Data, NCRC Benchmarks. '
                                 'Loan size and revenue rows are shares of all loans or loan dollars; tract '
                                 'income rows are shares of loans or loan dollars with a tract income level. '
-                                + s4_words['metro_note']).strip()),
+                                + s4_words['metro_note'] + ' ' + s4_words['scope_note']).strip()),
         ] + s3_narratives, s4_table))
     else:
         story.extend(s3_narratives)

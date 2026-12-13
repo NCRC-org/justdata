@@ -75,6 +75,7 @@ def lead_in(place: str, dc: bool, metro: Optional[Dict], year: int, baseline_yea
              + (' (DC is its own state).' if dc else '.')]
     if w['metro_note']:
         parts.append(w['metro_note'])
+    parts.append(w['scope_note'])
     parts.append(f"{TOTAL} counts every branch in each area. The other three rows give each area’s share of "
                  "its branches in low- or moderate-income (LMI) tracts that are majority-White, in "
                  "majority-minority tracts that are middle- or upper-income and in tracts that are both LMI "
@@ -138,7 +139,7 @@ def build_comparison(sums: Dict[str, Any], summary_rows: List[Dict[str, Any]], y
     w = comparison_wording(dc, metro, 'DC' if dc else 'this county')
     return {'rows': rows, 'metro': metro, 'dc': dc, 'year': year, 'baseline_year': first, 'place': place,
             'trend': trend, 'trend_years': years,
-            'intro': lead_in(place, dc, metro, year, first), 'caption': caption(w['metro_note'])}
+            'intro': lead_in(place, dc, metro, year, first), 'caption': caption(' '.join(x for x in (w['metro_note'], w['scope_note']) if x))}
 
 
 def county_branches(comparison: Optional[Dict[str, Any]]) -> Optional[int]:
@@ -219,6 +220,7 @@ def add_comparison_sheet(excel_path: str, report_data: Dict[str, Any]) -> None:
         lines = [('County Comparison (Section 2)', ''),
                  ('Compared with:', f"{w['areas']}, {comp.get('year')}" + (' (DC is its own state)' if comp.get('dc') else '')),
                  ('Metro:', w['metro_note'] or 'No metro column: the county is outside any metro or micropolitan area, or alone in one.'),
+                 ('Scope:', w['scope_note']),
                  ('Tract rows:', 'Share of each area’s branches, on Section 1’s tract flags. ' + UNCLASSIFIED),
                  ('Source:', SOURCE)]
         for i, (label, value) in enumerate(lines):

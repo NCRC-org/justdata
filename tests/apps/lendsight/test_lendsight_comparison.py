@@ -228,3 +228,14 @@ def test_narrative_names_only_groups_of_one_percent_or_more_of_the_population():
     # No census share: the group is not named.
     assert not narrated_race(FactSet("lendsight", "X", YEARS), "black")
     assert len(out["rows"] if "rows" in out else out["comparison"]) >= 11   # the table keeps every row
+
+
+def test_scope_note_says_state_and_national_include_the_county():
+    """State and National are whole areas and include the county; Metro leaves it out
+    (Jay, 2026-12-13). The note is there whether or not the report has a Metro column."""
+    from justdata.shared.reporting.area_comparison import comparison_wording
+    assert comparison_wording(False, None, 'this county')['scope_note'] == 'State and National include this county.'
+    assert comparison_wording(True, None, 'DC')['scope_note'] == 'National includes DC.'
+    metro = {'kind': 'metro', 'name': 'Orlando-Kissimmee-Sanford, FL', 'other_counties': 3}
+    w = comparison_wording(False, metro, 'this county')
+    assert 'not counting this county' in w['metro_note'] and w['scope_note'].startswith('State and National include')

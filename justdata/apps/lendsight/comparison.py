@@ -174,6 +174,7 @@ def comparison_intro(county: str, last_year: int, first_year: int, loan_purpose,
              "lenders made on owner-occupied, site-built homes with 1 to 4 units, not counting reverse mortgages."]
     if words['metro_note']:
         parts.append(words['metro_note'])
+    parts.append(words['scope_note'])
     if first_year != last_year:
         parts.append(f"Change is {who}'s own change since {first_year}, in percent for total loans and in "
                      "percentage points for each share.")
@@ -245,7 +246,7 @@ def build_comparison(row: Optional[Dict[str, Any]], raw_df: Optional[pd.DataFram
         'comparison': comparison_rows(row, frame_sums(raw_df, first), first, last, dc, metro),
         'comparison_info': {
             'year': last, 'first_year': first, 'dc': dc, 'metro': metro, 'county': place_label(county),
-            'title': words['title'], 'metro_label': words['metro_label'], 'metro_note': words['metro_note'],
+            'title': words['title'], 'metro_label': words['metro_label'], 'metro_note': words['metro_note'], 'scope_note': words['scope_note'],
             'areas': words['areas'], 'intro': comparison_intro(county, last, first, loan_purpose, metro),
             'bases': BASES,
             'race_text': race_text(row, metro, dc),
