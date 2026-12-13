@@ -126,7 +126,8 @@
 
     var lowMod = function (m) { return m.indexOf('Low-to-Moderate') >= 0 || m.indexOf('Low to Moderate') >= 0; };
     T.unified($('lsIncomeBorrowersTable'), data.income_borrowers, {
-      boundary: false, peek: peekFor(data, 'income_borrowers'), metricLabel: 'Borrower Income', isAggregate: lowMod,
+      // Population against lending bars, as in Section 1 (Jay, 2026-12-13); they replace the Pop. share column.
+      boundary: false, mode: 'shareBar', hidePopShare: true, peek: peekFor(data, 'income_borrowers'), metricLabel: 'Borrower Income', isAggregate: lowMod,
       isDetail: function (m) { return /^(Low|Moderate)\s+Income\s+Borrower/i.test(m); },
       shorten: function (m) { return m.replace(/\s+Income\s+Borrowers?/i, '').replace('Low-to-Moderate', 'Low to Moderate'); }
     });
@@ -138,12 +139,12 @@
       $('lsIncomeBorrowersNote').hidden = false;
     }
     T.unified($('lsIncomeTractsTable'), data.income_tracts, {
-      peek: peekFor(data, 'income_tracts'), metricLabel: 'Tract Median Income', isAggregate: lowMod,
+      mode: 'shareBar', hidePopShare: true, peek: peekFor(data, 'income_tracts'), metricLabel: 'Tract Median Income', isAggregate: lowMod,
       isDetail: function (m) { return /^(Low|Moderate)\s+Income\s+Census/i.test(m); },
       shorten: function (m) { return m.replace(/\s+Income\s+Census\s+Tracts?\*?/i, '').replace('Low-to-Moderate', 'Low to Moderate'); }
     });
     T.unified($('lsMinorityTractsTable'), data.minority_tracts, {
-      peek: peekFor(data, 'minority_tracts'), metricLabel: 'Tract Minority Population',
+      mode: 'shareBar', hidePopShare: true, peek: peekFor(data, 'minority_tracts'), metricLabel: 'Tract Minority Population',
       isAggregate: function (m) { return m.indexOf('Majority Minority') >= 0; },
       isDetail: function (m) { return /^(Low|Moderate|Middle|High)\s+Minority/i.test(m); },
       shorten: function (m) {
