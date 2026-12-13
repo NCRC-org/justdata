@@ -138,7 +138,7 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # 1% display rule uses matched years and missing race data is a dash; BizSight lender rankings obey the
 # 30-loan rule and the Raw Data sheet is in dollars; BranchSight bands use the unrounded HHI (2026-12-12).
 REPORT_REVISIONS = {'bizsight': 37, 'lendsight': 38, 'branchsight': 26, 'mergermeter': 5,
-                    'dataexplorer': 17}
+                    'dataexplorer': 18}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 # analysis_results.status. A run whose tables are stored while its narratives

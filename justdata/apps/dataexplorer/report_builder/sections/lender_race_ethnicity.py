@@ -9,8 +9,26 @@ import pandas as pd
 logger = logging.getLogger(__name__)
 
 
+RACE_COLUMNS = ['White (%)', 'Hispanic (%)', 'Black (%)', 'Asian (%)', 'Native American (%)',
+                'Hawaiian/Pacific Islander (%)', 'Multi-Racial (non-Hispanic and two or more races) (%)']
+_RACE_SOURCE = ['white_originations', 'hispanic_originations', 'black_originations', 'asian_originations',
+                'native_american_originations', 'hopi_originations', 'multi_racial_originations']
+
+
+def shown_race_groups(df: pd.DataFrame) -> set:
+    """The race columns a lender table shows for these loans: every group that is at least 1% of all the
+    loans in df (the page rule). Used to give every loan purpose the same columns (Jay, 2026-12-13)."""
+    if df.empty or 'total_originations' not in df.columns:
+        return set()
+    total = int(df['total_originations'].sum())
+    if total <= 0:
+        return set()
+    return {col for col, src in zip(RACE_COLUMNS, _RACE_SOURCE)
+            if src in df.columns and int(df[src].sum()) / total * 100 >= 1.0}
+
+
 def create_lender_race_ethnicity_table(df: pd.DataFrame, years: List[int], census_data: Dict = None,
-                                       all_groups: bool = False) -> pd.DataFrame:
+                                       all_groups: bool = False, groups=None) -> pd.DataFrame:
     """
     Create loans by race and ethnicity table with lenders as rows.
     
@@ -48,7 +66,10 @@ def create_lender_race_ethnicity_table(df: pd.DataFrame, years: List[int], censu
     }
     
     # Filter to only include races >= 1%
-    included_races = {k: v for k, v in race_percentages.items() if all_groups or v >= 1.0}
+    # groups: the columns to show, decided once for every loan purpose so they do not change when the reader
+    # flips between purposes (Jay, 2026-12-13). Without it the 1% rule is applied to these loans alone.
+    included_races = {k: v for k, v in race_percentages.items()
+                      if all_groups or (k in groups if groups is not None else v >= 1.0)}
     
     # Aggregate across all years for each lender
     lender_data = []

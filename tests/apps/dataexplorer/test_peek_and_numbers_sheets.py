@@ -225,3 +225,23 @@ def test_hover_text_is_the_number_alone():
       console.log(JSON.stringify([C.peekText(false, 1234), C.peekText(true, '1'), C.peekText(false, null), C.peekText(false, 'x')]));
     """)
     assert out == ['1,234', '1', None, None]
+
+
+def test_section_3_race_columns_are_the_same_for_every_loan_purpose():
+    """Jay, 2026-12-13: flipping between loan purposes does not add or drop a race column."""
+    from justdata.apps.dataexplorer.report_builder.sections.lender_race_ethnicity import (
+        create_lender_race_ethnicity_table, shown_race_groups)
+    def frame(hopi):
+        return pd.DataFrame([{'lender_name': 'A', 'year': 2025, 'lei': 'A' * 20, 'total_originations': 100,
+                              'loans_with_demographic_data': 100, 'white_originations': 60, 'hispanic_originations': 20,
+                              'black_originations': 15, 'asian_originations': 5 - hopi, 'native_american_originations': 0,
+                              'hopi_originations': hopi, 'multi_racial_originations': 0}])
+    purchase, refinance = frame(0), frame(2)
+    assert 'Hawaiian/Pacific Islander (%)' not in shown_race_groups(purchase)
+    assert 'Hawaiian/Pacific Islander (%)' in shown_race_groups(refinance)
+    # Each purpose on its own gives different columns; with the shared set they match.
+    alone = [set(c for c in create_lender_race_ethnicity_table(f, [2025]).columns if c.endswith('(%)') and not c.startswith('_')) for f in (purchase, refinance)]
+    assert alone[0] != alone[1]
+    shared = shown_race_groups(purchase) | shown_race_groups(refinance)
+    together = [set(c for c in create_lender_race_ethnicity_table(f, [2025], groups=shared).columns if c.endswith('(%)') and not c.startswith('_')) for f in (purchase, refinance)]
+    assert together[0] == together[1] == shared
