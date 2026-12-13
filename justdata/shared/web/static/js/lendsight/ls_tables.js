@@ -87,7 +87,9 @@
     var latest = years[years.length - 1];
     // The census boundary line only means something when an earlier year sits
     // before 2022; a report that starts in 2022 has nothing to divide.
-    var has2022 = years.indexOf('2022') > 0;
+    // Only tables about census tracts carry it: the borrower race and borrower income tables pass
+    // boundary: false, since the tract change does not touch them (Jay, 2026-12-13).
+    var has2022 = opts.boundary !== false && years.indexOf('2022') > 0;
     var isTotal = opts.isTotal || function (m) { return m === 'Total Loans'; };
     var isAgg = opts.isAggregate || function () { return false; };
     var isDet = opts.isDetail || function () { return false; };
@@ -106,7 +108,7 @@
     if (hMin === Infinity) { hMin = 0; hMax = 100; }
 
     function yearClass(y) {
-      return 'num ls-year' + (y === latest ? ' is-latest' : '') + (y === '2022' ? ' ls-boundary' : '');
+      return 'num ls-year' + (y === latest ? ' is-latest' : '') + (has2022 && y === '2022' ? ' ls-boundary' : '');
     }
     var head = '';
     if (has2022) {
