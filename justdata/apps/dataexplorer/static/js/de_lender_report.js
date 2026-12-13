@@ -144,6 +144,20 @@
         note: (none ? NONE_NOTE + ' ' : lenderSmall ? 'Fewer than ' + MIN + ' ' + UNIT_LOWER + ', so no share is shown. ' : '') + 'Peers: ' + peerText
       });
     });
+    // Minority borrowers (Jay, 2026-12-13), as in LendSight: the lender's share of loans to borrowers who reported a
+    // race or ethnicity and are not non-Hispanic White, beside its peers', over loans with race and ethnicity data.
+    // It sits before the LMI tracts tile. No tile for a report stored before the White count was kept.
+    var white = find('loans_by_race_ethnicity', 'White');
+    var mine = root.DECounts.minorityShare(white, y, 'Subject'), theirs = root.DECounts.minorityShare(white, y, 'Peer');
+    if (white && (mine !== null || theirs !== null || none)) {
+      var minorityPeers = peerSmall ? DASH + ' (the peer group had fewer than ' + MIN + ' ' + UNIT_LOWER + ')' : (theirs === null ? DASH : theirs.toFixed(1) + '%');
+      var at = tiles.map(function (t) { return t.label.indexOf('In LMI census tracts') === 0; }).indexOf(true);
+      tiles.splice(at < 0 ? tiles.length : at, 0, {
+        fig: (lenderSmall || none || mine === null) ? DASH : mine.toFixed(1) + '%',
+        label: 'To minority borrowers, ' + y,
+        note: (none ? NONE_NOTE + ' ' : lenderSmall ? 'Fewer than ' + MIN + ' ' + UNIT_LOWER + ', so no share is shown. ' : '') + 'Peers: ' + minorityPeers
+      });
+    }
     $('deSummary').innerHTML = tiles.map(function (t) {
       return '<div><p class="app-summary-figure">' + esc(t.fig || DASH) + '</p><p class="app-summary-label">' + esc(t.label) + '</p><p class="app-summary-note">' + esc(t.note) + '</p></div>';
     }).join('');

@@ -14,6 +14,7 @@
 
   var R = root.AppReport, esc = R.esc;
   var U = root.DEUnits || (typeof require === 'function' ? require('./de_units.js') : null);
+  var C = root.DECounts || (typeof require === 'function' ? require('./de_counts.js') : null);
   var DASH = '—';
   // Shown when a report holds no count of the loans left out (an older stored report).
   var RACE_RULE = 'Shares are of loans with race and ethnicity data. Loans with none are excluded.';
@@ -116,7 +117,7 @@
    * national (loan costs only): {year, loans, values: {Metric: '$X'}} for the whole nation with the
    * report's filters, from section2.national_costs. Shown as a muted reference column.
    */
-  function s2Table(def, rows, years, bases, apps, n, national, raceText, incomeNote) {
+  function s2Table(def, rows, years, bases, apps, n, national, raceText, incomeNote, counts) {
     var title = U.t(apps, def.title);
     if (!rows || !rows.length) {
       return '<h4 class="app-table-title">Table ' + n + ': ' + esc(title) + '</h4><p class="app-empty">No data for this loan purpose.</p>';
@@ -133,6 +134,8 @@
     }).join('') + (def.pop ? '<th scope="col" class="num">' + esc(def.pop) + '</th>' : '') +
       (ck ? '<th scope="col" class="num de-y-old">Change, ' + years[0] + ' to ' + latest + '</th>' : '') +
       (nat ? '<th scope="col" class="num de-nat">Nationally, ' + esc(String(nat.year)) + countLine(apps, nat.loans) + '</th>' : '') + '</tr>';
+    var countRows = {};
+    (counts || []).forEach(function (c) { countRows[c.Metric] = c; });
     var body = rows.map(function (r) {
       var isTotal = r.Metric === 'Total Loans';
       var cells = years.map(function (y) {
@@ -140,7 +143,9 @@
         var small = !isTotal && bases[y] !== null && bases[y] !== undefined && bases[y] < MIN_BASE;
         if (small) hidden++;
         var shown = small ? DASH : (v === null || v === undefined || v === '' || v === 'N/A' ? DASH : v);
-        return '<td class="num' + (y === latest ? '' : ' de-y-old') + '">' + esc(shown) + '</td>';
+        // A year column of shares turns into the loan counts on hover; totals, dashes and costs do not.
+        var pk = isTotal || shown === DASH || def.costs ? null : C.peekText(apps, (countRows[r.Metric] || {})[String(y)]);
+        return '<td class="num' + (y === latest ? '' : ' de-y-old') + '"' + (pk ? ' data-peek="' + esc(pk) + '"' : '') + '>' + esc(shown) + '</td>';
       }).join('');
       var pop = def.pop ? '<td class="num">' + esc(isTotal || !r['Population Share (%)'] ? '' : r['Population Share (%)']) + '</td>' : '';
       var chSmall = !isTotal && [years[0], latest].some(function (y) { return bases[y] !== null && bases[y] !== undefined && bases[y] < MIN_BASE; });
@@ -219,7 +224,10 @@
     return { el: wrap, draw: function () {
       R.sortableTable(wrap.querySelector('table'), rows, cols.map(function (k, i) {
         return { key: k, label: k === 'Total Loans' ? U.t(apps, 'Loans') : k === 'Lender Type' ? 'Type' : label(k), numeric: i >= 2 || k === 'Total Loans',
-          format: function (v, row) { return fmt(k, v, row); } };
+          format: function (v, row) { return fmt(k, v, row); },
+          // A column of shares shows each lender's loan count on hover (app_peek.js; Jay, 2026-12-13): the
+          // count sits in a hidden _n: field. No count for the lender, or a dashed share, shows nothing.
+          peek: function (row) { return fmt(k, row[k], row) === DASH ? '' : C.peekText(apps, row['_n:' + k]) || ''; } };
       }), { topN: 10, sizes: S3_SIZES, expandButton: wrap.querySelector('.de-s3-tools button'), defaultSort: byRank,
         labels: { noun: view.noun || 'lenders' }, allLabel: allLabel(rows.length, view.lenderTotal, view.noun || 'lenders'),
         onView: function (shown, total) { if (view.onShown) view.onShown(shown, total, wrap.querySelector('.app-caption')); } });
@@ -347,7 +355,7 @@
       document.getElementById('deSection2Tables').innerHTML = S2_TABLES.map(function (def, i) {
         // Borrower income shares rest on loans that reported income, so the 30-loan rule counts those.
         var b = def.income && p.income_base && Object.keys(p.income_base).length ? incomeBases(p.income_base, y2) : bases;
-        return s2Table(def, p[def.key], y2, b, apps, i + 1, nationalFor(s2.national_costs, purpose), (p.race_disclosure || {}).text, p.income_exclusion_note);
+        return s2Table(def, p[def.key], y2, b, apps, i + 1, nationalFor(s2.national_costs, purpose), (p.race_disclosure || {}).text, p.income_exclusion_note, (p.loan_counts || {})[def.key]);
       }).join('');
     }
     function drawS3(purpose) {

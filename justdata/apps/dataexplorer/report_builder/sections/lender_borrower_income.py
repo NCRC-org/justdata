@@ -79,6 +79,14 @@ def create_lender_borrower_income_table(df: pd.DataFrame, years: List[int], hud_
             (f"{max(total - low - moderate - middle - upper, 0) / total * 100:.1f}" if total > 0 else ''),
             '_income_base': denominator  # loans in the income shares, for the page's small-number rule
         })
+        # The loan count behind each share, in hidden _n: columns, for the hover and the Excel numbers sheet (Jay, 2026-12-13).
+        lender_data[-1].update({
+            '_n:Low to Moderate Income Borrowers (%) (≤80% of AMFI)': lmib_calculated,
+            '_n:Low Income Borrowers (%) (≤50% of AMFI)': low,
+            '_n:Moderate Income Borrowers (%) (>50% and ≤80% of AMFI)': moderate,
+            '_n:Middle Income Borrowers (%) (>80% and ≤120% of AMFI)': middle,
+            '_n:Upper Income Borrowers (%) (>120% of AMFI)': upper,
+        })
     
     lender_data.sort(key=lambda x: int(x['Total Loans'].replace(',', '')), reverse=True)
     

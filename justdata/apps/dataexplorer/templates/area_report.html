@@ -145,6 +145,7 @@
 {% block extra_js %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="{{ url_for('static', filename='js/app_report.js') }}"></script>
+<script src="{{ url_for('static', filename='js/app_peek.js') }}"></script>
 <script>
   window.DE_AREA = {
     reportData: {{ report_data | tojson }},
@@ -154,6 +155,7 @@
   };
 </script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_units.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_counts.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_area_tables.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_time.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_race_disclosure.js') }}"></script>

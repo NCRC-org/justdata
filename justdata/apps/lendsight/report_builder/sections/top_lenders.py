@@ -214,7 +214,17 @@ def create_top_lenders_detailed_table(df: pd.DataFrame, years: List[int]) -> pd.
         row_data['MMCT (%)'] = f"{mmct_pct:.1f}"
         
         # Note: "No Data (%)" column removed per user request
-        
+
+        # The loan count behind each share, in hidden fields, for the hover and the Excel block under the table
+        # (Jay, 2026-12-13): the same loans the share is taken over.
+        _counts = {'White (%)': lender['white'], 'Hispanic (%)': lender['hispanic'], 'Black (%)': lender['black'],
+                   'Asian (%)': lender['asian'], 'Native American (%)': lender['native_american'],
+                   'Hawaiian/Pacific Islander (%)': lender['hopi'], 'Multi-Racial (%)': lender['multi_racial'],
+                   'LMIB (%)': lender['lmib'], 'LMICT (%)': lender['lmict'], 'MMCT (%)': lender['mmct']}
+        row_data.update({'_n:' + k: v for k, v in _counts.items() if k in row_data})
+        row_data['_race_base'] = loans_with_demo
+        row_data['_income_base'] = lender['lmib_base']
+
         result_rows.append(row_data)
     
     result = pd.DataFrame(result_rows)

@@ -79,6 +79,55 @@ def write_dollar_rows(writer, df: pd.DataFrame, sheet: str, label_col: str):
                     ws.cell(row=r, column=c).number_format = '#,##0'
 
 
+def write_counts_block(writer, table_df: pd.DataFrame, table_rows, prefix: str, sheet: str, counts):
+    """The loans (prefix 'Loans') or dollars (prefix 'Amount') behind each share row, in a second block under
+    the table on the same sheet (Jay, 2026-12-13). Share rows lose their "(% of ...)" so each reads as the count
+    or the dollars itself; the table's own total row heads the block."""
+    import re
+    behind = [dict(r, Variable=re.sub(r'\s*\(%[^)]*\)', '', r['Variable'])) for r in (counts or [])
+              if str(r.get('Variable', '')).startswith(prefix)]
+    if not behind:
+        return
+    totals = [r for r in table_rows if r.get('Variable', r.get('variable', '')) in ('Total Loans', 'Total loan amount')]
+    block = order_columns(pd.DataFrame(totals + behind), ('Variable',), [YEARS])
+    top = len(table_df)
+    ws = writer.sheets[sheet]
+    ws.cell(row=top + 3, column=1, value='Number of loans behind each share' if prefix == 'Loans' else 'Dollars behind each share')
+    dash_missing(block).to_excel(writer, sheet_name=sheet, index=False, startrow=top + 3)
+    for r, label in enumerate(block['Variable'].tolist(), start=top + 5):
+        for c in range(2, len(block.columns) + 1):
+            cell = ws.cell(row=r, column=c)
+            if isinstance(cell.value, (int, float)) and not isinstance(cell.value, bool):
+                cell.number_format = DOLLAR_FORMAT if _is_dollar_row(label) else '#,##0'
+
+
+def write_lender_block(writer, lenders_df: pd.DataFrame, sheet: str, top: int, dollars: bool):
+    """The loans (Number sheet) or dollars (Amount sheet) behind the income shares, in a second block under the
+    lender table (Jay, 2026-12-13). The size bands already show counts or dollars in the table above, so the
+    block carries what the shares sit on: each income group, and the small business column on the Amount sheet."""
+    names = [('Low Income', 'Low Income'), ('Moderate Income', 'Moderate Income'), ('Middle or Upper Income', 'Middle or Upper Income')]
+    cols = {'Lender Name': lenders_df['Lender Name']}
+    if dollars and 'Amtsb Under 1M' in lenders_df.columns:
+        cols['Small business (dollars)'] = lenders_df['Amtsb Under 1M']
+    for label, key in names:
+        src = '_n:' + key + (' Amt %' if dollars else ' %')
+        if src in lenders_df.columns:
+            cols[label + (' (dollars)' if dollars else ' (loans)')] = lenders_df[src]
+    if len(cols) < 2:
+        return
+    block = pd.DataFrame(cols)
+    if dollars and 'Amt Total' in lenders_df.columns:      # same order as the dollar table above
+        block = block.loc[pd.to_numeric(lenders_df['Amt Total'], errors='coerce').sort_values(
+            ascending=False, na_position='last', kind='stable').index].reset_index(drop=True)
+    ws = writer.sheets[sheet]
+    ws.cell(row=top + 3, column=1, value='Dollars behind each share' if dollars else 'Number of loans behind each share')
+    dash_missing(block).to_excel(writer, sheet_name=sheet, index=False, startrow=top + 3)
+    for row in ws.iter_rows(min_row=top + 5, max_row=top + 4 + len(block), min_col=2, max_col=len(block.columns)):
+        for cell in row:
+            if isinstance(cell.value, (int, float)) and not isinstance(cell.value, bool):
+                cell.number_format = DOLLAR_FORMAT if dollars else '#,##0'
+
+
 def write_dollar_columns(writer, df: pd.DataFrame, sheet: str, columns):
     """Write a table whose listed columns hold whole dollars as numbers."""
     dash_missing(df).to_excel(writer, sheet_name=sheet, index=False)
@@ -340,12 +389,16 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
             if number_rows:
                 number_df = pd.DataFrame(number_rows)
                 write_dollar_rows(writer, order_columns(number_df, ('Variable',), [YEARS]), sanitize_sheet_name('County Summary - Number'), 'Variable')
+                write_counts_block(writer, number_df, number_rows, 'Loans', sanitize_sheet_name('County Summary - Number'),
+                                   analysis_result.get('county_summary_counts'))
             
             # County Summary - Amount of Loans
             if amount_rows:
                 amount_df = pd.DataFrame(amount_rows)
                 write_dollar_rows(writer, order_columns(amount_df, ('Variable',), [YEARS]), sanitize_sheet_name('County Summary - Amount'), 'Variable')
-        
+                write_counts_block(writer, amount_df, amount_rows, 'Amount', sanitize_sheet_name('County Summary - Amount'),
+                                   analysis_result.get('county_summary_counts'))
+
         # Section 3: Comparison Table - Split into Number and Amount tabs
         if comparison_table:
             comparison_df = pd.DataFrame(comparison_table)
@@ -391,6 +444,7 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
             if number_cols:
                 number_df = lenders_df[number_cols].copy()
                 write_dollar_columns(writer, number_df, sanitize_sheet_name(f'Top Lenders - Number ({max(years)})'), set())
+                write_lender_block(writer, lenders_df, sanitize_sheet_name(f'Top Lenders - Number ({max(years)})'), len(number_df), False)
             
             # Top Lenders - Amount of Loans
             if amount_cols:
@@ -403,6 +457,7 @@ def save_bizsight_excel_report(analysis_result: Dict[str, Any], output_path: str
                 amount_df = amount_df.rename(columns=LENDER_DOLLAR_HEADERS)
                 write_dollar_columns(writer, amount_df, sanitize_sheet_name(f'Top Lenders - Amount ({max(years)})'),
                                      set(LENDER_DOLLAR_HEADERS.values()))
+                write_lender_block(writer, lenders_df, sanitize_sheet_name(f'Top Lenders - Amount ({max(years)})'), len(amount_df), True)
         
         # Section 5: HHI by Year
         if hhi_by_year:

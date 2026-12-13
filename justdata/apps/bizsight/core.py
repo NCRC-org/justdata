@@ -232,11 +232,13 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             progress_tracker.update_progress('building_report', 50, 
                 'Aggregating results')
         county_summary_df = pd.DataFrame()
+        county_counts = []
         if not aggregate_df.empty:
             print(f"DEBUG: Creating county summary table from {len(aggregate_df)} aggregate rows")
             print(f"DEBUG: Aggregate DF columns: {aggregate_df.columns.tolist()}")
             print(f"DEBUG: Aggregate DF years: {aggregate_df['year'].unique() if 'year' in aggregate_df.columns else 'no year column'}")
             county_summary_df = create_county_summary_table(aggregate_df, years)
+            county_counts = county_summary_df.attrs.get('loan_counts') or []
             print(f"DEBUG: County summary table created: {len(county_summary_df)} rows")
             if not county_summary_df.empty:
                 print(f"DEBUG: County summary table columns: {county_summary_df.columns.tolist()}")
@@ -1060,6 +1062,7 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             'metadata': metadata,
             'summary_table': summary_table,
             'tract_data_for_map': tract_summary.to_dict('records'),
+            'county_summary_counts': county_counts,
             'county_summary_table': county_summary_df.to_dict('records') if not county_summary_df.empty else [],
             'comparison_table': comparison_df.to_dict('records') if not comparison_df.empty else [],
             'top_lenders_table': top_lenders_df.to_dict('records') if not top_lenders_df.empty else [],

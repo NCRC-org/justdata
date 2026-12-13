@@ -210,3 +210,73 @@ def test_parse_web_parameters_rejects_a_list():
     from justdata.apps.bizsight.core import parse_web_parameters
     with pytest.raises(ValueError):
         parse_web_parameters([{'geoid5': '17031'}], '2024')
+
+
+def test_county_summary_keeps_the_loans_and_dollars_behind_each_share():
+    """Hover on the page and the numbers sheets in Excel (Jay, 2026-12-13): counts in the table's own labels,
+    amounts in whole dollars like the table."""
+    import pandas as pd
+    from justdata.apps.bizsight.report_builder import create_county_summary_table
+    df = pd.DataFrame([{'year': 2024, 'geoid5': '24031', 'num_under_100k': 60, 'num_100k_250k': 30, 'num_250k_1m': 10,
+                        'amt_under_100k': 2000.0, 'amt_100k_250k': 5000.0, 'amt_250k_1m': 8000.0,
+                        'numsb_under_1m': 70, 'amtsb_under_1m': 9000.0,
+                        'low_income_loans': 4, 'moderate_income_loans': 6, 'upper_income_loans': 90,
+                        'low_income_amount': 100.0, 'moderate_income_amount': 200.0, 'upper_income_amount': 14700.0}])
+    table = create_county_summary_table(df, [2024])
+    rows = {r['Variable']: r for r in table.attrs['loan_counts']}
+    assert rows['Loans Under $100K (% of Total)']['2024'] == 60
+    assert rows['Loans to Businesses Under $1M Revenue (% of Total)']['2024'] == 70
+    assert rows['Loans to LMI Tracts (% of Classified Loans)']['2024'] == 10      # low 4 + moderate 6
+    assert rows['Amount Under $100K (% of Total)']['2024'] == 2_000_000          # thousands to whole dollars
+    assert rows['Amount to LMI Tracts (% of Classified Amount)']['2024'] == 300_000
+    shares = table.set_index('Variable')
+    assert round(shares.loc['Loans Under $100K (% of Total)', '2024'], 1) == 60.0
+
+
+def test_excel_county_summary_has_the_loans_and_dollars_in_a_block_under_each_table(tmp_path):
+    """Jay, 2026-12-13: the numbers behind the shares sit under the percentage table on the same sheet."""
+    from justdata.apps.bizsight.excel_export import DOLLAR_FORMAT, save_bizsight_excel_report
+    county = [{'Variable': 'Total Loans', '2024': 100},
+              {'Variable': 'Loans Under $100K (% of Total)', '2024': 60.0},
+              {'Variable': 'Total loan amount', '2024': 15_000_000},
+              {'Variable': 'Amount Under $100K (% of Total)', '2024': 20.0}]
+    counts = [{'Variable': 'Loans Under $100K (% of Total)', '2024': 60},
+              {'Variable': 'Amount Under $100K (% of Total)', '2024': 3_000_000}]
+    out = tmp_path / 'b.xlsx'
+    save_bizsight_excel_report({'county_summary_table': county, 'county_summary_counts': counts}, str(out), {'years': [2024]})
+    wb = load_workbook(out)
+    assert not [n for n in wb.sheetnames if n.endswith('(n)')]                   # no sheets of their own
+    loans = wb['County Summary - Number']
+    assert loans.cell(row=1, column=1).value == 'Variable'
+    assert loans.cell(row=5, column=1).value == 'Number of loans behind each share'    # two rows of table, then a gap
+    assert loans.cell(row=6, column=1).value == 'Variable'
+    assert [loans.cell(row=r, column=1).value for r in (7, 8)] == ['Total Loans', 'Loans Under $100K']
+    assert loans.cell(row=8, column=2).value == 60 and loans.cell(row=8, column=2).number_format == '#,##0'
+    dollars = wb['County Summary - Amount']
+    assert dollars.cell(row=5, column=1).value == 'Dollars behind each share'
+    assert dollars.cell(row=8, column=2).value == 3_000_000 and dollars.cell(row=8, column=2).number_format == DOLLAR_FORMAT
+
+
+def test_lender_rows_keep_the_loans_and_dollars_behind_the_income_shares(tmp_path):
+    import pandas as pd
+    from justdata.apps.bizsight.report_builder import create_top_lenders_table
+    from justdata.apps.bizsight.excel_export import DOLLAR_FORMAT, save_bizsight_excel_report
+    df = pd.DataFrame([{'year': 2024, 'lender_name': 'BANK A', 'num_under_100k': 80, 'num_100k_250k': 15, 'num_250k_1m': 5,
+                        'amt_under_100k': 4000.0, 'amt_100k_250k': 3000.0, 'amt_250k_1m': 3000.0,
+                        'numsb_under_1m': 90, 'amtsb_under_1m': 9000.0,
+                        'low_income_loans': 10, 'moderate_income_loans': 20, 'midu_income_loans': 70,
+                        'low_income_amount': 500.0, 'moderate_income_amount': 1500.0, 'midu_income_amount': 8000.0}])
+    table = create_top_lenders_table(df, 2024)
+    row = table.iloc[0]
+    assert row['_n:Low Income %'] == 10 and row['_n:Middle or Upper Income %'] == 70
+    assert row['_n:Low Income Amt %'] == 500_000 and row['_n:Moderate Income Amt %'] == 1_500_000   # whole dollars
+    out = tmp_path / 'l.xlsx'
+    save_bizsight_excel_report({'top_lenders_table': table.to_dict('records')}, str(out), {'years': [2024]})
+    wb = load_workbook(out)
+    ws = wb['Top Lenders - Number (2024)']
+    title_row = next(r for r in range(1, 12) if ws.cell(row=r, column=1).value == 'Number of loans behind each share')
+    assert [c.value for c in ws[title_row + 1]][:3] == ['Lender Name', 'Low Income (loans)', 'Moderate Income (loans)']
+    assert [ws.cell(row=title_row + 2, column=c).value for c in (2, 3)] == [10, 20]
+    amounts = wb['Top Lenders - Amount (2024)']
+    t2 = next(r for r in range(1, 12) if amounts.cell(row=r, column=1).value == 'Dollars behind each share')
+    assert amounts.cell(row=t2 + 2, column=3).value == 500_000 and amounts.cell(row=t2 + 2, column=3).number_format == DOLLAR_FORMAT

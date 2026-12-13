@@ -4,6 +4,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
+from justdata.shared.reporting import loan_counts as LC
 import numpy as np
 import requests
 
@@ -311,6 +312,7 @@ def create_income_tracts_table(df: pd.DataFrame, years: List[int],
         ('upper_tract', 'Upper Income Census Tracts', tract_income_shares.get('upper'), False, False),
     ]
     
+    _cnt = {}
     # Calculate for each metric
     for metric_key, metric_label, pop_share, needs_asterisk, is_calculated in metrics:
         # Add asterisk if this category doesn't exist
@@ -332,6 +334,7 @@ def create_income_tracts_table(df: pd.DataFrame, years: List[int],
                 pct = (count / total * 100) if total > 0 else None
                 result_data[str(year)].append(fmt_share(pct))
                 metric_changes.append((count, pct))
+                _cnt.setdefault(display_label, {})[year] = count
             else:
                 result_data[str(year)].append(NO_DATA)
                 metric_changes.append((None, None))
@@ -385,6 +388,7 @@ def create_income_tracts_table(df: pd.DataFrame, years: List[int],
     result = pd.DataFrame(result_data)
     total_loans_df = pd.DataFrame([total_loans_row])
     result = pd.concat([total_loans_df, result], ignore_index=True)
+    LC.attach(result, LC.rows(years, {y: next((d['total'] for d in yearly_data if d['year'] == y), None) for y in years}, list(_cnt.items())))
     
     return result
 

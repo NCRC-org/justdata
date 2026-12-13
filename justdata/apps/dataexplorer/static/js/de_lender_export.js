@@ -470,7 +470,7 @@
         tables.forEach(function (t) {
           var costs = t[0] === 'loans_by_loan_costs', rows = costs ? costRows(bp[p][t[0]], bp[p].loans_by_race_ethnicity) : bp[p][t[0]], b = rows && rows.length ? s2Aoa(rows, costs) : {};
           if (t[0] === 'loans_by_race_ethnicity' && b.aoa && (bp[p].race_disclosure || {}).text) b.aoa.push([], [unitText(bp[p].race_disclosure.text)]); if (t[0] === 'loans_by_borrower_income' && b.aoa && bp[p].income_exclusion_note) b.aoa.push([], [unitText(bp[p].income_exclusion_note)]);
-          add(wb, rows, 'S2-' + viewLabel(p) + '-' + t[1], 'Section 2, ' + viewWords(p) + ': lender compared with peers, ' + t[2] + ', by year.', b.aoa, b.cols);
+          var nb = costs ? null : (root.DECounts || require('./de_counts.js')).s2Numbers(rows, unitText); if (nb && b.aoa) { b.aoa.push([], [unitText('Number of loans behind each share')]); nb.aoa.forEach(function (r) { b.aoa.push(r); }); } add(wb, rows, 'S2-' + viewLabel(p) + '-' + t[1], 'Section 2, ' + viewWords(p) + ': lender compared with peers, ' + t[2] + ', by year.', b.aoa, b.cols);
           var rd = bp[p].race_disclosure, block = t[0] === 'loans_by_race_ethnicity' && rd ? RD.block(rd, unitText, [['Lender', rd.rows], ['Peers', rd.peer_rows]]) : null; if (block) add(wb, block, 'S2-' + viewLabel(p) + '-No Race', 'Section 2, ' + viewWords(p) + ': loans without race and ethnicity data, by year, for the lender and its peers.', block, autoCols(block));
         });
       });

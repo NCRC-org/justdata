@@ -82,7 +82,12 @@ def create_top_lenders_table_for_excel(df: pd.DataFrame, years: List[int]) -> pd
             'LMIB (%)': (lmib / lmib_base * 100) if lmib_base >= MIN_INCOME_BASE else None,
             'LMICT (%)': (lmict / total * 100) if total > 0 else 0.0,
             'MMCT (%)': (mmct / total * 100) if total > 0 else 0.0,
-            'No Data (%)': (loans_no_data / total * 100) if total > 0 else 0.0
+            'No Data (%)': (loans_no_data / total * 100) if total > 0 else 0.0,
+            # The loan count behind each share, for the block under the table (Jay, 2026-12-13).
+            '_n:Hispanic (%)': hispanic, '_n:Black (%)': black, '_n:White (%)': white, '_n:Asian (%)': asian,
+            '_n:Native American (%)': native_american, '_n:Hawaiian/Pacific Islander (%)': hopi,
+            '_n:Multi-Racial (%)': multi_racial, '_n:LMIB (%)': lmib, '_n:LMICT (%)': lmict, '_n:MMCT (%)': mmct,
+            '_n:No Data (%)': loans_no_data, '_race_base': loans_with_demo, '_income_base': lmib_base
         })
     
     # Sort by total loans descending

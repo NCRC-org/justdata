@@ -21,6 +21,7 @@ from justdata.apps.lendsight.report_builder.sections.concentration import HHI_ME
 from justdata.shared.utils.hhi import SOURCE_SENTENCE
 from justdata.shared.utils.no_data import apply_text_number_formats, dash_missing, text_numbers_to_numbers
 from justdata.shared.utils import race_disclosure as race_data
+from justdata.shared.reporting import loan_counts as LC
 from justdata.shared.utils.excel_columns import YEARS, fix_year_cells, order_columns
 from justdata.shared.utils.report_time import analysis_date, analysis_stamp
 from justdata.apps.lendsight.report_builder.excel_export.demographic import (
@@ -331,12 +332,26 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
             minority_tracts = text_numbers_to_numbers(_by_metric(minority_tracts))
             minority_tracts.to_excel(writer, sheet_name=sanitize_sheet_name('Section 2c - Minority Tracts'), index=False)
             post_formats.append((sanitize_sheet_name('Section 2c - Minority Tracts'), minority_tracts))
-        
+
+        # The number of loans behind each share table, in a second block under it on the same sheet
+        # (Jay, 2026-12-13). Recorded here and written after the generic number formats below, which
+        # would otherwise read these counts as shares.
+        _count_blocks = []
+        for _key, _sheet, _table in (('demographic_overview', s1_name, demo_table),
+                                     ('income_borrowers', sanitize_sheet_name('Section 2a - Income Borrowers'), income_borrowers),
+                                     ('income_tracts', sanitize_sheet_name('Section 2b - Income Tracts'), income_tracts),
+                                     ('minority_tracts', sanitize_sheet_name('Section 2c - Minority Tracts'), minority_tracts)):
+            _count_rows = (report_data.get('loan_counts') or {}).get(_key)
+            if _count_rows and len(_table):
+                _count_blocks.append((_sheet, len(_table), text_numbers_to_numbers(_by_metric(pd.DataFrame(_count_rows)))))
+
         # Section 4: Top Lenders (with ALL categories and No Data)
         # This matches the report table exactly but includes ALL categories
         if raw_df is not None:
-            top_lenders_table = create_top_lenders_table_for_excel(raw_df, years)
+            top_lenders_table, _lender_counts = LC.split_hidden(create_top_lenders_table_for_excel(raw_df, years))
             if not top_lenders_table.empty:
+                if _lender_counts is not None:
+                    _count_blocks.append((sanitize_sheet_name(f'Section 4 - Top Lenders ({max(years)})'), len(top_lenders_table), text_numbers_to_numbers(_lender_counts)))
                 dash_missing(_top_lenders(top_lenders_table)).to_excel(writer, sheet_name=sanitize_sheet_name(f'Section 4 - Top Lenders ({max(years)})'), index=False)
 
             # Section 4b: Top 10 Lenders Over Time - Excel Export Only
@@ -356,7 +371,10 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
             top_lenders_detailed = report_data.get('top_lenders_detailed', pd.DataFrame())
             if isinstance(top_lenders_detailed, list):
                 top_lenders_detailed = pd.DataFrame(top_lenders_detailed)
+            top_lenders_detailed, _lender_counts = LC.split_hidden(top_lenders_detailed)
             if not top_lenders_detailed.empty:
+                if _lender_counts is not None:
+                    _count_blocks.append((sanitize_sheet_name(f'Section 4 - Top Lenders ({max(years)})'), len(top_lenders_detailed), text_numbers_to_numbers(_lender_counts)))
                 # The report holds these cells as text ("1,234", "12.3"); Excel gets real numbers.
                 top_lenders_numbers = text_numbers_to_numbers(_top_lenders(top_lenders_detailed))
                 top_lenders_numbers.to_excel(writer, sheet_name=sanitize_sheet_name(f'Section 4 - Top Lenders ({max(years)})'), index=False)
@@ -506,6 +524,17 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
                 for _c in (2, 3, 4):
                     _ws.cell(row=_r, column=_c).number_format = '#,##0'
                 _ws.cell(row=_r, column=5).number_format = '0.0"%"'
+
+        # The loan counts block under each share table, after every generic format.
+        for _sheet, _n, _frame in _count_blocks:
+            if _sheet in writer.sheets:
+                _ws = writer.sheets[_sheet]
+                _ws.cell(row=_n + 6, column=1, value='Number of loans behind each share')
+                dash_missing(_frame).to_excel(writer, sheet_name=_sheet, index=False, startrow=_n + 6)
+                for _row in _ws.iter_rows(min_row=_n + 8, max_row=_n + 7 + len(_frame)):
+                    for _c in _row[1:]:
+                        if isinstance(_c.value, (int, float)) and not isinstance(_c.value, bool):
+                            _c.number_format = '#,##0'
 
         # Section 3: the county comparison, after Section 2, with its own
         # number formats (written after the generic formatting above).

@@ -3,6 +3,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
+from justdata.shared.reporting import loan_counts as LC
 import numpy as np
 from justdata.shared.utils.no_data import NO_DATA, fmt_pp_change, fmt_share
 
@@ -296,6 +297,13 @@ def create_demographic_overview_table(df: pd.DataFrame, years: List[int], census
                 result_data[f'Change Over Time ({time_span})'].append(NO_DATA)
     
     result = pd.DataFrame(result_data)
+    # Counts for every group, however small: the page shows the groups the table shows, and
+    # the Excel block lists them all.
+    by_year = {d['year']: d for d in yearly_data}
+    LC.attach(result, LC.rows(
+        years, {y: by_year[y]['total_originations'] for y in by_year},
+        [(group_labels[g], {y: by_year[y].get(g, 0) for y in by_year}) for g in standard_order],
+        base=('Loans with race and ethnicity data', {y: by_year[y]['loans_with_demographics'] for y in by_year})))
     return result
 
 

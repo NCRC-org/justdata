@@ -141,7 +141,7 @@
   function isCountyTotal(variable) { return variable === 'Total Loans' || variable === 'Total loan amount'; }
 
   /** Drawn by LendSight's year-by-year table (shading, trend line, colored change), so the apps match. */
-  function countyTable(table, rows, years) {
+  function countyTable(table, rows, years, counts) {
     var first = years[0], last = years[years.length - 1];
     var raw = {};
     var data = rows.map(function (r) {
@@ -153,9 +153,16 @@
       if (isAmount(v)) raw[v] = years.map(function (y) { return num(r[y]); });
       return row;
     });
+    // A column of shares shows the loans or dollars behind each on hover (app_peek.js; Jay, 2026-12-13).
+    var behind = {};
+    (counts || []).forEach(function (c) { behind[c.Variable] = c; });
     root.LendSight.tables.unified(table, data, {
       metricLabel: 'Variable', isTotal: isCountyTotal,
-      trend: function (row) { return raw[row.Metric] || null; }
+      trend: function (row) { return raw[row.Metric] || null; },
+      peek: function (metric, y) {
+        var v = num((behind[metric] || {})[y]);
+        return v === null ? null : /^amount/i.test(metric) ? money(v) : fmtInt(v) + (v === 1 ? ' loan' : ' loans');
+      }
     });
   }
 
@@ -178,16 +185,27 @@
   // The source reports middle and upper income tracts together.
   var INCOME_COLS = [['Low', 'Low Income'], ['Mod', 'Moderate Income'], ['Mid/Upper', 'Middle or Upper Income']];
 
+  /** The loans or dollars behind a lender's share, for the hover (app_peek.js; Jay, 2026-12-13): the count column the
+   *  table already carries (Num Under 100K for Num Under 100K %), else the hidden _n: field. */
+  function lenderPeek(key, amounts) {
+    return function (row) {
+      var v = num(row[key.replace(/ %$/, '')]);
+      if (v === null) v = num(row['_n:' + key]);
+      return v === null ? '' : amounts ? money(v) : fmtInt(v) + (v === 1 ? ' loan' : ' loans');
+    };
+  }
+
   function lenderColumns(kind) {
     var n = kind === 'number';
     return [{ key: 'Lender Name', label: 'Lender' },
             { key: n ? 'Num Total' : 'Amt Total', label: n ? 'Total' : 'Amount', numeric: true, format: n ? fmtInt : money },
-            { key: (n ? 'Num' : 'Amt') + ' Under 100K %', label: '<100K', numeric: true, format: fmtPct },
-            { key: (n ? 'Num' : 'Amt') + ' 100K 250K %', label: '100-250K', numeric: true, format: fmtPct },
-            { key: (n ? 'Num' : 'Amt') + ' 250K 1M %', label: '250K-1M', numeric: true, format: fmtPct },
-            { key: n ? 'Numsb Under 1M %' : 'Amtsb Under 1M %', label: 'Sm Biz', numeric: true, format: fmtPct }]
+            { key: (n ? 'Num' : 'Amt') + ' Under 100K %', label: '<100K', numeric: true, format: fmtPct, peek: lenderPeek((n ? 'Num' : 'Amt') + ' Under 100K %', !n) },
+            { key: (n ? 'Num' : 'Amt') + ' 100K 250K %', label: '100-250K', numeric: true, format: fmtPct, peek: lenderPeek((n ? 'Num' : 'Amt') + ' 100K 250K %', !n) },
+            { key: (n ? 'Num' : 'Amt') + ' 250K 1M %', label: '250K-1M', numeric: true, format: fmtPct, peek: lenderPeek((n ? 'Num' : 'Amt') + ' 250K 1M %', !n) },
+            { key: n ? 'Numsb Under 1M %' : 'Amtsb Under 1M %', label: 'Sm Biz', numeric: true, format: fmtPct, peek: lenderPeek(n ? 'Numsb Under 1M %' : 'Amtsb Under 1M %', !n) }]
       .concat(INCOME_COLS.map(function (c) {
-        return { key: c[1] + (n ? ' %' : ' Amt %'), label: c[0], numeric: true, format: fmtPct };
+        var k = c[1] + (n ? ' %' : ' Amt %');
+        return { key: k, label: c[0], numeric: true, format: fmtPct, peek: lenderPeek(k, !n) };
       }));
   }
 
@@ -277,8 +295,8 @@
     var isDollarRow = function (r) { return /amount/i.test(r.Variable || ''); };
     var numberRows = county.filter(function (r) { return !isDollarRow(r) && (r.Variable || '').indexOf('Loans') >= 0; });
     var amountRows = county.filter(isDollarRow);
-    countyTable($('bsCountyNumberTable'), numberRows, years);
-    countyTable($('bsCountyAmountTable'), amountRows, years);
+    countyTable($('bsCountyNumberTable'), numberRows, years, res.county_summary_counts);
+    countyTable($('bsCountyAmountTable'), amountRows, years, res.county_summary_counts);
     $('bsCountyNumberIntro').textContent = 'Table 1 presents the number of small business loans originated or purchased in ' + inText(place) + ' from ' + first + '-' + last + '. The data is broken down by loan size category and shows lending to businesses with gross annual revenue of $1 million or less. The rightmost column shows the percentage change comparing ' + last + ' to the ' + first + ' baseline.';
     $('bsCountyAmountIntro').textContent = 'Table 2 shows the dollar amount of small business loans originated or purchased in ' + inText(place) + ' from ' + first + '-' + last + '. The breakdown by loan size category reveals patterns in how lending volume is distributed. Note that 2020 and 2021 data may be influenced by Paycheck Protection Program (PPP) lending activity.';
 

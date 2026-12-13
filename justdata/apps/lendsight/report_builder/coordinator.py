@@ -107,6 +107,13 @@ def build_mortgage_report(
             progress_tracker.update_section_progress(idx, total_sections, section_name)
         report_data[key] = create_func()
 
+    # The loans behind each share table, with the table's own row labels: the page shows them on hover and
+    # the Excel download has them on sheets of their own (Jay, 2026-12-13).
+    from justdata.shared.reporting import loan_counts as _loan_counts
+    report_data['loan_counts'] = {k: _loan_counts.taken(report_data[k]) for k in (
+        'demographic_overview', 'income_borrowers', 'income_tracts', 'minority_tracts')
+        if _loan_counts.taken(report_data.get(k))}
+
     # Add non-section data
     report_data['raw_data'] = df
     report_data['hhi'] = hhi_data

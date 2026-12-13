@@ -103,6 +103,11 @@ def create_lender_race_ethnicity_table(df: pd.DataFrame, years: List[int], censu
         if 'Multi-Racial (non-Hispanic and two or more races) (%)' in included_races:
             lender_row['Multi-Racial (non-Hispanic and two or more races) (%)'] = (f"{multi_racial / denominator * 100:.1f}" if denominator > 0 else 'N/A')
         
+        # The loan count behind each share, in hidden _n: columns, for the hover and the Excel numbers sheet (Jay, 2026-12-13).
+        _counts = {'White (%)': white, 'Hispanic (%)': hispanic, 'Black (%)': black, 'Asian (%)': asian,
+                   'Native American (%)': native_american, 'Hawaiian/Pacific Islander (%)': hopi,
+                   'Multi-Racial (non-Hispanic and two or more races) (%)': multi_racial}
+        lender_row.update({'_n:' + k: _counts[k] for k in included_races})
         lender_data.append(lender_row)
     
     # Sort by total loans descending

@@ -106,9 +106,19 @@
     return d[latest ? 'latest_text' : 'text'] || 'Shares are of loans with race and ethnicity data. Loans with none are excluded.';
   }
 
+  /** The loans behind a share, for the hover (app_peek.js; Jay, 2026-12-13): the report's own count for that table row and year. */
+  function peekFor(data, key) {
+    var by = {};
+    ((data.loan_counts || {})[key] || []).forEach(function (r) { by[r.Metric] = r; });
+    return function (metric, y) {
+      var v = (by[metric] || {})[y];
+      return v === undefined || v === null || v === '' || v === '\u2014' ? null : v + (v === '1' ? ' loan' : ' loans');
+    };
+  }
+
   function tables(data, metadata, span) {
     $('lsDemographicIntro').textContent = 'This table shows lending activity by race and ethnicity over the time period ' + span.text + ', including the number and percentage of loans to each race and ethnic group. Percentages are calculated using loans with demographic data as the denominator (loans without race/ethnicity data are excluded from the calculation). The table includes a change column showing the increase or decrease of each group over the entire span of years in the report, with positive changes displayed in blue and negative changes in red.';
-    T.unified($('lsDemographicTable'), data.demographic_overview, { mode: 'shareBar', hidePopShare: true, metricLabel: 'Race / Ethnicity', boundary: false });
+    T.unified($('lsDemographicTable'), data.demographic_overview, { mode: 'shareBar', hidePopShare: true, metricLabel: 'Race / Ethnicity', boundary: false, peek: peekFor(data, 'demographic_overview') });
     $('lsDemographicCaption').innerHTML = esc(raceText(data)) + ' <strong>Source:</strong> Home Mortgage Disclosure Act (HMDA) data, compiled and maintained in NCRC\'s curated databases. ' +
       '<strong>Methodology:</strong> Percentages are calculated as (group loans / loans with demographic data) × 100. A group is left out if it is under 1% of loans with demographic data in every year. ' +
       '<strong>Note:</strong> Change column shows ' + esc(span.first) + ' through ' + esc(span.last) + '. | <strong>Counties:</strong> ' +
@@ -116,7 +126,7 @@
 
     var lowMod = function (m) { return m.indexOf('Low-to-Moderate') >= 0 || m.indexOf('Low to Moderate') >= 0; };
     T.unified($('lsIncomeBorrowersTable'), data.income_borrowers, {
-      boundary: false, metricLabel: 'Borrower Income', isAggregate: lowMod,
+      boundary: false, peek: peekFor(data, 'income_borrowers'), metricLabel: 'Borrower Income', isAggregate: lowMod,
       isDetail: function (m) { return /^(Low|Moderate)\s+Income\s+Borrower/i.test(m); },
       shorten: function (m) { return m.replace(/\s+Income\s+Borrowers?/i, '').replace('Low-to-Moderate', 'Low to Moderate'); }
     });
@@ -128,12 +138,12 @@
       $('lsIncomeBorrowersNote').hidden = false;
     }
     T.unified($('lsIncomeTractsTable'), data.income_tracts, {
-      metricLabel: 'Tract Median Income', isAggregate: lowMod,
+      peek: peekFor(data, 'income_tracts'), metricLabel: 'Tract Median Income', isAggregate: lowMod,
       isDetail: function (m) { return /^(Low|Moderate)\s+Income\s+Census/i.test(m); },
       shorten: function (m) { return m.replace(/\s+Income\s+Census\s+Tracts?\*?/i, '').replace('Low-to-Moderate', 'Low to Moderate'); }
     });
     T.unified($('lsMinorityTractsTable'), data.minority_tracts, {
-      metricLabel: 'Tract Minority Population',
+      peek: peekFor(data, 'minority_tracts'), metricLabel: 'Tract Minority Population',
       isAggregate: function (m) { return m.indexOf('Majority Minority') >= 0; },
       isDetail: function (m) { return /^(Low|Moderate|Middle|High)\s+Minority/i.test(m); },
       shorten: function (m) {

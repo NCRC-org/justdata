@@ -65,6 +65,14 @@ def create_lender_neighborhood_income_table(df: pd.DataFrame, years: List[int],
             'Middle Income Census Tracts (%) (>80% and ≤120% of AMFI)': f"{(middle_tract / denominator * 100) if denominator > 0 else 0:.1f}",
             'Upper Income Census Tracts (%) (>120% of AMFI)': f"{(upper_tract / denominator * 100) if denominator > 0 else 0:.1f}"
         })
+        # The loan count behind each share, in hidden _n: columns, for the hover and the Excel numbers sheet (Jay, 2026-12-13).
+        lender_data[-1].update({
+            '_n:Low to Moderate Income Census Tracts (%) (≤80% of AMFI)': lmict_calculated,
+            '_n:Low Income Census Tracts (%) (≤50% of AMFI)': low_tract,
+            '_n:Moderate Income Census Tracts (%) (>50% and ≤80% of AMFI)': moderate_tract,
+            '_n:Middle Income Census Tracts (%) (>80% and ≤120% of AMFI)': middle_tract,
+            '_n:Upper Income Census Tracts (%) (>120% of AMFI)': upper_tract,
+        })
     
     lender_data.sort(key=lambda x: int(x['Total Loans'].replace(',', '')), reverse=True)
     
