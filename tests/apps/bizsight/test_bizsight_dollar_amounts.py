@@ -188,3 +188,12 @@ def test_county_table_total_row_and_trend_use_the_new_label():
     assert "variable === 'Total loan amount'" in js
     assert "Total Loan Amount" not in js
     assert "trend: function (row)" in js
+
+
+def test_table_2_split_keeps_the_total_loan_amount_row():
+    """"Total loan amount" (lowercase, no "Loans") matched neither table filter, so Table 2 had no
+    total row (Jay, 2026-12-13). The dollar rows are matched without regard to case."""
+    import pathlib
+    js = (pathlib.Path(__file__).parents[3] / 'justdata/shared/web/static/js/bizsight/bs_report.js').read_text(encoding='utf-8')
+    assert "/amount/i.test(r.Variable" in js
+    assert "indexOf('Amount') >= 0; });\n    countyTable" not in js
