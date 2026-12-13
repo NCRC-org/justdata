@@ -114,6 +114,22 @@
 
   // ---- Summary tiles ------------------------------------------------------
 
+  /**
+   * Minority borrowers tile (Jay, 2026-12-13), as in LendSight: reported a race or ethnicity and not non-Hispanic
+   * White, over loans with race and ethnicity data (the race table's base). Read from the stored race rows, which
+   * carry every group. The note is the share of residents who are not non-Hispanic White, from the race table's
+   * White row. Null when the year has no race count.
+   */
+  function minorityTile(all, y, small) {
+    var row = (((all.race_disclosure || {}).rows) || []).filter(function (r) { return String(r.year) === String(y); })[0];
+    if (!row || !row.available || !(row.loans_with_race_data > 0) || row.white === undefined || row.white > row.loans_with_race_data) return null;
+    var white = (all.loans_by_race_ethnicity || []).filter(function (r) { return String(r.Metric || '').indexOf('White') === 0; })[0];
+    var whitePop = parseFloat((white || {})['Population Share (%)']);
+    var share = (row.loans_with_race_data - row.white) / row.loans_with_race_data * 100;
+    return { fig: small ? DASH : share.toFixed(1) + '%', label: 'To minority borrowers, ' + y,
+             note: isNaN(whitePop) ? 'Of ' + LOANS + ' with race and ethnicity data' : 'Population share ' + (100 - whitePop).toFixed(1) + '%' };
+  }
+
   function summary() {
     var all = ((rd.section2 || {}).by_purpose || {}).all || {};
     var ys = years();
@@ -131,6 +147,11 @@
       var pop = r['Population Share (%)'];
       tiles.push({ fig: small ? DASH : (r[String(y)] || DASH), label: t[2] + ', ' + y, note: pop ? t[3] + ' ' + pop : '' });
     });
+    var m = minorityTile(all, y, small);
+    if (m) {
+      var at = tiles.map(function (t) { return t.label.indexOf('In LMI census tracts') === 0; }).indexOf(true);
+      tiles.splice(at < 0 ? tiles.length : at, 0, m);
+    }
     $('deSummary').innerHTML = tiles.map(function (t) {
       return '<div><p class="app-summary-figure">' + esc(t.fig) + '</p><p class="app-summary-label">' + esc(t.label) + '</p><p class="app-summary-note">' + esc(t.note) + '</p></div>';
     }).join('');
@@ -400,7 +421,7 @@
     $('deExportXlsx').addEventListener('click', function () { root.DEAreaExport.exportExcel(rd, md, census, geoLine()); });
   }
 
-  root.DEAreaReport = { geoLine: geoLine, aggregatePopulation: aggregatePopulation, filtersText: filtersText, housing: housing };
+  root.DEAreaReport = { geoLine: geoLine, aggregatePopulation: aggregatePopulation, filtersText: filtersText, housing: housing, minorityTile: minorityTile };
   if (typeof document !== 'undefined' && document.getElementById('deReport')) {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   }

@@ -243,3 +243,23 @@ def test_homeownership_sheet_has_a_column_per_group():
     assert out[0] == ['Period', 'All households (%)', 'White households (%)', 'Black households (%)', 'Asian households (%)']
     assert out[2] == ['ACS 2020 to 2024', 65.3, 72.4, 51.0, 68.2]
     assert 'owner_occupied_by_race' not in out[0] and 'population_shares' not in out[0]
+
+
+def test_minority_borrowers_tile_matches_lendsight():
+    """Share of loans to borrowers who reported a race or ethnicity and are not non-Hispanic White, over loans with
+    race data; compared with the share of residents who are not non-Hispanic White (Jay, 2026-12-13)."""
+    out = _node(r"""
+      global.window = global; window.AppReport = { esc: function (x) { return x; }, charts: {} };
+      require('./de_area_tables.js'); require('./de_area_report.js');
+      var tile = window.DEAreaReport.minorityTile;
+      var all = { race_disclosure: { rows: [{ year: 2024, available: true, loans_with_race_data: 800, white: 600 },
+                                            { year: 2025, available: true, loans_with_race_data: 900, white: 450 },
+                                            { year: 2023, available: false, loans_with_race_data: null, white: 10 }] },
+                  loans_by_race_ethnicity: [{ Metric: 'Total Loans' }, { Metric: 'White', 'Population Share (%)': '60.0' }] };
+      console.log(JSON.stringify([tile(all, 2025, false), tile(all, 2024, true), tile(all, 2023, false), tile(all, 2022, false),
+                                  tile({ race_disclosure: all.race_disclosure }, 2025, false)]));
+    """)
+    assert out[0] == {'fig': '50.0%', 'label': 'To minority borrowers, 2025', 'note': 'Population share 40.0%'}
+    assert '%' not in out[1]['fig'] and out[1]['label'] == 'To minority borrowers, 2024'    # fewer than 30 loans: a dash, no figure
+    assert out[2] is None and out[3] is None                       # no race count for the year: no tile
+    assert out[4]['note'] == 'Of loans with race and ethnicity data'   # no population share: say what the base is
