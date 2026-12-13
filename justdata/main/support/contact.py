@@ -1,26 +1,26 @@
-"""Contact doors that funnel into #justdata-support (Jay, 2026-12-11).
+"""Feedback door that funnels into #justdata-support (Jay, 2026-12-11).
 
-  POST /support/contact   anyone, signed in or not: the public Contact page form
   POST /support/feedback  signed-in users: the Send feedback form
 
-Each one emails the support channel's Slack address through the same Microsoft
+The public Contact page had a message form that used a second route here; it was removed
+2026-12-13 (Jay: too many ways to send feedback). The page now lists the NCRC address, phone
+and website only.
+
+It emails the support channel's Slack address through the same Microsoft
 Graph app as the chat notice (notify.send_message), so a message lands in the
-channel as a labeled email post: "JustData feedback from <name>" or
-"JustData contact from <name>". Slack does not send a reply in the thread back to
+channel as a labeled email post: "JustData feedback from <name>". Slack does not send a reply in the thread back to
 the user, so each post opens with a staff note saying so and ends with a
 "Reply to <name>" link. That link opens a draft addressed to the user with the
 channel address in Bcc (hidden from the user) and "Re:" plus the same subject, so
 a staff member's reply email is logged in the channel too.
 
 If the send to the channel fails, the message goes to SUPPORT_FALLBACK_EMAIL
-instead, marked as not posted to Slack. Both routes are off (404) until
-SUPPORT_CHANNEL_EMAIL and the Graph settings are real (support/config.py), and
-until then the Contact page keeps its mailto form.
+instead, marked as not posted to Slack. The route is off (404) until
+SUPPORT_CHANNEL_EMAIL and the Graph settings are real (support/config.py).
 
-Spam: each route accepts only application/json (a cross-site form cannot send it),
+Spam: the route accepts only application/json (a cross-site form cannot send it),
 caps message length, validates the email address, rejects submissions that fill
-the hidden "website" field, and limits messages per signed-in user or, signed out,
-per IP address. Emails cannot ping the channel.
+the hidden "website" field, and limits messages per signed-in user. Emails cannot ping the channel.
 """
 import html
 import logging
@@ -188,33 +188,6 @@ def _send_or_502(subject, body):
 
 
 # ------------------------------------------------------------------ routes
-
-@contact_bp.route("/contact", methods=["POST"])
-def contact_post():
-    data, err = _json_body()
-    if err:
-        return err
-    if clean_line(data.get("website"), 200):
-        return jsonify({"ok": True})   # the hidden field is for bots; say nothing
-    text, err = _message_text(data)
-    if err:
-        return err
-    name = clean_line(data.get("name"), config.CONTACT_NAME_MAX)
-    email = config.valid_email(data.get("email"))
-    if not name:
-        return jsonify({"error": "Enter your name."}), 400
-    if not email:
-        return jsonify({"error": "Enter a valid email address so we can reply."}), 400
-    if not limiter.allow("ip:" + _client_ip(), config.CONTACT_RATE_LIMIT_PUBLIC,
-                         config.CONTACT_RATE_WINDOW_SECONDS):
-        return jsonify({"error": "You've sent several messages this hour. Please wait a bit and try again.",
-                        "code": "rate_limited"}), 429
-    topic = config.CONTACT_TOPICS.get(clean_line(data.get("topic"), 40), "")
-    ref = clean_line(data.get("ref"), 64)
-    subject, body = build_email("contact", name=name, email=email, message=text, topic=topic,
-                                reference=ref if REF_RE.fullmatch(ref or "") else "")
-    return _send_or_502(subject, body)
-
 
 @contact_bp.route("/feedback", methods=["POST"])
 def feedback_post():

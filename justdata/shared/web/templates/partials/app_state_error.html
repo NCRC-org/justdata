@@ -6,6 +6,6 @@
   <p class="app-state-elapsed" id="errorRefLine"{% if not error_ref %} hidden{% endif %}>Reference: <span id="errorRef">{{ error_ref }}</span></p>
   <div class="app-results-actions">
     <button type="button" class="btn btn-primary btn-sm" data-action="retry">Try again</button>
-    <a class="btn btn-secondary btn-sm" id="errorReport" href="/contact{% if error_ref %}?ref={{ error_ref }}{% endif %}">Report a problem</a>
+    {% if early_access_enabled is defined and early_access_enabled() and support_contact_enabled is defined and support_contact_enabled() and shell_header_user is defined and shell_header_user %}<button type="button" class="btn btn-secondary btn-sm" id="errorReport" data-ea-feedback{% if error_ref %} data-ea-ref="{{ error_ref }}"{% endif %}>Report a problem</button>{% else %}<a class="btn btn-secondary btn-sm" id="errorReport" href="/contact">Report a problem</a>{% endif %}
   </div>
 </div>
