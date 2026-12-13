@@ -36,8 +36,7 @@ MIN_INCOME_BASE = 30
 INCOME_METHOD_SENTENCE = (
     'Borrower income shares count only loans that reported an income above zero and fall in an income gro'
     'up. Loans that did not report an income, with the income left blank or reported as zero or less, are'
-    ' left out. A lender does not report income when it did not use income to approve the loan, and witho'
-    'ut this step loans reported as zero would be counted as low-income borrowers. These loans remain in '
+    ' left out. A lender does not report income when it did not use income to approve the loan. These loans remain in '
     'Total Loans and in every other table, and the note under the borrower income table gives how many we'
     're left out.'
 )

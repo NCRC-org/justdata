@@ -57,8 +57,7 @@ NOT_AVAILABLE = [
     {'topic': 'CRA exam ratings',
      'text': 'Credit unions are not covered by the Community Reinvestment Act, so there are no federal CRA exam ratings for this lender.'},
     {'topic': 'Structural history and mergers',
-     'text': 'FDIC structural history is not available for credit unions. NCUA call report files do not record mergers, '
-             'so this report cannot show whether this credit union absorbed another one.'},
+     'text': 'FDIC structural history and merger history are not available for credit unions.'},
 ]
 
 

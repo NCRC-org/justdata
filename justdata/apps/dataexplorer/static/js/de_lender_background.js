@@ -249,7 +249,7 @@
       'construction and land, multifamily and non-owner-occupied nonfarm nonresidential loans, plus commercial real estate loans not secured by real estate, divided by total risk-based capital. ' +
       FLAG + ' marks 300% or more of capital for commercial real estate, or 100% or more for construction and land loans. ' +
       'Under that guidance, regulators look more closely when commercial real estate is 300% or more of capital and grew 50% or more over the prior 36 months, or when construction and land loans are 100% or more of capital. ' +
-      'It is a screen for closer supervisory review, not a limit, and a bank above it has not broken any rule. ' +
+      'It is a screen for closer supervisory review. ' +
       (met.length ? 'Both parts of the commercial real estate screen were met on ' + met.join(', ') + '. ' : '') +
       'Growth compares each date with the same quarter three years earlier and includes loans gained through mergers.' +
       (proxy ? ' For dates when the bank did not report total risk-based capital (banks using the community bank leverage ratio), Tier 1 capital plus the allowance for loan losses stands in.' : '');
@@ -329,7 +329,7 @@
     letter = letter || 'G';
     $('bgFeaturesHeader').textContent = 'Table ' + letter + ': Loan features and application outcomes';
     var lf = bg.loan_features, body = $('bgFeaturesBody'), cap = $('bgFeaturesCaption');
-    if (!lf || !lf.available) { body.innerHTML = '<p class="app-empty">Loan feature data is not yet available. It will appear here once the HMDA loan features table is built.</p>'; cap.innerHTML = ''; return; }
+    if (!lf || !lf.available) { body.innerHTML = '<p class="app-empty">Loan feature data is not available for this lender.</p>'; cap.innerHTML = ''; return; }
     if (!lf.has_data) { body.innerHTML = '<p class="app-empty">This lender reported no originations in ' + esc(lf.year) + '.</p>'; cap.innerHTML = ''; return; }
     $('bgFeaturesHeader').textContent = 'Table ' + letter + ': Loan features and application outcomes, ' + lf.year;
     var row = function (label, count, pct, med, pctl) {
@@ -397,7 +397,7 @@
       (abroad ? ' Offices outside the US are not counted (' + fmt.num(abroad) + ' at the latest cycle).' : '') +
       ' LMI shares are among offices in tracts with a known income class; majority-minority shares are among offices with a known tract. Each cell reads offices in that kind of tract, then the offices in its base. Offices with no tract are shown and left out of both. ' +
       'LMI tracts are census tracts with median family income below 80% of the area median. Majority-minority tracts are census tracts where minority residents make up a majority of the population. ' +
-      'Tracts are classified with the FFIEC census tract file for the cycle year. The bank table uses the same definitions, but its shares come from tract flags stored on NCRC\u2019s Summary of Deposits table, so the two tables may not classify every tract identically. Percentages are shown only when 10 or more offices are in the base.' +
+      'Tracts are classified with the FFIEC census tract file for the cycle year. Percentages are shown only when 10 or more offices are in the base.' +
       (rows.some(function (o) { return !o.tract_data_available; }) ? ' A dash means tract income data is not available for that year.' : ''), true);
   }
 

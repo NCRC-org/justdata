@@ -1321,7 +1321,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
                 'Low-Mod Summary Data (ACS 2016 to 2020). HUD sets its own income limits by household size, so these shares are not measured against the FFIEC area median used for the lending shares. Compare them with care in high-income areas.',
                 _TABLE_INTRO,
             ),
-            s2t1, _caption(' '.join(x for x in ('Source: HMDA data.', _income_note(report_data), _esc('Population share is the share of people, not households, in each income band. Each person is counted in the band of the household they live in, from HUD Low-Mod Summary Data (ACS 2016 to 2020). The lending columns count loans by the borrower\'s income, so the two measure different things.')) if x)),
+            s2t1, _caption(' '.join(x for x in ('Source: HMDA data.', _income_note(report_data), _esc('Population share is the share of people in each income band. Each person is counted in the band of the household they live in, from HUD Low-Mod Summary Data (ACS 2016 to 2020). The lending columns count loans by the borrower\'s income, so the two measure different things.')) if x)),
         ] + _narrative_for('income_borrowers_discussion'), s2t1))
     else:
         story.extend(_narrative_for('income_borrowers_discussion'))
@@ -1360,12 +1360,10 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
             _h2('Table 3: Lending to Census Tracts by Minority Population'),
             Paragraph(
                 'This table shows lending activity by census tract minority population. '
-                '"Majority-Minority" tracts are 50% or more residents of color. This '
-                'is a fixed national threshold. Because that single threshold tells very '
-                'different stories in different geographies, this table also divides tracts '
-                'into four quartile groups based on the actual distribution of minority '
-                'population percentages across all census tracts in the CBSA. Quartile '
-                'boundaries are specific to this geography.'
+                '"Majority-Minority" tracts are 50% or more residents of color. The '
+                'table also divides tracts into four quartile groups based on the '
+                'minority population percentages across all census tracts in the '
+                'CBSA. Quartile boundaries are specific to this geography.'
                 # The boundary note only when the years include 2021 and 2022
                 + (' Note: Between 2021 and 2022, shifting census boundaries resulted in a ~30% '
                    'increase in majority-minority census tract designations nationally.'
@@ -1574,7 +1572,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     meth_elements.append(Paragraph(
         '<b>HUD Data:</b> Income category population shares are sourced from the U.S. '
         'Department of Housing and Urban Development (HUD) Low-Mod Summary Data, which shows '
-        'the share of people, not households, by the income band of the household each person lives in, based on ACS 2016 to 2020 data. '
+        'the share of people by the income band of the household each person lives in, based on ACS 2016 to 2020 data. '
         'HUD sets its own income limits by household size, so these shares are not measured against the FFIEC area median used for the lending shares. Compare them with care in high-income areas.',
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(_esc(CENSUS_FILES + ' ' + POPULATION_WHO), _METHODS_COMPACT))

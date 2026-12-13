@@ -354,8 +354,7 @@ class _Builder:
             if state is not None and not self.ctx.state:
                 self.ctx.state = str(states[0].get('state') or '')
         return S.hhi(self.ctx, 'hhi', title, county, state, self.what('market_concentration_discussion'),
-                     'mortgage lending', caveats=['This HHI measures mortgage lending by loan dollars in HMDA. It '
-                                                  'is not the deposit-based HHI used in bank merger review.'])
+                     'mortgage lending', caveats=['This HHI measures mortgage lending by loan dollars in HMDA.'])
 
     # ---- the deck ----
     def deck(self) -> DeckSpec:

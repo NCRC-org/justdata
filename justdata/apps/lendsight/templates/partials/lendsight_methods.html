@@ -50,7 +50,7 @@
     <section class="app-methods-topic" id="methods-income">
       <h4>Income data (area median income and HUD)</h4>
       <h5>Sources</h5>
-    <p><strong>HUD Data:</strong> Income category population shares are sourced from the U.S. Department of Housing and Urban Development (HUD) Low-Mod Summary Data, which counts people, not households, by the income band of the household each person lives in, based on ACS 2016 to 2020 data. HUD sets its own income limits by household size, so these shares are not measured against the FFIEC area median used for the lending shares. Compare them with care in high-income areas.</p>
+    <p><strong>HUD Data:</strong> Income category population shares are sourced from the U.S. Department of Housing and Urban Development (HUD) Low-Mod Summary Data, which counts people by the income band of the household each person lives in, based on ACS 2016 to 2020 data. HUD sets its own income limits by household size, so these shares are not measured against the FFIEC area median used for the lending shares. Compare them with care in high-income areas.</p>
       <h5>Definitions</h5>
     <p><strong>Low-to-Moderate Income Borrower (LMIB):</strong> Borrowers whose reported income is at or below 80% of Area Median Family Income (AMFI) for the Metropolitan Statistical Area (MSA) or Metropolitan Division (MD) where the property is located.</p>
     <h6 id="methods-borrower-income">Borrower Income Categories</h6>
@@ -61,7 +61,7 @@
       <li><strong>Middle Income Borrower:</strong> Income greater than 80% but at or below 120% of AMFI</li>
       <li><strong>Upper Income Borrower:</strong> Income greater than 120% of AMFI</li>
     </ul>
-    <p><strong>Loans left out of borrower income shares:</strong> Borrower income shares count only loans that reported an income above zero and fall in an income group. Loans that did not report an income, with the income left blank or reported as zero or less, are left out. A lender does not report income when it did not use income to approve the loan, and without this step loans reported as zero would be counted as low-income borrowers. These loans remain in Total Loans and in every other table, and the note under the borrower income table gives how many were left out.</p>
+    <p><strong>Loans left out of borrower income shares:</strong> Borrower income shares count only loans that reported an income above zero and fall in an income group. Loans that did not report an income, with the income left blank or reported as zero or less, are left out. A lender does not report income when it did not use income to approve the loan. These loans remain in Total Loans and in every other table, and the note under the borrower income table gives how many were left out.</p>
       <h6 id="methods-metro-income">Area median income for this report</h6>
       <p>Borrower and tract income are compared with the area median family income, and the cutoffs in dollars and the metro counties are listed when available.</p>
     <p id="lsLmiMethods" hidden></p>
@@ -117,7 +117,7 @@
     </ul>
     <h6 id="methods-race-data">Race and ethnicity data</h6>
     <p>Loans with race and ethnicity data are counted. Loans with none are left out of the base for race and ethnicity shares and are never shown as a group. Each share is the loans in a group divided by loans with race and ethnicity data.</p>
-    <p>The lending shares and the population shares must describe the same group of people. A lending share computed over all loans, including those with no race and ethnicity data, is lower for every group and cannot be compared with the population.</p>
+    <p>Lending shares are computed over loans that have race and ethnicity data. This is the base to compare with the population.</p>
     <p>The share of loans with no race and ethnicity data varies by lender and by year. A lender with a high excluded share has a less reliable race and ethnicity share.</p>
     <p><strong>Percentage Calculations:</strong> Race/ethnicity percentages are calculated as: (group loans / loans with demographic data) × 100. Loans without race/ethnicity data are excluded from the denominator. The low- and moderate-income borrower (LMIB) percentage uses the lender's loans with a reported income above zero as the denominator. Census tract percentages (LMICT and MMCT) use total loans. A race or ethnicity group is shown in the web and PDF tables if it is at least 1% of the loans with race and ethnicity data in any one year; the Excel file keeps every group.</p>
     </section>
@@ -125,7 +125,7 @@
     <section class="app-methods-topic" id="methods-lenders">
       <h4>Lenders and market concentration</h4>
       <h5>Definitions</h5>
-    <p><strong>Lender identity:</strong> Every lender figure (top lenders, both HHIs and lender counts) is computed per LEI, the lender's Legal Entity Identifier, never per name. Each lender shows its name from the most recent year. Where two different LEIs in a report share a name, each gets its headquarters city and state from the HMDA panel, or its LEI if the panel has none.</p>
+    <p><strong>Lender identity:</strong> Every lender figure (top lenders, both HHIs and lender counts) is computed per LEI, the lender's Legal Entity Identifier. Each lender shows its name from the most recent year. Where two different LEIs in a report share a name, each gets its headquarters city and state from the HMDA panel, or its LEI if the panel has none.</p>
     <p><strong>Top Lenders:</strong> Lenders ranked by total loan originations in the most recent year. Race/ethnicity percentages use loans with demographic data as the denominator. The LMIB percentage uses the lender's loans with a reported income above zero, and shows a dash for a lender with fewer than 30 such loans. LMICT and MMCT percentages use the lender's total loans.</p>
       <h5>Calculations</h5>
     <h6 id="methods-hhi">Herfindahl-Hirschman Index (HHI)</h6>

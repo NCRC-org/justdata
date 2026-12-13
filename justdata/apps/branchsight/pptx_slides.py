@@ -44,8 +44,6 @@ TYPE_DEFINITIONS = [
 ]
 UNCLASSIFIED = ('Branches in census tracts with no FFIEC income level are not counted as LMI, so they count in '
                 'the total only, or in the majority-minority group when their tract is majority-minority.')
-NO_DEPOSITS = ('Deposits are not compared across areas, because banks book deposits at the office they choose, '
-               'often a main office, so deposits say little about a single branch.')
 BOOKED = ('The HHI counts deposits at the office where each bank books them. In some cases a bank books an '
           'extraordinarily large amount of deposits at one office, often its main office, including deposits '
           'gathered far beyond the area, and that can throw off the HHI.')
@@ -195,7 +193,7 @@ class _Builder:
         definitions.append(words['scope_note'])
         if self.place.dc:
             definitions.append('DC is its own state, so the chart has no state bar.')
-        caveats = ['Each bar is a share of all branches in that area.', UNCLASSIFIED, NO_DEPOSITS]
+        caveats = ['Each bar is a share of all branches in that area.', UNCLASSIFIED]
         return S.comparison(self.ctx, 'comparison', title, values, list(COMPARE), metro, self.what('comparison'),
                             year, definitions, caveats, extra)
 
@@ -261,7 +259,7 @@ class _Builder:
                    N.block('Methods', [
                        f'No comparisons are drawn from fewer than {T.SMALL_BASE} branches. A slide whose base is '
                        f'under {T.SMALL_BASE} branches is left out. ' + SMALL_EXCEPTION,
-                       UNCLASSIFIED, NO_DEPOSITS, BOOKED,
+                       UNCLASSIFIED, BOOKED,
                        (self.lmi or {}).get('methods', ''),
                        *([CONNECTICUT] if self.place.connecticut else [])])]
         if not self.place.single:

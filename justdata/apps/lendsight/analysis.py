@@ -651,7 +651,7 @@ def overview_intro(fs: FactSet) -> str:
     span = f"from {first} through {last}" if first != last else f"in {last}"
     place = fs.place + ("," if "," in fs.place else "")
     return (f"This report describes home mortgage lending in {place} {span}. It counts the loans lenders "
-            "made, called originations, not applications that were denied or withdrawn. The loan figures come "
+            "made, called originations. The loan figures come "
             "from records that lenders file each year under the Home Mortgage Disclosure Act (HMDA), which "
             "cover most home loans made in the US, and the population figures come from the Census Bureau. "
             "The report compares who received loans with who lives here, by race and ethnicity, by income and "
@@ -689,7 +689,7 @@ def overview_total_claim(fs: FactSet) -> Optional[Claim]:
 
 
 HHI_PLAIN = {
-    "unconcentrated": "Mortgage lending here was spread across many lenders rather than held by a few.",
+    "unconcentrated": "Mortgage lending here was spread across many lenders.",
     "moderately concentrated": "Mortgage lending here had moderate concentration: a few large lenders held a "
                                "sizable part of the market.",
     "highly concentrated": "Mortgage lending here had high concentration: a few lenders held most of the market.",

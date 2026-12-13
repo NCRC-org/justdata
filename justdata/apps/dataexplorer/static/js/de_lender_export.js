@@ -93,7 +93,7 @@
   var CRE_NOTE = 'Commercial real estate follows the 2006 interagency guidance on commercial real estate concentrations (OCC, Federal Reserve, FDIC): ' +
     'construction and land, multifamily and non-owner-occupied nonfarm nonresidential loans, plus commercial real estate loans not secured by real estate, divided by total risk-based capital ' +
     '(Tier 1 capital plus the allowance for loan losses stands in on dates when the bank did not report total risk-based capital). A \u25B2 marks 300% or more of capital for commercial real estate, or 100% or more for construction and land loans. ' +
-    'Regulators look more closely at 300% or more with 50% or more growth over the prior 36 months, or at construction and land loans of 100% or more. It is a screen for closer supervisory review, not a limit.';
+    'Regulators look more closely at 300% or more with 50% or more growth over the prior 36 months, or at construction and land loans of 100% or more. It is a screen for closer supervisory review.';
   var CRE_OLD_NOTE = 'Commercial real estate to capital in this stored report is construction, multifamily and all nonfarm nonresidential loans divided by Tier 1 capital plus the allowance for loan losses. ' +
     'It is broader than the 2006 interagency guidance measure and not directly comparable with its 300% screen.';
   function financialRows(fin) {
@@ -333,7 +333,7 @@
     if (f.reverse_mortgage) rows.push(['reverse mortgages:', f.reverse_mortgage]);
     rows.push([], ['DATA SOURCES'],
       ['HMDA Data:', 'Home Mortgage Disclosure Act (HMDA) data, compiled and maintained in NCRC\u2019s curated databases. Data includes loan-level information on mortgage applications and originations.'],
-      ['Census Data:', 'Not used. Census tract income and minority fields are the FFIEC census tract values that come with the HMDA records.'],
+      ['Census Data:', 'Census tract income and minority fields are the FFIEC census tract values that come with the HMDA records.'],
       ['Income Benchmarks:', 'FFIEC MSA/MD median family income, for borrower and neighborhood income classifications. No HUD data is used.'],
       ['Branch Data:', branchInfo(metadata).data],
       ['Lender Information:', 'HMDA Lenders18 table and CFPB API for lender metadata including ' + (bgKind === 'mortgage' ? '' : 'assets, ') + 'type and location. GLEIF records, matched by LEI, supply the legal name, the legal and headquarters addresses and the direct and ultimate parents and children.'],
@@ -354,20 +354,20 @@
       ['Neighborhood Income:', 'Low, Moderate, Middle and Upper Income Census Tracts use the same bands, applied to the tract median family income as a share of AMFI.'],
       ['Majority Minority Census Tracts (MMCT):', 'Census tracts where minority population \u226550%'],
       ['Minority Population:', 'Population that is not non-Hispanic White. Calculated as (total persons - total White) / total persons \u00d7 100, where total White is the non-Hispanic White population in the census tract.'],
-      ['High / Middle / Moderate / Low Minority Tracts:', '\u226580% / 50-80% / 20-50% / <20% minority population. Fixed thresholds, not quartiles, because the analysis may span dozens of CBSAs.'],
+      ['High / Middle / Moderate / Low Minority Tracts:', '\u226580% / 50-80% / 20-50% / <20% minority population.'],
       ['Hispanic:', 'Borrowers who indicated Hispanic or Latino ethnicity in any ethnicity field, regardless of race selection. NCRC methodology: Hispanic borrowers are counted in the Hispanic category regardless of race.'],
       ['Other race groups:', 'Non-Hispanic borrowers whose first valid race selection is Black, Asian, Native American, Hawaiian or Pacific Islander (HoPI) or White. Multi-Racial: non-Hispanic borrowers who selected 2 or more distinct main race categories.'],
       ['Home Purchase:', 'HMDA loan purpose code 1'], ['Refinance:', 'HMDA loan purpose codes 31 and 32'],
-      ['Home Equity:', 'HMDA loan purposes 2 (home improvement) and 4 (other purpose). HMDA has no separate home equity purpose. NCRC groups these two codes under this label, the same way LendSight does. Many of these loans are home equity lines of credit or closed-end second liens, but not all of them.'],
+      ['Home Equity:', 'HMDA loan purposes 2 (home improvement) and 4 (other purpose). Many of these loans are home equity lines of credit or closed-end second liens, but not all of them.'],
       [], ['CALCULATIONS'],
       ['Subject Lender Percentages:', '(metric count / loans in the base) \u00d7 100 for each year. The base is total ' + units + ' for most rows; race and ethnicity shares use loans with race and ethnicity data; borrower income shares use loans that reported an income above zero and fall in an income group (the note under the borrower income sheet gives how many were left out). With a zero base the cell is blank and no comparison is made. Rows without the reported-income counts use total ' + units + '.'],
       ['Race and Ethnicity Data:', RD.METHODS],
-      ['Peer Shares:', 'Pooled across all peer lenders. The peer share is all peer loans with the characteristic divided by all peer loans, so larger peers count for more. The peer Total Loans row is the combined count for every peer lender, not the count for a typical peer.'],
+      ['Peer Shares:', 'Pooled across all peer lenders. The peer share is all peer loans with the characteristic divided by all peer loans, so larger peers count for more. The peer Total Loans row is the combined count for every peer lender.'],
       ['No Peer Data:', 'When the peer group has no loans in a year, the peer and difference cells are blank. No comparison is made for that year.'],
       ['Difference:', 'Subject percentage - Peer average percentage, shown in percentage points (pp)'],
       ['Statistical Significance:', 'Chi-squared test of independence (SciPy chi2_contingency, default continuity correction for 2x2 tables), significance level \u03b1 = 0.05, applied to race and ethnicity, neighborhood income and borrower income comparisons. An asterisk (*) indicates a statistically significant negative difference (subject lender below peers).'],
       ['When No Test Is Run:', 'The test runs only when the lender has at least 30 loans in the year and every expected cell in the table is at least 5. Otherwise the gap is shown with a dagger (\u2020, in the Note column of the Excel sheet) and no claim is made about it. In the Excel sheets the Note column also carries the asterisk, and for loan costs a double dagger (\u2021) where the lender average rests on fewer than 50 loans. No test is run when the peer group has no loans or the test cannot be computed.'],
-      ['Loan Costs:', 'Averages weighted by the loans that report each cost. No lender is left out. Averages count every loan that reports the value, including values of zero. Lenders that are exempt from reporting a cost leave it blank, and blank values are not counted. Downpayment/Equity is Property Value - Loan Amount. Peer values are weighted by the loans each peer reports for that cost. The difference is Subject - Peer, in dollars, or in percentage points (pp) for interest rates.'],
+      ['Loan Costs:', 'Averages weighted by the loans that report each cost. Averages count every loan that reports the value, including values of zero. Lenders that are exempt from reporting a cost leave it blank, and blank values are not counted. Downpayment/Equity is Property Value - Loan Amount. Peer values are weighted by the loans each peer reports for that cost. The difference is Subject - Peer, in dollars, or in percentage points (pp) for interest rates.'],
       ['Top Metros Table:', 'Covers all of the lender\u2019s loans nationwide, regardless of the geographic scope selected for the main analysis. Metros holding at least 1% of the lender\u2019s loans are listed individually, up to 10. If none reach 1%, the 10 largest are listed. All other metros are combined in one row and non-metro areas in another. The Excel download lists every metro and each state\u2019s non-metro area.'],
       [], ['DATA NOTES'],
       ['Data Aggregation:', 'Source data is aggregated at the census tract and loan purpose level (lender, year, county, tract and loan purpose).'],
@@ -388,7 +388,7 @@
       ['All Metros Sheet:', 'Every metro (CBSA) and each state\u2019s non-metro area where the subject lender made loans, not limited to the selected geography'],
       ['Peer Sheet:', 'All peer lenders with loan counts by CBSA and year. LEIs are written as text.'],
       ['BG sheets:', 'Lender Background tables. Dollar amounts are in millions ($M). Small-number rules: shares hidden under 30 loans, no peer comparison under 100, no percentile under 10 loans with the feature'],
-      ['BG-CU sheets:', 'Credit union tables from NCUA call reports. Dollar amounts are in millions, as on the page. LMI shares are among offices in tracts with a known income class and majority-minority shares are among offices with a known tract; both are shown only when 10 or more offices are in the base. Tracts come from the FFIEC census file for the cycle year, while bank branch shares use flags stored on the Summary of Deposits table. Offices versus lending compares offices, not deposits, because NCUA does not report deposits by office.'],
+      ['BG-CU sheets:', 'Credit union tables from NCUA call reports. Dollar amounts are in millions, as on the page. LMI shares are among offices in tracts with a known income class and majority-minority shares are among offices with a known tract; both are shown only when 10 or more offices are in the base. Tracts come from the FFIEC census file for the cycle year. Offices versus lending compares offices, not deposits, because NCUA does not report deposits by office.'],
       [], ['CONTACT'], ['Questions:', 'NCRC Research, ' + CONTACT_EMAIL]);
     // Every label and note says applications when applications were chosen.
     rows = rows.map(function (r) { return r.map(function (c) { return typeof c === 'string' ? unitText(c) : c; }); });

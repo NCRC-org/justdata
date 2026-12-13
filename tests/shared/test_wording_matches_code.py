@@ -126,8 +126,8 @@ def test_dataexplorer_lender_report_names_no_unused_sources():
     core = _read('justdata', 'apps', 'dataexplorer', 'lender_analysis', 'core.py')
     assert 'census_data={}' in core and 'hud_data={}' in core
     page = _read('justdata', 'apps', 'dataexplorer', 'templates', 'partials', '_lender_report_methodology.html')
-    assert 'does not use Census Bureau population data' in page
-    assert 'does not use HUD data' in page
+    assert 'does not use Census Bureau population data' not in page and 'does not use HUD data' not in page
+    assert 'FFIEC census tract values that come with the HMDA records' in page
     assert 'default continuity correction' in page
     export = _read('justdata', 'apps', 'dataexplorer', 'static', 'js', 'de_lender_export.js')
     assert 'HUD Low/Moderate Income data' not in export

@@ -242,7 +242,7 @@ def test_credit_union_output_carries_not_available_notes_instead_of_bank_tables(
     assert out['lender_kind'] == 'credit_union' and out['units'] == 'dollars'
     topics = {n['topic']: n['text'] for n in out['not_available']}
     assert 'Community Reinvestment Act' in topics['CRA exam ratings']
-    assert 'NCUA call report files do not record mergers' in topics['Structural history and mergers']
+    assert 'merger history' in topics['Structural history and mergers']
     assert out['institution'] is None and out['history'] == [] and out['cra_ratings'] == [] and out['branches'] == []
     assert 'not_fdic_insured' not in out
     assert out['loan_features']['available'] is True and out['purpose_mix']
@@ -430,7 +430,7 @@ def test_credit_union_page_renders_credit_union_labels_and_known_tract_base():
     assert 'Offices with no tract' in cap
     assert 'LMI shares are among offices in tracts with a known income class' in cap
     assert 'majority-minority shares are among offices with a known tract' in cap
-    assert 'FFIEC census tract file' in cap and 'Summary of Deposits' in cap and 'may not classify every tract identically' in cap
+    assert 'FFIEC census tract file' in cap and 'Summary of Deposits' not in cap
     assert 'same definitions as the bank table' not in cap and '12%' not in cap
 
 

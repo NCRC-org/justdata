@@ -474,8 +474,7 @@ DOMAIN = Domain(
     exceptions='"the lenders that made the most loans" (the table\'s title)',
     state_rule=("- Say how the county compares with the state only through the placeholders; never in your own "
                 "words.\n"),
-    no_people=("the report counts loans,\n  not businesses, and a smaller share of loans is not fewer "
-               "businesses"),
+    no_people="the report counts loans",
     whole="small business lending as a whole",
     example_level="held a smaller share of loans in the county than across the state",
     example_extra="compared with the statewide share",

@@ -10,7 +10,7 @@
 (function (root) {
   'use strict';
 
-  var METHODS = 'Loans with race and ethnicity data are counted. Loans with none are left out of the base for race and ethnicity shares and are never shown as a group. Each share is the loans in a group divided by loans with race and ethnicity data. The lending shares and the population shares must describe the same group of people. A lending share computed over all loans, including those with no race and ethnicity data, is lower for every group and cannot be compared with the population. The share of loans with no race and ethnicity data varies by lender and by year. A lender with a high excluded share has a less reliable race and ethnicity share.';
+  var METHODS = 'Loans with race and ethnicity data are counted. Loans with none are left out of the base for race and ethnicity shares and are never shown as a group. Each share is the loans in a group divided by loans with race and ethnicity data. Lending shares are computed over loans that have race and ethnicity data. This is the base to compare with the population. The share of loans with no race and ethnicity data varies by lender and by year. A lender with a high excluded share has a less reliable race and ethnicity share.';
   var HEAD = ['Year', 'Total loans', 'Loans with race and ethnicity data', 'Loans without race and ethnicity data',
     'Percent of all loans without race and ethnicity data (%)'];
   var TITLE = 'Loans without race and ethnicity data';

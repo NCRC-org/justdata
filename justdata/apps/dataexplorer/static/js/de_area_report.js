@@ -99,7 +99,7 @@
   function notices() {
     var msgs = [];
     var ys = years();
-    if (APPS) msgs.push('This report counts applications (action taken 1 to 5), not only originations.');
+    if (APPS) msgs.push('This report counts applications (action taken 1 to 5).');
     var allP = ((rd.section2 || {}).by_purpose || {}).all || {};
     var b = T.basesFrom(allP.loans_by_race_ethnicity, ys);
     var ly = ys[ys.length - 1];

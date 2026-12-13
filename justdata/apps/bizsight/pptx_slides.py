@@ -308,8 +308,7 @@ class _Builder:
                     self.ctx.state = str(name)
         what = N.paragraphs(N.claims_text(self.sections, 'hhi_trends_discussion'))
         return S.hhi(self.ctx, 'hhi', title, county, state, what, 'small business lending',
-                     caveats=['This HHI measures small business lending by loan dollars in the CRA data. It is not '
-                              'the deposit-based HHI used in bank merger review.'])
+                     caveats=['This HHI measures small business lending by loan dollars in the CRA data.'])
 
     # ---- the deck ----
     def deck(self) -> DeckSpec:

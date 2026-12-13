@@ -159,8 +159,7 @@ METHODS = [
      'Summary of Deposits year. It shows the total number of branches and each area’s share of its '
      'branches in the three tract types of Section 1, with the same flags, so the county column equals '
      'Section 1’s latest year. Change is the county’s change since the first year: percent for the '
-     'total, percentage points for the shares. Deposits are not compared, because banks book deposits at '
-     'the office they choose. ' + UNCLASSIFIED),
+     'total, percentage points for the shares. ' + UNCLASSIFIED),
     ('Metro',
      'The other counties of the county’s core-based statistical area (metro or micropolitan area), '
      'not counting the county itself. A county outside any metro or micropolitan area, or alone in one, '
