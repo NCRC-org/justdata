@@ -137,8 +137,8 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # borrower income uses loans that reported income above zero; LendSight Excel total change is a percent, the
 # 1% display rule uses matched years and missing race data is a dash; BizSight lender rankings obey the
 # 30-loan rule and the Raw Data sheet is in dollars; BranchSight bands use the unrounded HHI (2026-12-12).
-REPORT_REVISIONS = {'bizsight': 36, 'lendsight': 38, 'branchsight': 26, 'mergermeter': 5,
-                    'dataexplorer': 16}
+REPORT_REVISIONS = {'bizsight': 37, 'lendsight': 38, 'branchsight': 26, 'mergermeter': 5,
+                    'dataexplorer': 17}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 # analysis_results.status. A run whose tables are stored while its narratives
@@ -606,7 +606,8 @@ def extract_sections(app_name: str, result_data: Dict[str, Any]) -> List[Dict[st
     
     elif app_name.lower() == 'bizsight':
         # Data tables - sanitize NaN values before storing
-        for table_name in ['county_summary_table', 'comparison_table', 'top_lenders_table']:
+        # county_summary_counts: the loans and dollars behind the county tables' shares, for the hover (Jay, 2026-12-13).
+        for table_name in ['county_summary_table', 'comparison_table', 'top_lenders_table', 'county_summary_counts']:
             if table_name in result_data:
                 table_data = result_data[table_name]
                 if isinstance(table_data, list):
@@ -1239,6 +1240,7 @@ def get_analysis_result_by_job_id(job_id: str) -> Optional[Dict[str, Any]]:
                 'summary_table': report_data.get('summary_table', {}),
                 'tract_data_for_map': report_data.get('tract_data_for_map', []),
                 'county_summary_table': report_data.get('county_summary_table', []),
+                'county_summary_counts': report_data.get('county_summary_counts', []),
                 'comparison_table': report_data.get('comparison_table', []),
                 'top_lenders_table': report_data.get('top_lenders_table', []),
                 'hhi': report_data.get('hhi', None),

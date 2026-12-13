@@ -107,6 +107,8 @@
 
 /* Summary strip inside results */
 .app-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--s-4); padding-bottom: var(--s-5); border-bottom: 2px solid var(--color-border-strong); margin-bottom: var(--s-5); }
+.app-summary--row { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-columns: none; gap: var(--s-3); }
+@media (max-width: 640px) { .app-summary--row { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .app-summary-figure { font-family: var(--font-display); font-size: var(--fs-h2); font-weight: var(--fw-black); line-height: 1; margin: 0 0 var(--s-1); }
 .app-summary-label { font-size: var(--fs-body-sm); font-weight: var(--fw-semibold); margin: 0; }
 .app-summary-note { font-size: var(--fs-caption); color: var(--color-fg-muted); margin: 2px 0 0; }

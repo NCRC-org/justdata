@@ -186,7 +186,7 @@
         // A column of shares shows each lender's loans on hover (app_peek.js; Jay, 2026-12-13).
         return { key: c, label: shortCol(c), numeric: true, peek: function (row) {
           var n = Number(row['_n:' + c]);
-          return row['_n:' + c] === undefined || row['_n:' + c] === null || isNaN(n) || String(row[c]) === NO_DATA ? '' : n.toLocaleString('en-US') + (n === 1 ? ' loan' : ' loans');
+          return row['_n:' + c] === undefined || row['_n:' + c] === null || isNaN(n) || String(row[c]) === NO_DATA ? '' : n.toLocaleString('en-US');
         } };
       }));
     var view = root.AppReport.sortableTable(table, data, columns, {

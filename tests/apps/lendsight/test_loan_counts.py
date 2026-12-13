@@ -127,7 +127,7 @@ def test_lender_table_hover_uses_the_hidden_counts_and_never_a_column():
     """
     out = json.loads(subprocess.run([node, '-e', script], capture_output=True, text=True, check=True, encoding='utf-8').stdout)
     assert out['keys'] == ['Lender Name', 'Lender Type', 'Total Loans', 'White (%)', 'LMIB (%)']      # no hidden column
-    assert out['white'] == '50 loans' and out['dashed'] == ''
+    assert out['white'] == '50' and out['dashed'] == ''
 
 
 def test_excel_top_lenders_sheet_has_no_hidden_columns_and_a_counts_block(tmp_path):

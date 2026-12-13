@@ -91,9 +91,9 @@
   var S2_TABLES = [
     { key: 'loans_by_race_ethnicity', title: 'Loans by race and ethnicity', pop: 'Population share',
       note: 'Population share is the share of all persons in the latest Census data.', race: true },
-    { key: 'loans_by_borrower_income', title: 'Loans by borrower income', pop: 'Population share', income: true,
+    { key: 'loans_by_borrower_income', title: 'Loans by borrower income', pop: 'Population share', income: true, bands: 'Borrower income bands',
       note: 'Shares are of loans that reported an income above zero. Loans with income left blank or reported as zero or less are left out of these shares and stay in Total Loans. Population share is the share of the area’s people in each income band, from HUD Low-Mod Summary Data (ACS 2016 to 2020). HUD sets its own income limits by household size, so these shares are not measured against the FFIEC area median used for the lending shares. Compare them with care in high-income areas.' },
-    { key: 'loans_by_neighborhood_income', title: 'Loans by neighborhood income', pop: 'Population share',
+    { key: 'loans_by_neighborhood_income', title: 'Loans by neighborhood income', pop: 'Population share', bands: 'Neighborhood income bands',
       note: 'Shares are of all loans. Population share is the share of the area’s people living in tracts of each income band (FFIEC tract populations).' },
     { key: 'loans_by_neighborhood_demographics', title: 'Loans by neighborhood demographics', pop: 'Population share',
       note: 'Shares are of all loans. Population share is the share of the area’s people living in each kind of tract.' },
@@ -136,6 +136,9 @@
       (nat ? '<th scope="col" class="num de-nat">Nationally, ' + esc(String(nat.year)) + countLine(apps, nat.loans) + '</th>' : '') + '</tr>';
     var countRows = {};
     (counts || []).forEach(function (c) { countRows[c.Metric] = c; });
+    // The income bands' definitions, "(more than 50% to 80% of AMFI)", leave the row names and go in the source
+    // sentence below the table (Jay, 2026-12-13).
+    var bandDefs = [];
     var body = rows.map(function (r) {
       var isTotal = r.Metric === 'Total Loans';
       var cells = years.map(function (y) {
@@ -155,12 +158,16 @@
         : '<td class="num de-y-old">' + esc(chv) + '</td>';
       if (nat) ch += '<td class="num de-nat de-muted">' + esc(nat.values[r.Metric] || DASH) + '</td>';
       var name = isTotal ? U.t(apps, 'Total loans') : label(r.Metric);
+      if (def.bands && !isTotal) {
+        var paren = name.match(/\(([^)]+)\)/);
+        if (paren) { bandDefs.push(name.replace(/\s*\([^)]*\)/g, '').trim() + ', ' + paren[1]); name = name.replace(/\s*\([^)]*\)/g, '').trim(); }
+      }
       return '<tr' + (isTotal ? ' class="de-total"' : '') + '><th scope="row">' + esc(name) + '</th>' + cells + pop + ch + '</tr>';
     }).join('');
     var smallNote = hidden ? U.t(apps, ' A dash marks a year with fewer than ' + MIN_BASE + ' loans for this loan purpose, too few to report shares.') : '';
     return '<h4 class="app-table-title">Table ' + n + ': ' + esc(title) + '</h4>' +
       '<div class="app-table-wrap"><table class="app-table de-area-table"><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>' +
-      '<p class="app-caption">' + (def.race ? esc(U.t(apps, raceText || RACE_RULE)) + ' ' : '') + '<strong>Source:</strong> HMDA, ' + esc(yearsLabel(years)) + '. ' + esc(U.t(apps, def.note)) + esc(smallNote) + (def.income && incomeNote ? ' ' + esc(U.t(apps, incomeNote)) : '') +
+      '<p class="app-caption">' + (def.race ? esc(U.t(apps, raceText || RACE_RULE)) + ' ' : '') + '<strong>Source:</strong> HMDA, ' + esc(yearsLabel(years)) + '. ' + esc(U.t(apps, def.note)) + (bandDefs.length ? ' ' + esc(def.bands + ': ' + bandDefs.join('; ') + '.') : '') + esc(smallNote) + (def.income && incomeNote ? ' ' + esc(U.t(apps, incomeNote)) : '') +
       (def.costs ? esc(costNotes(apps, caution, nat)) : '') + (apps && def.costs ? ' ' + esc(COSTS_APPS_NOTE) : '') + '</p>';
   }
 
@@ -177,9 +184,9 @@
   var S3_TABLES = [
     { key: 'loans_by_race_ethnicity', title: 'Top lenders by borrower race and ethnicity', base: '_share_base',
       note: 'Shares are of each lender’s loans with race and ethnicity data.' },
-    { key: 'loans_by_borrower_income', title: 'Top lenders by borrower income', income: true, incomeBase: '_income_base',
+    { key: 'loans_by_borrower_income', title: 'Top lenders by borrower income', income: true, incomeBase: '_income_base', bands: 'Borrower income bands',
       note: 'Shares are of each lender’s loans that reported an income above zero. Income not reported is the share of all the lender’s loans left out of those shares: income blank, zero or less, or not placed in an income group.' },
-    { key: 'loans_by_neighborhood_income', title: 'Top lenders by neighborhood income', note: 'Shares are of each lender’s loans in the area.' },
+    { key: 'loans_by_neighborhood_income', title: 'Top lenders by neighborhood income', bands: 'Neighborhood income bands', note: 'Shares are of each lender’s loans in the area.' },
     { key: 'loans_by_neighborhood_demographics', title: 'Top lenders by neighborhood demographics', note: 'Shares are of each lender’s loans in the area.' }
   ];
 
@@ -206,6 +213,9 @@
     };
   }
 
+  /** "Low Income Borrowers (50% of AMFI or less)" -> "Low Income Borrowers". */
+  function stripParen(s) { return String(s).replace(/\s*\([^)]*\)/g, '').trim(); }
+
   /** Key of the per-size notes the report holds: "all" when every row is in view, else the size. */
   function sizeKey(shown, total) { return shown >= total ? 'all' : String(shown); }
 
@@ -223,7 +233,7 @@
       '<p class="app-caption">' + caption + '</p>';
     return { el: wrap, draw: function () {
       R.sortableTable(wrap.querySelector('table'), rows, cols.map(function (k, i) {
-        return { key: k, label: k === 'Total Loans' ? U.t(apps, 'Loans') : k === 'Lender Type' ? 'Type' : label(k), numeric: i >= 2 || k === 'Total Loans',
+        return { key: k, label: k === 'Total Loans' ? U.t(apps, 'Loans') : k === 'Lender Type' ? 'Type' : view.bands ? stripParen(label(k)) : label(k), numeric: i >= 2 || k === 'Total Loans',
           format: function (v, row) { return fmt(k, v, row); },
           // A column of shares shows each lender's loan count on hover (app_peek.js; Jay, 2026-12-13): the
           // count sits in a hidden _n: field. No count for the lender, or a dashed share, shows nothing.
@@ -259,6 +269,11 @@
         return x === null ? DASH : x.toFixed(1) + '%';
       };
       var by = (purposeData || {});
+      // The income bands' definitions leave the column headings and go in the source line (Jay, 2026-12-13).
+      var bandDefs = def.bands ? columnsFor(rows).map(function (k) {
+        var m = label(k).match(/\(([^)]+)\)/);
+        return m ? stripParen(label(k)) + ', ' + m[1] : null;
+      }).filter(Boolean) : [];
       var capHtml = function (shown, total) {
         var key = sizeKey(shown, total);
         var note = def.note;
@@ -273,11 +288,11 @@
         }
         var scope = 'The ' + shown + ' lenders with the most loans in ' + latest + ' for ' + purposeLabel + '.' +
           (by.lender_total && by.lender_total > total && shown >= total ? ' The report carries the ' + total + ' largest of ' + by.lender_total.toLocaleString('en-US') + ' lenders.' : '') +
-          ' Loans and shares add up ' + yearsLabel(years) + '. ' + note + (hidden ? ' A dash marks a lender with fewer than ' + MIN_BASE + ' loans here, too few to report shares.' : '');
+          ' Loans and shares add up ' + yearsLabel(years) + '. ' + note + (bandDefs.length ? ' ' + def.bands + ': ' + bandDefs.join('; ') + '.' : '') + (hidden ? ' A dash marks a lender with fewer than ' + MIN_BASE + ' loans here, too few to report shares.' : '');
         return '<strong>Source:</strong> HMDA, ' + esc(yearsLabel(years)) + '. ' + esc(U.t(apps, scope));
       };
       var onShown = function (shown, total, cap) { cap.innerHTML = capHtml(shown, total); hidden = 0; };
-      var b = sortableBlock(apps, 'deS3_' + def.key, n, def.title, rows, columnsFor(rows), fmt, capHtml(Math.min(10, rows.length), rows.length), { lenderTotal: by.lender_total, onShown: onShown });
+      var b = sortableBlock(apps, 'deS3_' + def.key, n, def.title, rows, columnsFor(rows), fmt, capHtml(Math.min(10, rows.length), rows.length), { lenderTotal: by.lender_total, onShown: onShown, bands: bandDefs.length > 0 });
       container.appendChild(b.el);
       b.draw();
       blocks.push(b);

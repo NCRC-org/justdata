@@ -702,6 +702,11 @@ def _build_area_report(
                 df_all, years, export_years, loan_purposes, recent_years_df, census_data=census_data,
                 historical_census_data=historical_census_data, hud_data=hud_data,
                 fixed_tract_income_shares=fixed_tract_income_shares, fixed_quartile_shares=fixed_quartile_shares)
+            # The page shows every year the download holds, not only the last three (Jay, 2026-12-13): Section 2's
+            # tables take the longer run. Population shares, tract bands and cost exemptions are the page's own.
+            _long = (report_data.get(EXCEL_KEY) or {}).get('section2') or {}
+            if _long.get('by_purpose') and _long.get('years'):
+                report_data['section2'] = dict(report_data['section2'], years=_long['years'], by_purpose=_long['by_purpose'])
         except Exception as e:  # the download falls back to the page years
             logger.warning(f"Excel years tables failed: {e}", exc_info=True)
 

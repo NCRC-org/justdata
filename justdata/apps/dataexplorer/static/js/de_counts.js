@@ -10,11 +10,10 @@
 (function (root) {
   'use strict';
 
-  /** "1,234 loans" (or applications); null when there is no count. */
+  /** "1,234": the number alone, with no "loans" or "applications" beside it (Jay, 2026-12-13); null when there is no count. */
   function peekText(apps, count) {
     var c = typeof count === 'number' ? count : parseFloat(String(count === undefined || count === null ? '' : count).replace(/,/g, ''));
-    if (isNaN(c)) return null;
-    return Number(c).toLocaleString('en-US') + ' ' + (apps ? (c === 1 ? 'application' : 'applications') : (c === 1 ? 'loan' : 'loans'));
+    return isNaN(c) ? null : Number(c).toLocaleString('en-US');
   }
 
   /**

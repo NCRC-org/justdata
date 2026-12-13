@@ -175,3 +175,17 @@ def test_bizsight_and_branchsight_store_their_what_this_means_paragraphs():
     for app, data in (('bizsight', {'ai_insights': ai}), ('branchsight', {'ai_insights': ai, 'report_data': {}})):
         names = {s['section_name']: s['section_data'] for s in extract_sections(app, data)}
         assert names.get('section_explanations') == {'table1': 'Plain words.'}, app
+
+
+def test_bizsight_cache_keeps_the_county_summary_counts_for_the_hover():
+    """The county tables' hover reads county_summary_counts. The cache stores only the tables it lists, so a
+    table left off the list never reaches the page (Jay, 2026-12-13)."""
+    from justdata.shared.utils.analysis_cache import extract_sections
+    counts = [{'Variable': 'Loans Under $100K (% of Total)', '2024': 60}]
+    sections = extract_sections('bizsight', {'county_summary_table': [{'Variable': 'Total Loans', '2024': 100}],
+                                            'county_summary_counts': counts})
+    stored = {s['section_name']: s['section_data'] for s in sections}
+    assert stored.get('county_summary_counts') == counts
+    import inspect
+    from justdata.shared.utils import analysis_cache
+    assert "'county_summary_counts': report_data.get('county_summary_counts', [])" in inspect.getsource(analysis_cache)

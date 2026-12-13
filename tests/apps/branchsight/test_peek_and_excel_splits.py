@@ -91,3 +91,15 @@ def test_branchsight_tables_peek_and_drop_the_two_columns():
     assert "'Acquired'" not in js and "'Transferred Out'" not in js
     page = (pathlib.Path(__file__).parents[3] / 'justdata/shared/web/templates/app_page.html').read_text(encoding='utf-8')
     assert 'js/app_peek.js' in page and 'app_view_toggle' not in page
+
+
+def test_hover_shows_only_the_number_in_the_three_sight_apps_and_branchsight_cards_share_one_row():
+    """Jay, 2026-12-13: hovering changes the number only, with no "loans" or "branches" beside it."""
+    root = JS
+    for name in ('branchsight/br_report.js', 'lendsight/ls_report.js', 'lendsight/ls_tables.js', 'bizsight/bs_report.js'):
+        src = (root / name).read_text(encoding='utf-8')
+        assert "? ' loan' : ' loans'" not in src and "? ' branch' : ' branches'" not in src, name
+    tpl = (JS.parents[4] / 'justdata/apps/branchsight/templates/partials/branchsight_report_template.html').read_text(encoding='utf-8')
+    assert 'app-summary app-summary--row' in tpl
+    css = (JS.parent / 'css/app.css').read_text(encoding='utf-8')
+    assert '.app-summary--row { grid-auto-flow: column;' in css

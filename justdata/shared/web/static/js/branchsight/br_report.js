@@ -151,7 +151,7 @@
     root.LendSight.tables.unified($('brSummaryTable'), data, {
       metricLabel: 'Variable', isTotal: function (m) { return m === 'Total Branches'; },
       trend: function (row) { return raw[row.Metric] || null; },
-      peek: function (metric, y) { var n = num((counts[metric] || {})[y]); return n === null ? null : fmtInt(n) + (n === 1 ? ' branch' : ' branches'); }
+      peek: function (metric, y) { var n = num((counts[metric] || {})[y]); return n === null ? null : fmtInt(n); }
     });
     $('brSummaryIntro').innerHTML = '<p>' + esc(
       'This table presents the yearly summary of bank branch activity in ' + inText(place) + ' from ' + first + ' to ' + last + '. ' +
@@ -227,7 +227,7 @@
     function peekCount(k) {
       return function (row) {
         var n = row[k + ' #'];
-        return n === null || n === undefined ? '' : Math.round(n).toLocaleString() + (n === 1 ? ' branch' : ' branches');
+        return n === null || n === undefined ? '' : Math.round(n).toLocaleString();
       };
     }
     var columns = [
