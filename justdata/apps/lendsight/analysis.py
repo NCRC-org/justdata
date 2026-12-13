@@ -27,6 +27,7 @@ from justdata.shared.analysis.narrative import templates as T
 from justdata.shared.analysis.narrative.facts import (
     SMALL_SAMPLE, Fact, FactSet, hhi_facts, keywords, parse_number, rank_facts, round_half_up, share_table_facts,
     slug)
+from justdata.apps.lendsight.minority_borrowers import MINORITY_KEY, minority_facts
 from justdata.shared.analysis.narrative.claims import (
     CLAIMS_MAX_TOKENS, Claim, ClaimSection, Composed, ap, compose, hhi_claims, plural, rank_claims,
     share_claims, sources, total_claim)
@@ -144,6 +145,7 @@ def build_facts(report_data: Dict[str, Any], counties: List[str], years: List[in
     fs = FactSet('lendsight', _place(counties), years)
     share_table_facts(fs, 'race', _rows(report_data.get('demographic_overview')), years)
     share_table_facts(fs, 'borrower_income', _income_rows(report_data), years)
+    minority_facts(fs, report_data, years)
     share_table_facts(fs, 'tract_income', _rows(report_data.get('income_tracts')), years)
     share_table_facts(fs, 'minority_tracts', _rows(report_data.get('minority_tracts')), years)
 
@@ -414,6 +416,8 @@ def key_findings_text(fs: FactSet) -> str:
     for key, title, holder, verb, noun in (
             (f'borrower_income.{slug(LMI_BORROWERS)}', 'LMI borrowers', 'LMI borrowers', 'went to',
              'share of the population in that income group'),
+            (f'{MINORITY_KEY}', 'Minority borrowers', 'minority borrowers', 'went to',
+             'share of the population who are people of color'),
             (f'tract_income.{slug(LMI_TRACTS)}', 'LMI tracts', 'LMI census tracts', 'were in',
              "share of the area's population living in those tracts"),
             (f'minority_tracts.{slug(MMCT)}', 'Majority-minority tracts', 'majority-minority census tracts',

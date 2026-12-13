@@ -137,7 +137,7 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # borrower income uses loans that reported income above zero; LendSight Excel total change is a percent, the
 # 1% display rule uses matched years and missing race data is a dash; BizSight lender rankings obey the
 # 30-loan rule and the Raw Data sheet is in dollars; BranchSight bands use the unrounded HHI (2026-12-12).
-REPORT_REVISIONS = {'bizsight': 35, 'lendsight': 36, 'branchsight': 26, 'mergermeter': 5,
+REPORT_REVISIONS = {'bizsight': 35, 'lendsight': 37, 'branchsight': 26, 'mergermeter': 5,
                     'dataexplorer': 15}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
