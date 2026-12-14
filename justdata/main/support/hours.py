@@ -9,8 +9,10 @@ Day, Martin Luther King Jr. Day, Presidents' Day, Memorial Day, Juneteenth, Inde
 Peoples' Day, Election Day (the first Tuesday in November), Veterans Day, Thanksgiving and the day after, December 25,
 and the weekdays between December 25 and New Year's Day. The handbook gives names only, so the dates use the usual federal
 rules (third Monday of January, and so on), and a holiday on a Saturday or Sunday is shown on the Friday before or the
-Monday after, which the handbook leaves open ("usually"). Not included because the handbook does not define them: the "four
-additional weekdays during the week of July 4". Add those, or anything else, as temporary closures.
+Monday after, which the handbook leaves open ("usually"). The handbook does not date the "additional weekdays during the
+week of July 4", so those come from EXTRA_CLOSURES below, one entry per year, from NCRC's published holiday list (2027:
+L5 "NCRC 2027 Holiday Schedule (canonical)"). Add a year there when NCRC publishes it; anything else goes in
+SUPPORT_CLOSED_DATES.
 
 Temporary closures (vacation, a conference) come from the SUPPORT_CLOSED_DATES setting, separated by semicolons:
     2026-12-28..2026-12-30=Staff are at a conference.;2027-01-05=Staff are in a team meeting.
@@ -23,6 +25,12 @@ from datetime import date, timedelta
 from typing import Dict
 
 DEFAULT_TEMP_NOTE = "Staff are away."
+
+# Closure weeks the handbook rules do not produce, by year: (first day, last day, name). Weekdays only are used.
+# 2027: Independence Day Week, Monday June 28 to Friday July 2 (NCRC's 2027 holiday list, received 2026-12-14).
+EXTRA_CLOSURES = {
+    2027: ((date(2027, 6, 28), date(2027, 7, 2), "Independence Day Week"),),
+}
 
 
 def _nth_weekday(year: int, month: int, weekday: int, n: int) -> date:
@@ -72,6 +80,11 @@ def holidays_for_year(year: int) -> Dict[date, str]:
         d = date(year, 12, day)
         if d.weekday() < 5 and d not in out:
             out[d] = "the year-end closure"
+    for first, last, name in EXTRA_CLOSURES.get(year, ()):
+        for i in range((last - first).days + 1):
+            d = first + timedelta(days=i)
+            if d.weekday() < 5 and d not in out:
+                out[d] = name
     return out
 
 

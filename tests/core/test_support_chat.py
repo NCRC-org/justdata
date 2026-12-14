@@ -789,6 +789,23 @@ def test_holidays_follow_the_handbook_names_and_the_usual_weekend_rule():
     assert all(d.weekday() < 5 for d in list(h26) + list(h27))           # never a weekend day
 
 
+def test_2027_closures_match_ncrcs_published_list():
+    """NCRC's 2027 holiday list (received 2026-12-14; L5 "NCRC 2027 Holiday Schedule (canonical)")."""
+    from datetime import date, timedelta
+    from justdata.main.support import hours
+    h = hours.holidays_for_year(2027)
+    week = [date(2027, 6, 28) + timedelta(days=i) for i in range(5)]       # Independence Day Week, Monday to Friday
+    assert all(h[d] == "Independence Day Week" for d in week)
+    assert h[date(2027, 7, 5)] == "Independence Day (observed)"
+    expected = {date(2027, 1, 1), date(2027, 1, 18), date(2027, 2, 15), date(2027, 5, 31), date(2027, 6, 18),
+                *week, date(2027, 7, 5), date(2027, 9, 6), date(2027, 10, 11), date(2027, 11, 2), date(2027, 11, 11),
+                date(2027, 11, 25), date(2027, 11, 26), date(2027, 12, 24),
+                *[date(2027, 12, d) for d in range(27, 32)]}
+    assert set(h) == expected
+    assert hours.closures(today=date(2027, 6, 29))["2027-06-30"] == "Staff are out for Independence Day Week."
+    assert "2027-06-29" not in hours.holidays_for_year(2026) and not hours.EXTRA_CLOSURES.get(2026)
+
+
 def test_temporary_closures_parse_ranges_win_over_holidays_and_bad_entries_are_skipped(monkeypatch):
     from datetime import date
     from justdata.main.support import hours
