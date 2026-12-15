@@ -666,18 +666,24 @@ def split_bank_tract_columns(bank: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def summary_share_block(summary: pd.DataFrame) -> pd.DataFrame:
+def summary_share_block(summary: pd.DataFrame, population_share: Dict[str, Any] = None) -> pd.DataFrame:
     """Section 1 as shares: each tract type as a percent of that year's total branches, beneath the
-    counts (Jay, 2026-12-13). The Total Branches row is left out; the counts above carry it."""
+    counts (Jay, 2026-12-13). The Total Branches row is left out; the counts above carry it.
+    With population_share (report_data['population_share']), a Population Share (%) column follows the
+    tract type: the share of the county's population living in it (Jay, 2026-12-14)."""
     yrs = [c for c in summary.columns if str(c).isdigit()]
     total = summary[summary['Variable'] == 'Total Branches']
     if total.empty or not yrs:
         return pd.DataFrame()
     block = summary[summary['Variable'] != 'Total Branches'][['Variable'] + yrs].copy()
-    block['Variable'] = block['Variable'] + ' (% of total branches)'
     for y in yrs:
         t = pd.to_numeric(total.iloc[0][y], errors='coerce')
         block[y] = (pd.to_numeric(block[y], errors='coerce') / t * 100).round(1) if t and t == t else None
+    shares = (population_share or {}).get('shares')
+    if shares:
+        keys = {'LMI Only Branches': 'lmi_only', 'MMCT Only Branches': 'mmct_only', 'Both LMICT/MMCT Branches': 'both'}
+        block.insert(1, 'Population Share (%)', [shares.get(keys.get(v)) for v in summary[summary['Variable'] != 'Total Branches']['Variable']])
+    block['Variable'] = block['Variable'] + ' (% of total branches)'
     return block.reset_index(drop=True)
 
 
@@ -715,7 +721,7 @@ def save_excel_report(report_data: Dict[str, pd.DataFrame], output_path: str, me
                 writer, sheet_name=_s1, index=False)
             _whole_numbers(writer.sheets[_s1])
             # Second block under the counts: each tract type as a share of total branches.
-            _shares = summary_share_block(report_data['summary'])
+            _shares = summary_share_block(report_data['summary'], report_data.get('population_share'))
             if not _shares.empty:
                 _top = len(report_data['summary']) + 3
                 dash_missing(_shares).to_excel(writer, sheet_name=_s1, index=False, startrow=_top)
@@ -845,6 +851,9 @@ def save_excel_report(report_data: Dict[str, pd.DataFrame], output_path: str, me
         notes_content.append(('New to this County:', 'A bank with no branches in the first year and none acquired. Its branch count is not shown as a change.'))
         notes_content.append(('HHI (Herfindahl-Hirschman Index):', 'Calculated for every year in the report (the HHI sheet lists each year) using deposit shares of all banks in the study area. HHI < 1,500 = Low concentration; HHI 1,500-2,500 = Moderate concentration; HHI > 2,500 = High concentration. These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines. Each bank is one FDIC RSSD ID; same-named banks show their headquarters city and state.'))
         notes_content.append(('LMI Classification:', 'Branches located in Low-to-Moderate Income (LMI) census tracts'))
+        _pop = report_data.get('population_share')
+        if isinstance(_pop, dict) and _pop.get('shares'):
+            notes_content.append(('Population Share:', 'In Section 1, the Population Share (%) column gives the share of the county\'s population living in each tract type, from FFIEC census data' + (f", {_pop['ffiec_year']}" if _pop.get('ffiec_year') else '') + ' (the same figures as the Geography Context table). Tracts that are neither LMI nor majority-minority hold the rest.'))
         notes_content.append(('MMCT Classification:', 'Branches located in Majority-Minority Census Tracts (MMCT)'))
         notes_content.append(('Deposit Aggregation:', 'Total deposits are summed across all branches for each bank in each county/year'))
         notes_content.append(('', ''))

@@ -177,6 +177,9 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
         # the branch query too; on failure the text is left out.
         from . import lmi as _lmi
         lmi_future = _lmi.start(clarified_counties, years)
+        # Share of population by tract type for Table 1 (Jay, 2026-12-14): beside the branch query too.
+        from . import population as _population
+        population_future = _population.start(clarified_counties)
 
         all_results = []
         try:
@@ -208,6 +211,8 @@ def run_analysis(counties_str: str, years_str: str, run_id: str = None, progress
             report_data['comparison'] = _finish_comparison(comparison_future, report_data, clarified_counties, years)
         with timed('bq:lmi_definition'):
             report_data[_lmi.KEY] = _lmi.finish(lmi_future, years)
+        with timed('bq:population_share'):
+            report_data[_population.KEY] = _population.finish(population_future)
 
         # The workbook is built on download from the stored result.
         if progress_tracker:

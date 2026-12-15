@@ -57,6 +57,7 @@ from justdata.shared.utils.no_data import NO_DATA, is_missing
 from justdata.shared.reporting.report_builder import BANK_CHANGE_NOTE, NEW_TO_COUNTY
 from justdata.apps.branchsight.comparison import METHODS as COMPARISON_METHODS
 from justdata.apps.branchsight import lmi as _lmi
+from justdata.apps.branchsight import population as _pop
 from justdata.apps.branchsight.comparison_pdf import comparison_story
 
 
@@ -257,7 +258,7 @@ def _fmt_change(val):
 # ---------------------------------------------------------------------------
 # Section 1: Yearly Summary Table
 # ---------------------------------------------------------------------------
-def _build_summary_table(summary_data):
+def _build_summary_table(summary_data, report_data=None):
     """Build the yearly branch summary table.
 
     summary_data: DataFrame or list of dicts with 'Variable' key and year columns.
@@ -284,9 +285,13 @@ def _build_summary_table(summary_data):
         return Spacer(1, 0), False
 
     has_net_change = 'Net Change' in sample
+    # Population Share (Jay, 2026-12-14): the share of the county's population in each tract type.
+    has_pop = _pop.get(report_data) is not None
 
     # Build header
     header_labels = ['Variable'] + year_cols
+    if has_pop:
+        header_labels.append('Pop. Share')
     if has_net_change:
         header_labels.append('Net Change')
     header_row = [Paragraph(str(h), TABLE_HEADER_TEXT) for h in header_labels]
@@ -296,6 +301,8 @@ def _build_summary_table(summary_data):
     year_width = 0.8 * inch
     change_width = 0.8 * inch
     widths = [var_width] + [year_width] * len(year_cols)
+    if has_pop:
+        widths.append(change_width)
     if has_net_change:
         widths.append(change_width)
 
@@ -313,6 +320,11 @@ def _build_summary_table(summary_data):
         # Year columns
         for yc in year_cols:
             cells.append(_fmt_int(row.get(yc, '')))
+
+        # Population share of the tract type (the Total row is the whole county)
+        if has_pop:
+            ps = 100.0 if is_total else _pop.share_for(report_data, var_name)
+            cells.append(_fmt_pct(ps) if ps is not None else NO_DATA)
 
         # Net Change
         if has_net_change:
@@ -653,7 +665,7 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
     # SECTION 1: YEARLY BREAKDOWN
     # ==================================================================
     summary_df = report_data.get('summary')
-    s1_table, s1_has = _build_summary_table(summary_df)
+    s1_table, s1_has = _build_summary_table(summary_df, report_data)
     table_narratives = ai.get('table_narratives', {})
     s1_narrative = _narrative(ai, 'table1', table_narratives.get('table1', ''))
 
@@ -670,6 +682,7 @@ def generate_branchsight_pdf(report_data, metadata, ai_insights=None):
                 'majority-minority; MMCT Only branches are in majority-minority tracts that '
                 'are not LMI; Both LMICT/MMCT are in tracts that meet both criteria. '
                 'Net Change is calculated from the first to last year of the analysis period. '
+                + (_pop.note(report_data) + ' ' if _pop.note(report_data) else '')
                 + _lmi.pdf_text(_lmi.tract_sentence(report_data, metadata)),
                 _TABLE_INTRO,
             ),

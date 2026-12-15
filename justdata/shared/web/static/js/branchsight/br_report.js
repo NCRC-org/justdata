@@ -127,7 +127,7 @@
 
   // ---- Section 1: yearly breakdown -----------------------------------------
 
-  function summaryTable(rows, years, place, lmi) {
+  function summaryTable(rows, years, place, lmi, pop) {
     var first = years[0], last = years[years.length - 1];
     // Drawn by LendSight's year-by-year table (trend line, colored change), so the apps match.
     // Each tract type is a share of that year's total branches; the Total row stays a count. Hovering
@@ -139,8 +139,16 @@
       raw[r.Variable] = years.map(function (y) { return num(r[y]); });
       counts[r.Variable] = r;
     });
+    // Population Share (Jay, 2026-12-14): the share of the county's population living in each tract type,
+    // the figures of the Geography Context table below (stored with the report as population_share).
+    var POP_KEY = { 'LMI Only Branches': 'lmi_only', 'MMCT Only Branches': 'mmct_only', 'Both LMICT/MMCT Branches': 'both' };
+    var popShares = pop && pop.shares ? pop.shares : null;
     var data = rows.map(function (r) {
       var row = { Metric: r.Variable };
+      if (popShares) {
+        var ps = r.Variable === 'Total Branches' ? 100 : num(popShares[POP_KEY[r.Variable]]);
+        row['Population Share (%)'] = ps === null ? NO_DATA : ps.toFixed(1) + '%';
+      }
       years.forEach(function (y) {
         var n = num(r[y]), t = num(totalRow[y]);
         row[y] = r.Variable !== 'Total Branches' ? (n === null || !t ? NO_DATA : (n / t * 100).toFixed(1) + '%') : fmtInt(r[y]);
@@ -161,7 +169,9 @@
       'helping identify overall trends in branch presence across different community types.') + '</p>' +
       ((lmi || {}).tract ? '<p>' + esc(lmi.tract) + '</p>' : '');
     $('brSummaryCaption').textContent = 'Source: FDIC Summary of Deposits. County: ' + place + '. Years: ' + first + '-' + last +
-      '. Tract types are shares of that year\'s total branches. Hover over a column of percentages to see the number of branches. The trend line and Net Change are branch counts. The Excel download has every number.';
+      '. Tract types are shares of that year\'s total branches. Hover over a column of percentages to see the number of branches. The trend line and Net Change are branch counts.' +
+      (popShares ? ' Pop. share is the share of the county\'s population living in each tract type, from FFIEC census data' +
+        (pop.ffiec_year ? ', ' + pop.ffiec_year : '') + '.' : '') + ' The Excel download has every number.';
   }
 
   /* LMI in dollars and the metro's counties, written by code on the server (lmi_definition). */
@@ -316,7 +326,7 @@
     summary(rows, years);
     executiveSummary(place, years, data.comparison);
     var lmi = data.lmi_definition || md.lmi_definition;
-    summaryTable(rows, years, place, lmi);
+    summaryTable(rows, years, place, lmi, data.population_share);
     lmiMethods(lmi);
     comparison(data.comparison);
     bankTable(data.by_bank || [], years, place);
