@@ -513,7 +513,7 @@ Rules (code checks every one; a paragraph that breaks one is not shown):
 - Never say in your own words that a group or kind of neighborhood got more or fewer loans, or gained or
   lost ground: use its placeholders. Each sentence may be about one group.
 - Never say why something happened. No causes, no guesses: not "due to", "reflects", "tied to", "explain",
-  "likely", "may", "suggests", and no "because" about the figures. "Because" is fine only for why a measure
+  "likely", "suggests", and no "because" about the figures. The one hedge allowed is "may", and only to say what a kind of loan, lender or measure is generally for ("smaller loans may help a shop cover payroll"); never about what the figures show or with a group's placeholder. "Because" is fine only for why a measure
   matters to people ("This matters because a home is how many families hold their savings"). No verdicts: not "discrimination", "redlining", "bias", "disparity", "underserved",
   "barriers", "unfair". No outside events (interest rates, the pandemic, mergers) or national comparisons.
 - No editorial words: not "significant", "sharp", "dramatic", "only", "just", "strong", "dominate".

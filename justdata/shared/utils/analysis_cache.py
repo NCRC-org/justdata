@@ -139,7 +139,8 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # 30-loan rule and the Raw Data sheet is in dollars; BranchSight bands use the unrounded HHI (2026-12-12).
 # BranchSight 28: Section 1, Table 1 gains a Population Share column, the share of the county's
 # population in each tract type (2026-12-14).
-REPORT_REVISIONS = {'bizsight': 38, 'lendsight': 39, 'branchsight': 28, 'mergermeter': 5,
+# BizSight 39: the loan size explanation says smaller loans "may help" and larger loans "may fund" (2026-12-15).
+REPORT_REVISIONS = {'bizsight': 39, 'lendsight': 39, 'branchsight': 28, 'mergermeter': 5,
                     'dataexplorer': 20}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 

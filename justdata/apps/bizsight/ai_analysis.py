@@ -479,7 +479,10 @@ DOMAIN = Domain(
     example_level="held a smaller share of loans in the county than across the state",
     example_extra="compared with the statewide share",
     terms_example=("what a low- or moderate-income census tract is, what a business\n  with revenue under "
-                   "$1 million is, why loan size matters to a small business"),
+                   "$1 million is, why loan size matters to a small business. On loan size, "
+                   "say only that loans at the lower end of the range may help shops and young firms cover "
+                   "payroll, inventory or equipment, and that loans near the top of the range may fund "
+                   "expansions or property for established firms; always with \"may\", never as fact"),
     lenders=("- for lenders, why it matters which lenders a community's businesses depend on, and what it\n  "
              "means that some lenders make many small loans while others make fewer, larger ones."),
 )
