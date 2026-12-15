@@ -20,6 +20,7 @@ from justdata.apps.dataexplorer.shared.filters import (
     loan_type_clause as _shared_loan_type_clause,
 )
 import logging
+import re
 import time
 
 logger = logging.getLogger(__name__)
@@ -1489,11 +1490,44 @@ def get_metros() -> List[Dict[str, Any]]:
         """
 
         results = execute_query(client, query)
-        return _display_names(results)
+        return _display_names(results) + get_rural_areas(client)
 
     except Exception as e:
         logger.error(f"Error fetching metros: {e}", exc_info=True)
         raise
+
+
+# "[State] Rural" (Jay, 2026-12-14): the counties of one state that are in no metro area (CBSA code 99999 in
+# shared.cbsa_to_county), offered beside the metros in the Area Report and the Lender Report's "One metro" list. The
+# code is '99999-<state FIPS>', the convention panel_data and the Lender Report already use for non-metro counties.
+RURAL_CODE_RE = re.compile(r'^99999-(\d{2})$')
+
+
+def rural_state_fips(code: Any) -> Optional[str]:
+    """The state FIPS of a '99999-<state FIPS>' code, or None for any other code."""
+    m = RURAL_CODE_RE.match(str(code or '').strip())
+    return m.group(1) if m else None
+
+
+def get_rural_areas(client=None) -> List[Dict[str, Any]]:
+    """One "<State> Rural" entry for each state that has counties outside any metro, as {'code', 'name'}.
+    A failed lookup returns none, so the metros still load."""
+    try:
+        client = client or get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
+        rows = execute_query(client, f"""
+        SELECT DISTINCT
+            SUBSTR(LPAD(CAST(geoid5 AS STRING), 5, '0'), 1, 2) AS code,
+            State AS name
+        FROM `{PROJECT_ID}.shared.cbsa_to_county`
+        WHERE CAST(cbsa_code AS STRING) = '99999'
+          AND geoid5 IS NOT NULL AND State IS NOT NULL
+          AND NOT (LPAD(CAST(geoid5 AS STRING), 5, '0') BETWEEN '09001' AND '09015')
+        ORDER BY State
+        """)
+        return [{'code': f"99999-{r['code']}", 'name': f"{r['name']} Rural"} for r in _display_names(rows)]
+    except Exception as e:
+        logger.error(f"Error fetching rural areas: {e}", exc_info=True)
+        return []
 
 
 def get_counties_for_state(state_fips: str) -> List[Dict[str, Any]]:
@@ -1557,6 +1591,10 @@ def get_counties_for_metro(cbsa_code: str) -> List[Dict[str, Any]]:
 
         client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
         escaped_cbsa = escape_sql_string(cbsa_code)
+        # "<State> Rural": the state's counties outside any metro (code '99999-<state FIPS>').
+        rural_state = rural_state_fips(cbsa_code)
+        which = (f"CAST(cbsa_code AS STRING) = '99999' AND SUBSTR(LPAD(CAST(geoid5 AS STRING), 5, '0'), 1, 2) = '{rural_state}'"
+                 if rural_state else f"CAST(cbsa_code AS STRING) = '{escaped_cbsa}'")
 
         query = f"""
         SELECT DISTINCT
@@ -1568,7 +1606,7 @@ def get_counties_for_metro(cbsa_code: str) -> List[Dict[str, Any]]:
             CAST(cbsa_code AS STRING) as cbsa,
             CBSA as cbsa_name
         FROM `{PROJECT_ID}.shared.cbsa_to_county`
-        WHERE CAST(cbsa_code AS STRING) = '{escaped_cbsa}'
+        WHERE {which}
           AND geoid5 IS NOT NULL
           AND County IS NOT NULL
           -- For Connecticut (state code 09): exclude old county codes (09001-09015), only include planning regions (09110-09190)

@@ -35,7 +35,7 @@ SELECT geoid5,
   IF(ANY_VALUE(cbsa_code) = '99999' OR ANY_VALUE(cbsa_code) IS NULL,
      CONCAT('99999-', COALESCE(ANY_VALUE(state_code), SUBSTR(geoid5, 1, 2))), ANY_VALUE(cbsa_code)) AS code,
   IF(ANY_VALUE(cbsa_code) = '99999' OR ANY_VALUE(cbsa_code) IS NULL,
-     CONCAT(COALESCE(ANY_VALUE(state), 'Unknown state'), ' non-metro'), ANY_VALUE(cbsa)) AS name
+     CONCAT(COALESCE(ANY_VALUE(state), 'Unknown state'), ' Rural'), ANY_VALUE(cbsa)) AS name
 FROM `{project}.shared.cbsa_to_county`
 WHERE geoid5 IN UNNEST(@geoids)
 GROUP BY geoid5
