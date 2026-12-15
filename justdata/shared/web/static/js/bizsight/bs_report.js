@@ -294,7 +294,9 @@
     // and Table 2 had no total row (Jay, 2026-12-13). Match the dollar rows without regard to case.
     var isDollarRow = function (r) { return /amount/i.test(r.Variable || ''); };
     var numberRows = county.filter(function (r) { return !isDollarRow(r) && (r.Variable || '').indexOf('Loans') >= 0; });
-    var amountRows = county.filter(isDollarRow);
+    // The "Amount to LMI Tracts" dollar row is not shown (Jay, 2026-12-14): hovering the share row above it gives the
+    // same dollars. The row stays in the data for the Excel counts block, the PDF and the narrative.
+    var amountRows = county.filter(function (r) { return isDollarRow(r) && r.Variable !== 'Amount to LMI Tracts'; });
     countyTable($('bsCountyNumberTable'), numberRows, years, res.county_summary_counts);
     countyTable($('bsCountyAmountTable'), amountRows, years, res.county_summary_counts);
     $('bsCountyNumberIntro').textContent = 'Table 1 presents the number of small business loans originated or purchased in ' + inText(place) + ' from ' + first + '-' + last + '. The data is broken down by loan size category and shows lending to businesses with gross annual revenue of $1 million or less. The rightmost column shows the percentage change comparing ' + last + ' to the ' + first + ' baseline.';
