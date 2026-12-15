@@ -100,6 +100,13 @@
     box.hidden = !items.length;
   }
 
+  /** NCRC's white paper on how race and ethnicity are assigned, linked from the source line under each race table. */
+  function raceLink() {
+    var root = document.querySelector('[data-race-method-url]');
+    var url = root ? root.getAttribute('data-race-method-url') : '';
+    return url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener">NCRC\'s race and ethnicity methodology</a>' : 'NCRC\'s race and ethnicity methodology';
+  }
+
   /** The sentence under a race and ethnicity table, written by the report (race_disclosure) with the real count. */
   function raceText(data, latest) {
     var d = (data && data.race_disclosure) || {};
@@ -119,7 +126,7 @@
   function tables(data, metadata, span) {
     $('lsDemographicIntro').textContent = 'This table shows lending activity by race and ethnicity over the time period ' + span.text + ', including the number and percentage of loans to each race and ethnic group. Percentages are calculated using loans with demographic data as the denominator (loans without race/ethnicity data are excluded from the calculation). The table includes a change column showing the increase or decrease of each group over the entire span of years in the report, with positive changes displayed in blue and negative changes in red.';
     T.unified($('lsDemographicTable'), data.demographic_overview, { mode: 'shareBar', hidePopShare: true, metricLabel: 'Race / Ethnicity', boundary: false, peek: peekFor(data, 'demographic_overview') });
-    $('lsDemographicCaption').innerHTML = esc(raceText(data)) + ' <strong>Source:</strong> Home Mortgage Disclosure Act (HMDA) data, compiled and maintained in NCRC\'s curated databases. ' +
+    $('lsDemographicCaption').innerHTML = esc(raceText(data)) + ' <strong>Source:</strong> Home Mortgage Disclosure Act (HMDA) data, compiled and maintained in NCRC\'s curated databases. Race and ethnicity are assigned as described in ' + raceLink() + '. ' +
       '<strong>Methodology:</strong> Percentages are calculated as (group loans / loans with demographic data) × 100. A group is left out if it is under 1% of loans with demographic data in every year. ' +
       '<strong>Note:</strong> Change column shows ' + esc(span.first) + ' through ' + esc(span.last) + '. | <strong>Counties:</strong> ' +
       esc((metadata.counties || []).join(', ')) + ' | <strong>Years:</strong> ' + esc(span.first + '-' + span.last);
@@ -169,7 +176,7 @@
     if (notes.length) { $('lsAsteriskNote').innerHTML = notes.join(' '); $('lsAsteriskNote').hidden = false; }
 
     T.lenders($('lsLendersTable'), data.top_lenders_detailed, { type: $('lsLenderType'), expand: $('lsLendersExpand') });
-    $('lsLendersCaption').innerHTML = esc(raceText(data, true)) + ' <strong>Source:</strong> Home Mortgage Disclosure Act (HMDA) data, compiled and maintained in NCRC\'s curated databases. ' +
+    $('lsLendersCaption').innerHTML = esc(raceText(data, true)) + ' <strong>Source:</strong> Home Mortgage Disclosure Act (HMDA) data, compiled and maintained in NCRC\'s curated databases. Race and ethnicity are assigned as described in ' + raceLink() + '. ' +
       '<strong>Year:</strong> ' + esc(span.last) + ' (most recent year in report). <strong>Methodology:</strong> Lenders are sorted in descending order by total loans. ' +
       'Race/ethnicity percentages use denominator = loans with demographic data. The LMI borrower percentage uses denominator = loans with reported income above zero, and shows a dash for a lender with fewer than 30 such loans. Neighborhood indicator percentages use denominator = total loans. ' +
       'A race/ethnicity group is included if it is at least 1% of loans with demographic data in any one year. <strong>Note:</strong> All categories are in percentages. ' +
@@ -199,7 +206,7 @@
     $('lsComparisonTitle').textContent = 'Section 3: ' + words.title;
     $('lsComparisonIntro').textContent = info.intro || '';
     $('lsComparisonCaption').innerHTML = esc(info.race_text || 'Shares are of loans with race and ethnicity data. Loans with none are excluded.') +
-      ' <strong>Source:</strong> HMDA data and FFIEC census tract data. ' + esc(info.bases || '') + (words.metroNote ? ' ' + esc(words.metroNote) : '') + ' ' + esc(words.scopeNote);
+      ' <strong>Source:</strong> HMDA data and FFIEC census tract data. Race and ethnicity are assigned as described in ' + raceLink() + '. ' + esc(info.bases || '') + (words.metroNote ? ' ' + esc(words.metroNote) : '') + ' ' + esc(words.scopeNote);
     $('lsSection3').hidden = false;
   }
 

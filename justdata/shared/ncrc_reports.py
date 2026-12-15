@@ -36,6 +36,12 @@ NCRC_REPORTS = (
     NcrcReport("mortgage_market_part_5", "Part 5: Top 50 Home Purchase Lenders Analysis for 2024",
                "https://ncrc.org/mortgage-market-report-series-part-5-top-50-home-purchase-lenders-analysis-for-2024/",
                "2026-10-13"),
+    NcrcReport("race_ethnicity_method", "NCRC's HMDA 2018 methodology: How to calculate race and ethnicity",
+               "https://ncrc.org/ncrcs-hmda-2018-methodology-how-to-calculate-race-and-ethnicity/",
+               "2026-12-15"),
+    NcrcReport("loan_price_method", "NCRC's HMDA 2018 methodology: How to calculate loan price",
+               "https://ncrc.org/ncrcs-hmda-2018-methodology-how-to-calculate-loan-price/",
+               "2026-12-15"),
     NcrcReport("cra", "Community Reinvestment Act", "https://ncrc.org/cra/", "2026-10-13"),
 )
 
