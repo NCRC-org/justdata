@@ -2,7 +2,7 @@
    ls_page.js and filled by ls_report.js. Static wording is carried over from
    the former /report page; years are filled from the run's metadata. #}
 <template id="lsReportTemplate">
-<div class="ls-report">
+<div class="ls-report" data-race-method-url="{{ ncrc_report_url('race_ethnicity_method') }}">
   <div class="app-summary app-summary--row" id="lsSummary" aria-label="Summary for the most recent year"></div>
 
   <section class="app-result-section" id="lsOverview">

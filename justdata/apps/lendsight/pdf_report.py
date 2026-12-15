@@ -50,6 +50,7 @@ from justdata.shared.pdf.styles import (
     build_table_style, markdown_to_reportlab, pdf_text,
 )
 from justdata.shared.pdf import narrative_block as _nb
+from justdata.shared.ncrc_reports import ncrc_report_url
 from justdata.shared.pdf.components import (
     latest_year,
     build_data_table, build_key_findings,
@@ -228,6 +229,10 @@ def _tract_note(report_data):
     """' <sentence>' when the quartile cutoffs used a smaller universe than the CBSA, else ''."""
     note = (report_data or {}).get('tract_universe_note')
     return ' ' + _esc(note) if note else ''
+
+
+_RACE_METHOD_NOTE = ('Race and ethnicity are assigned as described in <a href="%s" color="#1f4e8c">NCRC race and ethnicity methodology</a>.'
+                     % ncrc_report_url('race_ethnicity_method'))
 
 
 def _caption(text):
@@ -1295,7 +1300,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
                 'report, with positive changes displayed in blue and negative changes in red.',
                 _TABLE_INTRO,
             ),
-            s1_table, _caption('Source: Home Mortgage Disclosure Act (HMDA) data. '
+            s1_table, _caption('Source: Home Mortgage Disclosure Act (HMDA) data. ' + _RACE_METHOD_NOTE + ' '
                                + _esc(_race_text(report_data))),
         ]
         story.extend(_on_one_page(s1_block + _narrative_for('demographic_overview_discussion'), s1_table))
@@ -1391,7 +1396,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
             _h1(_esc(cmp_info.get('title') or 'Section 3: County, State and National Comparison')),
             _h2(f"Table 1: Geographic Comparison - Home Loans ({cmp_info.get('year') or ''})".replace(' ()', '')),
             Paragraph(_esc(cmp_info.get('intro', '')), _TABLE_INTRO),
-            cmp_table, _caption(_esc(('Source: HMDA data and FFIEC census tract data. '
+            cmp_table, _caption(_RACE_METHOD_NOTE + ' ' + _esc(('Source: HMDA data and FFIEC census tract data. '
                                       + (cmp_info.get('race_text') or _race_data.disclosure_sentence(None, None)) + ' '
                                       + (cmp_info.get('bases') or '') + ' '
                                       + (cmp_info.get('metro_note') or '') + ' ' + (cmp_info.get('scope_note') or '')).strip())),
@@ -1421,7 +1426,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
             _TABLE_INTRO,
         ))
         story.append(Spacer(1, 4))
-        story.append(KeepTogether([s3_table, _caption('Source: HMDA data. ' + _esc(_race_text(report_data, latest=True)) + ' '
+        story.append(KeepTogether([s3_table, _caption('Source: HMDA data. ' + _RACE_METHOD_NOTE + ' ' + _esc(_race_text(report_data, latest=True)) + ' '
                                                       'LMIB is the share of the lender’s '
                                                       'loans with reported income above zero, and shows a dash '
                                                       'for a lender with fewer than 30 such loans. Complete '
