@@ -7,3 +7,10 @@
 .bs-copyright { text-align: center; color: var(--color-fg-muted); margin-top: var(--s-5); }
 /* Long variable names ("Amount to Businesses Under $1M Revenue (% of Total)") wrap */
 .bs-table th[scope="row"] { white-space: normal; min-width: 11em; max-width: 17em; line-height: 1.3; }
+/* Section 4 top lenders tables (Jay, 2026-12-14): the lender column takes a fixed share and every numeric column
+   is the same width, whatever it holds (counts, dollars or shares). Headers wrap onto two lines instead of
+   widening their column. The table keeps a minimum width, so a narrow screen scrolls (.app-table-wrap). */
+#bsLendersNumberTable, #bsLendersAmountTable { table-layout: fixed; min-width: 52rem; }
+#bsLendersNumberTable thead th:first-child, #bsLendersAmountTable thead th:first-child { width: 22%; }
+#bsLendersNumberTable thead th, #bsLendersAmountTable thead th { white-space: normal; vertical-align: bottom; line-height: 1.25; }
+#bsLendersNumberTable thead .app-sort, #bsLendersAmountTable thead .app-sort { display: inline; text-align: inherit; }
