@@ -124,6 +124,8 @@ def create_app():
     # NCRC report links for templates, from the one shared list
     from justdata.shared.ncrc_reports import ncrc_report_url
     app.jinja_env.globals['ncrc_report_url'] = ncrc_report_url
+    from justdata.shared.ncrc_reports import latest_publication
+    app.jinja_env.globals['latest_ncrc_publication'] = latest_publication
     # NCRC contact details for the footers and the contact page, from one place
     from justdata.shared.contact import NCRC_CONTACT
     app.jinja_env.globals['ncrc_contact'] = NCRC_CONTACT

@@ -35,6 +35,8 @@
       <li>Forward loans (excludes reverse mortgages where reverse_mortgage = 1)</li>
       <li>1-4 unit properties (total_units IN ('1','2','3','4'))</li>
     </ul>
+    {% set pub = latest_ncrc_publication('mortgage_market_series') %}
+    <p><strong>NCRC research:</strong> NCRC's Mortgage Market Series reports on mortgage lending nationwide. {% if pub.url %}The latest is <a href="{{ pub.url }}" target="_blank" rel="noopener">{{ pub.title }}</a>. {% endif %}<a href="{{ pub.search_url }}" target="_blank" rel="noopener">See the whole series</a>.</p>
     </section>
 
     <section class="app-methods-topic" id="methods-population">
