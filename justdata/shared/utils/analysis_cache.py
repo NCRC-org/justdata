@@ -137,7 +137,9 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # borrower income uses loans that reported income above zero; LendSight Excel total change is a percent, the
 # 1% display rule uses matched years and missing race data is a dash; BizSight lender rankings obey the
 # 30-loan rule and the Raw Data sheet is in dollars; BranchSight bands use the unrounded HHI (2026-12-12).
-REPORT_REVISIONS = {'bizsight': 38, 'lendsight': 39, 'branchsight': 27, 'mergermeter': 5,
+# BranchSight 28: Section 1, Table 1 gains a Population Share column, the share of the county's
+# population in each tract type (2026-12-14).
+REPORT_REVISIONS = {'bizsight': 38, 'lendsight': 39, 'branchsight': 28, 'mergermeter': 5,
                     'dataexplorer': 20}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
@@ -521,6 +523,18 @@ def extract_sections(app_name: str, result_data: Dict[str, Any]) -> List[Dict[st
                 'section_type': 'data_table',
                 'section_category': 'tables',
                 'section_data': sanitize_nan_values(report_data['lmi_definition']),
+                'section_metadata': {},
+                'display_order': display_order
+            })
+            display_order += 1
+
+        # Share of population by tract type, Table 1's added column (2026-12-14).
+        if isinstance(report_data.get('population_share'), dict) and report_data['population_share'].get('shares'):
+            sections.append({
+                'section_name': 'population_share',
+                'section_type': 'data_table',
+                'section_category': 'tables',
+                'section_data': sanitize_nan_values(report_data['population_share']),
                 'section_metadata': {},
                 'display_order': display_order
             })
