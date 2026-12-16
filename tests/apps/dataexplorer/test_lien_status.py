@@ -33,3 +33,24 @@ def test_dataexplorer_swaps_the_template_line_for_all_liens():
     assert apply_lien_to_template(sql, 'first') == sql
     swapped = apply_lien_to_template(sql, 'all')
     assert LIEN_TEMPLATE_LINE not in swapped and 'lien_status' not in swapped.split('WHERE', 1)[1]
+
+
+def test_every_area_query_function_takes_lien_status_and_core_passes_it():
+    """core.py passes lien_status to the area query; a missing parameter failed every area report."""
+    import inspect
+    from justdata.apps.dataexplorer import data_utils
+    for fn in (data_utils.execute_area_mortgage_query, data_utils.build_area_mortgage_query,
+               data_utils.execute_mortgage_query_with_filters, data_utils._apply_mortgage_filters):
+        assert 'lien_status' in inspect.signature(fn).parameters, fn.__name__
+    core_src = (APPS / 'dataexplorer' / 'core.py').read_text(encoding='utf-8')
+    assert "lien_status=filters.get('lien_status', 'first')" in core_src
+
+
+def test_area_query_defaults_to_first_lien_and_all_liens_drops_it():
+    from justdata.apps.dataexplorer import data_utils
+    tpl = (APPS / 'lendsight' / 'sql_templates' / 'mortgage_report.sql').read_text(encoding='utf-8')
+    first, _ = data_utils.build_area_mortgage_query(tpl, ['Marion County, Indiana'], [2025], ['purchase', 'refinance', 'equity'])
+    assert "(h.loan_purpose IN ('2','4') OR h.lien_status = '1')" in first
+    every, _ = data_utils.build_area_mortgage_query(
+        tpl, ['Marion County, Indiana'], [2025], ['purchase', 'refinance', 'equity'], lien_status='all')
+    assert 'h.lien_status' not in every.split('WHERE', 1)[1]
