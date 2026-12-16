@@ -23,7 +23,9 @@ from justdata.apps.lendsight.core import load_sql_template
 # The wizard's loan purposes reach the subject-lender queries (QA follow-up F4,
 # 2026-12-04: '@loan_purpose' was hard-coded to 'all', so the filter was ignored).
 from justdata.apps.dataexplorer.shared.filters import (
-    lien_status_clause, loan_purpose_param, purpose_codes_sql, purpose_name_sql, purpose_views)
+    PURPOSE_CODES_BY_NAME, lien_status_clause, loan_purpose_param, purpose_codes_sql, purpose_name_sql, purpose_views)
+
+PURPOSE_BY_CODE = {code: name for name, codes in PURPOSE_CODES_BY_NAME.items() for code in codes}
 from justdata.apps.dataexplorer.lender_analysis import peers_by_purpose as pbp
 from justdata.apps.dataexplorer.lender_analysis.peers_by_purpose import peer_selection_text  # noqa: F401
 from justdata.shared.utils.bigquery_client import (
@@ -164,8 +166,9 @@ def run_lender_analysis(
 
         # The page shows validated_years. The Excel download also covers the latest 5
         # HMDA years (excel_years.py): the subject, peer and all metros queries read
-        # those years in the same pass. Geography and peers are still chosen on
-        # validated_years, so the extra years only add columns for the same peer group.
+        # those years in the same pass. Peers are chosen on export_years (the same five
+        # years), so the page and the download use one peer group. Geography is still
+        # chosen on validated_years.
         try:
             export_years = validate_years(export_years_for(validated_years))
         except ValueError:
@@ -947,6 +950,7 @@ def run_lender_analysis(
             h.lei,
             l.type_name,
             {purpose_name_sql('h')} AS purpose_name,
+            h.activity_year AS year,
             SUM(h.loan_amount) as total_volume,
             COUNT(*) as loans
         FROM `{PROJECT_ID}.shared.de_hmda` h
@@ -963,14 +967,15 @@ def run_lender_analysis(
           AND {lien_clause}
           AND {purpose_codes_sql('h', purposes)}
           {lender_type_filter}
-        GROUP BY 1, 2, 3
+        GROUP BY 1, 2, 3, 4
         """
 
-        volumes = {p: {} for p in purposes}  # purpose -> lei -> volume, loans, type
+        volumes = {p: {} for p in purposes}  # purpose -> lei -> volume, loans, type (all years added up)
+        volumes_by_year = {p: {} for p in purposes}  # purpose -> year -> lei -> loans, volume, type
         try:
             volume_rows, _ = pushdown.run_query(
                 client, volume_query,
-                pushdown.query_params(years=validated_years, loan_purpose=loan_purpose_param(purposes), geoids=target_county_geoids,
+                pushdown.query_params(years=export_years, loan_purpose=loan_purpose_param(purposes), geoids=target_county_geoids,
                                       subject_lei=subject_lei),
                 label='peer selection volumes')
             for row in volume_rows:
@@ -980,6 +985,11 @@ def run_lender_analysis(
                 v = volumes[purpose].setdefault(lei, {'total_volume': 0, 'loans': 0, 'type_name': row.get('type_name', '')})
                 v['total_volume'] += float(row.get('total_volume') or 0)
                 v['loans'] += int(row.get('loans') or 0)
+                if row.get('year') is not None:
+                    vy = volumes_by_year[purpose].setdefault(int(row['year']), {}).setdefault(
+                        lei, {'total_volume': 0, 'loans': 0, 'type_name': row.get('type_name', '')})
+                    vy['total_volume'] += float(row.get('total_volume') or 0)
+                    vy['loans'] += int(row.get('loans') or 0)
             logger.info(f"Volume query: Found {len(volume_rows)} rows")
         except Exception as e:
             return _query_failure(progress_tracker, 'lender volume', e)
@@ -1027,14 +1037,15 @@ def run_lender_analysis(
         else:
             fixed_method = {'banks': 'All banks', 'credit_unions': 'All credit unions',
                             'mortgage': 'All mortgage companies'}.get(comparison_group, 'All other lenders')
-        selection = pbp.select_peers_by_purpose(
-            volumes, subject_lei, purposes, comparison_group, custom_peers,
+        selection = pbp.select_peers_by_purpose_year(
+            volumes_by_year, volumes, subject_lei, purposes, list(export_years), comparison_group, custom_peers,
             peer_min_percent, peer_max_percent, fixed_method)
         peer_selection_strategy = pbp.summary_strategy(selection, purposes)
         per_purpose_peers = comparison_group == 'peers' and not custom_peers
         peer_leis = list(dict.fromkeys(lei for p in purposes for lei in selection[p]['leis']))
         for p in purposes:
-            logger.info(f"Peers for {p}: {selection[p]['count']} ({selection[p]['strategy']}, {selection[p]['status']})")
+            logger.info(f"Peers for {p}: {selection[p]['count']} in all ({selection[p]['strategy']}, {selection[p]['status']}); by year "
+                        + ', '.join(f"{y}: {e['count']}" for y, e in sorted(selection[p]['by_year'].items())))
         logger.info(f"Using {len(peer_leis)} distinct peer lenders for comparison")
         
         if progress_tracker:
@@ -1118,17 +1129,19 @@ def run_lender_analysis(
             # One query per distinct peer set: a single query when every purpose has the same
             # peers, one per purpose group otherwise (in parallel). Each query reads only its
             # own purposes, so a purpose never sees another purpose's peers.
-            groups = pbp.peer_groups(selection)
+            groups = pbp.peer_cells(selection, purposes, list(export_years))
             peer_sql = pushdown.peer_query(sql_template, query_filters)
 
             def run_group(group):
-                label = 'peers' if len(groups) == 1 else 'peers ' + '+'.join(group['purposes'])
+                label = 'peers' if len(groups) == 1 else 'peers ' + '+'.join(group['purposes']) + ' ' + '/'.join(str(y) for y in group['years'])
                 rows, _ = pushdown.run_query(
                     client, peer_sql,
-                    pushdown.query_params(years=export_years, loan_purpose=loan_purpose_param(group['purposes']),
+                    pushdown.query_params(years=group['years'], loan_purpose=loan_purpose_param(group['purposes']),
                                           geoids=target_county_geoids, leis=group['leis']),
                     label=label)
-                return rows
+                # The query reads every purpose and year of the group; keep only the cells
+                # these peers were chosen for.
+                return [r for r in rows if (PURPOSE_BY_CODE.get(str(r.get('loan_purpose'))), int(r['year'])) in group['cells']]
             try:
                 peer_export = pbp.fetch_peer_rows(groups, run_group)
             except Exception as e:
@@ -1322,15 +1335,30 @@ def run_lender_analysis(
         
         # Peer data sheet for Excel: each peer group over its own purposes only.
         peer_data_sheet = []
-        sheet_groups = pbp.peer_groups(selection)
-        for group in sheet_groups:
-            rows = _generate_peer_data_sheet_for_excel(
-                subject_lei, group['leis'], export_years, target_county_geoids,
-                dict(query_filters, loan_purpose=group['purposes']), PROJECT_ID, client)
-            if len(sheet_groups) > 1:
-                label = ', '.join(pbp.PURPOSE_LABELS[p] for p in group['purposes'])
-                rows = [dict(r, **{'Loan Purpose': label}) for r in rows]
-            peer_data_sheet.extend(rows)
+        if per_purpose_peers:
+            # Peers differ by year and purpose: one query per distinct peer set and purpose,
+            # over the years that set was chosen for.
+            sheet_groups = [{'leis': g['leis'], 'purpose': p,
+                             'years': sorted(y for (pp, y) in g['cells'] if pp == p)}
+                            for g in pbp.peer_cells(selection, purposes, list(export_years))
+                            for p in g['purposes']]
+
+            def run_sheet(group):
+                rows = _generate_peer_data_sheet_for_excel(
+                    subject_lei, group['leis'], group['years'], target_county_geoids,
+                    dict(query_filters, loan_purpose=[group['purpose']]), PROJECT_ID, client)
+                return [dict(r, **{'Loan Purpose': pbp.PURPOSE_LABELS[group['purpose']]}) for r in rows]
+            peer_data_sheet = pbp.fetch_peer_rows(sheet_groups, run_sheet)
+        else:
+            sheet_groups = pbp.peer_groups(selection)
+            for group in sheet_groups:
+                rows = _generate_peer_data_sheet_for_excel(
+                    subject_lei, group['leis'], export_years, target_county_geoids,
+                    dict(query_filters, loan_purpose=group['purposes']), PROJECT_ID, client)
+                if len(sheet_groups) > 1:
+                    label = ', '.join(pbp.PURPOSE_LABELS[p] for p in group['purposes'])
+                    rows = [dict(r, **{'Loan Purpose': label}) for r in rows]
+                peer_data_sheet.extend(rows)
 
         # All metros sheet: the selected geography's counties only.
         selected_geoids = {str(g).zfill(5) for g in target_county_geoids}
@@ -1346,7 +1374,10 @@ def run_lender_analysis(
         if per_purpose_peers:
             peer_list = []
             for p in purposes:
-                peer_list.extend(build_peer_list(selection[p]['leis'], volumes[p], lenders_names, CHOSEN_BY_RULE, purpose=p))
+                for y in sorted(selection[p]['by_year']):
+                    peer_list.extend(build_peer_list(
+                        selection[p]['by_year'][y]['leis'], volumes_by_year[p].get(y, {}), lenders_names,
+                        CHOSEN_BY_RULE, purpose=p, year=y))
         else:
             peer_list = build_peer_list(
                 peer_leis, all_volumes, lenders_names, CHOSEN_BY_USER if custom_peers else CHOSEN_BY_RULE)

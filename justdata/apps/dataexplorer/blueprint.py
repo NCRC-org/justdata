@@ -973,7 +973,13 @@ def peer_list_for_page(result):
     peers = (result or {}).get('peer_list') or []
     if not peers:
         return None
-    return {'rows': peers[:PEER_LIST_PAGE_LIMIT], 'total': len(peers)}
+    by_year = any(p.get('year') for p in peers)
+    if by_year:   # peers are chosen for each year; the page shows its own years, the download all of them
+        page_years = set((result.get('metadata') or {}).get('years') or [])
+        if page_years:
+            peers = [p for p in peers if p.get('year') in page_years]
+    total = len({str(p.get('lei')).upper() for p in peers}) if by_year else len(peers)
+    return {'rows': peers[:PEER_LIST_PAGE_LIMIT], 'total': total, 'by_year': by_year}
 
 
 def render_report_page(job_id, result):

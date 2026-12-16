@@ -7,8 +7,8 @@ years only, so it is unchanged, and the extra years are stored with the result
 under EXCEL_KEY. The page never embeds that key (blueprint._page_report_data);
 the Excel buttons read it.
 
-Lender Report peers are still chosen on the page years. The earlier years only add
-columns for that same peer group.
+Lender Report peers are chosen on all five years, so the page and the download use
+one peer group. The page shows only the page years to keep the columns readable.
 """
 from typing import Any, Dict, Iterable, List
 

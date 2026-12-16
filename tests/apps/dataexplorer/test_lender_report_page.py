@@ -156,3 +156,20 @@ def test_lender_tabs_summary_and_old_stored_reports():
     assert out['two']['seen'] == [['purchase', ['purchase', 'equity'], True]] and out['two']['tabs'] == 2
     assert out['old3']['seen'] == [['purchase', ['purchase', 'refinance'], True]]
     assert out['old1']['seen'] == [['all', ['all'], True]] and out['old1']['tabs'] == 0
+
+
+def test_peers_are_listed_and_described_for_each_year():
+    out = _node(r"""
+      global.window = global; var P = require('./de_lender_peers.js');
+      var md = {years: [2023, 2024], peers_by_purpose: {purchase: {count: 5, strategy: 'standard', method: '50% to 200% of subject lender volume', status: 'ok',
+        by_year: {2023: {count: 3}, 2024: {count: 4}}}}};
+      var rows = [{name: 'A', lei: 'L1', type: 'Bank', loans: 10, purpose: 'purchase', year: 2023, chosen_by: 'rule'},
+                  {name: 'A', lei: 'L1', type: 'Bank', loans: 12, purpose: 'purchase', year: 2024, chosen_by: 'rule'}];
+      var s = P.peersSheet(rows, md);
+      console.log(JSON.stringify({intro: P.introText(md, 'purchase'), headers: s.aoa[0], first: s.data[0], widths: s.cols.length,
+        old: P.peersSheet([{name: 'B', lei: 'L2', type: '', loans: 1, purpose: 'purchase', chosen_by: 'rule'}], {}).aoa[0]}));
+    """)
+    assert 'Peers: 50% to 200% of subject lender volume (3 in 2023, 4 in 2024)' in out['intro']
+    assert out['headers'] == ['Lender', 'LEI', 'Type', 'Loan Purpose', 'Year', 'Loans in scope', 'Chosen by'] and out['widths'] == 7
+    assert out['first']['Year'] == 2023 and out['first']['Loans in scope'] == 10
+    assert 'Year' not in out['old']            # reports stored before per-year peers keep their layout

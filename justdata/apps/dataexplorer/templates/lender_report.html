@@ -82,11 +82,11 @@
     {% if peer_list %}
     <details class="app-details de-peers" id="dePeerList">
       <summary>Who the peers are ({{ '{:,}'.format(peer_list.total) }} {{ 'lender' if peer_list.total == 1 else 'lenders' }}{% if metadata.peers_chosen_by_user %}, chosen by the user{% endif %})</summary>
-      <p class="de-peers-note">{% if metadata.peers_chosen_by_user %}You chose these peers. {% endif %}Loans are those counted in this report: the same counties, years and filters{% if peer_list.rows|selectattr('purpose')|list %}, in this loan purpose{% endif %}.{% if peer_list.total > peer_list.rows|length %} The {{ '{:,}'.format(peer_list.rows|length) }} largest are shown. The Excel download lists all {{ '{:,}'.format(peer_list.total) }}.{% endif %}</p>
+      <p class="de-peers-note">{% if metadata.peers_chosen_by_user %}You chose these peers. {% endif %}{% if peer_list.by_year %}Peers are chosen for each year and loan purpose, over the same geography and with the same filters, so a lender can be a peer in some years and not others. Loans are those the lender made in that year{% if peer_list.rows|selectattr('purpose')|list %} and loan purpose{% endif %}.{% else %}Loans are those counted in this report: the same counties, years and filters{% if peer_list.rows|selectattr('purpose')|list %}, in this loan purpose{% endif %}.{% endif %}{% if peer_list.total > peer_list.rows|length and not peer_list.by_year %} The {{ '{:,}'.format(peer_list.rows|length) }} largest are shown. The Excel download lists all {{ '{:,}'.format(peer_list.total) }}.{% endif %}{% if peer_list.by_year %} The Excel and R/Stata downloads list the peers for all five years.{% endif %}</p>
       <div class="app-table-wrap"><table class="app-table de-peers-table" data-total="{{ peer_list.total }}">
         <caption class="visually-hidden">Peer lenders with their LEI and loans in this report</caption>
-        <thead><tr><th scope="col">Lender</th><th scope="col">LEI</th><th scope="col" class="num">Loans in this report</th></tr></thead>
-        <tbody>{% for p in peer_list.rows %}<tr{% if p.purpose %} data-purpose="{{ p.purpose }}"{% endif %}><th scope="row">{{ p.name }}</th><td class="de-nowrap">{{ p.lei }}</td><td class="num">{{ '{:,}'.format(p.loans) }}</td></tr>{% endfor %}</tbody>
+        <thead><tr><th scope="col">Lender</th><th scope="col">LEI</th>{% if peer_list.by_year %}<th scope="col">Year</th>{% endif %}<th scope="col" class="num">{{ 'Loans that year' if peer_list.by_year else 'Loans in this report' }}</th></tr></thead>
+        <tbody>{% for p in peer_list.rows %}<tr{% if p.purpose %} data-purpose="{{ p.purpose }}"{% endif %}{% if p.year %} data-year="{{ p.year }}"{% endif %}><th scope="row">{{ p.name }}</th><td class="de-nowrap">{{ p.lei }}</td>{% if peer_list.by_year %}<td>{{ p.year }}</td>{% endif %}<td class="num">{{ '{:,}'.format(p.loans) }}</td></tr>{% endfor %}</tbody>
       </table></div>
     </details>
     {% endif %}
