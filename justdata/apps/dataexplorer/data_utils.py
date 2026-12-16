@@ -1366,7 +1366,8 @@ def execute_area_mortgage_query(
     construction: list = None,
     exclude_reverse_mortgages: bool = True,
     timeout: int = 300,
-    loan_type: list = None
+    loan_type: list = None,
+    lien_status: str = 'first'
 ) -> List[dict]:
     """Run the Area Report's HMDA query once for all counties and years.
 
@@ -1380,7 +1381,7 @@ def execute_area_mortgage_query(
     county_states = resolve_county_states(county_names)
     sql, params = build_area_mortgage_query(
         sql_template, county_states, years, loan_purpose, action_taken, occupancy,
-        total_units, construction, exclude_reverse_mortgages, loan_type)
+        total_units, construction, exclude_reverse_mortgages, loan_type, lien_status)
     client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
     rows = run_query(client, sql, params=params, timeout=timeout)
 
