@@ -175,7 +175,7 @@
   function costNotes(apps, caution, nat) {
     var out = '';
     if (caution) out += ' † Based on fewer than ' + CAUTION_BASE + ' loans in at least one year. A few large loans can move these averages a lot, so treat the change with caution.';
-    if (nat) out += ' The Nationally column is the same average for all loans nationwide in ' + nat.year + ' with this report’s filters and loan purpose, as a reference for what is typical.';
+    if (nat) out += ' The Nationally column is the same average for loans nationwide in ' + nat.year + ' with this report’s filters, for the same loan purpose as the table, as a reference for what is typical.';
     return U.t(apps, out);
   }
 
@@ -344,11 +344,10 @@
 
   var PURPOSE_LABELS = { purchase: 'home purchase', refinance: 'refinance', equity: 'home equity' };
 
-  /** Words for a view in captions: "all loan purposes", "purchase and refinance" or one purpose. */
+  /** Words for a view in captions: the purpose's name, such as "home purchase". A stored "all" view stands for the one chosen purpose. */
   function purposeText(key, pv) {
-    if (key !== 'all') return PURPOSE_LABELS[key];
-    if (pv.chosen.length === 3) return 'all loan purposes';
-    return pv.chosen.map(function (k) { return PURPOSE_LABELS[k]; }).join(' and ');
+    var v = (pv.views || []).filter(function (x) { return x.key === key; })[0];
+    return v ? v.word : PURPOSE_LABELS[key] || key;
   }
 
   /** The national loan cost reference for one purpose view, or null (older reports have none). */
@@ -357,14 +356,16 @@
     return v && v.values ? { year: nc.year, loans: v.loans, values: v.values } : null;
   }
 
-  function init(rd, md, apps) {
+  /** onPurpose(key, pv) is called with the Section 2 view when it is first drawn and each time it changes (the page summary follows it). */
+  function init(rd, md, apps, onPurpose) {
     var s2 = rd.section2 || {}, s3 = rd.section3 || {};
     var y2 = (s2.years || md.years || []).map(Number).sort();
     var y3 = (s3.years || md.years || []).map(Number).sort();
     // Tabs follow the purposes chosen (see DEUnits.purposeViews). One purpose: no tab bar.
-    var pv = U.purposeViews(apps, (md.filters || {}).loanPurpose, Object.keys(s2.by_purpose || s3.by_purpose || { all: 1 }));
+    var pv = U.purposeViews(apps, (md.filters || {}).loanPurpose, Object.keys(s2.by_purpose || s3.by_purpose || {}));
 
     function drawS2(purpose) {
+      if (onPurpose) onPurpose(purpose, pv);
       var p = (s2.by_purpose || {})[purpose] || {};
       var bases = basesFrom(p.loans_by_race_ethnicity, y2);
       document.getElementById('deSection2Tables').innerHTML = S2_TABLES.map(function (def, i) {
@@ -402,8 +403,8 @@
         if (target === 's2') drawS2(purpose); else drawS3(purpose);
       });
     });
-    drawS2('all');
-    drawS3('all');
+    drawS2(pv.first);
+    drawS3(pv.first);
   }
 
   root.DEAreaTables = { init: init, s2Table: s2Table, purposeText: purposeText, num: num, label: label, orderRank: orderRank, basesFrom: basesFrom, MIN_BASE: MIN_BASE, CAUTION_BASE: CAUTION_BASE, cautionChange: cautionChange, nationalFor: nationalFor, yearsLabel: yearsLabel };

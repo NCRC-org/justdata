@@ -18,7 +18,7 @@ def _result():
         'loan_purpose_over_time': [{'year': 2025, 'Home Purchase': 10, 'Refinance': 5, 'Home Equity': 2}],
         'loan_amount_purpose_over_time': [{'year': 2025, 'Home Purchase': 1e6, 'Refinance': 5e5, 'Home Equity': 2e5}],
         'housing_costs': [], 'owner_occupancy': [], 'housing_units': [],
-        'section2': {'years': [2023, 2024, 2025], 'by_purpose': {'all': {
+        'section2': {'years': [2023, 2024, 2025], 'by_purpose': {'purchase': {
             'loans_by_race_ethnicity': [{'Metric': 'Total Loans', '2023': '20', '2024': '40', '2025': '50'}],
         }}},
         'section3': {'years': [2023, 2024, 2025], 'by_purpose': {}},
@@ -263,3 +263,63 @@ def test_minority_borrowers_tile_matches_lendsight():
     assert '%' not in out[1]['fig'] and out[1]['label'] == 'To minority borrowers, 2024'    # fewer than 30 loans: a dash, no figure
     assert out[2] is None and out[3] is None                       # no race count for the year: no tile
     assert out[4]['note'] == 'Of loans with race and ethnicity data'   # no population share: say what the base is
+
+
+def test_area_page_has_no_all_loans_tab_and_has_the_data_button(app):
+    from flask import render_template
+    from justdata.shared.web.app_page import find_app
+    r = _result()
+    group_label, entry = find_app('dataexplorer')
+    with app.test_request_context('/dataexplorer/report/abc'):
+        html = render_template('area_report.html', report_data=r['report_data'], metadata=r['metadata'],
+                               historical_census_data={}, job_id='abc', app=entry, group_label=group_label,
+                               data_vintage='HMDA 2023 to 2025', help_url=None)
+    assert 'data-purpose="all"' not in html and '>All loans<' not in html
+    assert html.count('data-purpose="purchase"') == 2 and html.count('data-purpose="equity"') == 2
+    assert 'id="deExportData"' in html and 'Download data (R, Stata)' in html and 'js/de_data_export.js' in html
+    assert html.index('id="deExportXlsx"') < html.index('id="deExportData"')
+    assert 'id="deSummaryPurpose"' in html
+
+
+def _node(script):
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('node is not installed')
+    res = subprocess.run([node, '-e', script], capture_output=True, text=True, encoding='utf-8', timeout=30, cwd=str(JS))
+    assert res.returncode == 0, res.stderr
+    return json.loads(res.stdout)
+
+
+def test_area_summary_follows_the_tab_and_names_the_purpose_and_old_reports_open():
+    out = _node(r"""
+      global.window = global; global.document = {readyState: 'complete', getElementById: function () { return null; }, querySelectorAll: function () { return []; }};
+      var els = {};
+      var el = function () { return {hidden: false, textContent: '', innerHTML: '', tBodies: [{}], tHead: {}, classList: {toggle: function () {}}, addEventListener: function () {}, setAttribute: function () {}}; };
+      global.document.getElementById = function (id) { return els[id] || (els[id] = el()); };
+      var tbl = function (n, lmi) { return {loans_by_race_ethnicity: [{Metric: 'Total Loans', '2025': n}],
+        loans_by_borrower_income: [{Metric: 'Low to Moderate Income Borrowers (%)', '2025': lmi, 'Population Share (%)': '30.0%'}]}; };
+      var cases = {};
+      [['new', {purchase: tbl('500', '40.0%'), refinance: tbl('900', '10.0%')}, ['home-purchase', 'refinance']],
+       ['old3', {all: tbl('1,400', '99.0%'), purchase: tbl('500', '40.0%'), refinance: tbl('900', '10.0%')}, ['home-purchase', 'refinance']],
+       ['old1', {all: tbl('700', '55.0%')}, ['home-equity']]].forEach(function (c) {
+        els = {};
+        global.AppReport = {esc: String, charts: {ready: function () { return Promise.reject(new Error('x')); }, token: function () { return ''; }}};
+        global.DE_AREA = {reportData: {section2: {years: [2025], by_purpose: c[1]}, section3: {years: [2025], by_purpose: {}}}, metadata: {filters: {loanPurpose: c[2]}, years: [2025]}, census: {}, jobId: 'j'};
+        delete require.cache[require.resolve('./de_units.js')]; delete require.cache[require.resolve('./de_area_tables.js')]; delete require.cache[require.resolve('./de_area_report.js')];
+        require('./de_units.js'); require('./de_area_tables.js');
+        var seen = [];
+        window.DEAreaTables.init = function (rd, md, apps, cb) {
+          var pv = window.DEUnits.purposeViews(apps, md.filters.loanPurpose, Object.keys(rd.section2.by_purpose));
+          pv.views.forEach(function (v) { cb(v.key, pv); seen.push([v.key, els.deSummary.innerHTML, els.deSummaryPurpose.textContent]); });
+        };
+        try { require('./de_area_report.js'); window.DEAreaReport; } catch (e) { cases[c[0]] = 'ERR ' + e.message; return; }
+        cases[c[0]] = seen;
+      });
+      console.log(JSON.stringify(cases));
+    """)
+    new = out['new']
+    assert [v[0] for v in new] == ['purchase', 'refinance']
+    assert 'Home purchase loans, 2025' in new[0][1] and '40.0%' in new[0][1] and new[0][2] == 'Summary for home purchase, most recent year'
+    assert 'Refinance loans, 2025' in new[1][1] and '10.0%' in new[1][1] and '40.0%' not in new[1][1]
+    assert [v[0] for v in out['old3']] == ['purchase', 'refinance'] and '99.0%' not in json.dumps(out['old3'])
+    assert [v[0] for v in out['old1']] == ['all'] and 'Home equity loans, 2025' in out['old1'][0][1] and '55.0%' in out['old1'][0][1]

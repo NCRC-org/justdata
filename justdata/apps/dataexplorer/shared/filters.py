@@ -40,14 +40,22 @@ def loan_purpose_param(purposes=None) -> str:
 
 
 def purpose_views(purposes=None) -> list:
-    """The loan purpose views a report builds and shows, in order.
+    """The loan purposes a report builds and shows, in order purchase, refinance, equity.
 
-    'all' is always first. It holds the chosen purposes together. Each chosen purpose
-    gets its own view only when two or three are chosen. With one purpose chosen the
-    'all' view is the only view. Page, Excel and stored report all follow this list.
+    Only the chosen purposes (all three when none are given). There is no combined
+    'all' view: each purpose is compared on its own. Page, Excel and stored report
+    all follow this list.
     """
-    names = [n for n in ALL_PURPOSE_NAMES if n in (purposes or [])] or list(ALL_PURPOSE_NAMES)
-    return ['all'] + (names if len(names) >= 2 else [])
+    return [n for n in ALL_PURPOSE_NAMES if n in (purposes or [])] or list(ALL_PURPOSE_NAMES)
+
+
+def purpose_name_sql(alias: str = 'h') -> str:
+    """SQL expression that turns loan_purpose codes into purpose names (purchase, refinance, equity)."""
+    col = f"{alias}.loan_purpose" if alias else "loan_purpose"
+    whens = ' '.join(
+        f"WHEN {col} IN ({', '.join(repr(c) for c in PURPOSE_CODES_BY_NAME[n])}) THEN '{n}'"
+        for n in ALL_PURPOSE_NAMES)
+    return f"CASE {whens} END"
 
 
 # First lien status. First lien is the default for DataExplorer. The clause never

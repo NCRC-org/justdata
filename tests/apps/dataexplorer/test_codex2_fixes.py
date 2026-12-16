@@ -98,13 +98,13 @@ def test_area_report_borrower_income_uses_reported_income(area_offline):
         full = {**r, **_income_row()}
         rows = [full]
     report = _area(rows, [2024])
-    t2 = report['section2']['by_purpose']['all']
+    t2 = report['section2']['by_purpose']['purchase']
     table = {r['Metric']: r for r in t2['loans_by_borrower_income']}
     lmi = next(v for k, v in table.items() if k.startswith('Low to Moderate'))
     assert lmi['2024'] == '62.5%'                          # 50 / 80 (old: 60 / 100 = 60.0%)
     assert t2['income_base'] == {'2024': 80}
     assert '20 loans that did not report an income' in t2['income_exclusion_note']
-    t3 = report['section3']['by_purpose']['all']
+    t3 = report['section3']['by_purpose']['purchase']
     assert '20 that did not report an income' in t3['income_exclusion_note']
     lender = t3['loans_by_borrower_income'][0]
     assert lender['Low to Moderate Income Borrowers (%) (≤80% of AMFI)'] == '62.5'
@@ -118,7 +118,7 @@ def test_lender_report_borrower_income_uses_reported_income(fake_cbsa):
                                  moderate_income_borrower_reported_originations=10,
                                  upper_income_borrower_reported_originations=20)} for r in _rows(2, 1, lei='P1', name='Peer Bank')]
     report = _lender(subject, peers, [2024])
-    tables = report['section2']['by_purpose']['all']
+    tables = report['section2']['by_purpose']['purchase']
     lmi = next(r for r in tables['loans_by_borrower_income'] if r['Metric'].startswith('Low to Moderate'))
     assert lmi['2024_Subject'] == '62.5%'                  # 50 / 80
     assert lmi['2024_Peer'] == '50.0%'                     # 20 / 40
@@ -132,7 +132,7 @@ def test_lender_report_shows_a_dash_when_no_loan_has_race_data(fake_cbsa):
                 'white_originations': 0, 'black_originations': 0} for r in _rows(1, 1)]
     peers = [{**r, 'year': 2024, 'loan_purpose': '1', 'total_originations': 100, 'loans_with_demographic_data': 0} for r in _rows(2, 1, lei='P1', name='Peer Bank')]
     report = _lender(subject, peers, [2024])
-    race = report['section2']['by_purpose']['all']['loans_by_race_ethnicity']
+    race = report['section2']['by_purpose']['purchase']['loans_by_race_ethnicity']
     row = next(r for r in race if r['Metric'].startswith('White'))
     assert row['2024_Subject'] == '—' and row['2024_Peer'] == '—' and row['2024_Diff'] == '—'
     assert not row['2024_Diff_Significant'] and row['2024_Diff_Tested'] is False
@@ -332,7 +332,7 @@ def _lmi_diff_row(peer_lmib, peer_reported, fake):
                                  upper_income_borrower_reported_originations=peer_reported - peer_lmib)}
              for r in _rows(2, 1, lei='P1', name='Peer Bank')]
     report = _lender(subject, peers, [2024])
-    tables = report['section2']['by_purpose']['all']
+    tables = report['section2']['by_purpose']['purchase']
     return next(r for r in tables['loans_by_borrower_income'] if r['Metric'].startswith('Low to Moderate'))
 
 

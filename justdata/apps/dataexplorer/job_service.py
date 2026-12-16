@@ -12,6 +12,8 @@ CPU. Cloud Run gives an instance CPU only while a request is open on it. A job
 therefore runs only on an instance that is holding an open progress stream:
 the stream handler (blueprint.progress_handler) is the one place that starts a
 queued job or restarts a stale one, on its own instance, and keeps streaming.
+The one exception is the follow-up request of a report whose owner asked for an
+email (report_email.py), which holds its request open the same way.
 The status endpoint is read-only.
 
 Claims. Every start (new, restart, rerun) writes a fresh `run_token` to the

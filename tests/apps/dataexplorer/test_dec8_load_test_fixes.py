@@ -43,13 +43,13 @@ TILES_JS = """
   const els = {};
   global.document = { readyState: 'complete', getElementById: id => els[id] || (els[id] = el()), querySelectorAll: () => [] };
   const row = (m, s, p) => ({ Metric: m, '2025_Subject': s, '2025_Peer': p });
-  global.DE_LENDER = { reportData: { years: [2025], section2: { years: [2025], by_purpose: { all: {
+  global.DE_LENDER = { reportData: { years: [2025], section2: { years: [2025], by_purpose: { purchase: {
     loans_by_race_ethnicity: [row('Total Loans', 'SUBJECT_TOTAL', 'PEER_TOTAL')],
     loans_by_borrower_income: [row('Low to Moderate Income Borrowers (%)', '37.5%', '0.0%')],
     loans_by_neighborhood_income: [row('Low to Moderate Income Census Tracts (%)', '18.8%', '12.0%')],
     loans_by_neighborhood_demographics: [row('Majority Minority (%)', '25.0%', '30.0%')] } } } }, metadata: {} };
   global.AppReport = { esc: s => String(s), charts: { ready: () => Promise.reject(new Error('x')), token: () => '' } };
-  global.DELenderBackground = { render() {} }; global.DELenderTables = { init() {} }; global.DELenderExport = {};
+  global.DELenderBackground = { render() {} }; global.DELenderTables = { init(rd, md, cb) { cb('purchase', { views: [{ key: 'purchase', word: 'home purchase' }] }); } }; global.DELenderExport = {};
   require('AREA_TABLES_JS');
   require('REPORT_JS');
   console.log(JSON.stringify(els['deSummary'].innerHTML));

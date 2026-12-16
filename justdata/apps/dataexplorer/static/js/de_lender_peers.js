@@ -4,12 +4,63 @@
  * peersSheet(peerList, metadata) gives the rows of the Peers sheet (name, LEI,
  * type, loans in scope, who chose the peer) and applyNotes(rows, metadata) writes
  * the peer rule into the Notes and Methodology rows. Pure functions, no DOM.
- * Used by de_lender_export.js and by tests/apps/dataexplorer/test_b_peers.py through node.
+ * Also the per-purpose peer wording of the page: with the 50% to 200% volume rule, peers are chosen
+ * separately for each loan purpose (metadata.peers_by_purpose, and a "purpose" on each peer_list row);
+ * with every other comparison group the peers are the same on every tab (purpose is null).
+ * Used by de_lender_export.js, de_lender_tables.js and by tests/apps/dataexplorer/test_b_peers.py through node.
  */
 (function (root) {
   'use strict';
 
   var HEADERS = ['Lender', 'LEI', 'Type', 'Loans in scope', 'Chosen by'];
+  var PURPOSE_NAME = { purchase: 'Home purchase', refinance: 'Refinance', equity: 'Home equity' };
+
+  /** The volume rule rewording shared by the Notes sheet and the page. */
+  var VOLUME_RULE = 'Peers are chosen separately for each loan purpose. For each purpose, peers are the lenders whose loan dollars in that purpose, in the selected geography, ' +
+    'are between 50% and 200% of the subject lender\u2019s. If no lender falls in that range, the range widens to 25% to 400% and the 20 largest are kept. ' +
+    'If there are still none, no peer comparison is shown for that purpose.';
+
+  /** True when peer rows carry a loan purpose (peers chosen by the volume rule). */
+  function hasPurpose(rows) { return (rows || []).some(function (p) { return p && p.purpose; }); }
+
+  /** Peer rows for one purpose tab. Rows with no purpose belong to every tab, and a list with no purposes is one list. */
+  function rowsFor(rows, purpose) {
+    return (rows || []).filter(function (p) { return !p.purpose || p.purpose === purpose; });
+  }
+
+  /** metadata.peers_by_purpose[purpose], or null for a report stored before peers were chosen by purpose. */
+  function purposeEntry(metadata, purpose) {
+    var by = metadata && metadata.peers_by_purpose;
+    return by && by[purpose] ? by[purpose] : null;
+  }
+
+  /**
+   * One plain sentence for a purpose tab whose peers are missing or were widened; '' when nothing needs saying.
+   * word: the purpose in words ("home equity"); unit: "loans" or "applications".
+   */
+  function statusNote(metadata, purpose, word, unit) {
+    var e = purposeEntry(metadata, purpose);
+    if (!e) return '';
+    if (e.status === 'no_subject_loans') return 'The lender had no ' + word + ' ' + unit + ' in this geography with these filters, so no peer comparison is shown.';
+    if (e.status === 'no_peers') {
+      if (e.strategy === 'none') return 'No lenders had ' + word + ' volume between 50% and 200% of this lender\u2019s, or between 25% and 400% when the range was widened, so no peer comparison is shown.';
+      if (e.strategy === 'custom') return 'None of the peers chosen had ' + word + ' ' + unit + ' in this geography with these filters, so no peer comparison is shown.';
+      return 'No lenders in the comparison group had ' + word + ' ' + unit + ' in this geography with these filters, so no peer comparison is shown.';
+    }
+    if (e.strategy === 'expanded') return 'No lenders had ' + word + ' volume between 50% and 200% of this lender\u2019s, so the range was widened to 25% to 400% and the 20 largest were kept.';
+    return '';
+  }
+
+  /** The "Peers: ..." sentence under the Section 2 heading for one purpose tab. Falls back to the whole report's peer figures. */
+  function introText(metadata, purpose) {
+    var e = purposeEntry(metadata, purpose) || {};
+    var method = e.method !== undefined && e.method !== '' ? e.method : (metadata.peer_selection_method || 'see Methods');
+    var n = e.count !== undefined ? e.count : metadata.peer_count;
+    var shown = n !== undefined && !metadata.peers_chosen_by_user;
+    return 'Each table compares the lender with its peer group, year by year. Peers: ' + method +
+      (shown ? ' (' + Number(n).toLocaleString('en-US') + (Number(n) === 1 ? ' lender)' : ' lenders)') : '') + ', in the same geography and with the same filters.' +
+      (n !== undefined && Number(n) > 0 && Number(n) < 5 ? ' This peer group is small, so the peer figures reflect only ' + (Number(n) === 1 ? 'one lender' : Number(n) + ' lenders') + ' and can swing widely from year to year.' : '');
+  }
 
   function count(n) { return Number(n || 0).toLocaleString('en-US') + (Number(n) === 1 ? ' lender' : ' lenders'); }
 
@@ -20,18 +71,23 @@
     return metadata.peer_selection_method || '';
   }
 
-  /** {data, aoa, cols} for the Peers sheet; data is empty when the report has no peer list (older reports). */
+  /** {data, aoa, cols} for the Peers sheet; data is empty when the report has no peer list (older reports). A Loan Purpose column is added when rows carry one. */
   function peersSheet(peerList, metadata) {
     var peers = peerList || [];
     var custom = !!(metadata && metadata.peers_chosen_by_user);
+    var byPurpose = hasPurpose(peers);
+    var headers = byPurpose ? ['Lender', 'LEI', 'Type', 'Loan Purpose', 'Loans in scope', 'Chosen by'] : HEADERS;
     var data = peers.map(function (p) {
-      return { Lender: p.name, LEI: p.lei, Type: p.type || '', 'Loans in scope': Number(p.loans || 0), 'Chosen by': p.chosen_by === 'user' ? 'User' : 'Default rule' };
+      var r = { Lender: p.name, LEI: p.lei, Type: p.type || '', 'Loans in scope': Number(p.loans || 0), 'Chosen by': p.chosen_by === 'user' ? 'User' : 'Default rule' };
+      if (byPurpose) r['Loan Purpose'] = p.purpose ? PURPOSE_NAME[p.purpose] || p.purpose : 'All purposes';
+      return r;
     });
-    var aoa = [HEADERS].concat(data.map(function (r) { return HEADERS.map(function (h) { return r[h]; }); }));
+    var aoa = [headers].concat(data.map(function (r) { return headers.map(function (h) { return r[h]; }); }));
     aoa.push([], [methodText(metadata) ? 'Peer selection: ' + methodText(metadata) : 'Peer selection: see Notes & Methodology.']);
-    aoa.push(['Loans in scope are the loans counted in this report: the same counties, the web page years and the same filters.' +
+    aoa.push(['Loans in scope are the loans counted in this report: the same counties, the web page years and the same filters' + (byPurpose ? ', in the loan purpose shown' : '') + '.' +
       (custom ? ' A peer with 0 loans had none in them and adds nothing to the peer figures.' : '')]);
-    return { data: data, aoa: aoa, cols: [{ wch: 44 }, { wch: 24 }, { wch: 26 }, { wch: 16 }, { wch: 14 }] };
+    if (byPurpose) aoa.push(['A lender appears once for each loan purpose in which it is a peer. Peers are chosen separately for each loan purpose.']);
+    return { data: data, aoa: aoa, cols: byPurpose ? [{ wch: 44 }, { wch: 24 }, { wch: 26 }, { wch: 16 }, { wch: 16 }, { wch: 14 }] : [{ wch: 44 }, { wch: 24 }, { wch: 26 }, { wch: 16 }, { wch: 14 }] };
   }
 
   var CUSTOM_RULE = 'The person who ran this report chose the peers. The report uses exactly those lenders in every peer figure: peer shares, peer loan costs and chi-squared comparisons. ' +
@@ -45,7 +101,7 @@
       var i = at('Volume-Based Peer Selection:');
       if (i !== -1) rows[i] = ['Peers Chosen by the User:', CUSTOM_RULE];
       var j = at('Comparison Group:');
-      if (j !== -1) rows[j] = ['Default Rule:', 'When peers are not chosen, the report uses lenders with loan volumes between 50% and 200% of the subject lender’s volume in the selected geography.'];
+      if (j !== -1) rows[j] = ['Default Rule:', 'When peers are not chosen, the report uses lenders with loan dollars between 50% and 200% of the subject lender’s, chosen separately for each loan purpose, in the selected geography.'];
       var k = at('Geographic Scope:');
       if (k !== -1) rows[k] = ['Geographic Scope:', 'Chosen peers are compared over the same geographic area as the subject lender.'];
     } else {
@@ -55,7 +111,7 @@
     return rows;
   }
 
-  var api = { peersSheet: peersSheet, applyNotes: applyNotes, methodText: methodText, HEADERS: HEADERS };
+  var api = { peersSheet: peersSheet, applyNotes: applyNotes, methodText: methodText, HEADERS: HEADERS, VOLUME_RULE: VOLUME_RULE, hasPurpose: hasPurpose, rowsFor: rowsFor, purposeEntry: purposeEntry, statusNote: statusNote, introText: introText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DELenderPeers = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -81,7 +81,7 @@ def test_neighborhood_demographics_blank_when_no_peers():
 def test_peer_selection_text_by_strategy():
     assert peer_selection_text('standard', 0.5, 2.0) == '50% to 200% of subject lender volume'
     assert peer_selection_text('expanded', 0.5, 2.0).startswith('25% to 400% of subject lender volume, the 20 largest')
-    assert peer_selection_text('top_lenders', 0.5, 2.0).startswith('The 20 largest lenders in the geography')
+    assert peer_selection_text('none', 0.5, 2.0).startswith('No peers')
 
 
 # --- All Metros sheet keeps non-metro areas (Codex #20) ---

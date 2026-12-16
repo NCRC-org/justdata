@@ -158,11 +158,11 @@ GEOIDS = ['01001', '01003']
 WIZARD = {'lender': {'name': 'Subject Bank', 'lei': SUBJECT}, 'geography_scope': 'custom',
           'lenderAnalysis': {'customCounties': GEOIDS}, 'comparison_group': 'peers', 'years': [2023, 2024, 2025], 'filters': {}}
 # 100: in the default 50% to 200% band. 10 and 10000: far outside it. 'PEERNONE' has no loans in scope.
-VOLUMES = [{'lei': SUBJECT, 'total_volume': 1000.0, 'loans': 10, 'type_name': 'Bank'},
-           {'lei': lei(1), 'total_volume': 1100.0, 'loans': 12, 'type_name': 'Bank'},
-           {'lei': lei(2), 'total_volume': 900.0, 'loans': 8, 'type_name': 'Credit Union'},
-           {'lei': lei(3), 'total_volume': 10.0, 'loans': 1, 'type_name': 'Mortgage Company'},
-           {'lei': lei(4), 'total_volume': 10000.0, 'loans': 90, 'type_name': 'Bank'}]
+VOLUMES = [{'lei': SUBJECT, 'purpose_name': 'purchase', 'total_volume': 1000.0, 'loans': 10, 'type_name': 'Bank'},
+           {'lei': lei(1), 'purpose_name': 'purchase', 'total_volume': 1100.0, 'loans': 12, 'type_name': 'Bank'},
+           {'lei': lei(2), 'purpose_name': 'purchase', 'total_volume': 900.0, 'loans': 8, 'type_name': 'Credit Union'},
+           {'lei': lei(3), 'purpose_name': 'purchase', 'total_volume': 10.0, 'loans': 1, 'type_name': 'Mortgage Company'},
+           {'lei': lei(4), 'purpose_name': 'purchase', 'total_volume': 10000.0, 'loans': 90, 'type_name': 'Bank'}]
 NAMES = [{'name': f'LENDER {i}', 'lei': lei(i), 'type_name': 'Bank'} for i in range(1, 6)]
 
 
@@ -251,7 +251,7 @@ def test_custom_run_queries_exactly_the_chosen_peers_whatever_their_volume_or_ty
     assert set(peers) == set(chosen) and all(p['chosen_by'] == 'user' for p in peers.values())
     assert peers[lei(4)]['loans'] == 90 and peers[lei(3)]['loans'] == 1 and peers[lei(9)]['loans'] == 0
     assert peers[lei(9)]['name'] == lei(9)               # not in the name list: the LEI stands in
-    assert result['report_data']['section2']['by_purpose']['all']['loans_by_race_ethnicity']
+    assert result['report_data']['section2']['by_purpose']['purchase']['loans_by_race_ethnicity']
 
 
 def test_a_custom_run_rechecks_the_list_and_refuses_bad_peers(run):

@@ -17,7 +17,8 @@ Record fields (the future "Your reports" page reads these):
     ({message, ref} or None), heartbeat_at, created_at, updated_at, request
     (the posted wizard data), request_hash, cost ({bytes_billed, queries,
     bigquery, ai, total} or None), attempts, report_version, data_version,
-    notified (False; a later email package sets it), result ({chunks, bytes,
+    notified (True once the "report is ready" email went out; report_email.py also
+    keeps notify_pending, notify_base_url, notify_attempts, notify_claimed_at), result ({chunks, bytes,
     sha256, stored_at, expires_at} or None).
 
 Operations notes. There is no data-version signal, so REPORT_REVISIONS['dataexplorer']

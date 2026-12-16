@@ -99,16 +99,16 @@ def test_numbers_sit_in_a_block_under_each_table_in_the_workbook():
         encode_cell: function (a) { return 'R' + a.r + 'C' + a.c; }, decode_range: function () { return { s: { r: 0, c: 0 }, e: { r: 0, c: 0 } }; }, encode_range: function () { return 'A1'; } },
         writeFile: function () {} };
       var inc = 'Low to Moderate Income Borrowers (%) (≤80% of AMFI)';
-      var by = { all: { loans_by_borrower_income: [{ Metric: 'Total Loans', '2024': '100' }, { Metric: inc, '2024': '62.5%' }],
+      var by = { purchase: { loans_by_borrower_income: [{ Metric: 'Total Loans', '2024': '100' }, { Metric: inc, '2024': '62.5%' }],
                         loan_counts: { loans_by_borrower_income: [{ Metric: 'Total Loans', '2024': '100' },
                                                                   { Metric: 'Loans with reported income', '2024': '80' },
                                                                   { Metric: inc, '2024': '50' }] } } };
-      var s3 = { all: { loans_by_borrower_income: [{ Lender: 'Lender A', 'Lender Type': 'Bank or Affiliate', 'Total Loans': '100',
+      var s3 = { purchase: { loans_by_borrower_income: [{ Lender: 'Lender A', 'Lender Type': 'Bank or Affiliate', 'Total Loans': '100',
                          [inc]: '62.5', ['_n:' + inc]: 40, _income_base: 64 }] } };
       var rd = { data_type: 'originations', section2: { years: [2024], by_purpose: by }, section3: { years: [2024], by_purpose: s3 }, section4: {} };
       window.DEAreaExport.build(rd, { years: [2024], county_names: ['A County'], filters: { actionTaken: 'origination', loanPurpose: ['home-purchase', 'refinance', 'home-equity'] } }, {}, 'Test', null);
       var pick = function (n) { return book.sheets.filter(function (s) { return s.name === n; })[0]; };
-      var s2 = pick('S2 All Borrower Income'), s3s = pick('S3 All Borrower Income');
+      var s2 = pick('S2 HP Borrower Income'), s3s = pick('S3 HP Borrower Income');
       var fmt = function (sh, r, c) { return (sh.ws['R' + r + 'C' + c] || {}).z; };
       console.log(JSON.stringify({ names: book.sheets.map(function (s) { return s.name; }), s2: s2.aoa, s3: s3s.aoa,
         zTable: fmt(s2, 2, 1), zBlock: fmt(s2, s2.aoa.countsFrom + 3, 1) }));

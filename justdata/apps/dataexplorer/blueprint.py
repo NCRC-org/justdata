@@ -546,9 +546,11 @@ def _caller_for_record(rec):
 
 
 def _start_worker(rec):
-    """Start the claimed run on a background thread of THIS instance. Only the
-    progress stream calls this, so the instance holds an open request."""
+    """Start the claimed run on a background thread of THIS instance and return the
+    thread. Only the progress stream and the email follow-up (report_email.py) call
+    this, so the instance holds an open request."""
     import threading
+    from .report_email import deliver
     from .usage import NO_DATA, log_report_now
     from .job_store import DONE, NO_DATA as NO_DATA_STATUS
     job_id, report_type = rec['job_id'], rec.get('report_type')
@@ -571,9 +573,13 @@ def _start_worker(rec):
         # Label this run's BigQuery jobs with the app and job id so the run's cost is
         # metered and logged with its usage row (Analytics > DataExplorer).
         set_query_context(app='dataexplorer', job_id=job_id)
-        _service().run_job(job_id, runner, request_data, token, on_finished=finished)
+        svc = _service()
+        svc.run_job(job_id, runner, request_data, token, on_finished=finished)
+        deliver(svc, job_id)                   # the "email me" request, if the owner made one
 
-    threading.Thread(target=target, daemon=True).start()
+    worker = threading.Thread(target=target, daemon=True)
+    worker.start()
+    return worker
 
 
 def _claim_and_start(svc, rec):
@@ -584,6 +590,9 @@ def _claim_and_start(svc, rec):
     claimed, outcome = svc.claim(rec['job_id'])
     if outcome == 'started' and claimed:
         _start_worker(claimed)
+    elif outcome == 'failed':                  # out of attempts: no worker is left to send the email
+        from .report_email import deliver
+        deliver(svc, rec['job_id'])
     return claimed if claimed is not None else rec
 
 
@@ -656,6 +665,76 @@ def api_job_status(job_id):
     except StoreUnavailable:
         return _store_down_json()
     return jsonify(_service().view(rec)), (200 if rec else 404)
+
+
+@dataexplorer_bp.route('/api/job/<job_id>/email', methods=['POST'])
+@login_required
+@require_access('dataexplorer', 'full')
+def api_job_email(job_id):
+    """Turn "Email me when it's ready" on or off for the caller's own running report.
+    Body: {"on": true|false}. The email goes to the address on the job record."""
+    from flask import current_app
+    from . import report_email
+    from .job_store import ACTIVE
+    from justdata.main.support import config as mail_config
+    data = request.get_json(silent=True)
+    on = data.get('on') if isinstance(data, dict) else None
+    if not isinstance(on, bool):
+        return jsonify({'success': False, 'error': 'on must be true or false'}), 400
+    try:
+        svc = _service()
+        rec = _visible_record(job_id)
+        if rec is None:
+            return jsonify({'success': False, 'error': 'This report is no longer available.'}), 404
+        if not report_email.can_request(rec, _viewer()[0]):
+            return jsonify({'success': False, 'error': 'Email is not available for this report.'}), 403
+        rec = report_email.request_email(svc, job_id, on, mail_config.site_url() or request.host_url)
+    except StoreUnavailable:
+        return _store_down_json()
+    except Exception as e:
+        logger.warning("Could not save the email request for %s: %s", job_id, e)
+        return _store_down_json()
+    active = bool(rec) and rec.get('status') in ACTIVE
+    if on and active:
+        report_email.schedule_follow_up(current_app.secret_key, job_id, request.host_url, svc.now())
+    return jsonify({'success': True, 'finished': not active, 'on': bool(rec and rec.get('notify_pending'))})
+
+
+@dataexplorer_bp.route('/internal/follow-report', methods=['POST'])
+def follow_report():
+    """Called by the Cloud Tasks follow-up of an emailed report (report_email.py), never by
+    a browser. No session: the header is signed with the site's key for one job. 200 ends
+    the task; 409 asks to be called again."""
+    from flask import current_app
+    from . import report_email
+    job_id = report_email.verified_job_id(current_app.secret_key, request.headers.get(report_email.TOKEN_HEADER))
+    if not job_id:
+        return jsonify({'error': 'not allowed'}), 401
+    try:
+        svc = _service()
+
+        def claim_and_start(rec):
+            claimed, outcome = svc.claim(rec['job_id'])
+            return _start_worker(claimed) if outcome == 'started' and claimed else None
+
+        finished = report_email.follow_up(svc, job_id, claim_and_start)
+    except Exception as e:
+        logger.warning("Follow-up for report %s failed: %s", job_id, e)
+        finished = False
+    return jsonify({'finished': finished}), (200 if finished else 409)
+
+
+def _progress_page(rec):
+    """The progress page, with the email button when this viewer can use it."""
+    from .report_email import can_request
+    try:
+        offer = can_request(rec, _viewer()[0])
+    except Exception as e:
+        logger.warning("Email button left off the progress page: %s", e)
+        offer = False
+    return render_template('area_report_progress.html', job_id=rec['job_id'], version=__version__,
+                           email_offer={'email': rec.get('owner_email'), 'on': bool(rec.get('notify_pending'))}
+                           if offer else None)
 
 
 @dataexplorer_bp.route('/api/generate-area-report', methods=['POST'])
@@ -826,7 +905,7 @@ def progress_handler(job_id):
 ALL_LENDERS_KEY = 'section3_all_lenders'
 # The Excel download's longer run of years (excel_years.py): stored with the result,
 # never embedded in the page, read by the Excel buttons.
-from .excel_years import EXCEL_KEY
+from .excel_years import EXCEL_KEY, EXCEL_MERGE_KEYS
 EXPORT_ONLY_KEYS = (ALL_LENDERS_KEY, EXCEL_KEY)
 
 
@@ -846,7 +925,7 @@ def _excel_report_data(result):
     if not excel.get('years'):
         return report_data
     merged = dict(report_data)
-    for key in ('years', 'loan_purpose_over_time', 'loan_amount_purpose_over_time', 'section2'):
+    for key in EXCEL_MERGE_KEYS:
         if key in excel:
             merged[key] = excel[key]
     merged['page_years'] = excel.get('page_years') or report_data.get('years') or []
@@ -975,7 +1054,7 @@ def show_report(job_id):
         status = rec.get('status')
         if status in ACTIVE:
             # A stream from this page starts or follows the run (never this request).
-            return render_template('area_report_progress.html', job_id=job_id, version=__version__)
+            return _progress_page(rec)
         if status == NO_DATA_STATUS:
             return render_template('error_template.html',
                                    error=(rec.get('error') or {}).get('message') or no_data_message(rec.get('report_type')),
@@ -991,7 +1070,7 @@ def show_report(job_id):
             # progress page's open stream, logged under whoever opened it.
             from justdata.backend.reports import identify_caller
             svc.begin_rerun(job_id, identity(identify_caller()))
-            return render_template('area_report_progress.html', job_id=job_id, version=__version__)
+            return _progress_page(rec)
 
         result = svc.load_result(job_id, rec)
         if not result:
@@ -1251,6 +1330,43 @@ def export_lender_report_excel():
             'success': False,
             'error': f'Error generating Excel export: {str(e)}'
         }), 500
+
+
+REPORT_GONE_MESSAGE = "This report is no longer stored. Please run it again to download its data."
+
+
+@dataexplorer_bp.route('/api/export-report-data', methods=['POST'])
+@require_access('dataexplorer', 'full')
+def export_report_data():
+    """Data download for R and Stata (a zip of CSV and Stata files, a dictionary and a README).
+
+    Built only from the stored report, with the Excel years applied as the Excel export does. The analysis is
+    never re-run. Only the user who ran the report (or an admin) can download it."""
+    body = request.get_json(silent=True) or {}
+    report_type, job_id = body.get('report_type'), str(body.get('job_id') or '').strip()
+    if report_type not in ('lender', 'area') or not job_id:
+        return jsonify({'success': False, 'error': 'Choose a report to download.'}), 400
+    try:
+        rec = _visible_record(job_id)
+        result = _service().load_result(job_id, rec) if rec else None
+    except StoreUnavailable:
+        return _store_down_json()
+    except Exception as e:
+        logger.warning("Could not load stored result %s for the data export: %s", job_id, e)
+        return _store_down_json()
+    if not result or not result.get('success'):
+        return jsonify({'success': False, 'error': REPORT_GONE_MESSAGE}), 404
+    if rec.get('report_type') and rec.get('report_type') != report_type:
+        return jsonify({'success': False, 'error': 'This is not a ' + report_type + ' report.'}), 400
+    try:
+        from .data_export import build_zip
+        payload, filename = build_zip(result, _excel_report_data(result), report_type)
+    except Exception as e:
+        logger.error("Data export failed for %s: %s", job_id, e, exc_info=True)
+        return jsonify({'success': False, 'error': 'The data file could not be created. Please try again.'}), 500
+    return Response(payload, mimetype='application/zip',
+                    headers={'Content-Disposition': 'attachment; filename="' + filename + '"',
+                             'Cache-Control': 'no-store'})
 
 
 @dataexplorer_bp.route('/api/bigquery/job-history', methods=['GET'])

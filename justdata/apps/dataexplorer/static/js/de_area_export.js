@@ -25,16 +25,13 @@
   var APPS = false;   // set per workbook in build() and notesAoa(); every label goes through unitText
 
   function unitText(s) { return U.t(APPS, s); }
-  /** Sheet name part for a view: All, one purpose, or the two joined, such as HP+Refi. */
-  function viewShort(key, chosen) {
-    if (key !== 'all') return SHORT[key];
-    return chosen.length === 3 ? 'All' : chosen.map(function (k) { return SHORT[k]; }).join('+');
-  }
-  /** Words for a view in sheet descriptions: all loan purposes, one purpose, or two joined. */
-  function viewWords(key, chosen) {
-    if (key !== 'all') return WORDS[key];
-    return chosen.length === 3 ? 'all loan purposes' : chosen.map(function (k) { return WORDS[k]; }).join(' and ');
-  }
+  var PV = { views: [] };   // the purpose views of the workbook being built (set in build)
+  /** The purpose a view stands for. A stored report that holds only the old combined view writes it as the one purpose chosen. */
+  function viewPurpose(key) { return (PV.views.filter(function (v) { return v.key === key; })[0] || {}).purpose || null; }
+  /** Sheet name part for a view: HP, Refi or HE. There is no combined view. */
+  function viewShort(key) { var p = viewPurpose(key); return p ? SHORT[p] : 'Purpose'; }
+  /** Words for a view in sheet descriptions: the purpose's name. */
+  function viewWords(key) { var p = viewPurpose(key); return p ? WORDS[p] : 'the loan purpose chosen'; }
   var CONTACT_EMAIL = 'research@ncrc.org';
 
   function sheetName(s) { return String(s).replace(/[\\\/?*\[\]:]/g, ' ').substring(0, 31); }
@@ -109,7 +106,7 @@
     if (hasChange && years.length > 1 && T.cautionChange(bases, years)) {
       aoa.push([], [unitText('Based on fewer than ' + T.CAUTION_BASE + ' loans in at least one year. A few large loans can move these averages a lot, so treat the change with caution.')]);
     }
-    if (nat) aoa.push([], [unitText('Nationally is the same average for all loans nationwide in ' + nat.year + ' with this report’s filters and loan purpose, as a reference for what is typical.')]);
+    if (nat) aoa.push([], [unitText('Nationally is the same average for loans nationwide in ' + nat.year + ' with this report’s filters, for the same loan purpose as the table, as a reference for what is typical.')]);
     return aoa;
   }
 
@@ -246,7 +243,7 @@
       ['Race and ethnicity data', RD.METHODS],
       ['Section 3', s3Scope + ' Lenders are identified by LEI, so a lender that changed its name is counted under its latest name for every year. Lenders that share a name are numbered in LEI order. Loans and shares add up ' + (longer ? 'the years on the web page, ' + pageYears : 'all years shown') + '. Loan costs use the latest year. Lenders with the same loan count are ordered by LEI and then by lender name.'],
       ['Small numbers', 'The web page does not show a share based on fewer than 30 loans. This workbook keeps every figure so it can be checked. Use small counts with care.'],
-      ['Loan costs', 'Averages weighted by loans, counting only loans that report each value. Down payment or equity is averaged over loans that report both property value and loan amount. Averages count every loan that reports the value, including values of zero. Lenders that are exempt from reporting a cost leave it blank, and blank values are not counted. A blank means no loans reported the value. When either end year of the change rests on fewer than 50 loans, the Costs sheet says so, because a few large loans can move these averages a lot. The Nationally column is the same average for the whole nation with the same filters in the latest year.'],
+      ['Loan costs', 'Averages weighted by loans, counting only loans that report each value. Down payment or equity is averaged over loans that report both property value and loan amount. Averages count every loan that reports the value, including values of zero. Lenders that are exempt from reporting a cost leave it blank, and blank values are not counted. A blank means no loans reported the value. When either end year of the change rests on fewer than 50 loans, the Costs sheet says so, because a few large loans can move these averages a lot. The Nationally column is the same average for the whole nation with the same filters and the same loan purpose in the latest year.'],
       ['HHI', 'The sum of each lender’s squared share of the area’s loan dollar volume, from 0 to 10,000. Below 1,500 is low concentration, 1,500 to 2,500 moderate and above 2,500 high. These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines.'],
       ['Connecticut', 'This report uses Connecticut’s nine planning regions in place of its eight former counties. The Census Bureau has treated planning regions as the state’s county equivalents since 2022, and mortgage and branch data have reported them since 2024. Records from earlier years are placed in a planning region by census tract. About 0.1% of Connecticut loans from 2018 to 2023 have a census tract that cannot be placed in a planning region. Those loans are counted in nationwide totals only.'],
       ['Connecticut housing', 'Where a Connecticut planning region is in the report, a blank housing figure means the Census Bureau did not publish it for planning regions in that period. Counts for 2016 to 2020 are the sum of the region’s census tracts. Medians cannot be added up, so they are blank before 2022. The 2006 to 2010 ACS uses older census tracts that cannot be placed in a planning region, so that period is blank. No change is computed from a blank figure.'],
@@ -269,7 +266,7 @@
       rows.splice(g + 1, 0, ['Groups shown', unitText(raceNote)]);
     }
     var m = rows.map(function (r) { return r[0]; }).indexOf('Section 2');
-    rows.splice(m + 1, 0, [unitText('Loan purpose sheets'), 'Sheets for loan purposes follow the purposes chosen for the report. A report for one purpose has no separate sheet for each purpose.']);
+    rows.splice(m + 1, 0, [unitText('Loan purpose sheets'), 'Sections 2 and 3 have one set of sheets for each loan purpose chosen (home purchase, refinance, home equity). There are no combined sheets, because shares, rates and rankings for different purposes should not be pooled.']);
     if (longer) {
       var y = rows.map(function (r) { return r[0]; }).indexOf('Years') + 1;
       rows.splice(y, 0, ['Web page years', 'This workbook covers ' + hmdaYears + '. The web page shows the latest ' + pageYs.length + ' years, ' + pageYears + '.']);
@@ -324,6 +321,7 @@
     APPS = U.isApplications(rd, md);
     var s2all = (rd.section2 || {}).by_purpose || {}, s3all = (rd.section3 || {}).by_purpose || {};
     var pv = U.purposeViews(APPS, (md.filters || {}).loanPurpose, Object.keys(s2all).length ? Object.keys(s2all) : Object.keys(s3all));
+    PV = pv;
     var chosen = pv.chosen, VIEWS = pv.views.map(function (v) { return v.key; });
     // Charts and HHI hold only the purposes chosen.
     var keepPurposes = function (rows) {
@@ -374,11 +372,11 @@
           // The numbers behind the shares, in a second block under the table (Jay, 2026-12-13).
           var nums = (d.loan_counts || {})[t[0]];
           if (nums && nums.length) C.appendBlock(aoa, rowsToAoa(nums), unitText('Number of loans behind each share'));
-          push('S2 ' + viewShort(p, chosen) + ' ' + t[1], 'Section 2, ' + viewWords(p, chosen) + ': ' + t[2] + ', by year.', aoa);
+          push('S2 ' + viewShort(p) + ' ' + t[1], 'Section 2, ' + viewWords(p) + ': ' + t[2] + ', by year.', aoa);
         }
         if (t[0] === 'loans_by_race_ethnicity') {
           var block = RD.block(d.race_disclosure, unitText);
-          if (block) push('S2 ' + viewShort(p, chosen) + ' No Race Data', 'Section 2, ' + viewWords(p, chosen) + ': loans without race and ethnicity data, by year.', block);
+          if (block) push('S2 ' + viewShort(p) + ' No Race Data', 'Section 2, ' + viewWords(p) + ': loans without race and ethnicity data, by year.', block);
         }
       });
     });
@@ -411,12 +409,12 @@
           if (t[0] === 'loans_by_race_ethnicity' && src.race_disclosure && src.race_disclosure.text) s3aoa.push([], [unitText(src.race_disclosure.text)]); if (t[0] === 'loans_by_borrower_income' && src.income_exclusion_note) s3aoa.push([], [unitText(src.income_exclusion_note)]);
           var counts3 = C.lenderRows(rows);
           if (counts3) C.appendBlock(s3aoa, rowsToAoa(counts3), unitText('Number of loans behind each share'));
-          push('S3 ' + viewShort(p, chosen) + ' ' + t[1], 'Section 3, ' + viewWords(p, chosen) + ': ' + scope + ' (' + rows.length.toLocaleString('en-US') + '), ' + t[2] + '.', s3aoa);
+          push('S3 ' + viewShort(p) + ' ' + t[1], 'Section 3, ' + viewWords(p) + ': ' + scope + ' (' + rows.length.toLocaleString('en-US') + '), ' + t[2] + '.', s3aoa);
         }
       });
       var costs = all ? all.loans_by_loan_costs : keepTen(((top || {}).loans_by_loan_costs || {}).All);
       if (costs && costs.length) {
-        push('S3 ' + viewShort(p, chosen) + ' Costs', 'Section 3, ' + viewWords(p, chosen) + ': ' + scope + ' (' + costs.length.toLocaleString('en-US') + '), average loan costs in the latest year.',
+        push('S3 ' + viewShort(p) + ' Costs', 'Section 3, ' + viewWords(p) + ': ' + scope + ' (' + costs.length.toLocaleString('en-US') + '), average loan costs in the latest year.',
           rowsToAoa(costs, { 'Lender Type': function (r) { return types[r.Lender] || null; } }));
       }
     });

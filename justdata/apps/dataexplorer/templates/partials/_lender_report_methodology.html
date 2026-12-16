@@ -78,12 +78,12 @@
             <h5>Definitions</h5>
         {% if metadata.peers_chosen_by_user %}
         <p><strong>Peers chosen by the user ({{ metadata.custom_peers|length }} {{ 'lender' if metadata.custom_peers|length == 1 else 'lenders' }}):</strong> The person who ran this report chose the peers. The report uses exactly those lenders in every peer figure: the peer shares, the peer loan costs and the chi-squared comparisons. The peers are compared over the same counties, years and filters as the lender. A peer with no loans in them adds nothing to the peer figures. The peer list under Section 2 and the Peers sheet in the Excel download name each peer.</p>
-        <p><strong>Default rule:</strong> When peers are not chosen, the report uses lenders with loan volumes between 50% and 200% of the subject lender's volume in the selected geography.</p>
+        <p><strong>Default rule:</strong> When peers are not chosen, the report uses lenders with loan dollars between 50% and 200% of the subject lender's, chosen separately for each loan purpose, in the selected geography.</p>
         {% else %}
         <p><strong>Custom option:</strong> On the setup page, "Choose your own peers" replaces the rule below with 1 to 50 lenders you pick. The report then says "Peers chosen by the user."</p>
         {% endif %}
         {% if not metadata.peers_chosen_by_user %}
-        <p><strong>Volume-Based Peer Selection:</strong> Peer lenders are selected based on loan volume within the selected geography. By default, peers are lenders with loan volumes between 50% and 200% of the subject lender's volume in the selected geographic area. If no lender falls in that range, the report widens it to 25% to 400% and keeps the 20 largest. If there are still none, it uses the 20 largest lenders in the geography. The report states which rule it used.</p>
+        <p><strong>Volume-Based Peer Selection:</strong> Peers are chosen separately for each loan purpose, so a lender can have different peers for home purchase, refinance and home equity. For each purpose, peers are the lenders whose loan dollars in that purpose, in the selected geography, are between 50% and 200% of the subject lender's. If no lender falls in that range, the range widens to 25% to 400% and the 20 largest are kept. If there are still none, no peer comparison is shown for that purpose. The report states which rule it used for each purpose. When the comparison group is all lenders, banks, credit unions or mortgage companies, those lenders are the peers for every purpose, and the same is true of peers chosen by the user.</p>
         <p><strong>Comparison Group:</strong> The analysis can be filtered by lender type (all lenders, banks, credit unions or mortgage companies). The type applies to the peers only. The subject lender is always kept in the analysis, whatever its own type.</p>
         <p><strong>Geographic Scope:</strong> Peer volume is calculated using the same geographic area selected for the subject lender analysis.</p>
         {% endif %}
@@ -257,7 +257,7 @@
             <h5>Calculations</h5>
         <p><strong>Aggregation Level:</strong> Data is aggregated at the census tract and loan purpose level. Each row in the source data represents loans aggregated by: lender, year, county, tract, and loan purpose</p>
         <p><strong>Year Filtering:</strong> Section 1 tables show all selected years. Section 2 tables show the most recent 3 years of data</p>
-        <p><strong>Loan Purpose Filtering:</strong> Section 2 tables follow the loan purposes chosen. With all three chosen there is a view for all purposes and one for each purpose. With two chosen there is a combined view and one for each. With one chosen there is a single view named for it</p>
+        <p><strong>Loan Purpose Filtering:</strong> Section 2 has one tab for each loan purpose chosen: home purchase, refinance and home equity. There is no combined view, because rates and peer comparisons for different purposes should not be pooled. With one purpose chosen there is a single view named for it. The summary tiles at the top follow the tab selected</p>
             <h5>Notes</h5>
         <ul>
             <li>All dollar amounts are rounded to the nearest dollar for display purposes</li>

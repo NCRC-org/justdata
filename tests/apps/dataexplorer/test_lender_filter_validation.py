@@ -112,3 +112,13 @@ def test_a_rejected_request_returns_an_error_and_builds_no_query(monkeypatch):
     assert result['success'] is False and result['status'] == 400 and result['error_type'] == 'invalid_filter'
     assert 'occupancy' in result['error'] and HOSTILE not in result['error']
     assert tracker.done == (False, result['error'])
+
+
+def test_all_liens_choice_reaches_the_query_filters():
+    """The panel's All liens choice was dropped by the Lender Report parser (2026-12-16)."""
+    for choice, want in (('all', 'all'), ('first', 'first'), (None, 'first')):
+        filters = dict(PANEL_DEFAULTS)
+        filters.pop('lienStatus', None)
+        if choice:
+            filters['lienStatus'] = choice
+        assert parse_lender_wizard_parameters(_wizard(filters))[4]['lien_status'] == want

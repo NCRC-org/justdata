@@ -111,9 +111,13 @@
     }
   }
 
-  // Summary tiles: latest year, lender against peers, from the Section 2 "all loans" tables.
-  function summary() {
-    var all = (rd.section2 && rd.section2.by_purpose && rd.section2.by_purpose.all) || {};
+  // Summary tiles: latest year, lender against peers, from the Section 2 tables of the loan purpose tab selected.
+  // The caption above the tiles and the first tile name the purpose. There is no combined view.
+  function summary(key, pv) {
+    var all = (rd.section2 && rd.section2.by_purpose && rd.section2.by_purpose[key]) || {};
+    var view = (pv.views || []).filter(function (v) { return v.key === key; })[0] || { word: '' };
+    var cap = $('deSummaryPurpose');
+    if (cap) cap.textContent = view.word ? 'Summary for ' + view.word + ', most recent year' : '';
     var years = (rd.section2 && rd.section2.years) || rd.years || [];
     var y = years.length ? years[years.length - 1] : null;
     if (!y) { $('deSummary').hidden = true; return; }
@@ -123,7 +127,7 @@
     // A lender with no loans in the latest year: every tile is a dash with that reason, never 0.0% or N/A.
     var none = total ? !(parseFloat(String(total[y + '_Subject'] || '').replace(/,/g, '')) > 0) : false;
     var NONE_NOTE = 'The lender had no ' + UNIT_LOWER + ' in ' + y + '.';
-    if (total) tiles.push({ fig: none ? DASH : total[y + '_Subject'], label: UNIT + ', ' + y, note: none ? NONE_NOTE : geo().tile });
+    if (total) tiles.push({ fig: none ? DASH : total[y + '_Subject'], label: (view.word ? view.word.charAt(0).toUpperCase() + view.word.slice(1) + ' ' : '') + UNIT_LOWER + ', ' + y, note: none ? NONE_NOTE : geo().tile });
     // No share rests on fewer than MIN_BASE loans (shared with the Area Report tables).
     // The base is the Total Loans row: the lender's count for its figure, the combined
     // peer count for the peer figure.
@@ -235,8 +239,10 @@
     }).join('');
     var hasOther = rows.some(function (r) { return r.row_type === 'other'; });
     var hasRural = rows.some(function (r) { return r.row_type === 'nonmetro'; });
+    var selectedOnly = md.national_data_unavailable || (rd.section1_scope || {}).all_metros === 'selected';
     var scope = md.national_data_unavailable
       ? 'limited to the selected geography because the lender\u2019s national data could not be loaded. '
+      : selectedOnly ? 'limited to the selected geography. '
       : 'all of the lender\u2019s lending, not limited to the selected geography. ';
     $('deMetrosCaption').innerHTML = '<strong>Source:</strong> HMDA, ' + esc(yearsLabel(rd.years)) + ', ' + scope +
       'Metros listed individually hold at least 1% of the lender\u2019s ' + (APPS ? 'applications' : 'loans') + ', up to 10, or the 10 largest if none reach 1%. ' +
@@ -249,11 +255,15 @@
     if (md.national_data_unavailable) {
       msgs.push('The lender\u2019s national lending could not be loaded. The lending over time chart and the metros table cover only the selected geography.');
     }
-    if (md.peer_count === 0) {
-      msgs.push('No peer lending was found for the group chosen (' + (md.peer_selection_method || 'peers') + ') in this geography with these filters, so the tables show the lender without a peer comparison.');
-    }
-    if (md.peer_selection_strategy && md.peer_selection_strategy !== 'standard' && md.peer_selection_strategy !== 'custom') {
-      msgs.push('No lenders fell in the requested peer range, so the peer group was widened. Peers are ' + (md.peer_selection_method || DASH) + '.');
+    // Reports stored before peers were chosen by loan purpose: one message for the whole report.
+    // Newer reports say it on each loan purpose tab (de_lender_tables.js, metadata.peers_by_purpose).
+    if (!md.peers_by_purpose) {
+      if (md.peer_count === 0) {
+        msgs.push('No peer lending was found for the group chosen (' + (md.peer_selection_method || 'peers') + ') in this geography with these filters, so the tables show the lender without a peer comparison.');
+      }
+      if (md.peer_selection_strategy && md.peer_selection_strategy !== 'standard' && md.peer_selection_strategy !== 'custom') {
+        msgs.push('No lenders fell in the requested peer range, so the peer group was widened. Peers are ' + (md.peer_selection_method || DASH) + '.');
+      }
     }
     if (!msgs.length) return;
     var el = $('deStatus');
@@ -283,10 +293,9 @@
     var cv = $('dePurposeChart');
     if (cv) cv.setAttribute('aria-label', UNIT + ' by loan purpose and year');
     facts();
-    summary();
     root.DELenderBackground.render(rd.lender_background, md.lender || rd.lender_info);
     metros();
-    root.DELenderTables.init(rd, md);
+    root.DELenderTables.init(rd, md, summary);
     // Fixed text of the page (captions, legend, Methods) follows the unit chosen.
     if (APPS) {
       ['deSection1', 'deSection2Intro', 'deMethods'].forEach(function (id) { U.relabelDom(APPS, $(id)); });
@@ -299,6 +308,8 @@
       document.querySelectorAll('.de-chart-pair figure').forEach(function (f) { f.insertAdjacentHTML('beforeend', '<p class="app-empty">The chart library did not load.</p>'); });
     });
     $('deExportXlsx').addEventListener('click', function () { root.DELenderExport.exportExcel(rd, md, cfg.jobId); });
+    var dataBtn = $('deExportData');
+    if (dataBtn) dataBtn.addEventListener('click', function () { root.DEDataExport.download('lender', cfg.jobId, dataBtn); });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

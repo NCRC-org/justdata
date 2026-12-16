@@ -167,9 +167,9 @@ def test_methods_and_notes_carry_the_code_5_line():
 
 def test_purpose_views_follow_the_choice():
     from justdata.apps.dataexplorer.shared.filters import purpose_views
-    assert purpose_views(None) == purpose_views(['purchase', 'refinance', 'equity']) == ['all', 'purchase', 'refinance', 'equity']
-    assert purpose_views(['refinance', 'purchase']) == ['all', 'purchase', 'refinance']
-    assert purpose_views(['equity']) == ['all']
+    assert purpose_views(None) == purpose_views(['purchase', 'refinance', 'equity']) == ['purchase', 'refinance', 'equity']
+    assert purpose_views(['refinance', 'purchase']) == ['purchase', 'refinance']
+    assert purpose_views(['equity']) == ['equity']
 
 
 def test_builders_loop_only_over_the_views_shown():
@@ -180,19 +180,27 @@ def test_builders_loop_only_over_the_views_shown():
         assert 'loan_purposes=' in (DE / rel).read_text(encoding='utf-8'), rel
 
 
-def test_js_purpose_tabs_three_two_one():
+def test_js_purpose_tabs_one_per_purpose_never_combined():
     out = _node(r"""
       var U = require('./de_units.js');
-      var avail = ['all', 'purchase', 'refinance', 'equity'];
-      var f = function (apps, chosen) { var v = U.purposeViews(apps, chosen, avail); return [v.views.map(function (x) { return x.key + ':' + x.label; }), v.single]; };
-      console.log(JSON.stringify([f(false, ['home-purchase', 'refinance', 'home-equity']), f(true, null), f(false, ['home-purchase', 'refinance']),
-        f(false, ['refinance', 'home-equity']), f(false, ['home-equity'])]));
+      var avail = ['purchase', 'refinance', 'equity'];
+      var f = function (apps, chosen, a) { var v = U.purposeViews(apps, chosen, a || avail); return [v.views.map(function (x) { return x.key + ':' + x.label; }), v.single, v.first, v.views.map(function (x) { return x.purpose; })]; };
+      console.log(JSON.stringify([f(false, ['home-purchase', 'refinance', 'home-equity']), f(true, null), f(false, ['home-purchase', 'refinance'], ['purchase', 'refinance']),
+        f(false, ['refinance', 'home-equity'], ['refinance', 'equity']), f(false, ['home-equity'], ['equity']),
+        // Reports stored before the combined view was removed: "all" is ignored beside purpose keys, and shown as the one purpose when alone.
+        f(false, ['home-purchase', 'refinance', 'home-equity'], ['all', 'purchase', 'refinance', 'equity']),
+        f(false, ['home-equity'], ['all']), f(true, ['refinance'], ['all']), f(false, null, [])]));
     """)
-    assert out[0] == [['all:All loans', 'purchase:Home purchase', 'refinance:Refinance', 'equity:Home equity'], None]
-    assert out[1][0][0] == 'all:All applications'
-    assert out[2] == [['all:Purchase and refinance', 'purchase:Home purchase', 'refinance:Refinance'], None]
-    assert out[3][0][0] == 'all:Refinance and home equity'
-    assert out[4] == [['all:Home equity'], 'home equity']
+    three = ['purchase:Home purchase', 'refinance:Refinance', 'equity:Home equity']
+    assert out[0] == [three, None, 'purchase', ['purchase', 'refinance', 'equity']]
+    assert out[1][0] == three and out[1][1] is None
+    assert out[2][0] == three[:2] and out[2][1] is None
+    assert out[3][0] == three[1:] and out[3][2] == 'refinance'
+    assert out[4] == [['equity:Home equity'], 'home equity', 'equity', ['equity']]
+    assert out[5] == out[0]
+    assert out[6] == [['all:Home equity'], 'home equity', 'all', ['equity']]
+    assert out[7][0] == ['all:Refinance'] and out[7][3] == ['refinance']
+    assert out[8][0] == three      # no key list at all: the purposes chosen
 
 
 AREA_DATA = r"""
@@ -233,23 +241,34 @@ def _area_book(apps, chosen, keys):
     return _node(script)
 
 
-ALL4 = ['all', 'purchase', 'refinance', 'equity']
+ALL4 = ['purchase', 'refinance', 'equity']
+LEGACY4 = ['all', 'purchase', 'refinance', 'equity']
 THREE = ['home-purchase', 'refinance', 'home-equity']
 
 
 def test_area_excel_sheets_follow_purposes():
     names = [s['name'] for s in _area_book(False, THREE, ALL4)]
-    assert any(n.startswith('S2 All ') for n in names) and any(n.startswith('S2 HE ') for n in names)
-    two = _area_book(False, ['home-purchase', 'refinance'], ['all', 'purchase', 'refinance'])
+    assert any(n.startswith('S2 HP ') for n in names) and any(n.startswith('S2 HE ') for n in names)
+    assert not any(n.startswith(('S2 All ', 'S3 All ')) for n in names)
+    two = _area_book(False, ['home-purchase', 'refinance'], ['purchase', 'refinance'])
     names = [s['name'] for s in two]
-    assert any(n.startswith('S2 HP+Refi ') for n in names) and any(n.startswith('S2 HP ') for n in names)
-    assert not any(n.startswith('S2 HE ') for n in names) and not any(n.startswith('S2 All ') for n in names)
-    names = [s['name'] for s in _area_book(False, ['home-equity'], ['all'])]
+    assert any(n.startswith('S2 Refi ') for n in names) and any(n.startswith('S2 HP ') for n in names)
+    assert not any(n.startswith('S2 HE ') for n in names) and not any(n.startswith(('S2 All ', 'S2 HP+Refi ')) for n in names)
+    names = [s['name'] for s in _area_book(False, ['home-equity'], ['equity'])]
     assert any(n.startswith('S2 HE ') for n in names) and not any(re.match(r'S[23] (All|HP|Refi) ', n) for n in names)
     # Charts and HHI hold only the purposes chosen
     hhi = [s for s in two if s['name'] == 'S4 HHI'][0]['text']
     assert 'Home Purchase HHI' in hhi and 'Refinance HHI' in hhi and 'Home Equity HHI' not in hhi
     assert 'Home Equity' not in [s for s in two if s['name'] == 'S1 Loan Purpose'][0]['text']
+
+
+def test_area_excel_of_a_report_stored_before_the_combined_view_was_removed():
+    # A three-purpose report stored with "all": the combined sheets are not written.
+    names = [s['name'] for s in _area_book(False, THREE, LEGACY4)]
+    assert not any(n.startswith(('S2 All ', 'S3 All ')) for n in names) and any(n.startswith('S2 HP ') for n in names)
+    # A one-purpose report stored with only "all": its sheets are written as that purpose.
+    names = [s['name'] for s in _area_book(False, ['home-equity'], ['all'])]
+    assert any(n.startswith('S2 HE ') for n in names) and not any(n.startswith('S2 All ') for n in names)
 
 
 def test_area_excel_unit_word_both_ways():
@@ -270,17 +289,17 @@ def _s2_and_s3(apps):
       var mk = function (id) { return els[id] || (els[id] = {id: id, hidden: false, innerHTML: '', textContent: '', children: [], appendChild: function (c) { this.children.push(c); },
         querySelector: function () { return {insertAdjacentHTML: function () {}, remove: function () {}, addEventListener: function () {}, appendChild: function () {}}; },
         addEventListener: function () {}, querySelectorAll: function () { return []; }, getAttribute: function () { return 's2'; }, setAttribute: function () {}}); };
-      global.document = {getElementById: mk, createElement: function () { return mk('x' + Math.random()); },
+      global.document = {getElementById: function (id) { return id === 'dePeerList' ? null : mk(id); }, createElement: function () { return mk('x' + Math.random()); },
         querySelectorAll: function () { return []; }, querySelector: function () { return null; }};
       require('./de_area_tables.js');
       """ + AREA_DATA + r"""
       var T = window.DEAreaTables;
       var apps = APPS;
-      var d = rd(apps, ['all']);
+      var d = rd(apps, ['purchase']);
       var b = {2024: 10, 2025: 10};
       var html = T.s2Table({key: 'loans_by_race_ethnicity', title: 'Loans by race and ethnicity', pop: 'Population share', note: 'Shares are of loans with race and ethnicity data.'},
-        d.section2.by_purpose.all.loans_by_race_ethnicity, [2024, 2025], b, apps, 1);
-      html += T.s2Table({key: 'loans_by_borrower_income', title: 'Loans by borrower income', note: 'Shares are of all loans.'}, d.section2.by_purpose.all.loans_by_borrower_income, [2024, 2025], b, apps, 2);
+        d.section2.by_purpose.purchase.loans_by_race_ethnicity, [2024, 2025], b, apps, 1);
+      html += T.s2Table({key: 'loans_by_borrower_income', title: 'Loans by borrower income', note: 'Shares are of all loans.'}, d.section2.by_purpose.purchase.loans_by_borrower_income, [2024, 2025], b, apps, 2);
       T.init(d, {years: [2024, 2025], filters: {loanPurpose: ['home-purchase', 'refinance', 'home-equity']}}, apps);
       console.log(JSON.stringify({s2: html, s3: els.deSection3Tables.children.map(function (c) { return c.innerHTML || ''; }).join('|'), intro: els.deSection3Intro.textContent}));
     """).replace('APPS', json.dumps(apps))
@@ -315,11 +334,11 @@ def _lender_page(apps, chosen):
       var els = {};
       var mk = function (id) { return els[id] || (els[id] = {id: id, hidden: false, innerHTML: '', textContent: '', children: [], appendChild: function (c) { this.children.push(c); },
         addEventListener: function () {}, querySelectorAll: function () { return []; }, setAttribute: function () {}, ownerDocument: global.document}); };
-      global.document = {getElementById: mk, createElement: function () { return mk('c' + Math.random()); },
+      global.document = {getElementById: function (id) { return id === 'dePeerList' ? null : mk(id); }, createElement: function () { return mk('c' + Math.random()); },
         querySelector: function (q) { return q === '.de-tabs' ? mk('tabs') : mk('h3'); }};
       require('./de_lender_tables.js');
       """ + LENDER_DATA + r"""
-      var by = {all: tbls(), purchase: tbls(), refinance: tbls(), equity: tbls()};
+      var by = {purchase: tbls(), refinance: tbls(), equity: tbls()};
       window.DELenderTables.init({data_type: DT, section2: {years: [2024, 2025], by_purpose: by}}, {hmda_filters: {loan_purpose: CHOSEN}});
       console.log(JSON.stringify({html: els.deSection2Tables.innerHTML, tabsHidden: els.tabs.hidden, tabs: els.tabs.children.length}));
     """).replace('DT', json.dumps('applications' if apps else 'originations')).replace('CHOSEN', json.dumps(chosen))
@@ -336,11 +355,11 @@ def test_lender_page_labels_both_ways_and_tabs():
     costs_note = 'HMDA reports loan costs only for loans that were made, so this table describes originations, not all applications.'
     assert costs_note in apps['html']
     assert not re.search(r'\bloans\b|\bLoans\b|\boriginations\b', apps['html'].replace(costs_note, ''))
-    assert apps['tabs'] == 4 and apps['tabsHidden'] is False
+    assert apps['tabs'] == 3 and apps['tabsHidden'] is False
     orig = _lender_page(False, ['purchase', 'refinance', 'equity'])
     assert 'Table 1: Loans by race and ethnicity' in orig['html'] and 'Total Loans' in orig['html'] and 'Applications' not in orig['html']
     assert 'loans that were made' not in orig['html']
-    assert _lender_page(False, ['purchase', 'refinance'])['tabs'] == 3
+    assert _lender_page(False, ['purchase', 'refinance'])['tabs'] == 2
     assert _lender_page(False, ['equity'])['tabsHidden'] is True
 
 
@@ -354,7 +373,7 @@ def _lender_book(apps, chosen, keys):
         var by = {}; KEYS.forEach(function (k) { by[k] = tbls(); });
         return Promise.resolve({success: true, report_data: {years: [2024, 2025], data_type: DT, section2: {by_purpose: by},
           loan_purpose_over_time: [{year: 2025, 'Home Purchase': 5, Refinance: 3, 'Home Equity': 0}], loan_amount_purpose_over_time: []},
-          all_metros_data: [], peer_data: []}); }}); };
+          all_metros_data: [{'CBSA Name': 'Test', 'All Loans': 3}], peer_data: []}); }}); };
       L.exportExcel({years: [2024, 2025], data_type: DT}, {lender: {lei: 'X'.repeat(20), name: 'Test'}, hmda_filters: {loan_purpose: CHOSEN}, years: [2024, 2025]}, 'job');
       setTimeout(function () { console.log(JSON.stringify(book.sheets.map(function (s) { return {name: s.name, text: JSON.stringify(s.aoa)}; }))); }, 50);
     """).replace('KEYS', json.dumps(keys)).replace('DT', json.dumps('applications' if apps else 'originations')).replace('CHOSEN', json.dumps(chosen))
@@ -364,17 +383,26 @@ def _lender_book(apps, chosen, keys):
 def test_lender_excel_sheets_follow_purposes_and_unit_word():
     three = _lender_book(True, ['purchase', 'refinance', 'equity'], ALL4)
     names = [s['name'] for s in three]
-    assert 'S2-All Applications-Race' in names and 'S2-Equity-Race' in names
+    assert 'S2-Purchase-Race' in names and 'S2-Equity-Race' in names
+    assert not any(n.startswith('S2-All') for n in names)
+    assert 'S1-Metros' in names and 'S1-All Metros' not in names
     text = ' '.join(s['text'] for s in three if s['name'].startswith(('S2', 'S1', 'Contents')))
     assert not re.search(r'\bLoans\b|\bloans\b', text), re.findall(r'.{30}\b[Ll]oans\b.{10}', text)[:3]
     assert 'Total Applications' in text
-    two = [s['name'] for s in _lender_book(False, ['purchase', 'refinance'], ['all', 'purchase', 'refinance'])]
-    assert 'S2-Purchase+Refinance-Race' in two and 'S2-Purchase-Race' in two
-    assert not any('Equity' in n or 'All Loans' in n for n in two)
-    one = _lender_book(False, ['equity'], ['all'])
+    two = [s['name'] for s in _lender_book(False, ['purchase', 'refinance'], ['purchase', 'refinance'])]
+    assert 'S2-Refinance-Race' in two and 'S2-Purchase-Race' in two
+    assert not any('Equity' in n or 'All Loans' in n or 'Purchase+Refinance' in n for n in two)
+    one = _lender_book(False, ['equity'], ['equity'])
     assert [s['name'] for s in one if s['name'].startswith('S2')][0].startswith('S2-Equity-')
     lp = [s for s in one if s['name'] == 'S1-Loan Purpose'][0]['text']
     assert 'Home Purchase' not in lp and 'Home Equity' in lp
+
+
+def test_lender_excel_of_a_report_stored_before_the_combined_view_was_removed():
+    names = [s['name'] for s in _lender_book(False, ['purchase', 'refinance', 'equity'], LEGACY4)]
+    assert not any(n.startswith('S2-All') for n in names) and 'S2-Purchase-Race' in names
+    names = [s['name'] for s in _lender_book(False, ['equity'], ['all'])]
+    assert 'S2-Equity-Race' in names and not any(n.startswith('S2-All') for n in names)
 
 
 # ---- Item 5: empty filter groups ------------------------------------------------------------
