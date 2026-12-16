@@ -14,6 +14,7 @@
 --   total_units IN ('1','2','3','4') (1-4 units)
 --   construction_method = '1' (site-built)
 --   reverse_mortgage != '1' (exclude reverse mortgages)
+--   lien_status = '1' (first lien) for purchase and refinance; home equity (2, 4) is never filtered on lien
 -- 
 -- Note: Uses justdata.de_hmda table which has:
 --   - Pre-computed race/ethnicity flags (is_hispanic, is_black, is_asian, etc.)
@@ -117,6 +118,7 @@ WHERE h.county_state = @county
     AND h.total_units IN ('1','2','3','4')  -- 1-4 units
     AND h.construction_method = '1'  -- Site-built
     AND (h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')  -- Not reverse mortgages
+    AND (h.loan_purpose IN ('2','4') OR h.lien_status = '1')  -- First lien for purchase and refinance; home equity keeps all liens
     -- Loan purpose filter (dynamic based on @loan_purpose parameter)
     -- @loan_purpose can be 'all' or comma-separated like 'purchase,refinance' or 'purchase'
     AND (

@@ -6,6 +6,7 @@ import pandas as pd
 
 from justdata.apps.dataexplorer.config import PROJECT_ID
 from justdata.apps.dataexplorer.data_utils import validate_years
+from justdata.apps.dataexplorer.shared.filters import lien_status_clause
 from justdata.apps.dataexplorer.lender_analysis.filters import loan_purpose_clause, parse_lender_wizard_parameters
 from justdata.shared.utils.bigquery_client import escape_sql_string, execute_query, get_bigquery_client
 
@@ -111,6 +112,7 @@ def check_lender_has_data(
             reverse_clause = "(h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')"
         else:
             reverse_clause = "1=1"
+        lien_clause = lien_status_clause(query_filters)
 
         # Determine county count based on geography scope
         county_count = 0
@@ -145,6 +147,7 @@ def check_lender_has_data(
               AND {construction_clause}
               AND {loan_type_clause}
               AND {reverse_clause}
+              AND {lien_clause}
             LIMIT 1
             """
         else:
@@ -161,6 +164,7 @@ def check_lender_has_data(
               AND {construction_clause}
               AND {loan_type_clause}
               AND {reverse_clause}
+              AND {lien_clause}
               AND {loan_purpose_clause(query_filters.get('loan_purpose'))}
               AND h.county_code IS NOT NULL
             LIMIT 1

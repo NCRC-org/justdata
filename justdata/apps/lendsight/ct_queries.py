@@ -14,9 +14,11 @@ Cost: about 60 MB per year per query on the partitioned copy
 
 from justdata.shared.utils import ct_geography
 
-# LendSight scope: originations, owner-occupied, 1-4 units, site-built, not reverse.
+# LendSight scope: originations, owner-occupied, 1-4 units, site-built, not reverse,
+# first lien for purchase and refinance (home equity keeps all liens).
 _SCOPE = """h.action_taken = '1' AND h.occupancy_type = '1' AND h.total_units IN ('1','2','3','4')
-          AND h.construction_method = '1' AND (h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')"""
+          AND h.construction_method = '1' AND (h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')
+          AND (h.loan_purpose IN ('2','4') OR h.lien_status = '1')"""
 
 
 def county_summary_sql(geoid5: str, year: int, purpose_filter: str) -> str:

@@ -33,6 +33,7 @@
       <li>Site-built properties (construction method = 1)</li>
       <li>Owner-occupied properties (occupancy type = 1)</li>
       <li>Forward loans (excludes reverse mortgages where reverse_mortgage = 1)</li>
+      <li>First lien only (lien_status = 1) for home purchase and refinance loans. Home equity loans (purposes 2 and 4) are not filtered by lien status, because many are second liens</li>
       <li>1-4 unit properties (total_units IN ('1','2','3','4'))</li>
     </ul>
     {% set pub = latest_ncrc_publication('mortgage_market_series') %}

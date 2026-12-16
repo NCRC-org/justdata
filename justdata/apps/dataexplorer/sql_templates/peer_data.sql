@@ -22,6 +22,7 @@
           AND {construction_clause}
           AND {loan_type_clause}
           AND {reverse_clause}
+          AND {lien_clause}
           AND {purpose_clause}
           AND c.cbsa_code IS NOT NULL
           AND c.CBSA IS NOT NULL

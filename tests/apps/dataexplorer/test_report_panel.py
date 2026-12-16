@@ -154,6 +154,7 @@ def test_payload_matches_wizard_keys():
         'actionTaken': 'origination', 'occupancy': ['owner-occupied'], 'totalUnits': '1-4',
         'construction': ['site-built', 'manufactured'], 'loanPurpose': ['home-purchase', 'refinance', 'home-equity'],
         'loanType': ['conventional', 'fha', 'va', 'rhs'], 'reverseMortgage': True,
+        'lienStatus': 'first',
     }
 
 

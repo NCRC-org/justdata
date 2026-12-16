@@ -80,7 +80,8 @@
         construction: h.checks('cons'),
         loanPurpose: h.checks('purp'),
         loanType: h.checks('ltype'),
-        reverseMortgage: form.querySelector('input[name="rev"]').checked
+        reverseMortgage: form.querySelector('input[name="rev"]').checked,
+        lienStatus: h.radio('lien') || 'first'
       };
     };
     return h;

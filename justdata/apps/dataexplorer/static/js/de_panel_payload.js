@@ -21,7 +21,8 @@
     construction: ['site-built', 'manufactured'],
     loanPurpose: ['home-purchase', 'refinance', 'home-equity'],
     loanType: ['conventional', 'fha', 'va', 'rhs'],
-    reverseMortgage: true
+    reverseMortgage: true,
+    lienStatus: 'first'
   };
 
   function copyFilters(f) {
@@ -33,7 +34,8 @@
       construction: (f.construction || []).slice(),
       loanPurpose: (f.loanPurpose || []).slice(),
       loanType: (f.loanType || []).slice(),
-      reverseMortgage: f.reverseMortgage
+      reverseMortgage: f.reverseMortgage,
+      lienStatus: f.lienStatus || 'first'
     };
   }
 
@@ -112,6 +114,7 @@
     if (f.actionTaken !== DEFAULT_FILTERS.actionTaken) q.set('act', f.actionTaken);
     if (f.totalUnits !== DEFAULT_FILTERS.totalUnits) q.set('units', f.totalUnits);
     if (f.reverseMortgage !== DEFAULT_FILTERS.reverseMortgage) q.set('rev', '0');
+    if (f.lienStatus && f.lienStatus !== DEFAULT_FILTERS.lienStatus) q.set('lien', f.lienStatus);
     Object.keys(LISTS).forEach(function (k) {
       var v = f[LISTS[k]] || [];
       if (!sameList(v, DEFAULT_FILTERS[LISTS[k]])) q.set(k, v.join(',') || 'none');
@@ -125,6 +128,7 @@
     if (q.get('act') === 'application') f.actionTaken = 'application';
     if (q.get('units') === '5+') f.totalUnits = '5+';
     if (q.get('rev') === '0') f.reverseMortgage = false;
+    if (q.get('lien') === 'all') f.lienStatus = 'all';
     Object.keys(LISTS).forEach(function (k) {
       if (q.has(k)) f[LISTS[k]] = q.get(k) === 'none' ? [] : q.get(k).split(',').filter(Boolean);
     });

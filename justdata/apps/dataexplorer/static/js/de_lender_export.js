@@ -330,7 +330,7 @@
       if (f[k]) rows.push([k.replace(/_/g, ' ') + ':', [].concat(f[k]).map(function (c) { return (FILTER_NAMES[k] || {})[c] || c; }).join(', ')]);
     });
     if (!f.loan_purpose) rows.push(['loan purpose:', 'Not recorded for this report']);
-    if (f.reverse_mortgage) rows.push(['reverse mortgages:', f.reverse_mortgage]);
+    if (f.reverse_mortgage) rows.push(['reverse mortgages:', f.reverse_mortgage], ['lien status:', f.lien_status === 'all' ? 'All liens' : 'First lien for home purchase and refinance. Home equity loans are not filtered by lien status.']);
     rows.push([], ['DATA SOURCES'],
       ['HMDA Data:', 'Home Mortgage Disclosure Act (HMDA) data, compiled and maintained in NCRC\u2019s curated databases. Data includes loan-level information on mortgage applications and originations.'],
       ['Census Data:', 'Census tract income and minority fields are the FFIEC census tract values that come with the HMDA records.'],

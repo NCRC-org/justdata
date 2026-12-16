@@ -67,7 +67,7 @@ from justdata.apps.lendsight.pdf_charts import (
 from justdata.apps.lendsight.census_utils import acs_product_label
 from justdata.apps.lendsight.version import __version__
 from justdata.apps.lendsight.report_builder.income_base import INCOME_METHOD_SENTENCE
-from justdata.apps.lendsight.method_notes import CENSUS_FILES, CONNECTICUT_NOTE, LOAN_PURPOSE_RULE, POPULATION_WHO, is_connecticut
+from justdata.apps.lendsight.method_notes import CENSUS_FILES, CONNECTICUT_NOTE, LIEN_RULE, LOAN_PURPOSE_RULE, POPULATION_WHO, is_connecticut
 from justdata.apps.lendsight.report_builder.sections.concentration import HHI_METHOD_SENTENCE, hhi_comparison_rows
 from justdata.shared.utils.no_data import NO_DATA, is_missing
 from justdata.shared.utils import race_disclosure as _race_data
@@ -1567,7 +1567,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     meth_elements.append(Paragraph(
         '<b>HMDA Data Coverage:</b> This analysis includes mortgage loan originations '
         '(action taken = 1) for owner-occupied, site-built, 1\u20134 unit properties. '
-        'Reverse mortgages are excluded from the analysis. ' + LOAN_PURPOSE_RULE,
+        'Reverse mortgages are excluded from the analysis. ' + LIEN_RULE + ' ' + LOAN_PURPOSE_RULE,
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>Census Data:</b> Population demographic data is sourced from the U.S. Census '
@@ -1586,7 +1586,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     meth_elements.append(Paragraph(
         '<b>Data Filters Applied:</b> Originations only (action taken = 1); Site-built '
         'properties (construction method = 1); Owner-occupied (occupancy type = 1); '
-        'Forward loans (excludes reverse mortgages); 1\u20134 unit properties.',
+        'Forward loans (excludes reverse mortgages); 1\u20134 unit properties; ' + LIEN_RULE,
         _METHODS_COMPACT))
     # No "Data Cleaning" paragraph: it claimed loan amounts outside the 1st-99th
     # percentile were excluded, but no query or report step does that (spec 04

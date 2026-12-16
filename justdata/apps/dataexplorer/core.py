@@ -117,6 +117,9 @@ def parse_wizard_parameters(wizard_data: Dict[str, Any]) -> tuple:
     
     # Reverse mortgage
     query_filters['exclude_reverse_mortgages'] = filters.get('reverseMortgage', True)
+
+    # Lien status: first lien is the default. It never applies to home equity loans.
+    query_filters['lien_status'] = 'all' if filters.get('lienStatus') == 'all' else 'first'
     
     return counties, years, query_filters
 
@@ -545,7 +548,8 @@ def run_area_analysis(
                     total_units=filters.get('total_units'),
                     construction=filters.get('construction'),
                     loan_type=filters.get('loan_type'),
-                    exclude_reverse_mortgages=filters.get('exclude_reverse_mortgages', True)
+                    exclude_reverse_mortgages=filters.get('exclude_reverse_mortgages', True),
+                    lien_status=filters.get('lien_status', 'first')
                 )
                 logger.info(f"[DEBUG] Query returned {len(all_results)} rows")
                 if progress_tracker:

@@ -49,6 +49,7 @@ WHERE action_taken = '1'
   AND total_units IN ('1','2','3','4') 
   AND construction_method = '1'
   AND (reverse_mortgage IS NULL OR reverse_mortgage != '1')
+  AND (loan_purpose IN ('2','4') OR lien_status = '1')
 GROUP BY 
     lei, 
     activity_year, 
@@ -88,7 +89,8 @@ WHERE action_taken = '1'
   AND occupancy_type = '1'
   AND total_units IN ('1','2','3','4') 
   AND construction_method = '1'
-  AND (reverse_mortgage IS NULL OR reverse_mortgage != '1');
+  AND (reverse_mortgage IS NULL OR reverse_mortgage != '1')
+  AND (loan_purpose IN ('2','4') OR lien_status = '1');
 
 -- Table size comparison
 SELECT 

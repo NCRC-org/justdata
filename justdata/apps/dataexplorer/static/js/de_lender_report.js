@@ -48,6 +48,7 @@
     if (f.loan_purpose) parts.push('Loan purpose: ' + codes('loan_purpose', f.loan_purpose));
     if (f.loan_type) parts.push('Loan type: ' + codes('loan_type', f.loan_type));
     if (f.reverse_mortgage) parts.push('Reverse mortgages ' + f.reverse_mortgage);
+    parts.push(f.lien_status === 'all' ? 'All liens' : 'First lien for purchase and refinance');
     return parts.join('; ');
   }
 

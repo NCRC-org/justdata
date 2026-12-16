@@ -4,6 +4,7 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List
 from justdata.apps.dataexplorer.sql_loader import load_sql
+from justdata.apps.dataexplorer.shared.filters import lien_status_clause
 
 import pandas as pd
 
@@ -178,6 +179,7 @@ def _generate_peer_data_sheet_for_excel(
             reverse_clause = "(h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')"
         else:
             reverse_clause = "1=1"
+        lien_clause = lien_status_clause(query_filters)
         
         # Query peer data by CBSA and year
         # Limit to the selected geography by 5-digit county code
@@ -189,7 +191,7 @@ def _generate_peer_data_sheet_for_excel(
         from justdata.apps.dataexplorer.lender_analysis.filters import loan_purpose_clause
         purpose_clause = loan_purpose_clause(query_filters.get('loan_purpose'))
 
-        peer_query = load_sql("peer_data.sql").format(PROJECT_ID=PROJECT_ID, action_taken_clause=action_taken_clause, construction_clause=construction_clause, counties_list=counties_list, loan_type_clause=loan_type_clause, occupancy_clause=occupancy_clause, peer_leis_str=peer_leis_str, purpose_clause=purpose_clause, reverse_clause=reverse_clause, total_units_clause=total_units_clause, years_int_str=years_int_str)
+        peer_query = load_sql("peer_data.sql").format(PROJECT_ID=PROJECT_ID, action_taken_clause=action_taken_clause, construction_clause=construction_clause, counties_list=counties_list, loan_type_clause=loan_type_clause, occupancy_clause=occupancy_clause, peer_leis_str=peer_leis_str, purpose_clause=purpose_clause, reverse_clause=reverse_clause, lien_clause=lien_clause, total_units_clause=total_units_clause, years_int_str=years_int_str)
         
         peer_results = execute_query(client, peer_query)
         

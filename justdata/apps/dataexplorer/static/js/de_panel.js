@@ -364,6 +364,7 @@
     F.setRadio('cmp', q.cmp);
     F.setRadio('act', q.filters.actionTaken);
     F.setRadio('units', q.filters.totalUnits);
+    F.setRadio('lien', q.filters.lienStatus || 'first');
     F.setChecks('occ', q.filters.occupancy);
     F.setChecks('cons', q.filters.construction);
     F.setChecks('purp', q.filters.loanPurpose);

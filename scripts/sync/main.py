@@ -179,6 +179,7 @@ SYNC_SQL = {
         FROM `{dest_project}.shared.de_hmda`
         WHERE action_taken = '1' AND occupancy_type = '1' AND total_units IN ('1','2','3','4')
           AND construction_method = '1' AND (reverse_mortgage IS NULL OR reverse_mortgage != '1')
+          AND (loan_purpose IN ('2','4') OR lien_status = '1')
         GROUP BY lei, activity_year, geoid5, county_state, loan_purpose
     """,
     'de_hmda_tract_summary': """
@@ -210,6 +211,7 @@ SYNC_SQL = {
         FROM `{dest_project}.shared.de_hmda`
         WHERE action_taken = '1' AND occupancy_type = '1' AND total_units IN ('1','2','3','4')
           AND construction_method = '1' AND (reverse_mortgage IS NULL OR reverse_mortgage != '1')
+          AND (loan_purpose IN ('2','4') OR lien_status = '1')
         GROUP BY lei, activity_year, geoid5, county_state, tract_code,
             tract_minority_population_percent, tract_to_msa_income_percentage, loan_purpose
     """,

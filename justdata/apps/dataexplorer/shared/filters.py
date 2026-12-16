@@ -50,6 +50,37 @@ def purpose_views(purposes=None) -> list:
     return ['all'] + (names if len(names) >= 2 else [])
 
 
+# First lien status. First lien is the default for DataExplorer. The clause never
+# touches home equity (loan purposes 2 and 4): many home equity loans are second liens.
+LIEN_STATUS_VALUES = ('first', 'all')
+# The line in LendSight's mortgage_report.sql that DataExplorer swaps when all liens are chosen.
+LIEN_TEMPLATE_LINE = ("(h.loan_purpose IN ('2','4') OR h.lien_status = '1')  "
+                      "-- First lien for purchase and refinance; home equity keeps all liens")
+
+
+def lien_status_clause(lien_status='first', alias: str = 'h') -> str:
+    """SQL clause for the lien status filter: first lien for purchase and refinance, home equity untouched.
+
+    Takes the choice ('first' or 'all') or a query_filters dict holding 'lien_status'.
+    Anything but 'all' means first lien, the default. alias is the table alias, or '' for none.
+    """
+    if isinstance(lien_status, dict):
+        lien_status = lien_status.get('lien_status', 'first')
+    if lien_status == 'all':
+        return '1=1'
+    p = f"{alias}." if alias else ''
+    return f"({p}loan_purpose IN ('2','4') OR {p}lien_status = '1')"
+
+
+def apply_lien_to_template(sql: str, lien_status='first') -> str:
+    """Swap the lien line of the LendSight mortgage template for the chosen lien status."""
+    if lien_status != 'all':
+        return sql
+    if LIEN_TEMPLATE_LINE not in sql:
+        raise ValueError('mortgage_report.sql lien line not found')
+    return sql.replace(LIEN_TEMPLATE_LINE, '1=1  -- All liens')
+
+
 def loan_type_clause(loan_type, alias: str = 'h') -> str:
     """SQL clause for HMDA loan type codes (['1','2','3','4']); '' when none are given."""
     values = [str(v) for v in (loan_type or [])]

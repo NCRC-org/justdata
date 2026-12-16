@@ -70,6 +70,7 @@
     if (f.construction && f.construction.length) parts.push('Construction: ' + names(f.construction));
     if (f.loanPurpose && f.loanPurpose.length) parts.push('Loan purpose: ' + names(f.loanPurpose));
     if (f.loanType && f.loanType.length) parts.push('Loan type: ' + names(f.loanType));
+    parts.push(f.lienStatus === 'all' ? 'All liens' : 'First lien for purchase and refinance');
     if (f.reverseMortgage !== undefined) parts.push(f.reverseMortgage === false ? 'Reverse mortgages included' : 'Reverse mortgages excluded');
     return parts.join('. ') || null;
   }
