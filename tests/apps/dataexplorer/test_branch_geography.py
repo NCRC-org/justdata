@@ -235,8 +235,8 @@ def run(monkeypatch):
                  'avg_origination_charges': 1000.0} for g in GEOIDS]
 
         def fake_run_query(client, sql, params, label='query', timeout=0):
-            data = {'peer selection volumes': [{'lei': 'SUBJECT', 'total_volume': 100.0, 'type_name': 'Bank'},
-                                               {'lei': 'P1', 'total_volume': 110.0, 'type_name': 'Bank'}],
+            data = {'peer selection volumes': [{'lei': 'SUBJECT', 'purpose_name': 'purchase', 'total_volume': 100.0, 'loans': 10, 'type_name': 'Bank'},
+                                               {'lei': 'P1', 'purpose_name': 'purchase', 'total_volume': 110.0, 'loans': 10, 'type_name': 'Bank'}],
                     'all metros': [{k: v for k, v in r.items()} for r in rows],
                     'subject lender': rows,
                     'peers': [{k: v for k, v in r.items() if k != 'geoid5'} for r in rows]}[label]
@@ -356,15 +356,16 @@ def test_excel_notes_name_the_right_branch_source_for_each_lender_type():
 def test_section1_scope_is_labeled_only_where_it_is_true():
     nat = _notes({'lender': {'name': 'B'}, 'hmda_filters': {}},
                  {'years': [2025], 'section1_scope': {'loan_purpose': 'nationwide', 'loan_amounts': 'selected_geography', 'all_metros': 'nationwide'}})
-    assert 'S1-Loan Purpose and S1-All Metros are nationwide' in nat['s1']
+    assert 'S1-Loan Purpose and S1-Metros are nationwide' in nat['s1']
     assert 'S1-Loan Amounts covers the selected geography only' in nat['s1']
     assert 'BG sheets' in nat['s1']
     assert 'Section 1 sheets marked nationwide' in nat['contents'][0]
     # no nationwide rows: nothing is called nationwide
     sel = _notes({'lender': {'name': 'B'}, 'hmda_filters': {}},
                  {'years': [2025], 'section1_scope': {'loan_purpose': 'selected_geography', 'loan_amounts': 'selected_geography', 'all_metros': None}})
-    assert 'S1-Loan Purpose and' not in sel['s1'] and 'could not be loaded' in sel['s1']
-    assert 'could not be loaded' in sel['contents'][0] or 'selected geography' in sel['contents'][0]
+    assert 'S1-Loan Purpose and' not in sel['s1'] and 'cover the selected geography only' in sel['s1']
+    assert 'nationwide' not in sel['s1'] and 'S1-All Metros' not in sel['s1']
+    assert 'selected geography only' in sel['contents'][0] and 'describe the lender as a whole' in sel['contents'][0]
 
 
 def test_sheet_notes_say_nationwide_or_selected_geography():

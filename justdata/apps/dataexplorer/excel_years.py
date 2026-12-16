@@ -18,6 +18,10 @@ from justdata.shared.core.hmda_years import recent_hmda_years
 
 EXCEL_YEAR_SPAN = 5
 EXCEL_KEY = 'excel_years'
+# Keys of the Excel copy that replace the page's keys in the download (blueprint._excel_report_data).
+# The Lender Report copy covers the selected geography only; section1_scope says so.
+EXCEL_MERGE_KEYS = ('years', 'loan_purpose_over_time', 'loan_amount_purpose_over_time',
+                    'section1_scope', 'section2')
 
 
 def export_years_for(page_years: Iterable[int]) -> List[int]:

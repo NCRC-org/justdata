@@ -22,7 +22,10 @@ from justdata.apps.dataexplorer.lender_report_builder import build_lender_report
 from justdata.apps.lendsight.core import load_sql_template
 # The wizard's loan purposes reach the subject-lender queries (QA follow-up F4,
 # 2026-12-04: '@loan_purpose' was hard-coded to 'all', so the filter was ignored).
-from justdata.apps.dataexplorer.shared.filters import lien_status_clause, loan_purpose_param, purpose_codes_sql
+from justdata.apps.dataexplorer.shared.filters import (
+    lien_status_clause, loan_purpose_param, purpose_codes_sql, purpose_name_sql, purpose_views)
+from justdata.apps.dataexplorer.lender_analysis import peers_by_purpose as pbp
+from justdata.apps.dataexplorer.lender_analysis.peers_by_purpose import peer_selection_text  # noqa: F401
 from justdata.shared.utils.bigquery_client import (
     escape_sql_string,
     execute_query,
@@ -56,19 +59,6 @@ from justdata.apps.dataexplorer.lender_analysis.formatters import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-def peer_selection_text(strategy, min_pct, max_pct):
-    """Describe the peer rule that was actually used. When no lender falls in the
-    requested volume band, the code widens to 25% to 400% (largest 20), then to the
-    20 largest lenders in the geography."""
-    if strategy == 'expanded':
-        return ('25% to 400% of subject lender volume, the 20 largest '
-                f'(no lenders fell in the requested {int(min_pct * 100)}% to {int(max_pct * 100)}% range)')
-    if strategy == 'top_lenders':
-        return ('The 20 largest lenders in the geography '
-                f'(no lenders fell within {int(min_pct * 100)}% to {int(max_pct * 100)}% or 25% to 400% of subject lender volume)')
-    return f'{int(min_pct * 100)}% to {int(max_pct * 100)}% of subject lender volume'
 
 
 def _county_names(client, geoids):
@@ -878,8 +868,6 @@ def run_lender_analysis(
         years_int_str = ", ".join(map(str, validated_years))  # Unquoted for INT64 columns (de_hmda)
         # Batch counties into chunks to avoid very long IN clauses
         counties_escaped = [escape_sql_string(c) for c in target_counties]
-        all_volumes = {}
-        
         # Build filter clauses from query_filters
         action_taken = query_filters.get('action_taken', ['1'])
         if len(action_taken) == 1:
@@ -952,12 +940,15 @@ def run_lender_analysis(
         # For 'all' or 'peers', no type filter needed
         lender_type_filter = f"AND (UPPER(h.lei) = UPPER(@subject_lei) OR {type_condition})" if type_condition else ""
 
+        # One query, grouped by purpose: each chosen purpose gets its own volumes.
+        purposes = purpose_views(query_filters.get('loan_purpose'))
         volume_query = f"""
-        SELECT 
+        SELECT
             h.lei,
+            l.type_name,
+            {purpose_name_sql('h')} AS purpose_name,
             SUM(h.loan_amount) as total_volume,
-            COUNT(*) as loans,
-            l.type_name
+            COUNT(*) as loans
         FROM `{PROJECT_ID}.shared.de_hmda` h
         LEFT JOIN `{PROJECT_ID}.lendsight.lenders18` l
             ON h.lei = l.lei
@@ -970,40 +961,39 @@ def run_lender_analysis(
           AND {loan_type_clause}
           AND {reverse_clause}
           AND {lien_clause}
-          AND {purpose_codes_sql('h')}
+          AND {purpose_codes_sql('h', purposes)}
           {lender_type_filter}
-        GROUP BY h.lei, l.type_name
+        GROUP BY 1, 2, 3
         """
 
+        volumes = {p: {} for p in purposes}  # purpose -> lei -> volume, loans, type
         try:
             volume_rows, _ = pushdown.run_query(
                 client, volume_query,
-                pushdown.query_params(years=validated_years, loan_purpose=loan_purpose_param(None), geoids=target_county_geoids,
+                pushdown.query_params(years=validated_years, loan_purpose=loan_purpose_param(purposes), geoids=target_county_geoids,
                                       subject_lei=subject_lei),
                 label='peer selection volumes')
             for row in volume_rows:
-                lei = row.get('lei')
-                volume = row.get('total_volume', 0)
-                type_name = row.get('type_name', '')
-                if lei:
-                    if lei not in all_volumes:
-                        all_volumes[lei] = {'total_volume': 0, 'loans': 0, 'type_name': type_name}
-                    all_volumes[lei]['total_volume'] += volume
-                    all_volumes[lei]['loans'] += int(row.get('loans') or 0)
-            logger.info(f"Volume query: Found {len(volume_rows)} rows, {len(all_volumes)} unique LEIs")
+                lei, purpose = row.get('lei'), row.get('purpose_name')
+                if not lei or purpose not in volumes:
+                    continue
+                v = volumes[purpose].setdefault(lei, {'total_volume': 0, 'loans': 0, 'type_name': row.get('type_name', '')})
+                v['total_volume'] += float(row.get('total_volume') or 0)
+                v['loans'] += int(row.get('loans') or 0)
+            logger.info(f"Volume query: Found {len(volume_rows)} rows")
         except Exception as e:
             return _query_failure(progress_tracker, 'lender volume', e)
-        
-        # Convert aggregated results to list format
-        lender_volumes_result = [
-            {'lei': lei, 'total_volume': data['total_volume'], 'type_name': data.get('type_name', '')} 
-            for lei, data in all_volumes.items()
-        ]
-        lender_volumes_df = pd.DataFrame(lender_volumes_result)
-        
-        logger.info(f"Total lenders found in volume query: {len(lender_volumes_df)}")
-        
-        if lender_volumes_df.empty:
+
+        # Totals across the chosen purposes (peer list "loans", type names).
+        all_volumes = {}
+        for by_lei in volumes.values():
+            for lei, v in by_lei.items():
+                t = all_volumes.setdefault(lei, {'total_volume': 0, 'loans': 0, 'type_name': v.get('type_name', '')})
+                t['total_volume'] += v['total_volume']
+                t['loans'] += v['loans']
+        logger.info(f"Total lenders found in volume query: {len(all_volumes)}")
+
+        if not all_volumes:
             error_msg = f'No lenders found in selected geography ({len(target_county_geoids)} GEOIDs). This may indicate: 1) No HMDA data for the selected filters, 2) Geography selection issue, or 3) Query error.'
             logger.error(error_msg)
             if progress_tracker:
@@ -1012,96 +1002,40 @@ def run_lender_analysis(
                 'success': False,
                 'error': error_msg
             }
-        
-        # Get subject lender volume
-        subject_volume_row = lender_volumes_df[lender_volumes_df['lei'] == subject_lei]
-        if subject_volume_row.empty:
-            # Check if subject LEI is in the results at all (case sensitivity, etc.)
-            all_leis = lender_volumes_df['lei'].tolist()
-            logger.warning(f"Subject lender LEI '{subject_lei}' not found in volume results.")
-            logger.debug(f"Sample LEIs found (first 10): {all_leis[:10] if len(all_leis) > 0 else 'None'}")
-            logger.debug(f"Total unique LEIs: {len(all_leis)}")
-            
-            # Try case-insensitive match
-            subject_lei_lower = subject_lei.lower()
-            matching_leis = [lei for lei in all_leis if lei and lei.lower() == subject_lei_lower]
-            if matching_leis:
-                logger.info(f"Found case-insensitive match: using '{matching_leis[0]}' instead of '{subject_lei}'")
-                subject_volume_row = lender_volumes_df[lender_volumes_df['lei'] == matching_leis[0]]
-                subject_lei = matching_leis[0]  # Update to use the matched LEI
-                lender_info['lei'] = subject_lei  # Update lender_info for consistency
-            
-            if subject_volume_row.empty:
-                error_msg = f'No HMDA data found for {lender_info.get("name", "lender")} (LEI: {subject_lei}) in selected geography ({len(target_counties)} counties). The lender may not have originated loans matching the selected filters in this geography.'
-                logger.error(error_msg)
-                if progress_tracker:
-                    progress_tracker.complete(success=False, error=error_msg)
-                return {
-                    'success': False,
-                    'error': error_msg
-                }
-        
-        subject_volume = float(subject_volume_row['total_volume'].iloc[0])
-        logger.info(f"{lender_info.get('name', 'Lender')} volume in {len(target_counties)} counties: ${subject_volume:,.0f}")
-        
-        # Find peers based on comparison_group. peer_selection_strategy records which
-        # rule actually produced the peer group, so the report discloses it.
-        peer_selection_strategy = 'standard'
+
+        # The subject must have loans in at least one chosen purpose. Match the LEI
+        # ignoring case and keep the form the data uses.
+        matched_lei = pbp.find_subject_lei(volumes, subject_lei)
+        if matched_lei is None or not any(pbp.subject_loans_by_purpose(volumes, matched_lei, purposes).values()):
+            error_msg = f'No HMDA data found for {lender_info.get("name", "lender")} (LEI: {subject_lei}) in selected geography ({len(target_counties)} counties). The lender may not have originated loans matching the selected filters in this geography.'
+            logger.error(error_msg)
+            if progress_tracker:
+                progress_tracker.complete(success=False, error=error_msg)
+            return {
+                'success': False,
+                'error': error_msg
+            }
+        if matched_lei != subject_lei:
+            logger.info(f"Found case-insensitive match: using '{matched_lei}' instead of '{subject_lei}'")
+            subject_lei = matched_lei
+            lender_info['lei'] = subject_lei
+
+        # Peers, chosen separately for each purpose. The 50% to 200% rule applies only to
+        # the default peers group; every other group is used as selected for every purpose.
         if custom_peers:
-            # Exactly the lenders the user chose, whatever their volume or type. They are
-            # queried over the same counties, years and filters as every other peer group.
-            peer_leis = list(custom_peers)
-            peer_selection_strategy = 'custom'
-            logger.info(f"Using {len(peer_leis)} peers chosen by the user")
-        elif comparison_group == 'peers':
-            # For "Peer Lenders (50-200%)", filter by volume range
-            min_volume = subject_volume * peer_min_percent
-            max_volume = subject_volume * peer_max_percent
-            peer_volumes = lender_volumes_df[
-                (lender_volumes_df['lei'] != subject_lei) &
-                (lender_volumes_df['total_volume'] >= min_volume) &
-                (lender_volumes_df['total_volume'] <= max_volume)
-            ]
-            peer_leis = peer_volumes['lei'].tolist()
-            
-            # If no peers found with standard range, try expanding the range for very large lenders
-            if len(peer_leis) == 0:
-                logger.warning(f"No peers found in standard range (50%-200%). Subject volume: ${subject_volume:,.0f}")
-                # Try expanding to 25% to 400% for very large lenders
-                expanded_min_volume = subject_volume * 0.25
-                expanded_max_volume = subject_volume * 4.0
-                expanded_peer_volumes = lender_volumes_df[
-                    (lender_volumes_df['lei'] != subject_lei) &
-                    (lender_volumes_df['total_volume'] >= expanded_min_volume) &
-                    (lender_volumes_df['total_volume'] <= expanded_max_volume)
-                ]
-                if len(expanded_peer_volumes) > 0:
-                    # Take top 20 by volume to avoid too many peers
-                    expanded_peer_volumes = expanded_peer_volumes.sort_values('total_volume', ascending=False).head(20)
-                    peer_leis = expanded_peer_volumes['lei'].tolist()
-                    peer_selection_strategy = 'expanded'
-                    logger.info(f"Found {len(peer_leis)} peer lenders using expanded range (25%-400%)")
-                else:
-                    # If still no peers, try top 20 lenders by volume (excluding subject)
-                    top_lenders = lender_volumes_df[
-                        lender_volumes_df['lei'] != subject_lei
-                    ].sort_values('total_volume', ascending=False).head(20)
-                    peer_leis = top_lenders['lei'].tolist()
-                    peer_selection_strategy = 'top_lenders'
-                    if len(peer_leis) > 0:
-                        logger.info(f"Found {len(peer_leis)} peer lenders using top lenders by volume")
-                    else:
-                        logger.warning(f"No peer lenders found even with expanded criteria")
+            fixed_method = custom_method_text(len(custom_peers))
         else:
-            # For other comparison groups (all, banks, credit_unions, mortgage), include ALL lenders of that type
-            # (lender type filtering is already done in the volume query)
-            peer_volumes = lender_volumes_df[
-                lender_volumes_df['lei'] != subject_lei
-            ]
-            peer_leis = peer_volumes['lei'].tolist()
-            logger.info(f"Found {len(peer_leis)} {comparison_group} lenders (all lenders of this type, no volume filter)")
-        
-        logger.info(f"Using {len(peer_leis)} peer lenders for comparison")
+            fixed_method = {'banks': 'All banks', 'credit_unions': 'All credit unions',
+                            'mortgage': 'All mortgage companies'}.get(comparison_group, 'All other lenders')
+        selection = pbp.select_peers_by_purpose(
+            volumes, subject_lei, purposes, comparison_group, custom_peers,
+            peer_min_percent, peer_max_percent, fixed_method)
+        peer_selection_strategy = pbp.summary_strategy(selection, purposes)
+        per_purpose_peers = comparison_group == 'peers' and not custom_peers
+        peer_leis = list(dict.fromkeys(lei for p in purposes for lei in selection[p]['leis']))
+        for p in purposes:
+            logger.info(f"Peers for {p}: {selection[p]['count']} ({selection[p]['strategy']}, {selection[p]['status']})")
+        logger.info(f"Using {len(peer_leis)} distinct peer lenders for comparison")
         
         if progress_tracker:
             progress_tracker.update_progress('querying_data', 40, f'Querying data for subject lender and {len(peer_leis)} peers...')
@@ -1181,16 +1115,24 @@ def run_lender_analysis(
             logger.info(f"Querying data for {len(peer_leis)} peer lenders")
             if progress_tracker:
                 progress_tracker.update_progress('querying_data', 65, f'Querying peer lender data ({len(peer_leis)} peers)...')
+            # One query per distinct peer set: a single query when every purpose has the same
+            # peers, one per purpose group otherwise (in parallel). Each query reads only its
+            # own purposes, so a purpose never sees another purpose's peers.
+            groups = pbp.peer_groups(selection)
+            peer_sql = pushdown.peer_query(sql_template, query_filters)
+
+            def run_group(group):
+                label = 'peers' if len(groups) == 1 else 'peers ' + '+'.join(group['purposes'])
+                rows, _ = pushdown.run_query(
+                    client, peer_sql,
+                    pushdown.query_params(years=export_years, loan_purpose=loan_purpose_param(group['purposes']),
+                                          geoids=target_county_geoids, leis=group['leis']),
+                    label=label)
+                return rows
             try:
-                sql = pushdown.peer_query(sql_template, query_filters)
-                peer_results, _ = pushdown.run_query(
-                    client, sql,
-                    pushdown.query_params(years=export_years, loan_purpose=purpose_param,
-                                          geoids=target_county_geoids, leis=peer_leis),
-                    label='peers')
+                peer_export = pbp.fetch_peer_rows(groups, run_group)
             except Exception as e:
                 return _query_failure(progress_tracker, 'peer lender', e)
-            peer_export = peer_results
             peer_results = rows_for_years(peer_export, validated_years)
             logger.info(f"Found {len(peer_results)} aggregated groups for {len(peer_leis)} peer lenders")
             if not peer_results:
@@ -1268,14 +1210,15 @@ def run_lender_analysis(
         )
 
         # The Excel download's years: the same tables over the longer run, for the same
-        # peer group. A failure here leaves the download on the page years.
-        if export_years != validated_years and subject_export:
+        # peers, all for the selected geography (no nationwide rows). A failure here
+        # leaves the download on the page years.
+        if subject_export:
             try:
                 excel = build_lender_report(
                     subject_hmda_data=subject_export, peer_hmda_data=peer_export, lender_info=lender_info,
                     years=export_years, census_data={}, historical_census_data={}, hud_data={},
                     action_taken=query_filters.get('action_taken', ['1']),
-                    all_metros_data=all_metros_export, geography_scope=geography_scope,
+                    all_metros_data=None, geography_scope=geography_scope,
                     loan_purposes=query_filters.get('loan_purpose'),
                     window=len(export_years), geography_tables=False)
                 report_data[EXCEL_KEY] = {
@@ -1283,6 +1226,7 @@ def run_lender_analysis(
                     'page_years': report_data.get('years') or validated_years,
                     'loan_purpose_over_time': excel.get('loan_purpose_over_time') or [],
                     'loan_amount_purpose_over_time': excel.get('loan_amount_purpose_over_time') or [],
+                    'section1_scope': {'loan_purpose': 'selected', 'loan_amounts': 'selected', 'all_metros': 'selected'},
                     'section2': excel.get('section2') or {},
                 }
             except Exception as e:
@@ -1339,20 +1283,7 @@ def run_lender_analysis(
         # Store metadata
         original_filters = wizard_data.get('filters', {})
         
-        # Determine peer selection method text based on comparison_group
-        if custom_peers:
-            peer_selection_method_text = custom_method_text(len(peer_leis))
-        elif comparison_group == 'peers':
-            peer_selection_method_text = peer_selection_text(
-                peer_selection_strategy, peer_min_percent, peer_max_percent)
-        elif comparison_group == 'banks':
-            peer_selection_method_text = 'All banks'
-        elif comparison_group == 'credit_unions':
-            peer_selection_method_text = 'All credit unions'
-        elif comparison_group == 'mortgage':
-            peer_selection_method_text = 'All mortgage companies'
-        else:  # 'all'
-            peer_selection_method_text = 'All other lenders'
+        peer_selection_method_text = pbp.summary_text(selection, purposes)
         
         metadata = {
             'lender': lender_info,
@@ -1362,6 +1293,7 @@ def run_lender_analysis(
             'report_type': 'lender',
             'peer_selection_method': peer_selection_method_text,
             'peer_selection_strategy': peer_selection_strategy,
+            'peers_by_purpose': pbp.public_metadata(selection),
             'peers_chosen_by_user': bool(custom_peers),
             **({'custom_peers': list(custom_peers)} if custom_peers else {}),
             'national_data_unavailable': national_data_unavailable,
@@ -1388,23 +1320,37 @@ def run_lender_analysis(
             }
         }
         
-        # Generate peer data sheet for Excel export
-        peer_data_sheet = _generate_peer_data_sheet_for_excel(
-            subject_lei, peer_leis, export_years, target_county_geoids, query_filters, PROJECT_ID, client
-        )
-        
-        # Convert all_metros_results to list of dicts for Excel
+        # Peer data sheet for Excel: each peer group over its own purposes only.
+        peer_data_sheet = []
+        sheet_groups = pbp.peer_groups(selection)
+        for group in sheet_groups:
+            rows = _generate_peer_data_sheet_for_excel(
+                subject_lei, group['leis'], export_years, target_county_geoids,
+                dict(query_filters, loan_purpose=group['purposes']), PROJECT_ID, client)
+            if len(sheet_groups) > 1:
+                label = ', '.join(pbp.PURPOSE_LABELS[p] for p in group['purposes'])
+                rows = [dict(r, **{'Loan Purpose': label}) for r in rows]
+            peer_data_sheet.extend(rows)
+
+        # All metros sheet: the selected geography's counties only.
+        selected_geoids = {str(g).zfill(5) for g in target_county_geoids}
+        all_metros_selected = [r for r in (all_metros_results or [])
+                               if str(r.get('geoid5') or '').zfill(5) in selected_geoids]
         all_metros_list = []
-        if all_metros_results:
-            if isinstance(all_metros_results, list):
-                # Already a list, but may need to aggregate by CBSA
-                metros_df = pd.DataFrame(all_metros_results)
-                if not metros_df.empty:
-                    # Aggregate by CBSA and loan purpose
-                    all_metros_list = _format_all_metros_for_excel(metros_df, validated_years, PROJECT_ID, client)
-            else:
-                all_metros_list = []
-        
+        if all_metros_selected:
+            metros_df = pd.DataFrame(all_metros_selected)
+            all_metros_list = _format_all_metros_for_excel(metros_df, validated_years, PROJECT_ID, client)
+
+        # Who the peers are, one row per peer; per purpose for the volume rule.
+        lenders_names = lenders_for_names()
+        if per_purpose_peers:
+            peer_list = []
+            for p in purposes:
+                peer_list.extend(build_peer_list(selection[p]['leis'], volumes[p], lenders_names, CHOSEN_BY_RULE, purpose=p))
+        else:
+            peer_list = build_peer_list(
+                peer_leis, all_volumes, lenders_names, CHOSEN_BY_USER if custom_peers else CHOSEN_BY_RULE)
+
         # Store analysis result with all data for Excel export
         result_dict = {
             'success': True,
@@ -1412,9 +1358,8 @@ def run_lender_analysis(
             'metadata': metadata,
             'all_metros_data': all_metros_list,
             'peer_data': peer_data_sheet,
-            # Who the peers are: name, LEI, type, loans in the report scope, chosen by user or rule.
-            'peer_list': build_peer_list(
-                peer_leis, all_volumes, lenders_for_names(), CHOSEN_BY_USER if custom_peers else CHOSEN_BY_RULE)
+            # Who the peers are: name, LEI, type, loans, chosen by user or rule, and the purpose (volume rule only).
+            'peer_list': peer_list
         }
         
         if job_id:

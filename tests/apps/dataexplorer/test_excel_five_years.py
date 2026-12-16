@@ -87,9 +87,11 @@ def test_lender_peers_are_chosen_on_the_page_years():
     src = (DE / 'lender_analysis' / 'core.py').read_text(encoding='utf-8')
     volume = src[src.index("label='peer selection volumes'") - 400:src.index("label='peer selection volumes'")]
     assert 'years=validated_years' in volume and 'export_years' not in volume
-    for label in ('all metros', 'subject lender', 'peers'):
+    for label in ('all metros', 'subject lender'):
         call = src[src.index(f"label='{label}'") - 300:src.index(f"label='{label}'")]
         assert 'years=export_years' in call, label
+    call = src[src.index("label=label)") - 300:src.index("label=label)")]   # the peer queries
+    assert 'years=export_years' in call
     assert src.count('rows_for_years(') >= 3
 
 

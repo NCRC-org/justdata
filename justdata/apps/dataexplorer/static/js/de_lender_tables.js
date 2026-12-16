@@ -170,29 +170,57 @@
     document.getElementById('deSection2Tables').innerHTML = html || '<p class="app-empty">No comparison data is available for this loan purpose.</p>';
   }
 
-  function init(reportData, metadata) {
+  function count(n) { return Number(n).toLocaleString('en-US'); }
+
+  /** The peer list under Section 2 for one loan purpose tab. Rows carry data-purpose when peers are chosen by purpose. */
+  function drawPeerList(metadata, view, PE) {
+    var det = document.getElementById('dePeerList');
+    if (!det) return;
+    var rows = [].slice.call(det.querySelectorAll('tbody tr'));
+    var byPurpose = rows.some(function (r) { return r.getAttribute('data-purpose'); });
+    var shown = rows.filter(function (r) { var p = r.getAttribute('data-purpose'); return !p || p === view.purpose; });
+    rows.forEach(function (r) { r.hidden = shown.indexOf(r) === -1; });
+    var e = PE.purposeEntry(metadata, view.purpose);
+    var total = byPurpose ? (e ? e.count : shown.length) : Number((det.querySelector('table') || det).getAttribute('data-total')) || shown.length;
+    det.hidden = !shown.length;
+    var user = !!metadata.peers_chosen_by_user;
+    var sum = det.querySelector('summary');
+    if (sum) sum.textContent = 'Who the peers are (' + count(total) + (total === 1 ? ' lender' : ' lenders') + (user ? ', chosen by the user' : '') + (byPurpose ? ', ' + view.word : '') + ')';
+    var note = det.querySelector('.de-peers-note');
+    if (note) note.textContent = (user ? 'You chose these peers. ' : '') + 'Loans are those counted in this report: the same counties, years and filters' + (byPurpose ? ', in this loan purpose' : '') + '.' +
+      (total > shown.length ? ' The ' + count(shown.length) + ' largest are shown. The Excel download lists all ' + count(total) + '.' : '');
+  }
+
+  /** onPurpose(key, pv) is called with the view when it is first drawn and each time it changes (the page summary follows it). */
+  function init(reportData, metadata, onPurpose) {
     APPS = U.isApplications(reportData, metadata);
+    var PE = root.DELenderPeers || (typeof require === 'function' ? require('./de_lender_peers.js') : null);
     var s2 = reportData.section2, years = (s2 && s2.years) || reportData.years || [];
-    var peers = metadata.peer_count;
-    document.getElementById('deSection2Intro').textContent =
-      'Each table compares the lender with its peer group, year by year. Peers: ' + (metadata.peer_selection_method || 'see Methods') +
-      (peers !== undefined && !metadata.peers_chosen_by_user ? ' (' + Number(peers).toLocaleString('en-US') + (Number(peers) === 1 ? ' lender)' : ' lenders)') : '') + ', in the same geography and with the same filters.' +
-      (peers !== undefined && Number(peers) < 5 ? ' This peer group is small, so the peer figures reflect only ' + (Number(peers) === 1 ? 'one lender' : Number(peers) + ' lenders') + ' and can swing widely from year to year.' : '');
-    // Tabs follow the purposes chosen (see DEUnits.purposeViews). One purpose: no tab bar.
-    var pv = U.purposeViews(APPS, (metadata.hmda_filters || {}).loan_purpose, Object.keys((s2 && s2.by_purpose) || { all: 1 }));
+    var unit = APPS ? 'applications' : 'loans';
+    // Tabs follow the purposes chosen (see DEUnits.purposeViews): one per purpose, no combined view. One purpose: no tab bar.
+    var pv = U.purposeViews(APPS, (metadata.hmda_filters || {}).loan_purpose, Object.keys((s2 && s2.by_purpose) || {}));
     var list = document.querySelector('.de-tabs');
-    U.drawTabs(list, pv);
-    if (pv.single) {
-      var h = document.querySelector('#deSection2 h3');
-      if (h) h.textContent += ', ' + pv.single;
+    var h = document.querySelector('#deSection2 h3');
+    var heading = h ? h.textContent : '';
+    function show(key) {
+      var view = pv.views.filter(function (v) { return v.key === key; })[0] || { key: key, word: '', purpose: null };
+      var peerNote = document.getElementById('deSection2PeerNote');
+      document.getElementById('deSection2Intro').textContent = U.t(APPS, PE.introText(metadata, view.purpose));
+      var text = view.word ? PE.statusNote(metadata, view.purpose, view.word, unit) : '';
+      if (peerNote) { peerNote.textContent = text; peerNote.hidden = !text; }
+      drawPeerList(metadata, view, PE);
+      renderPurpose(s2, key, years);
+      if (onPurpose) onPurpose(key, pv);
     }
-    list.addEventListener('click', function (e) {
+    U.drawTabs(list, pv);
+    if (pv.single && h) h.textContent = heading + ', ' + pv.single;
+    if (list) list.addEventListener('click', function (e) {
       var t = e.target.closest('.de-tab');
       if (!t) return;
       list.querySelectorAll('.de-tab').forEach(function (o) { o.setAttribute('aria-selected', o === t ? 'true' : 'false'); });
-      renderPurpose(s2, t.getAttribute('data-purpose'), years);
+      show(t.getAttribute('data-purpose'));
     });
-    renderPurpose(s2, 'all', years);
+    show(pv.first);
   }
 
   root.DELenderTables = { init: init, tableHtml: tableHtml, lenderCounts: lenderCounts, CAUTION_BASE: CAUTION_BASE };

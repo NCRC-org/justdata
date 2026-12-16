@@ -166,6 +166,9 @@ jobs:
           if [ "${{ env.DEPLOY_SERVICE_NAME }}" = "justdata-testing" ]; then
             RUN_TIMEOUT=1920
             OPTIONAL_ARGS+=(--memory 4Gi --concurrency 8 --session-affinity --no-cpu-throttling --set-env-vars "GUNICORN_THREADS=16")
+            # DataExplorer "Email me when it's ready": the queue that restarts a lost run
+            # (scripts/setup-report-email-queue.sh). Emails still go out if it does not exist.
+            OPTIONAL_ARGS+=(--set-env-vars "REPORT_TASK_QUEUE=report-follow-up")
             # Support chat (justdata/main/support, docs/support-chat/README.md). No on/off
             # env var: chat turns on when the Slack secrets hold real values, the notice
             # email when the Graph ones do; "unset" placeholders read as off. These are

@@ -56,9 +56,9 @@ def _peer_rows():
     return rows
 
 
-VOLUMES = [{'lei': 'SUBJECT', 'total_volume': 1000.0, 'type_name': 'Bank'},
-           {'lei': 'PEER1', 'total_volume': 1100.0, 'type_name': 'Bank'},
-           {'lei': 'PEER2', 'total_volume': 900.0, 'type_name': 'Bank'}]
+VOLUMES = [{'lei': 'SUBJECT', 'purpose_name': 'purchase', 'total_volume': 1000.0, 'loans': 10, 'type_name': 'Bank'},
+           {'lei': 'PEER1', 'purpose_name': 'purchase', 'total_volume': 1100.0, 'loans': 10, 'type_name': 'Bank'},
+           {'lei': 'PEER2', 'purpose_name': 'purchase', 'total_volume': 900.0, 'loans': 10, 'type_name': 'Bank'}]
 
 
 @pytest.fixture
@@ -100,7 +100,7 @@ def test_the_happy_path_with_the_fakes_succeeds_and_counts_the_peers_used(run):
     result, tracker = run()
     assert result['success'] is True and tracker.done == (True, None)
     assert result['metadata']['peer_count'] == 2
-    assert result['report_data']['section2']['by_purpose']['all']['loans_by_race_ethnicity']
+    assert result['report_data']['section2']['by_purpose']['purchase']['loans_by_race_ethnicity']
 
 
 def test_an_empty_peer_result_reports_zero_peers_used(run):

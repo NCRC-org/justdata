@@ -173,13 +173,16 @@ def notify_staff_reply(store, conv: dict, site_link: str) -> bool:
     return send_notice(conv.get("user_email") or "", site_link)
 
 
-def send_message(to_addresses, subject: str, html_body: str) -> bool:
-    """Send one HTML email to the given addresses through the same Graph app as the
-    notice. True when Graph accepted it. Never raises. Used by the contact doors
-    (main/support/contact.py), which email the support channel's Slack address."""
+def send_message(to_addresses, subject: str, body: str, content_type: str = "HTML",
+                 source: str = "support contact") -> bool:
+    """Send one email to the given addresses through the same Graph app as the notice.
+    True when Graph accepted it. Never raises. Used by the contact doors
+    (main/support/contact.py), which email the support channel's Slack address, and by
+    DataExplorer's "report is ready" email (apps/dataexplorer/report_email.py), as plain
+    text. `source` labels the log lines."""
     why_not = configured()
     if why_not:
-        logger.info("support contact: email skipped (%s)", why_not)
+        logger.info("%s: email skipped (%s)", source, why_not)
         return False
     to_addresses = [a for a in (to_addresses or []) if a]
     if not to_addresses:
@@ -187,7 +190,7 @@ def send_message(to_addresses, subject: str, html_body: str) -> bool:
     s = config.graph_settings()
     message = {
         "subject": subject,
-        "body": {"contentType": "HTML", "content": html_body},
+        "body": {"contentType": content_type, "content": body},
         "toRecipients": [{"emailAddress": {"address": a}} for a in to_addresses],
     }
     if s.get("from_address"):
@@ -198,9 +201,9 @@ def send_message(to_addresses, subject: str, html_body: str) -> bool:
             "Authorization": f"Bearer {token}", "Content-Type": "application/json",
         }, json={"message": message, "saveToSentItems": False}, timeout=HTTP_TIMEOUT)
         if resp.status_code != 202:
-            logger.warning("support contact: Graph sendMail returned %s", resp.status_code)
+            logger.warning("%s: Graph sendMail returned %s", source, resp.status_code)
             return False
         return True
     except Exception as e:
-        logger.warning("support contact: email failed (%s)", type(e).__name__)
+        logger.warning("%s: email failed (%s)", source, type(e).__name__)
         return False

@@ -192,3 +192,19 @@ def test_download_button_is_disabled_while_preparing_ignores_a_second_click_and_
     assert out['calls'] == 2 and len(out['files']) == 1                       # the second click did nothing
     assert out['files'][0].startswith('Lender_Analysis_STATE_EMPLOYEES_CU_2021-2025_') and '__' not in out['files'][0]
     assert out['after'][0] is False and out['after'][1] == 'Download Excel' and 'could not be created' in out['after'][2]
+
+
+def test_notes_describe_the_selected_geography_and_peers_by_purpose():
+    rows = _node(f"""
+      global.window = global;
+      const E = require({json.dumps(EXPORT_JS)});
+      console.log(JSON.stringify(E.notesRows({{lender: {{name: 'X'}}, hmda_filters: {{}}, peer_selection_method: 'm'}},
+        {{years: [2025], section1_scope: {{loan_purpose: 'selected', loan_amounts: 'selected', all_metros: 'selected'}}}}, 'now')));""")
+    text = {r[0]: r[1] for r in rows if len(r) > 1}
+    flat = json.dumps(rows)
+    assert 'All Metros' not in flat and 'S1-Metros' in flat
+    assert 'Top Metros Table:' not in text and 'not limited to the selected geography' not in flat
+    assert 'chosen separately for each loan purpose' in text['Volume-Based Peer Selection:'] and '50% and 200%' in text['Volume-Based Peer Selection:']
+    assert 'cover the selected geography only' in text['Section 1 Scope:'] and 'describe the lender as a whole' in text['Section 1 Scope:']
+    assert 'no combined sheets' in text['Loan Purpose Sheets:'].lower() or 'There are no combined sheets' in text['Loan Purpose Sheets:']
+    assert text['Lending Sheets Cover:'].startswith('The selected geography only')

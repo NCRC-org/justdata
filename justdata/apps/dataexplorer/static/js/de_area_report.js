@@ -97,16 +97,24 @@
     }
   }
 
+  /** The purpose views the report holds (one per chosen purpose; a stored report may hold only the old "all"). */
+  function views() {
+    var by = (rd.section2 || {}).by_purpose || (rd.section3 || {}).by_purpose || {};
+    return U.purposeViews(APPS, (md.filters || {}).loanPurpose, Object.keys(by));
+  }
+  function purposeData(key) { return ((rd.section2 || {}).by_purpose || {})[key] || {}; }
+
   function notices() {
     var msgs = [];
     var ys = years();
     if (APPS) msgs.push('This report counts applications (action taken 1 to 5).');
-    var allP = ((rd.section2 || {}).by_purpose || {}).all || {};
-    var b = T.basesFrom(allP.loans_by_race_ethnicity, ys);
     var ly = ys[ys.length - 1];
-    if (ly && b[ly] !== null && b[ly] !== undefined && b[ly] < MIN) {
-      msgs.push('The selected area had ' + fmtInt(b[ly]) + ' ' + LOANS + ' in ' + ly + '. Shares and market measures that rest on fewer than ' + MIN + ' ' + LOANS + ' are not shown, so much of this report shows dashes.');
-    }
+    var small = [];
+    views().views.forEach(function (v) {
+      var b = T.basesFrom(purposeData(v.key).loans_by_race_ethnicity, ys);
+      if (ly && b[ly] !== null && b[ly] !== undefined && b[ly] < MIN) small.push('The selected area had ' + fmtInt(b[ly]) + ' ' + v.word + ' ' + LOANS + ' in ' + ly + '.');
+    });
+    if (small.length) msgs.push(small.join(' ') + ' Shares and market measures that rest on fewer than ' + MIN + ' ' + LOANS + ' are not shown, so some of this report shows dashes.');
     if (!msgs.length) return;
     var el = $('deStatus');
     el.textContent = msgs.join(' ');
@@ -131,15 +139,19 @@
              note: isNaN(whitePop) ? 'Of ' + LOANS + ' with race and ethnicity data' : 'Population share ' + (100 - whitePop).toFixed(1) + '%' };
   }
 
-  function summary() {
-    var all = ((rd.section2 || {}).by_purpose || {}).all || {};
+  /** Summary tiles for one loan purpose view (the Section 2 tab). The caption above the tiles and the first tile name the purpose. */
+  function summary(key, pv) {
+    var all = purposeData(key);
+    var view = pv.views.filter(function (v) { return v.key === key; })[0] || { word: '' };
+    var cap = $('deSummaryPurpose');
+    if (cap) cap.textContent = view.word ? 'Summary for ' + view.word + ', most recent year' : '';
     var ys = years();
     var y = ys[ys.length - 1];
     if (!y) { $('deSummary').hidden = true; return; }
     var bases = T.basesFrom(all.loans_by_race_ethnicity, ys);
     var small = bases[y] !== null && bases[y] < MIN;
     var find = function (table, starts) { return (all[table] || []).filter(function (r) { return String(r.Metric || '').indexOf(starts) === 0; })[0]; };
-    var tiles = [{ fig: bases[y] === null ? DASH : fmtInt(bases[y]), label: UNIT + ', ' + y, note: 'In the selected counties' }];
+    var tiles = [{ fig: bases[y] === null ? DASH : fmtInt(bases[y]), label: (view.word ? view.word.charAt(0).toUpperCase() + view.word.slice(1) + ' ' : '') + LOANS + ', ' + y, note: 'In the selected counties' }];
     [['loans_by_borrower_income', 'Low to Moderate Income Borrowers', 'To LMI borrowers', 'Population share'],
      ['loans_by_neighborhood_income', 'Low to Moderate Income Census Tracts', 'In LMI census tracts', 'Population share'],
      ['loans_by_neighborhood_demographics', 'Majority Minority', 'In majority-minority tracts', 'Population share']].forEach(function (t) {
@@ -400,7 +412,6 @@
   function init() {
     notices();
     facts();
-    summary();
     var pop = population();
     $('deCountChartTitle').textContent = 'Table 2: ' + UNIT + (CHOSEN.length === 1 ? ' for ' + { purchase: 'home purchase', refinance: 'refinance', equity: 'home equity' }[CHOSEN[0]] : ' by loan purpose');
     $('dePurposeChart').setAttribute('aria-label', UNIT + ' by loan purpose and year');
@@ -408,7 +419,7 @@
       'Home equity is HMDA loan purposes 2 and 4.';
     housing();
     var hhiTable = hhi();
-    T.init(rd, md, APPS);
+    T.init(rd, md, APPS, summary);
     // Fixed text of the page (headings, captions, Methods) follows the unit chosen.
     if (APPS) ['deSection1', 'deSection4', 'deMethods', 'deSection2Intro', 'deSection3Intro'].forEach(function (id) { U.relabelDom(APPS, $(id)); });
     C.ready().then(function () {
@@ -420,6 +431,8 @@
       document.querySelectorAll('#deReport .app-chart').forEach(function (f) { f.insertAdjacentHTML('beforeend', '<p class="app-empty">The chart library did not load.</p>'); });
     });
     $('deExportXlsx').addEventListener('click', function () { root.DEAreaExport.exportExcel(rd, md, census, geoLine()); });
+    var dataBtn = $('deExportData');
+    if (dataBtn) dataBtn.addEventListener('click', function () { root.DEDataExport.download('area', cfg.jobId, dataBtn); });
   }
 
   root.DEAreaReport = { geoLine: geoLine, aggregatePopulation: aggregatePopulation, filtersText: filtersText, housing: housing, minorityTile: minorityTile };

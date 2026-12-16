@@ -13,7 +13,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from justdata.apps.dataexplorer.shared.filters import (
-    ALL_PURPOSE_NAMES, PURPOSE_CODES_BY_NAME, purpose_codes_sql, purpose_views,
+    PURPOSE_CODES_BY_NAME, purpose_codes_sql, purpose_views,
 )
 
 logger = logging.getLogger(__name__)
@@ -82,9 +82,9 @@ def summarize(rows: List[Dict[str, Any]], year: int, purposes=None) -> Dict[str,
     """Per purpose view: loans and each measure's national average, formatted like the table."""
     by_code = {str(r.get('loan_purpose')): r for r in rows or []}
     views = {}
+    # One entry per chosen purpose, never a combined one: purposes are not pooled.
     for view in purpose_views(purposes):
-        names = [n for n in ALL_PURPOSE_NAMES if n in (purposes or [])] or list(ALL_PURPOSE_NAMES)
-        codes = [c for n in (names if view == 'all' else [view]) for c in PURPOSE_CODES_BY_NAME[n]]
+        codes = list(PURPOSE_CODES_BY_NAME[view])
         picked = [by_code[c] for c in codes if c in by_code]
         loans = sum(int(r.get('loans') or 0) for r in picked)
         values = {}

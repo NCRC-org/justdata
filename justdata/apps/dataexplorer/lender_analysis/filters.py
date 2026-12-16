@@ -291,6 +291,9 @@ def parse_lender_wizard_parameters(wizard_data: Dict[str, Any]) -> tuple:
     
     # Reverse mortgage
     query_filters['exclude_reverse_mortgages'] = filters.get('reverseMortgage', True)
+
+    # Lien status: first lien unless the user chose all liens
+    query_filters['lien_status'] = 'all' if filters.get('lienStatus') == 'all' else 'first'
     
     # Counties are already extracted above for custom scope
     # For other scopes, counties will be determined in run_lender_analysis

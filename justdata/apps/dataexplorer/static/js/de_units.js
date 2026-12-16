@@ -6,7 +6,7 @@
  *   DEUnits.isApplications(reportData, metadata)  true when applications were chosen
  *   DEUnits.t(apps, text)                         text with loan counts worded as applications
  *   DEUnits.relabelDom(apps, element)             the same for the static text of a page area
- *   DEUnits.purposeViews(apps, chosen, available) the purpose tabs to show
+ *   DEUnits.purposeViews(apps, chosen, available) the purpose tabs to show (one per purpose, never a combined view)
  *
  * With originations chosen the text is returned unchanged. With applications
  * chosen only the plural count words change ("loans", "Loans", "originations").
@@ -69,20 +69,30 @@
 
   /**
    * The tabs a report offers. chosen: the purposes the user picked. available: the keys the
-   * report holds (by_purpose). Three chosen: All, then one each. Two: a combined tab named for
-   * both, then one each. One: no tab bar (single is its name).
-   * Returns {views: [{key, label}], single: name or null}.
+   * report holds (by_purpose). One tab per chosen purpose, in the order purchase, refinance,
+   * equity. There is no combined view: purposes are never pooled. One chosen purpose: no tab bar
+   * (single is its name).
+   *
+   * A report stored before the combined view was removed holds an "all" key. When it also holds
+   * purpose keys, "all" is ignored. When "all" is all it holds (a report run for one purpose), it
+   * is shown as that one purpose.
+   *
+   * Each view is {key, label, word, purpose}: key is the by_purpose key, label the tab text,
+   * word the lowercase name for sentences, purpose the purpose it stands for (purchase,
+   * refinance or equity), which for a stored "all" view is the one chosen purpose.
+   * Returns {views, single: lowercase name or null, chosen, first: key of the first view}.
    */
   function purposeViews(apps, chosen, available) {
     var c = chosenPurposes(chosen);
-    var has = function (k) { return !available || available.indexOf(k) !== -1; };
-    var views = [];
-    if (c.length === 3) views.push({ key: 'all', label: apps ? 'All applications' : 'All loans' });
-    else if (c.length === 2) views.push({ key: 'all', label: c.map(function (k, i) { return i ? LONG[k].toLowerCase() : NAMES[k]; }).join(' and ') });
-    else views.push({ key: 'all', label: LONG[c[0]] });
-    if (c.length >= 2) c.forEach(function (k) { views.push({ key: k, label: LONG[k] }); });
-    views = views.filter(function (v) { return has(v.key); });
-    return { views: views, single: c.length === 1 ? LONG[c[0]].toLowerCase() : null, chosen: c };
+    var known = available && available.length ? available : null;
+    var has = function (k) { return !known || known.indexOf(k) !== -1; };
+    var views = c.filter(has).map(function (k) { return { key: k, label: LONG[k], word: LONG[k].toLowerCase(), purpose: k }; });
+    if (!views.length && known && known.indexOf('all') !== -1) {
+      // Stored report with only the old combined view: show it as the one chosen purpose.
+      var only = c.length === 1 ? c[0] : null;
+      views = [{ key: 'all', label: only ? LONG[only] : (apps ? 'All applications' : 'All loans'), word: only ? LONG[only].toLowerCase() : (apps ? 'all applications' : 'all loans'), purpose: only }];
+    }
+    return { views: views, single: views.length === 1 ? views[0].word : null, chosen: c, first: views.length ? views[0].key : c[0] };
   }
 
   /** Redraw a tab bar (a .de-tabs element holding .de-tab buttons) to match the views. Hides it for one view. */

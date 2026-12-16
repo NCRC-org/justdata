@@ -404,7 +404,7 @@ def test_report_from_folded_rows_equals_report_from_raw_rows(fake_cbsa):
                      sql_fold(peers, ['year', 'loan_purpose', 'tract_minority_population_percent']),
                      _metros_folded(subject))
     _same(raw, folded)
-    assert raw['top_metros'] and raw['section2']['by_purpose']['all']['loans_by_neighborhood_demographics']
+    assert raw['top_metros'] and raw['section2']['by_purpose']['purchase']['loans_by_neighborhood_demographics']
 
 
 def test_custom_geography_county_view_needs_county_on_the_subject_rows(fake_cbsa):
@@ -434,6 +434,6 @@ def test_neighborhood_table_no_longer_needs_a_tract_code_column(fake_cbsa):
     folded_subject = sql_fold(subject, ['year', 'loan_purpose', 'tract_minority_population_percent'])
     assert 'tract_code' not in folded_subject[0]
     without = _report(folded_subject, peers, subject)
-    assert without['section2']['by_purpose']['all']['loans_by_neighborhood_demographics']
-    _same(with_tract['section2']['by_purpose']['all']['loans_by_neighborhood_demographics'],
-          without['section2']['by_purpose']['all']['loans_by_neighborhood_demographics'])
+    assert without['section2']['by_purpose']['purchase']['loans_by_neighborhood_demographics']
+    _same(with_tract['section2']['by_purpose']['purchase']['loans_by_neighborhood_demographics'],
+          without['section2']['by_purpose']['purchase']['loans_by_neighborhood_demographics'])

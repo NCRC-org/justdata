@@ -264,7 +264,6 @@
   var CONTACT_EMAIL = 'research@ncrc.org';
   // "Generated" is the analysis time in ET when the report stored one, otherwise the download time in ET.
   function stamp(metadata) { return root.DETime ? root.DETime.etStamp((metadata || {}).generated_at) : ''; }
-
   // Notes & Methodology sheet: same facts as the page's methods section (partials/_lender_report_methodology.html); change both together.
   // Branch data behind the "branches" option, by lender type (the server records the kind; older runs fall back to the lender type).
   function branchInfo(metadata) {
@@ -281,16 +280,17 @@
     return { kind: kind, units: 'branches', source: metadata.branch_source || 'FDIC Summary of Deposits, as of June 30 of the latest year',
       data: 'FDIC Summary of Deposits (SOD) data, as of June 30 of the latest year, for branch location information used in geographic selection methods.' };
   }
-  // Section 1 scope, from the server's section1_scope flags.
+  // Section 1 scope, from the server's section1_scope flags. The workbook covers the selected geography only
+  // (all three flags say "selected"); "nationwide" can only come from a stored payload that predates that.
   var NATIONWIDE_NOTE = 'Nationwide: this lender’s loans across the US under the report’s filters, not limited to the selected geography.';
   var SELECTED_NOTE = 'Selected geography: this sheet covers only the geography chosen for the report.';
   function section1Scope(reportData, metadata) {
-    var sc = (reportData && reportData.section1_scope) || null, nat = sc ? sc.loan_purpose === 'nationwide' : !(metadata && metadata.national_data_unavailable);
-    return { purpose: nat, amounts: sc ? sc.loan_amounts === 'nationwide' : false, metros: sc ? sc.all_metros === 'nationwide' : nat };
+    var sc = (reportData && reportData.section1_scope) || null;
+    return { purpose: !!sc && sc.loan_purpose === 'nationwide', amounts: !!sc && sc.loan_amounts === 'nationwide', metros: !!sc && sc.all_metros === 'nationwide' };
   }
   function scopeLine(sc) {
     return sc.purpose ? 'Section 1 sheets marked nationwide cover this lender’s loans across the US under the report’s filters. Section 2 and peer sheets cover the selected geography only. BG sheets describe the lender as a whole.'
-      : 'National totals could not be loaded. Section 1, Section 2 and peer sheets cover the selected geography only.';
+      : 'Section 1, Section 2 and peer sheets cover the selected geography only. BG sheets (Lender Background) describe the lender as a whole, not only the selected geography.';
   }
   // Which Lender Background sources apply: bank, credit_union, or mortgage (HMDA loan features only; also unmatched credit unions).
   function backgroundKind(metadata, reportData) {
@@ -320,7 +320,7 @@
       ['Location:', [l.city, l.state].filter(Boolean).join(', ')], ['LEI:', l.lei || 'N/A'], ['RSSD:', l.rssd ? String(l.rssd).replace(/^0+/, '') : 'N/A'],
       ['Years Analyzed:', years.join(', ')],
       ['Peer Selection Method:', metadata.peer_selection_method || 'N/A'],
-      ['National Data:', metadata.national_data_unavailable ? 'Could not be loaded. The All Metros sheet and lending over time cover only the selected geography' : 'Loaded'], ['Peer Count:', metadata.peer_count === undefined ? 'N/A' : metadata.peer_count],
+      ['Lending Sheets Cover:', 'The selected geography only. BG sheets (Lender Background) describe the lender as a whole.'], ['Peer Count:', metadata.peer_count === undefined ? 'N/A' : metadata.peer_count],
       ['Geographic Selection Method:', metadata.geographic_selection_method || 'N/A'],
       ['Markets Analyzed:', (metadata.markets_analyzed || []).map(function (m) { return m.name; }).join('; ') || 'N/A'],
       ['Generated:', now || ''], [],
@@ -339,9 +339,9 @@
       ['Lender Information:', 'HMDA Lenders18 table and CFPB API for lender metadata including ' + (bgKind === 'mortgage' ? '' : 'assets, ') + 'type and location. GLEIF records, matched by LEI, supply the legal name, the legal and headquarters addresses and the direct and ultimate parents and children.'],
       ['Lender Background:', bgSource(bgKind)],
       [], ['PEER SELECTION'],
-      ['Volume-Based Peer Selection:', 'Peer lenders are selected based on loan volume within the selected geography. By default, peers are lenders with loan volumes between 50% and 200% of the subject lender\u2019s volume in the selected geographic area. If no lender falls in that range, the report widens it to 25% to 400% and keeps the 20 largest. If there are still none, it uses the 20 largest lenders in the geography. The report states which rule it used.'],
+      ['Volume-Based Peer Selection:', PE.VOLUME_RULE + ' The report states which rule it used for each purpose. When the comparison group is all lenders, banks, credit unions or mortgage companies, those lenders are the peers for every purpose.'],
       ['Comparison Group:', 'The analysis can be filtered by lender type (all lenders, banks, credit unions or mortgage companies). The type applies to the peers only. The subject lender is always kept in the analysis, whatever its own type.'],
-      ['Geographic Scope:', 'Peer volume is calculated using the same geographic area selected for the subject lender analysis.'],
+      ['Geographic Scope:', 'Peer volume is calculated using the same geographic area selected for the subject lender analysis, in each loan purpose.'],
       [], ['GEOGRAPHIC SELECTION METHODS'],
       ['One metro:', 'The counties of one metro area (CBSA). All of its counties are included unless some were unchecked. The report lists each selected county.'],
       ['Nationwide:', 'Every county where the lender had loans in the selected years.'],
@@ -368,25 +368,26 @@
       ['Statistical Significance:', 'Chi-squared test of independence (SciPy chi2_contingency, default continuity correction for 2x2 tables), significance level \u03b1 = 0.05, applied to race and ethnicity, neighborhood income and borrower income comparisons. An asterisk (*) indicates a statistically significant difference, higher or lower than peers.'],
       ['When No Test Is Run:', 'The test runs only when the lender has at least 30 loans in the year and every expected cell in the table is at least 5. Otherwise the gap is shown with a dagger (\u2020, in the Note column of the Excel sheet) and no claim is made about it. In the Excel sheets the Note column also carries the asterisk, and for loan costs a double dagger (\u2021) where the lender average rests on fewer than 50 loans. No test is run when the peer group has no loans or the test cannot be computed.'],
       ['Loan Costs:', 'Averages weighted by the loans that report each cost. Averages count every loan that reports the value, including values of zero. Lenders that are exempt from reporting a cost leave it blank, and blank values are not counted. Downpayment/Equity is Property Value - Loan Amount. Peer values are weighted by the loans each peer reports for that cost. The difference is Subject - Peer, in dollars, or in percentage points (pp) for interest rates.'],
-      ['Top Metros Table:', 'Covers all of the lender\u2019s loans nationwide, regardless of the geographic scope selected for the main analysis. Metros holding at least 1% of the lender\u2019s loans are listed individually, up to 10. If none reach 1%, the 10 largest are listed. All other metros are combined in one row and non-metro areas in another. The Excel download lists every metro and each state\u2019s non-metro area.'],
+      ['Metros Sheet:', 'The S1-Metros sheet lists every metro (CBSA) and each state\u2019s non-metro area in the selected geography where the lender made loans, with the same years and filters as the rest of the workbook. It does not include lending outside the selected geography.'],
       [], ['DATA NOTES'],
       ['Data Aggregation:', 'Source data is aggregated at the census tract and loan purpose level (lender, year, county, tract and loan purpose).'],
       ['Connecticut:', 'This report uses Connecticut’s nine planning regions in place of its eight former counties. The Census Bureau has treated planning regions as the state’s county equivalents since 2022, and mortgage and branch data have reported them since 2024. Records from earlier years are placed in a planning region by census tract. About 0.1% of Connecticut loans from 2018 to 2023 have a census tract that cannot be placed in a planning region. Those loans are counted in nationwide totals only.'],
       ['Section 1 Scope:', (function () {
         var sc = section1Scope(reportData, metadata);
         var parts = [];
-        if (sc.purpose) parts.push('S1-Loan Purpose' + (sc.metros ? ' and S1-All Metros' : '') + ' are nationwide: this lender’s loans across the US under the report’s filters, not limited to the selected geography.');
-        else parts.push('National totals could not be loaded, so S1-Loan Purpose covers the selected geography only.');
-        parts.push('S1-Loan Amounts' + (sc.amounts ? ' is nationwide.' : ' covers the selected geography only.'));
-        parts.push('Section 2 and peer sheets cover the selected geography only. BG sheets (Lender Background) describe the lender as a whole.');
+        if (sc.purpose) {
+          parts.push('S1-Loan Purpose' + (sc.metros ? ' and S1-Metros' : '') + ' are nationwide: this lender’s loans across the US under the report’s filters, not limited to the selected geography.');
+          parts.push('S1-Loan Amounts' + (sc.amounts ? ' is nationwide.' : ' covers the selected geography only.'));
+        } else parts.push('The Section 1 sheets (S1-Loan Purpose, S1-Loan Amounts and S1-Metros) cover the selected geography only.');
+        parts.push('Section 2 and peer sheets cover the selected geography only. BG sheets (Lender Background) describe the lender as a whole, not only the selected geography.');
         return parts.join(' ');
       })()],
       ['Years:', 'Section 1 tables show all selected years. Section 2 tables show the most recent 3 years of data.'],
-      ['Loan Purpose Sheets:', 'Section 2 sheets follow the loan purposes chosen. With all three chosen there is a sheet set for all purposes and one for each purpose. With two chosen there is a combined set and one for each. With one chosen there is a single set.'],
+      ['Loan Purpose Sheets:', 'Section 2 has one set of sheets for each loan purpose chosen (home purchase, refinance, home equity). There are no combined sheets, because rates and peer comparisons for different purposes should not be pooled.'],
       ['Rounding:', 'Dollar amounts are rounded to the nearest dollar. Percentages are rounded to one decimal place, except interest rates, which are shown to two decimal places.'],
       ['Suppressed Data:', 'Data may be suppressed (left blank in these sheets) when there are insufficient loans for reliable calculation or when data is not available.'],
-      ['All Metros Sheet:', 'Every metro (CBSA) and each state\u2019s non-metro area where the subject lender made loans, not limited to the selected geography'],
-      ['Peer Sheet:', 'All peer lenders with loan counts by CBSA and year. LEIs are written as text.'],
+      ['Metros Sheet:', 'Every metro (CBSA) and each state\u2019s non-metro area in the selected geography where the subject lender made loans'],
+      ['Peer Sheet:', 'All peer lenders with loan counts by CBSA and year. LEIs are written as text. When peers are chosen by the volume rule, the Peers sheet has a Loan Purpose column and lists a lender once for each purpose in which it is a peer.'],
       ['BG sheets:', 'Lender Background tables. Dollar amounts are in millions ($M). Small-number rules: shares hidden under 30 loans, no peer comparison under 100, no percentile under 10 loans with the feature'],
       ['BG-CU sheets:', 'Credit union tables from NCUA call reports. Dollar amounts are in millions, as on the page. LMI shares are among offices in tracts with a known income class and majority-minority shares are among offices with a known tract; both are shown only when 10 or more offices are in the base. Tracts come from the FFIEC census file for the cycle year. Offices versus lending compares offices, not deposits, because NCUA does not report deposits by office.'],
       [], ['CONTACT'], ['Questions:', 'NCRC Research, ' + CONTACT_EMAIL]);
@@ -401,7 +402,7 @@
       put('Geographic Scope:', ['Peers in Earlier Years:', 'Peers and the geography are chosen on the ' + pageYs.length + ' years the web page shows (' + span(pageYs) +
         '), and the earlier years in this workbook add columns for that same peer group.']);
       rows[rows.map(function (r) { return r[0]; }).indexOf('Years:')] = ['Years:', 'The Section 1 lending sheets, the Section 2 sheets and the peer sheet cover ' + span(years) +
-        '. The All Metros sheet adds up the web page years, ' + span(pageYs) + ', like the Top Metros table on the page.'];
+        '. The S1-Metros sheet adds up the web page years, ' + span(pageYs) + '.'];
     }
     return PE.applyNotes(rows, metadata);
   }
@@ -450,18 +451,18 @@
       APPS = U.isApplications(full, metadata);
       var bp = (full.section2 && full.section2.by_purpose) || {};
       // Sheets follow the loan purposes chosen (DEUnits.purposeViews): no empty or repeated purpose sheets.
-      var pv = U.purposeViews(APPS, (metadata.hmda_filters || {}).loan_purpose, Object.keys(bp));
+      var pv = U.purposeViews(APPS, (metadata.hmda_filters || {}).loan_purpose, Object.keys(bp)), viewOf = function (k) { return pv.views.filter(function (v) { return v.key === k; })[0] || {}; };
       var short = { purchase: 'Purchase', refinance: 'Refinance', equity: 'Equity' };
       var words = { purchase: 'home purchase', refinance: 'refinance', equity: 'home equity' };
-      var viewLabel = function (k) { return k !== 'all' ? short[k] : pv.chosen.length === 3 ? (APPS ? 'All Applications' : 'All Loans') : pv.chosen.map(function (c) { return short[c]; }).join('+'); };
-      var viewWords = function (k) { return k !== 'all' ? words[k] : pv.chosen.length === 3 ? 'all loan purposes' : pv.chosen.map(function (c) { return words[c]; }).join(' and '); };
+      var viewLabel = function (k) { var u = viewOf(k).purpose; return u ? short[u] : 'Purpose'; };
+      var viewWords = function (k) { var u = viewOf(k).purpose; return u ? words[u] : 'the loan purpose chosen'; };
       var keys = { purchase: 'Home Purchase', refinance: 'Refinance', equity: 'Home Equity' };
       var keep = function (rows) { return (rows || []).map(function (r) { var o = { year: r.year }; pv.chosen.forEach(function (c) { o[keys[c]] = r[keys[c]]; }); return o; }); };
       var s1 = section1Scope(full, metadata);
       var SCOPE_LINE = unitText(scopeLine(s1));
       add(wb, keep(full.loan_purpose_over_time), 'S1-Loan Purpose', 'Section 1. Loans by loan purpose and year. ' + (s1.purpose ? 'Nationwide, under the report’s filters.' : 'Selected geography only.'), null, null, s1.purpose ? NATIONWIDE_NOTE : SELECTED_NOTE);
       add(wb, keep(full.loan_amount_purpose_over_time), 'S1-Loan Amounts', 'Section 1. Loan dollars by loan purpose and year. ' + (s1.amounts ? 'Nationwide, under the report’s filters.' : 'Selected geography only.'), null, null, s1.amounts ? NATIONWIDE_NOTE : SELECTED_NOTE);
-      add(wb, d.all_metros_data, 'S1-All Metros', 'Every metro and each state’s non-metro area where the lender had loans. Nationwide.', null, null, NATIONWIDE_NOTE);
+      add(wb, d.all_metros_data, 'S1-Metros', 'Every metro and each state’s non-metro area in the selected geography where the lender had loans.', null, null, s1.metros ? NATIONWIDE_NOTE : SELECTED_NOTE);
       var tables = [['loans_by_race_ethnicity', 'Race', 'by borrower race and ethnicity'], ['loans_by_borrower_income', 'Borrower', 'by borrower income'],
         ['loans_by_neighborhood_income', 'Tract Inc', 'by neighborhood (tract) income'], ['loans_by_neighborhood_demographics', 'Tract Demo', 'by neighborhood demographics'],
         ['loans_by_loan_costs', 'Loan Costs', 'average loan costs']];
@@ -476,7 +477,6 @@
       });
       var ps = PE.peersSheet(d.peer_list, metadata); add(wb, ps.data, 'Peers', 'Every peer lender in this report with its LEI, type, loans in scope and who chose it (the user or the default rule).', ps.aoa, ps.cols); add(wb, d.peer_data, 'Peers by CBSA & Year', 'Every peer lender with loan counts by metro and year. LEIs are text.');
       backgroundSheets(wb, full.lender_background || reportData.lender_background);
-
       var book = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(book, contentsSheet(wb.sheets, metadata.lender.name, metadata, SCOPE_LINE), 'Contents');
       XLSX.utils.book_append_sheet(book, notes(metadata, full), 'Notes & Methodology');
@@ -493,7 +493,6 @@
       status('The Excel file is ready. Check your downloads.');
     }).catch(function (e) { busy(false); status('The Excel file could not be created: ' + e.message, true); });
   }
-
   root.DELenderExport = { exportExcel: exportExcel, cell: cell, toNumber: toNumber, notesRows: notesRows, contentsRows: contentsRows, craAoa: craAoa, financialRows: financialRows, costRows: costRows,
     s2Aoa: s2Aoa, num: num, section1Scope: section1Scope, scopeLine: scopeLine, branchInfo: branchInfo, NATIONWIDE_NOTE: NATIONWIDE_NOTE, SELECTED_NOTE: SELECTED_NOTE, backgroundSheets: backgroundSheets, sheet: sheet };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.DELenderExport;

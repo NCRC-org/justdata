@@ -116,9 +116,11 @@ def test_national_summary_by_purpose_view():
          'ir_n': 30, 'ir_sum': 210.0, 'tc_n': 0, 'tc_sum': 0, 'oc_n': 0, 'oc_sum': 0},
     ]
     out = summarize(rows, 2025, ['purchase', 'refinance'])
-    assert out['year'] == 2025 and set(out['by_purpose']) == {'all', 'purchase', 'refinance'}
-    allv = out['by_purpose']['all']
-    assert allv['loans'] == 40 and allv['values']['Property Value'] == '$250,000' and allv['values']['Interest Rate'] == '6.88%'
+    # One view per purpose, never a combined one: pooling purposes would blend their rates and costs.
+    assert out['year'] == 2025 and set(out['by_purpose']) == {'purchase', 'refinance'}
+    assert out['by_purpose']['purchase']['loans'] == 10 and out['by_purpose']['refinance']['loans'] == 30
+    assert out['by_purpose']['purchase']['values']['Property Value'] == '$100,000'
+    assert out['by_purpose']['refinance']['values']['Interest Rate'] == '7.00%'
     assert out['by_purpose']['purchase']['values']['Closing Costs'] == '$5,000'
     assert out['by_purpose']['refinance']['values']['Origination Fees'] is None
 
@@ -138,7 +140,7 @@ COSTS = [
     {'Metric': 'Property Value', '2023': '$4,410,833', '2025': '$28,185,417', 'Change Over Time (2023-2025)': '+539.0%'},
     {'Metric': 'Interest Rate', '2023': '6.10%', '2025': '6.50%', 'Change Over Time (2023-2025)': '+0.40pp'},
 ]
-NAT = {'year': 2025, 'by_purpose': {'all': {'loans': 31171, 'values': {'Property Value': '$13,977,384', 'Interest Rate': '7.16%'}}}}
+NAT = {'year': 2025, 'by_purpose': {'purchase': {'loans': 31171, 'values': {'Property Value': '$13,977,384', 'Interest Rate': '7.16%'}}}}
 
 
 def _area_costs(bases, apps, national=True):
@@ -147,11 +149,11 @@ def _area_costs(bases, apps, national=True):
       require('./de_area_tables.js');
       var T = window.DEAreaTables;
       var def = {key: 'loans_by_loan_costs', title: 'Loan costs', pop: null, costs: true, note: 'Averages weighted by loans.'};
-      var nat = NATIONAL ? T.nationalFor(NAT, 'all') : null;
+      var nat = NATIONAL ? T.nationalFor(NAT, 'purchase') : null;
       console.log(JSON.stringify({html: T.s2Table(def, COSTS, [2023, 2025], BASES, APPS, 5, nat), base: T.CAUTION_BASE,
         c1: T.cautionChange({2023: 49, 2025: 500}, [2023, 2025]), c2: T.cautionChange({2023: 50, 2025: 50}, [2023, 2025]),
         c3: T.cautionChange({2023: 10, 2024: 10, 2025: 60}, [2023, 2024, 2025]) === T.cautionChange({2023: 10, 2025: 60}, [2023, 2025]),
-        none: T.nationalFor(null, 'all')}));
+        none: T.nationalFor(null, 'purchase')}));
     """
     for k, v in (('NATIONAL', national), ('NAT', NAT), ('COSTS', COSTS), ('BASES', bases), ('APPS', apps)):
         script = script.replace(k, json.dumps(v))
@@ -175,7 +177,7 @@ def test_area_costs_national_reference_rendered_and_labeled():
     html = _area_costs({'2023': 31, '2025': 33}, False)['html']
     assert 'Nationally, 2025' in html and '31,171 loans' in html
     assert '$13,977,384' in html and '7.16%' in html
-    assert 'The Nationally column is the same average for all loans nationwide in 2025' in html
+    assert 'The Nationally column is the same average for loans nationwide in 2025' in html and 'same loan purpose as the table' in html
     old = _area_costs({'2023': 31, '2025': 33}, False, national=False)['html']
     assert 'Nationally' not in old
 
@@ -278,7 +280,7 @@ def test_area_excel_costs_sheet_has_national_column_and_caution():
         aoa_to_sheet: function (aoa) { return {aoa: aoa}; }, book_append_sheet: function (b, ws, name) { b.sheets.push({name: name, aoa: ws.aoa}); },
         encode_cell: function () { return 'Z1'; }, decode_range: function () { return {s: {r: 0, c: 0}, e: {r: 0, c: 0}}; }, encode_range: function () { return 'A1'; }},
         writeFile: function () {}};
-      var rd = {section2: {years: [2023, 2025], national_costs: NAT, by_purpose: {all: {
+      var rd = {section2: {years: [2023, 2025], national_costs: NAT, by_purpose: {purchase: {
         loans_by_race_ethnicity: [{Metric: 'Total Loans', '2023': '31', '2025': '33'}], loans_by_loan_costs: COSTS}}}};
       window.DEAreaExport.build(rd, {years: [2023, 2025], filters: {actionTaken: 'origination', loanPurpose: ['home-purchase', 'refinance', 'home-equity']}}, {}, 'Test', null);
       console.log(JSON.stringify(book.sheets.filter(function (s) { return / Costs$/.test(s.name); }).map(function (s) { return s.aoa; })));

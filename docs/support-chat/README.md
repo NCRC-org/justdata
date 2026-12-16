@@ -166,3 +166,9 @@ Both secrets must exist before the next deploy of justdata-testing, because the 
 The secret mounts are in the `justdata-testing` block of the workflow only. Staging and production get no Slack or Graph values, so chat stays off there. Two things to settle before turning it on elsewhere:
 - **Events URL:** JustData Bot can send events to only one URL.
 - **CPU throttling:** The notice email is sent on a background thread after Slack gets its acknowledgment. justdata-testing runs with `--no-cpu-throttling`. On a service with CPU throttling, the email can be delayed until the next request.
+
+## DataExplorer "report is ready" email
+
+The "Email me when it's ready" button on DataExplorer's progress page sends through the same Graph app (`justdata/apps/dataexplorer/report_email.py`). The button appears only where the four `GRAPH_*` settings are real. Switching the notice email off switches this off too.
+
+Run `scripts/setup-report-email-queue.sh` once to create the Cloud Tasks queue that restarts a report lost when its server shuts down. Without the queue, emails still go out when a report finishes on its own.

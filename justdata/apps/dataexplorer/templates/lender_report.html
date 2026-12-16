@@ -23,14 +23,16 @@
     <div class="app-results-actions">
       <a class="btn btn-ghost btn-sm" href="#deMethods">Methods</a>
       {# A public share page (public_share) is read-only: no new run, no download. The Excel
-         button stays in the page, hidden, because de_lender_report.js binds it. #}
+         button stays in the page, hidden, because de_lender_report.js binds it (as it does the data download button). #}
       {% if not public_share %}<a class="btn btn-ghost btn-sm" href="{{ url_for('dataexplorer.index') }}">New analysis</a>{% endif %}
       <button type="button" class="btn btn-secondary btn-sm" id="deExportXlsx"{% if public_share %} hidden{% endif %}>Download Excel</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="deExportData"{% if public_share %} hidden{% endif %}>Download data (R, Stata)</button>
       {% with share_app='dataexplorer', share_job_id=job_id %}{% include "partials/share_menu.html" %}{% endwith %}
     </div>
   </div>
   <p class="de-status" id="deStatus" role="status" hidden></p>
 
+  <p class="app-caption de-summary-purpose" id="deSummaryPurpose"></p>
   <div class="app-summary app-summary--row" id="deSummary" aria-label="Summary for the most recent year"></div>
 
   <section class="app-result-section" id="deInfo">
@@ -70,9 +72,9 @@
   <section class="app-result-section" id="deSection2">
     <h3>Section 2: Lender compared with peers</h3>
     <p class="app-table-intro" id="deSection2Intro"></p>
+    <p class="app-table-intro de-peer-note" id="deSection2PeerNote" role="status" hidden></p>
     <div class="de-tabs" role="tablist" aria-label="Loan purpose">
-      <button type="button" role="tab" class="de-tab" data-purpose="all" aria-selected="true">All loans</button>
-      <button type="button" role="tab" class="de-tab" data-purpose="purchase" aria-selected="false">Home purchase</button>
+      <button type="button" role="tab" class="de-tab" data-purpose="purchase" aria-selected="true">Home purchase</button>
       <button type="button" role="tab" class="de-tab" data-purpose="refinance" aria-selected="false">Refinance</button>
       <button type="button" role="tab" class="de-tab" data-purpose="equity" aria-selected="false">Home equity</button>
     </div>
@@ -80,11 +82,11 @@
     {% if peer_list %}
     <details class="app-details de-peers" id="dePeerList">
       <summary>Who the peers are ({{ '{:,}'.format(peer_list.total) }} {{ 'lender' if peer_list.total == 1 else 'lenders' }}{% if metadata.peers_chosen_by_user %}, chosen by the user{% endif %})</summary>
-      <p class="de-peers-note">{% if metadata.peers_chosen_by_user %}You chose these peers. {% endif %}Loans are those counted in this report: the same counties, years and filters.{% if peer_list.total > peer_list.rows|length %} The {{ '{:,}'.format(peer_list.rows|length) }} largest are shown. The Excel download lists all {{ '{:,}'.format(peer_list.total) }}.{% endif %}</p>
-      <div class="app-table-wrap"><table class="app-table de-peers-table">
+      <p class="de-peers-note">{% if metadata.peers_chosen_by_user %}You chose these peers. {% endif %}Loans are those counted in this report: the same counties, years and filters{% if peer_list.rows|selectattr('purpose')|list %}, in this loan purpose{% endif %}.{% if peer_list.total > peer_list.rows|length %} The {{ '{:,}'.format(peer_list.rows|length) }} largest are shown. The Excel download lists all {{ '{:,}'.format(peer_list.total) }}.{% endif %}</p>
+      <div class="app-table-wrap"><table class="app-table de-peers-table" data-total="{{ peer_list.total }}">
         <caption class="visually-hidden">Peer lenders with their LEI and loans in this report</caption>
         <thead><tr><th scope="col">Lender</th><th scope="col">LEI</th><th scope="col" class="num">Loans in this report</th></tr></thead>
-        <tbody>{% for p in peer_list.rows %}<tr><th scope="row">{{ p.name }}</th><td class="de-nowrap">{{ p.lei }}</td><td class="num">{{ '{:,}'.format(p.loans) }}</td></tr>{% endfor %}</tbody>
+        <tbody>{% for p in peer_list.rows %}<tr{% if p.purpose %} data-purpose="{{ p.purpose }}"{% endif %}><th scope="row">{{ p.name }}</th><td class="de-nowrap">{{ p.lei }}</td><td class="num">{{ '{:,}'.format(p.loans) }}</td></tr>{% endfor %}</tbody>
       </table></div>
     </details>
     {% endif %}
@@ -123,6 +125,7 @@
 <script src="{{ url_for('dataexplorer.static', filename='js/de_race_disclosure.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_lender_peers.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_lender_export.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_data_export.js') }}"></script>
 <script src="{{ url_for('dataexplorer.static', filename='js/de_lender_report.js') }}"></script>
 {% with tour_name='dataexplorer-report' %}{% include "partials/tour_script.html" %}{% endwith %}
 {% include "partials/methods_links_script.html" %}

@@ -33,6 +33,9 @@ EXEMPT_PATHS = [
     # require a signed-in user of any role themselves; /support/slack/events is
     # authenticated by Slack's request signature, not a session.
     '/support/',
+    # Cloud Tasks follow-up for an emailed DataExplorer report: authenticated by a header
+    # signed with the site's key, not a session (apps/dataexplorer/report_email.py).
+    '/dataexplorer/internal/follow-report',
 ]
 
 

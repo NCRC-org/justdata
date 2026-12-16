@@ -409,7 +409,7 @@ def _build_area_report(
         fixed_tract_income_shares = tract_income_population_shares(recent_years_df, tract_pop_data)
         logger.info(f"[DEBUG] Population shares by tract income band: {fixed_tract_income_shares}")
 
-    # Generate tables for each loan purpose: all, purchase, refinance, equity
+    # Generate tables for each chosen loan purpose: purchase, refinance, equity. There is no combined view.
     # Only the views the page will show (see purpose_views), so page, Excel and stored report agree
     loan_purposes = purpose_views(loan_purposes)
     section2_tables = build_section2_tables(

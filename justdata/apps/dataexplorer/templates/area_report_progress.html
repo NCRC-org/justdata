@@ -112,6 +112,28 @@
             display: block;
         }
         
+        .email-button {
+            background: white;
+            color: #1e3a5f;
+            border: 1px solid #1e3a5f;
+            border-radius: 8px;
+            padding: 10px 18px;
+            font: inherit;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .email-button:hover {
+            background: #f0f4f8;
+        }
+
+        .email-note {
+            color: #444;
+            font-size: 14px;
+            margin-top: 12px;
+            overflow-wrap: anywhere;
+        }
+
         .back-link {
             margin-top: 30px;
             display: inline-block;
@@ -151,6 +173,13 @@
         <div class="progress-text" id="progressText">Initializing...</div>
         <div class="progress-percent" id="progressPercent">0%</div>
         
+        {% if email_offer %}
+        <div id="emailOffer">
+            <button type="button" class="email-button" id="emailButton">Email me when it's ready</button>
+            <p class="email-note" id="emailNote" role="status"></p>
+        </div>
+        {% endif %}
+
         <div class="error-message" id="errorMessage"></div>
         
         <a href="" class="back-link" id="reloadLink" hidden>Reload this page</a>
@@ -171,13 +200,20 @@
             progressPercent.textContent = percent + '%';
         }
 
+        function hideEmailOffer() {
+            const offer = document.getElementById('emailOffer');
+            if (offer) { offer.hidden = true; }
+        }
+
         function showStuck(message) {
+            hideEmailOffer();
             errorMessage.textContent = message;
             errorMessage.classList.add('show');
             document.getElementById('reloadLink').hidden = false;
         }
 
         function showError(error) {
+            hideEmailOffer();
             errorMessage.textContent = 'Error: ' + error;
             errorMessage.classList.add('show');
             backLink.style.display = 'inline-block';
@@ -201,6 +237,23 @@
             }
         }).start();
     </script>
+    {% if email_offer %}
+    <script src="{{ url_for('dataexplorer.static', filename='js/de_job_email.js') }}"></script>
+    <script>
+        const emailButton = document.getElementById('emailButton');
+        const emailToggle = DeJobEmail.create({
+            jobId: jobId,
+            email: {{ email_offer.email | tojson }},
+            on: {{ email_offer.on | tojson }},
+            fetch: window.fetch.bind(window),
+            ui: {
+                button: function (text) { emailButton.textContent = text; },
+                note: function (text) { document.getElementById('emailNote').textContent = text; }
+            }
+        });
+        emailButton.addEventListener('click', emailToggle.toggle);
+    </script>
+    {% endif %}
 </body>
 </html>
 

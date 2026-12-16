@@ -956,6 +956,7 @@ def create_lender_loan_costs_comparison_table(
     if not rows:
         return pd.DataFrame()
     
+    _blank_years_without_peers(rows, peer_df, recent_years)
     result_df = pd.DataFrame(rows)
     # Ensure metrics are in the correct order
     metric_order = ['Property Value', 'Loan Amount', 'Downpayment/Equity', 'Interest Rate', 'Closing Costs', 'Origination Fees']
