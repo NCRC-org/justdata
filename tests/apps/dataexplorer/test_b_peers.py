@@ -215,7 +215,7 @@ def run(monkeypatch):
 
         def fake_run_query(client, sql, params, label='query', timeout=0):
             calls[label] = {p.name: getattr(p, 'values', getattr(p, 'value', None)) for p in params}
-            rows = {'peer selection volumes': VOLUMES, 'all metros': [{'geoid5': g, 'year': y, 'loan_purpose': '1', 'total_originations': 10}
+            rows = {'peer selection volumes': [dict(r, year=y) for r in VOLUMES for y in (2021, 2022, 2023, 2024, 2025)], 'all metros': [{'geoid5': g, 'year': y, 'loan_purpose': '1', 'total_originations': 10}
                                                                        for g in GEOIDS for y in (2023, 2024, 2025)],
                     'subject lender': _rows(True), 'peers': _rows(False)}[label]
             return rows, {'label': label}
@@ -232,7 +232,9 @@ def test_default_run_is_unchanged_and_lists_its_peers_as_rule_chosen(run):
     assert md['peer_selection_method'] == '50% to 200% of subject lender volume' and md['peers_chosen_by_user'] is False
     assert 'custom_peers' not in md and md['comparison_group'] == 'peers'
     peers = result['peer_list']
-    assert [(p['lei'], p['loans'], p['chosen_by']) for p in peers] == [(lei(1), 12, 'rule'), (lei(2), 8, 'rule')]
+    # One row per peer, purpose and year: peers are chosen for each year on its own.
+    assert {(p['lei'], p['loans'], p['chosen_by']) for p in peers} == {(lei(1), 12, 'rule'), (lei(2), 8, 'rule')}
+    assert {p['year'] for p in peers} == {2021, 2022, 2023, 2024, 2025}
     assert peers[0]['name'] == 'LENDER 1' and peers[1]['type'] == 'Bank'
 
 
@@ -249,7 +251,7 @@ def test_custom_run_queries_exactly_the_chosen_peers_whatever_their_volume_or_ty
     assert md['peer_count'] == 3 and sorted(md['custom_peers']) == sorted(chosen)
     peers = {p['lei']: p for p in result['peer_list']}
     assert set(peers) == set(chosen) and all(p['chosen_by'] == 'user' for p in peers.values())
-    assert peers[lei(4)]['loans'] == 90 and peers[lei(3)]['loans'] == 1 and peers[lei(9)]['loans'] == 0
+    assert peers[lei(4)]['loans'] == 450 and peers[lei(3)]['loans'] == 5 and peers[lei(9)]['loans'] == 0   # the fake volumes repeat in each of the five years
     assert peers[lei(9)]['name'] == lei(9)               # not in the name list: the LEI stands in
     assert result['report_data']['section2']['by_purpose']['purchase']['loans_by_race_ethnicity']
 
@@ -406,3 +408,13 @@ def test_the_setup_form_has_the_peer_control_and_loads_its_script(app):
     html = client.get('/dataexplorer/').get_data(as_text=True)
     for marker in ('Choose your own peers', 'id="dePPeersSearch"', 'id="dePPeersChips"', 'js/de_peers.js', 'Pick 1 to 50 lenders'):
         assert marker in html
+
+
+def test_page_peer_list_shows_the_page_years_and_counts_lenders_once():
+    from justdata.apps.dataexplorer.blueprint import peer_list_for_page
+    rows = [{'lei': 'L1', 'name': 'A', 'loans': 1, 'purpose': 'purchase', 'year': y} for y in (2021, 2022, 2023, 2024)]
+    rows += [{'lei': 'L2', 'name': 'B', 'loans': 1, 'purpose': 'purchase', 'year': 2021}]
+    page = peer_list_for_page({'peer_list': rows, 'metadata': {'years': [2023, 2024]}})
+    assert page['by_year'] and [r['year'] for r in page['rows']] == [2023, 2024] and page['total'] == 1
+    old = peer_list_for_page({'peer_list': [{'lei': 'L1', 'name': 'A', 'loans': 1}], 'metadata': {'years': [2023]}})
+    assert old['by_year'] is False and old['total'] == 1 and len(old['rows']) == 1

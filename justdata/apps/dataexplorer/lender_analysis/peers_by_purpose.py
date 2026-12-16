@@ -1,8 +1,9 @@
 """Peers chosen separately for each loan purpose.
 
 The 50% to 200% volume rule applies only to the default "peers" group with no custom
-list. It compares lenders on one purpose's loan dollars at a time, so a lender can have
-different peers for purchase, refinance and home equity. All lenders, banks, credit
+list. It compares lenders on one purpose's loan counts at a time, in one year at a time,
+over the whole selected geography, so a lender can have different peers for purchase,
+refinance and home equity, and for each year. All lenders, banks, credit
 unions, mortgage companies and custom lists are used as selected, for every purpose.
 """
 from concurrent.futures import ThreadPoolExecutor
@@ -14,6 +15,7 @@ STATUS_NO_SUBJECT = 'no_subject_loans'
 
 PURPOSE_LABELS = {'purchase': 'Home purchase', 'refinance': 'Refinance', 'equity': 'Home equity'}
 EXPANDED_MIN, EXPANDED_MAX, EXPANDED_LIMIT = 0.25, 4.0, 20
+MAX_PEER_QUERIES = 8   # peer queries run at once
 
 
 def peer_selection_text(strategy, min_pct, max_pct):
@@ -76,8 +78,9 @@ def select_peers_by_purpose(volumes: Dict[str, Dict[str, Dict[str, Any]]], subje
         elif subject_loans[p] <= 0:
             entry.update(strategy='none', method='The lender has no loans in this purpose')
         else:
-            subject_volume = float((by_lei.get(subject_lei) or {}).get('total_volume') or 0)
-            others = [(lei, float(v.get('total_volume') or 0)) for lei, v in by_lei.items()
+            # The band is on loan units (counts), not loan dollars.
+            subject_volume = float((by_lei.get(subject_lei) or {}).get('loans') or 0)
+            others = [(lei, float(v.get('loans') or 0)) for lei, v in by_lei.items()
                       if not _same_lei(lei, subject_lei)]
             band = [lei for lei, vol in others
                     if subject_volume * min_pct <= vol <= subject_volume * max_pct]
@@ -95,6 +98,75 @@ def select_peers_by_purpose(volumes: Dict[str, Dict[str, Dict[str, Any]]], subje
         elif not entry['leis']:
             entry['status'] = STATUS_NO_PEERS
         out[p] = entry
+    return out
+
+
+def select_peers_by_purpose_year(volumes_by_year: Dict[str, Dict[Any, Dict[str, Dict[str, Any]]]],
+                                 pooled: Dict[str, Dict[str, Dict[str, Any]]], subject_lei: str,
+                                 purposes: List[str], years: List[int], comparison_group: str,
+                                 custom_peers: Optional[Iterable[str]], min_pct: float, max_pct: float,
+                                 fixed_method: str = '') -> Dict[str, Dict[str, Any]]:
+    """select_peers_by_purpose, with the 50% to 200% rule applied to each year on its own.
+
+    volumes_by_year is {purpose: {year: {lei: {'loans', ...}}}}; pooled is the same volumes
+    added up over all years (used for custom lists and fixed groups, which are the same in
+    every year). Each purpose entry has the keys of select_peers_by_purpose, where 'leis' is
+    every lender that was a peer in any year, 'count' is how many, 'strategy' is 'mixed'
+    when the years differ, and 'by_year' is {year: {'leis', 'count', 'strategy', 'method',
+    'subject_loans', 'status'}}.
+    """
+    use_rule = comparison_group == 'peers' and not custom_peers
+    fixed = select_peers_by_purpose(pooled, subject_lei, purposes, comparison_group, custom_peers,
+                                    min_pct, max_pct, fixed_method)
+    if not use_rule:
+        for p in purposes:
+            fixed[p]['by_year'] = {y: {k: v for k, v in fixed[p].items() if k != 'by_year'} for y in years}
+        return fixed
+    per_year = {y: select_peers_by_purpose({p: volumes_by_year.get(p, {}).get(y, {}) for p in purposes},
+                                           subject_lei, purposes, comparison_group, custom_peers,
+                                           min_pct, max_pct, fixed_method) for y in years}
+    out = {}
+    for p in purposes:
+        by_year = {y: per_year[y][p] for y in years}
+        union = list(dict.fromkeys(lei for y in years for lei in by_year[y]['leis']))
+        live = [e for e in by_year.values() if e['status'] != STATUS_NO_SUBJECT]
+        strategies = {e['strategy'] for e in live}
+        methods = {e['method'] for e in live}
+        if not live:
+            status, strategy, method = STATUS_NO_SUBJECT, 'none', 'The lender has no loans in this purpose'
+        else:
+            status = STATUS_OK if any(e['status'] == STATUS_OK for e in live) else STATUS_NO_PEERS
+            strategy = strategies.pop() if len(strategies) == 1 else 'mixed'
+            if len(methods) == 1:
+                method = methods.pop()
+            else:
+                method = (f'{int(min_pct * 100)}% to {int(max_pct * 100)}% of subject lender volume, chosen for each year; '
+                          'a year with no lender in that range was widened to 25% to 400% (the 20 largest) '
+                          'or has no peers')
+        out[p] = {'leis': union, 'count': len(union), 'strategy': strategy, 'method': method,
+                  'subject_loans': sum(e['subject_loans'] for e in by_year.values()), 'status': status,
+                  'by_year': by_year}
+    return out
+
+
+def peer_cells(selection: Dict[str, Dict[str, Any]], purposes: List[str], years: List[int]) -> List[Dict[str, Any]]:
+    """The peer queries to run: one entry per distinct peer set, {'purposes', 'years', 'leis', 'cells'},
+    where cells is the set of (purpose, year) pairs that peer set belongs to. A query reads the
+    purposes and years of its cells, so keep only the rows whose (purpose, year) is in cells."""
+    groups: Dict[tuple, Dict[str, Any]] = {}
+    for p in purposes:
+        for y in years:
+            entry = (selection[p].get('by_year') or {}).get(y) or selection[p]
+            if not entry['leis']:
+                continue
+            key = tuple(sorted(str(x) for x in entry['leis']))
+            g = groups.setdefault(key, {'leis': list(entry['leis']), 'cells': set()})
+            g['cells'].add((p, y))
+    out = []
+    for g in groups.values():
+        out.append({'leis': g['leis'], 'cells': g['cells'],
+                    'purposes': [p for p in purposes if any(c[0] == p for c in g['cells'])],
+                    'years': sorted({c[1] for c in g['cells']})})
     return out
 
 
@@ -117,7 +189,7 @@ def fetch_peer_rows(groups: List[Dict[str, Any]], run_group) -> List[Dict[str, A
         return []
     if len(groups) == 1:
         return list(run_group(groups[0]))
-    with ThreadPoolExecutor(max_workers=len(groups)) as pool:
+    with ThreadPoolExecutor(max_workers=min(len(groups), MAX_PEER_QUERIES)) as pool:
         results = list(pool.map(run_group, groups))
     return [row for rows in results for row in rows]
 
@@ -141,5 +213,10 @@ def summary_strategy(selection: Dict[str, Dict[str, Any]], purposes: List[str]) 
 
 def public_metadata(selection: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
     """metadata.peers_by_purpose: the selection without the LEI lists."""
-    return {p: {k: e[k] for k in ('count', 'strategy', 'method', 'subject_loans', 'status')}
-            for p, e in selection.items()}
+    keys = ('count', 'strategy', 'method', 'subject_loans', 'status')
+    out = {}
+    for p, e in selection.items():
+        out[p] = {k: e[k] for k in keys}
+        if e.get('by_year'):
+            out[p]['by_year'] = {str(y): {k: ye[k] for k in keys} for y, ye in e['by_year'].items()}
+    return out

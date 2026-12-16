@@ -84,7 +84,7 @@ def run(monkeypatch):
         def fake_run_query(client, sql, params, label='query', timeout=0):
             if label == fail:
                 raise pushdown.QueryFailed(label, RuntimeError(SECRET))
-            rows = {'peer selection volumes': VOLUMES,
+            rows = {'peer selection volumes': [dict(r, year=y) for r in VOLUMES for y in (2021, 2022, 2023, 2024, 2025)],
                     'all metros': [{'geoid5': g, 'year': y, 'loan_purpose': '1', 'total_originations': 10}
                                    for g in GEOIDS for y in (2023, 2024, 2025)],
                     'subject lender': _subject_rows(),

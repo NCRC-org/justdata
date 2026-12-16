@@ -55,7 +55,7 @@ COMPARISON_COLUMNS = ['geography_type', 'geography_id', 'geography_name', 'year'
                       'category', 'category_label', 'measure', 'unit', 'subject_value', 'peer_value', 'difference',
                       'subject_count', 'subject_denominator', 'peer_count', 'peer_denominator', 'tested',
                       'significant']
-PEER_COLUMNS = ['lei', 'name', 'type', 'loans', 'purpose', 'chosen_by']
+PEER_COLUMNS = ['lei', 'name', 'type', 'loans', 'purpose', 'year', 'chosen_by']
 
 STRING_COLUMNS = {'geography_type', 'geography_id', 'geography_name', 'period', 'loan_purpose', 'role',
                   'lender_name', 'lei', 'lender_type', 'topic', 'category', 'category_label', 'measure', 'unit',
@@ -503,7 +503,7 @@ def peers_frame(result: Dict[str, Any]) -> pd.DataFrame:
     rows = []
     for p in _rows((result or {}).get('peer_list')):
         rows.append({'lei': p.get('lei'), 'name': p.get('name'), 'type': p.get('type'), 'loans': p.get('loans'),
-                     'purpose': p.get('purpose') or 'all', 'chosen_by': p.get('chosen_by')})
+                     'purpose': p.get('purpose') or 'all', 'year': p.get('year'), 'chosen_by': p.get('chosen_by')})
     return _frame(rows, PEER_COLUMNS)
 
 
@@ -575,8 +575,9 @@ def dictionary_rows(word: str, report_type: str) -> List[Dict[str, str]]:
         ('lei', 'Peer LEI', 'Legal Entity Identifier, as text.', '', ''),
         ('name', 'Peer name', 'Lender name.', '', ''),
         ('type', 'Peer type', 'Lender type.', '', ''),
-        ('loans', 'Peer ' + word, 'Peer ' + word + ' in the report scope (the selected geography and filters).', word, ''),
+        ('loans', 'Peer ' + word, 'Peer ' + word + ' in the report scope (the selected geography and filters). When year is filled, they are the ' + word + ' in that year only.', word, ''),
         ('purpose', 'Loan purpose of the peer group', 'The loan purpose this peer was chosen for. "all" means the same peers were used for every purpose.', '', 'purchase, refinance, equity, all'),
+        ('year', 'Year the peer was chosen for', 'The HMDA year this peer was chosen for. The default rule picks peers for each year on its own, so a lender can be a peer in some years and not others. Blank when the same peers were used in every year (a list the user chose, or a group such as all banks).', 'year', ''),
         ('chosen_by', 'Who chose the peer', 'user = picked by the person running the report. rule = picked by the report\'s volume rule.', '', 'user, rule'),
     ]
     out = [('data.csv / data.dta',) + r for r in data]
@@ -651,6 +652,12 @@ def _peer_lines(b: _Build) -> List[str]:
                 continue
             status = {'ok': 'peers found', 'no_peers': 'no valid peers, so no comparison', 'no_subject_loans':
                       'the lender had no loans in this purpose, so no comparison'}.get(e.get('status'), str(e.get('status') or ''))
+            by_year = e.get('by_year') if isinstance(e.get('by_year'), dict) else None
+            if by_year:
+                counts = ', '.join(f"{y}: {by_year[y].get('count', 0)}" for y in sorted(by_year))
+                lines.append(f"{PURPOSE_WORDS[p].capitalize()}: {e.get('method') or md.get('peer_selection_method') or 'not recorded'}"
+                             f" Peers each year: {counts}. The lender's loans in all years: {e.get('subject_loans', 'not recorded')}; {status}.")
+                continue
             lines.append(f"{PURPOSE_WORDS[p].capitalize()}: {e.get('method') or md.get('peer_selection_method') or 'not recorded'}"
                          f" ({e.get('count', 0)} peers; the lender's loans: {e.get('subject_loans', 'not recorded')}; {status}).")
         if lines:
@@ -696,9 +703,11 @@ def readme_text(b: _Build, years: List[int], files: List[str]) -> str:
     out.append('Each loan purpose is compared on its own. There is no combined "all purposes" view, unless an older '
                'stored report only held one (then its rows carry the purpose that was chosen).')
     if b.type == 'lender':
-        out += ['', 'PEER METHOD, BY LOAN PURPOSE'] + _peer_lines(b)
+        out += ['', 'PEER METHOD, BY LOAN PURPOSE AND YEAR'] + _peer_lines(b)
         out.append('Custom lists and the all lenders, banks, credit unions and mortgage companies groups are used as '
-                   'chosen, for every purpose. Only the volume rule picks peers one purpose at a time.')
+                   'chosen, for every purpose and year. Only the volume rule picks peers one purpose and one year at a time. '
+                   'It counts loans (applications, when the report counts applications) over the selected geography. '
+                   'peers.csv lists the peers of each purpose and year.')
     out += ['', 'DEFINITIONS AND RULES',
             f'- Race and ethnicity: {unit} with no race and ethnicity data are left out of the race shares. The race '
             'denominator counts only the ' + unit + ' that have that data.',

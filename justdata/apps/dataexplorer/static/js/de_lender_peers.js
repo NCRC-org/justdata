@@ -16,9 +16,9 @@
   var PURPOSE_NAME = { purchase: 'Home purchase', refinance: 'Refinance', equity: 'Home equity' };
 
   /** The volume rule rewording shared by the Notes sheet and the page. */
-  var VOLUME_RULE = 'Peers are chosen separately for each loan purpose. For each purpose, peers are the lenders whose loan dollars in that purpose, in the selected geography, ' +
-    'are between 50% and 200% of the subject lender\u2019s. If no lender falls in that range, the range widens to 25% to 400% and the 20 largest are kept. ' +
-    'If there are still none, no peer comparison is shown for that purpose.';
+  var VOLUME_RULE = 'Peers are chosen separately for each loan purpose and each year. For each purpose and year, peers are the lenders whose number of loans (or applications) in that purpose and year, ' +
+    'over the selected geography, is between 50% and 200% of the subject lender\u2019s. If no lender falls in that range, the range widens to 25% to 400% and the 20 largest are kept. ' +
+    'If there are still none, no peer comparison is shown for that purpose and year.';
 
   /** True when peer rows carry a loan purpose (peers chosen by the volume rule). */
   function hasPurpose(rows) { return (rows || []).some(function (p) { return p && p.purpose; }); }
@@ -57,8 +57,11 @@
     var method = e.method !== undefined && e.method !== '' ? e.method : (metadata.peer_selection_method || 'see Methods');
     var n = e.count !== undefined ? e.count : metadata.peer_count;
     var shown = n !== undefined && !metadata.peers_chosen_by_user;
-    return 'Each table compares the lender with its peer group, year by year. Peers: ' + method +
-      (shown ? ' (' + Number(n).toLocaleString('en-US') + (Number(n) === 1 ? ' lender)' : ' lenders)') : '') + ', in the same geography and with the same filters.' +
+    var by = e.by_year, years = (metadata.years || []).map(String);
+    var perYear = by && years.length && years.every(function (y) { return by[y]; }) && !metadata.peers_chosen_by_user
+      ? years.map(function (y) { return Number(by[y].count).toLocaleString('en-US') + ' in ' + y; }).join(', ') : '';
+    var counts = perYear ? ' (' + perYear + ')' : (shown ? ' (' + Number(n).toLocaleString('en-US') + (Number(n) === 1 ? ' lender)' : ' lenders)') : '');
+    return 'Each table compares the lender with its peer group, year by year. Peers: ' + method + counts + ', in the same geography and with the same filters.' +
       (n !== undefined && Number(n) > 0 && Number(n) < 5 ? ' This peer group is small, so the peer figures reflect only ' + (Number(n) === 1 ? 'one lender' : Number(n) + ' lenders') + ' and can swing widely from year to year.' : '');
   }
 
@@ -76,18 +79,24 @@
     var peers = peerList || [];
     var custom = !!(metadata && metadata.peers_chosen_by_user);
     var byPurpose = hasPurpose(peers);
-    var headers = byPurpose ? ['Lender', 'LEI', 'Type', 'Loan Purpose', 'Loans in scope', 'Chosen by'] : HEADERS;
+    var byYear = peers.some(function (p) { return p && p.year; });
+    var headers = byPurpose ? ['Lender', 'LEI', 'Type', 'Loan Purpose', 'Loans in scope', 'Chosen by'] : HEADERS.slice();
+    if (byYear) headers.splice(headers.indexOf('Loans in scope'), 0, 'Year');
     var data = peers.map(function (p) {
       var r = { Lender: p.name, LEI: p.lei, Type: p.type || '', 'Loans in scope': Number(p.loans || 0), 'Chosen by': p.chosen_by === 'user' ? 'User' : 'Default rule' };
       if (byPurpose) r['Loan Purpose'] = p.purpose ? PURPOSE_NAME[p.purpose] || p.purpose : 'All purposes';
+      if (byYear) r.Year = p.year || '';
       return r;
     });
     var aoa = [headers].concat(data.map(function (r) { return headers.map(function (h) { return r[h]; }); }));
     aoa.push([], [methodText(metadata) ? 'Peer selection: ' + methodText(metadata) : 'Peer selection: see Notes & Methodology.']);
-    aoa.push(['Loans in scope are the loans counted in this report: the same counties, the web page years and the same filters' + (byPurpose ? ', in the loan purpose shown' : '') + '.' +
+    aoa.push([byYear ? 'Loans in scope are the loans the lender made in the year shown' + (byPurpose ? ' and the loan purpose shown' : '') + ', in the same counties and with the same filters.'
+      : 'Loans in scope are the loans counted in this report: the same counties, the web page years and the same filters' + (byPurpose ? ', in the loan purpose shown' : '') + '.' +
       (custom ? ' A peer with 0 loans had none in them and adds nothing to the peer figures.' : '')]);
-    if (byPurpose) aoa.push(['A lender appears once for each loan purpose in which it is a peer. Peers are chosen separately for each loan purpose.']);
-    return { data: data, aoa: aoa, cols: byPurpose ? [{ wch: 44 }, { wch: 24 }, { wch: 26 }, { wch: 16 }, { wch: 16 }, { wch: 14 }] : [{ wch: 44 }, { wch: 24 }, { wch: 26 }, { wch: 16 }, { wch: 14 }] };
+    if (byPurpose) aoa.push([byYear ? 'A lender appears once for each loan purpose and year in which it is a peer. Peers are chosen separately for each loan purpose and each year.'
+      : 'A lender appears once for each loan purpose in which it is a peer. Peers are chosen separately for each loan purpose.']);
+    var width = { Lender: 44, LEI: 24, Type: 26, 'Loan Purpose': 16, Year: 8, 'Loans in scope': 16, 'Chosen by': 14 };
+    return { data: data, aoa: aoa, cols: headers.map(function (h) { return { wch: width[h] }; }) };
   }
 
   var CUSTOM_RULE = 'The person who ran this report chose the peers. The report uses exactly those lenders in every peer figure: peer shares, peer loan costs and chi-squared comparisons. ' +
@@ -101,7 +110,7 @@
       var i = at('Volume-Based Peer Selection:');
       if (i !== -1) rows[i] = ['Peers Chosen by the User:', CUSTOM_RULE];
       var j = at('Comparison Group:');
-      if (j !== -1) rows[j] = ['Default Rule:', 'When peers are not chosen, the report uses lenders with loan dollars between 50% and 200% of the subject lender’s, chosen separately for each loan purpose, in the selected geography.'];
+      if (j !== -1) rows[j] = ['Default Rule:', 'When peers are not chosen, the report uses lenders whose number of loans (or applications) is between 50% and 200% of the subject lender’s, chosen separately for each loan purpose and each year, over the selected geography.'];
       var k = at('Geographic Scope:');
       if (k !== -1) rows[k] = ['Geographic Scope:', 'Chosen peers are compared over the same geographic area as the subject lender.'];
     } else {

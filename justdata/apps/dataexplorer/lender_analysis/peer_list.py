@@ -12,11 +12,12 @@ CHOSEN_BY_RULE = 'rule'
 
 def build_peer_list(peer_leis: Iterable[str], volumes: Dict[str, Dict[str, Any]],
                     lenders: Iterable[Dict[str, Any]], chosen_by: str,
-                    purpose: Optional[str] = None) -> List[Dict[str, Any]]:
+                    purpose: Optional[str] = None, year: Optional[int] = None) -> List[Dict[str, Any]]:
     """Rows for the peers, largest first (then name). ``volumes`` maps LEI to
     {'loans', 'type_name'} from the report-scope query; a peer with no loans in the
     scope is listed with 0. ``purpose`` names the loan purpose of a per-purpose row
-    (None for the other groups). ``lenders`` is the HMDA lender list, used for names and types."""
+    (None for the other groups) and ``year`` the year of a per-year row (None when the peers are
+    the same in every year). ``lenders`` is the HMDA lender list, used for names and types."""
     by_lei = {}
     for row in lenders or []:
         lei = row.get('lei') or row.get('lender_id')
@@ -38,6 +39,7 @@ def build_peer_list(peer_leis: Iterable[str], volumes: Dict[str, Dict[str, Any]]
             'loans': int(vol.get('loans') or 0),
             'chosen_by': chosen_by,
             'purpose': purpose,
+            'year': year,
         })
     out.sort(key=lambda p: (-p['loans'], p['name']))
     return out

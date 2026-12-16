@@ -281,3 +281,14 @@ def test_endpoint_owner_downloads_and_others_are_refused(app, monkeypatch, fake_
         assert _post(app, 'owner-1', 'staff', {'report_type': 'bad', 'job_id': 'abc'}).status_code == 400
     finally:
         job_store.set_job_store(None)
+
+
+def test_peers_file_has_a_year_for_each_peer_row():
+    from justdata.apps.dataexplorer import data_export as de
+    df = de.peers_frame({'peer_list': [
+        {'lei': 'L1', 'name': 'A', 'type': 'Bank', 'loans': 10, 'purpose': 'purchase', 'year': 2023, 'chosen_by': 'rule'},
+        {'lei': 'L1', 'name': 'A', 'type': 'Bank', 'loans': 12, 'purpose': 'purchase', 'year': 2024, 'chosen_by': 'rule'},
+        {'lei': 'L2', 'name': 'B', 'type': 'Bank', 'loans': 5, 'purpose': None, 'chosen_by': 'user'}]})
+    assert list(df.columns) == ['lei', 'name', 'type', 'loans', 'purpose', 'year', 'chosen_by']
+    assert df['year'].tolist()[:2] == [2023, 2024] and df['year'].isna().tolist() == [False, False, True]
+    assert any(r['variable'] == 'year' and r['file'].startswith('peers.csv') for r in de.dictionary_rows('loans', 'lender'))

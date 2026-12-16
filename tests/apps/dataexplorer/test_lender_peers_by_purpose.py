@@ -17,8 +17,9 @@ GEOIDS = ['01001', '01003']
 SUBJECT = 'SUBJECT'
 
 
-def _v(volume, loans=10, type_name='Bank'):
-    return {'total_volume': volume, 'loans': loans, 'type_name': type_name}
+def _v(volume, loans=None, type_name='Bank'):
+    # The 50% to 200% band is on loan units (counts), so by default loans equal the number given.
+    return {'total_volume': volume * 1000, 'loans': volume if loans is None else loans, 'type_name': type_name}
 
 
 # Different peers in each purpose: A is near the subject in purchase only, B in refinance only.
@@ -48,7 +49,7 @@ def test_each_purpose_gets_its_own_peers():
     assert sorted(sel['refinance']['leis']) == ['B', 'D'] and sel['refinance']['strategy'] == 'standard'
     assert all(sel[p]['status'] == 'ok' for p in ('purchase', 'refinance'))
     assert sel['purchase']['count'] == 1 and sel['refinance']['count'] == 2
-    assert sel['purchase']['subject_loans'] == 10
+    assert sel['purchase']['subject_loans'] == 1000
 
 
 def test_expansion_is_per_purpose_and_disclosed():
@@ -130,8 +131,9 @@ def _row(year, code, n, geo=None):
 
 
 def _volume_rows(volumes):
-    return [{'lei': lei, 'purpose_name': p, 'total_volume': v['total_volume'], 'loans': v['loans'],
-             'type_name': v['type_name']} for p, by in volumes.items() for lei, v in by.items()]
+    return [{'lei': lei, 'purpose_name': p, 'year': y, 'total_volume': v['total_volume'], 'loans': v['loans'],
+             'type_name': v['type_name']} for p, by in volumes.items() for lei, v in by.items()
+            for y in (2021, 2022, 2023, 2024, 2025)]
 
 
 @pytest.fixture
@@ -196,9 +198,11 @@ def test_each_purpose_is_queried_with_its_own_peers_and_reported_on_its_own(run)
     result, seen = run()
     assert result['success'] is True
     calls = _peer_calls(seen)
-    assert sorted(calls) == ['peers purchase', 'peers refinance']                  # equity has no peers: no query
-    assert calls['peers purchase']['leis'] == ['A'] and calls['peers purchase']['loan_purpose'] == 'purchase'
-    assert sorted(calls['peers refinance']['leis']) == ['B', 'D'] and calls['peers refinance']['loan_purpose'] == 'refinance'
+    # The fake volumes are the same in every year, so each purpose has one peer set for all five years.
+    assert sorted(calls) == ['peers purchase 2021/2022/2023/2024/2025', 'peers refinance 2021/2022/2023/2024/2025']   # equity has no peers: no query
+    purchase, refinance = calls['peers purchase 2021/2022/2023/2024/2025'], calls['peers refinance 2021/2022/2023/2024/2025']
+    assert purchase['leis'] == ['A'] and purchase['loan_purpose'] == 'purchase'
+    assert sorted(refinance['leis']) == ['B', 'D'] and refinance['loan_purpose'] == 'refinance'
     by_purpose = result['report_data']['section2']['by_purpose']
     assert list(by_purpose) == ['purchase', 'refinance', 'equity']                 # no 'all'
     # Each table reads only its own purpose's peer rows: 400 and 700 loans per year.
@@ -218,16 +222,20 @@ def test_metadata_peer_list_and_peer_count(run):
     result, _ = run()
     md = result['metadata']
     pbp_md = md['peers_by_purpose']
+    by_year = pbp_md['purchase'].pop('by_year')
+    assert sorted(by_year) == ['2021', '2022', '2023', '2024', '2025'] and by_year['2023']['count'] == 1
     assert pbp_md['purchase'] == {'count': 1, 'strategy': 'standard', 'method': '50% to 200% of subject lender volume',
-                                  'subject_loans': 10, 'status': 'ok'}
+                                  'subject_loans': 5000, 'status': 'ok'}        # 1,000 loans in each of five years
     assert pbp_md['refinance']['count'] == 2 and pbp_md['equity']['status'] == 'no_peers'
     assert md['peer_count'] == 3                                                   # A, B, D distinct
     assert md['peer_selection_method'].startswith('Home purchase: 50% to 200% of subject lender volume. Refinance: ')
     assert 'Home equity: No peers' in md['peer_selection_method']
     rows = result['peer_list']
     assert {(r['lei'], r['purpose']) for r in rows} == {('A', 'purchase'), ('B', 'refinance'), ('D', 'refinance')}
+    assert {r['year'] for r in rows} == {2021, 2022, 2023, 2024, 2025}
+    assert len(rows) == 3 * 5                                                      # one row per peer, purpose and year
     assert all(r['chosen_by'] == 'rule' for r in rows)
-    assert next(r for r in rows if r['lei'] == 'B')['loans'] == 10
+    assert next(r for r in rows if r['lei'] == 'B')['loans'] == 2100
 
 
 def test_peer_data_sheet_uses_each_purposes_peers(run):
@@ -339,3 +347,73 @@ def test_loan_costs_without_peers_show_no_peer_value_or_gap():
         assert len(rows) == 6
         assert {r['2025_Peer'] for r in rows} == {'N/A'} and {r['2025_Diff'] for r in rows} == {'N/A'}
         assert next(r for r in rows if r['Metric'] == 'Interest Rate')['2025_Subject'] == '9.20%'
+
+
+# ---- peers chosen year by year ------------------------------------------------------------------
+
+def _by_year(spec):
+    """{purpose: {year: {lei: volume}}} to the structures the selection reads."""
+    by_year = {p: {y: {lei: _v(n) for lei, n in lenders.items()} for y, lenders in years.items()} for p, years in spec.items()}
+    pooled = {}
+    for p, years in by_year.items():
+        for lenders in years.values():
+            for lei, v in lenders.items():
+                t = pooled.setdefault(p, {}).setdefault(lei, {'total_volume': 0, 'loans': 0, 'type_name': 'Bank'})
+                t['total_volume'] += v['total_volume']
+                t['loans'] += v['loans']
+    return by_year, pooled
+
+
+def _select_by_year(spec, years, **kw):
+    by_year, pooled = _by_year(spec)
+    return pbp.select_peers_by_purpose_year(by_year, pooled, SUBJECT, list(spec), years, 'peers', None, 0.5, 2.0, 'All other lenders')
+
+
+# The subject shrinks from 10,000 loans to 1,000. A is the right size in 2021, B in 2023.
+SWING = {'refinance': {2021: {SUBJECT: 10000, 'A': 9000, 'B': 1000},
+                       2023: {SUBJECT: 1000, 'A': 9000, 'B': 900}}}
+
+
+def test_peers_are_chosen_for_each_year_on_its_own():
+    sel = _select_by_year(SWING, [2021, 2023])['refinance']
+    assert sel['by_year'][2021]['leis'] == ['A'] and sel['by_year'][2023]['leis'] == ['B']
+    assert sorted(sel['leis']) == ['A', 'B'] and sel['count'] == 2 and sel['status'] == 'ok'
+    assert sel['subject_loans'] == 11000
+    # Pooled, the subject's 11,000 loans would have matched neither lender's 9,000 or 1,900.
+    pooled = _select({'refinance': _by_year(SWING)[1]['refinance']}, ['refinance'])['refinance']
+    assert pooled['leis'] == ['A']
+
+
+def test_a_year_with_no_peers_or_no_subject_loans_is_its_own_status():
+    spec = {'purchase': {2021: {SUBJECT: 1000, 'A': 900}, 2022: {'A': 900}, 2023: {SUBJECT: 1000, 'A': 90000}}}
+    sel = _select_by_year(spec, [2021, 2022, 2023])['purchase']
+    assert sel['by_year'][2021]['status'] == 'ok'
+    assert sel['by_year'][2022]['status'] == 'no_subject_loans' and sel['by_year'][2022]['leis'] == []
+    assert sel['by_year'][2023]['status'] == 'no_peers'
+    assert sel['status'] == 'ok' and sel['strategy'] == 'mixed'
+
+
+def test_peer_cells_group_years_and_purposes_that_share_a_peer_set():
+    spec = {'refinance': {2021: {SUBJECT: 10000, 'A': 9000}, 2022: {SUBJECT: 10000, 'A': 9500}, 2023: {SUBJECT: 1000, 'B': 900}},
+            'purchase': {2021: {SUBJECT: 100, 'A': 90}, 2022: {SUBJECT: 100, 'C': 90}, 2023: {SUBJECT: 100, 'C': 90}}}
+    sel = _select_by_year(spec, [2021, 2022, 2023])
+    groups = {tuple(sorted(g['leis'])): g for g in pbp.peer_cells(sel, ['refinance', 'purchase'], [2021, 2022, 2023])}
+    assert groups[('A',)]['cells'] == {('refinance', 2021), ('refinance', 2022), ('purchase', 2021)}
+    assert groups[('B',)]['cells'] == {('refinance', 2023)}
+    assert groups[('C',)]['cells'] == {('purchase', 2022), ('purchase', 2023)}
+    assert groups[('A',)]['purposes'] == ['refinance', 'purchase'] and groups[('A',)]['years'] == [2021, 2022]
+
+
+def test_a_custom_list_is_the_same_in_every_year():
+    by_year, pooled = _by_year(SWING)
+    sel = pbp.select_peers_by_purpose_year(by_year, pooled, SUBJECT, ['refinance'], [2021, 2023], 'peers', ['Z'], 0.5, 2.0, 'Chosen by the user')
+    assert sel['refinance']['by_year'][2021]['leis'] == ['Z'] and sel['refinance']['by_year'][2023]['leis'] == ['Z']
+    assert [g['cells'] for g in pbp.peer_cells(sel, ['refinance'], [2021, 2023])] == [{('refinance', 2021), ('refinance', 2023)}]
+
+
+def test_a_run_keeps_only_the_cells_each_peer_set_was_chosen_for(run):
+    """A peer query reads every year and purpose of its group, so rows outside its cells are dropped."""
+    volumes = {'purchase': {SUBJECT: _v(1000), 'A': _v(1100)}}
+    result, seen = run(volumes=volumes)
+    assert result['success'] is True
+    assert {r['year'] for r in result['peer_list']} == {2021, 2022, 2023, 2024, 2025}
