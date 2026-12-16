@@ -2,7 +2,8 @@
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
-from justdata.apps.dataexplorer.shared.filters import loan_type_clause, purpose_codes_sql
+from justdata.apps.dataexplorer.shared.filters import (
+    LIEN_STATUS_VALUES, apply_lien_to_template, loan_type_clause, purpose_codes_sql)
 from justdata.shared.utils.bigquery_client import escape_sql_string
 
 logger = logging.getLogger(__name__)
@@ -68,6 +69,8 @@ def validate_wizard_filters(filters: Dict[str, Any]) -> None:
             _check_values(field, _as_list(filters.get(field)), allowed)
     if not isinstance(filters.get('reverseMortgage', True), bool):
         raise FilterValueError("The reverseMortgage filter has a value this report does not accept.")
+    if filters.get('lienStatus', 'first') not in LIEN_STATUS_VALUES:
+        raise FilterValueError("The lien status filter has a value this report does not accept.")
 
 
 def validate_query_filters(query_filters: Dict[str, Any]) -> None:
@@ -76,6 +79,8 @@ def validate_query_filters(query_filters: Dict[str, Any]) -> None:
         _check_values(field, _as_list((query_filters or {}).get(field)), allowed)
     if not isinstance((query_filters or {}).get('exclude_reverse_mortgages', True), bool):
         raise FilterValueError("The reverse mortgage filter has a value this report does not accept.")
+    if (query_filters or {}).get('lien_status', 'first') not in LIEN_STATUS_VALUES:
+        raise FilterValueError("The lien status filter has a value this report does not accept.")
 
 
 def loan_purpose_clause(purposes: Optional[List[str]]) -> str:
@@ -179,7 +184,10 @@ def apply_filters_to_sql_template(sql_template: str, query_filters: Dict[str, An
     else:
         reverse_clause = "1=1  -- Include reverse mortgages"
     sql = sql.replace("(h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')  -- Not reverse mortgages", reverse_clause)
-    
+
+    # Lien status: the template carries first lien (purchase and refinance only); all liens swaps it out.
+    sql = apply_lien_to_template(sql, query_filters.get('lien_status', 'first'))
+
     return sql
 
 

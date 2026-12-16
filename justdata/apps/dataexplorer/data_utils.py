@@ -16,6 +16,7 @@ from justdata.apps.dataexplorer.query_builders import (
 )
 from justdata.apps.dataexplorer.shared.filters import (
     INCLUDED_PURPOSE_CODES,
+    apply_lien_to_template,
     loan_purpose_param as _shared_loan_purpose_param,
     loan_type_clause as _shared_loan_type_clause,
 )
@@ -1109,7 +1110,8 @@ def _apply_mortgage_filters(
     total_units: list = None,
     construction: list = None,
     exclude_reverse_mortgages: bool = True,
-    loan_type: list = None
+    loan_type: list = None,
+    lien_status: str = 'first'
 ) -> str:
     """Swap the wizard filters into the hardcoded clauses of the LendSight SQL template."""
     # Loan type: the template has no loan type line, so add one after the construction
@@ -1177,6 +1179,7 @@ def _apply_mortgage_filters(
     else:
         reverse_clause = "1=1  -- Include reverse mortgages"
     sql = sql.replace("(h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')  -- Not reverse mortgages", reverse_clause)
+    sql = apply_lien_to_template(sql, lien_status)
     return sql
 
 
@@ -1190,7 +1193,8 @@ def execute_mortgage_query_with_filters(
     total_units: list = None,
     construction: list = None,
     loan_type: list = None,
-    exclude_reverse_mortgages: bool = True
+    exclude_reverse_mortgages: bool = True,
+    lien_status: str = 'first'
 ) -> List[dict]:
     """
     Execute a BigQuery SQL query for mortgage data with parameter substitution and filter application.
@@ -1209,6 +1213,7 @@ def execute_mortgage_query_with_filters(
         construction: List of construction codes (['1'] for site-built, ['2'] for manufactured)
         loan_type: List of loan type codes (['1'] for conventional, ['2'] for FHA, etc.)
         exclude_reverse_mortgages: Whether to exclude reverse mortgages (default True)
+        lien_status: 'first' (default) or 'all'. First lien never applies to home equity.
         
     Returns:
         List of dictionaries containing query results
@@ -1254,7 +1259,7 @@ def execute_mortgage_query_with_filters(
         
         sql = _apply_mortgage_filters(
             sql, action_taken, occupancy, total_units, construction, exclude_reverse_mortgages,
-            loan_type)
+            loan_type, lien_status)
         
         # Execute query
         return execute_query(client, sql)
@@ -1315,7 +1320,8 @@ def build_area_mortgage_query(
     total_units: list = None,
     construction: list = None,
     exclude_reverse_mortgages: bool = True,
-    loan_type: list = None
+    loan_type: list = None,
+    lien_status: str = 'first'
 ):
     """The LendSight mortgage template for ALL counties and years in one statement.
 
@@ -1341,7 +1347,7 @@ def build_area_mortgage_query(
     sql = sql.replace('@loan_purpose', f"'{loan_purpose_str}'")
     sql = _apply_mortgage_filters(
         sql, action_taken, occupancy, total_units, construction, exclude_reverse_mortgages,
-        loan_type)
+        loan_type, lien_status)
     params = [
         bigquery.ArrayQueryParameter('counties', 'STRING', list(county_states)),
         bigquery.ArrayQueryParameter('years', 'INT64', [int(y) for y in years]),

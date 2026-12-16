@@ -168,6 +168,8 @@ def dataexplorer_detail(report_type: str, request) -> str:
         parts.append("5 or more units")
     if f.get("reverseMortgage") is False:
         parts.append("reverse mortgages included")
+    if f.get("lienStatus") == "all":
+        parts.append("all liens")
     text = ", ".join(parts)
     return text[:1].upper() + text[1:]
 

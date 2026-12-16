@@ -24,6 +24,7 @@ WHERE SUBSTR(h.geoid5, 1, 2) = @state_fips
     AND h.total_units IN ('1','2','3','4')  -- 1-4 units
     AND h.construction_method = '1'  -- Site-built
     AND (h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')  -- Not reverse mortgages
+    AND (h.loan_purpose IN ('2','4') OR h.lien_status = '1')  -- First lien for purchase and refinance; home equity keeps all liens
     AND (
         (@loan_purpose = 'all' AND h.loan_purpose IN ('1','31','32','2','4'))
         OR (

@@ -140,8 +140,8 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # BranchSight 28: Section 1, Table 1 gains a Population Share column, the share of the county's
 # population in each tract type (2026-12-14).
 # BizSight 39: the loan size explanation says smaller loans "may help" and larger loans "may fund" (2026-12-15).
-REPORT_REVISIONS = {'bizsight': 39, 'lendsight': 39, 'branchsight': 28, 'mergermeter': 5,
-                    'dataexplorer': 20}
+REPORT_REVISIONS = {'bizsight': 39, 'lendsight': 40, 'branchsight': 28, 'mergermeter': 5,
+                    'dataexplorer': 21}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 # analysis_results.status. A run whose tables are stored while its narratives

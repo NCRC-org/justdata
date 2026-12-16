@@ -114,7 +114,7 @@ def test_lendsight_key_carries_its_report_revision():
     # 37: minority borrower card and Key Findings bullet (2026-12-13)
     # 38: loan counts kept with each share table, for the hover and the numbers sheets (2026-12-13)
     from justdata.shared.utils import analysis_cache
-    assert normalize_parameters('lendsight', params)['revision'] == analysis_cache.REPORT_REVISIONS['lendsight'] == 39
+    assert normalize_parameters('lendsight', params)['revision'] == analysis_cache.REPORT_REVISIONS['lendsight'] == 40
 
 
 MERGERMETER_FORM = {

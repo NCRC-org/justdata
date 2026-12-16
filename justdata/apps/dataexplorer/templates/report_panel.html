@@ -155,6 +155,11 @@
           <label class="app-check"><input type="checkbox" name="ltype" value="rhs" checked><span>USDA</span></label>
           <p class="app-field-error" data-empty-for="ltype" role="alert" hidden>Tick at least one loan type.</p>
         </fieldset>
+        <fieldset class="de-p-group">
+          <legend class="app-field-label">Lien status</legend>
+          <label class="app-check"><input type="radio" name="lien" value="first" checked><span>First lien<span class="app-check-hint">Home purchase and refinance. Home equity loans are never filtered by lien.</span></span></label>
+          <label class="app-check"><input type="radio" name="lien" value="all"><span>All liens</span></label>
+        </fieldset>
         <label class="app-check"><input type="checkbox" name="rev" value="1" checked><span>Leave out reverse mortgages</span></label>
       </div>
     </details>

@@ -22,7 +22,7 @@ from justdata.apps.dataexplorer.lender_report_builder import build_lender_report
 from justdata.apps.lendsight.core import load_sql_template
 # The wizard's loan purposes reach the subject-lender queries (QA follow-up F4,
 # 2026-12-04: '@loan_purpose' was hard-coded to 'all', so the filter was ignored).
-from justdata.apps.dataexplorer.shared.filters import loan_purpose_param, purpose_codes_sql
+from justdata.apps.dataexplorer.shared.filters import lien_status_clause, loan_purpose_param, purpose_codes_sql
 from justdata.shared.utils.bigquery_client import (
     escape_sql_string,
     execute_query,
@@ -303,6 +303,7 @@ def run_lender_analysis(
                 reverse_clause = "(h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')"
             else:
                 reverse_clause = "1=1"
+            lien_clause = lien_status_clause(query_filters)
             
             # First, get all counties/planning regions where lender has loans.
             # geoid5 already holds the Connecticut planning region. Rows whose tract
@@ -320,6 +321,7 @@ def run_lender_analysis(
               AND {loan_type_clause}
               AND {loan_purpose_clause(query_filters.get('loan_purpose'))}
               AND {reverse_clause}
+              AND {lien_clause}
               AND h.geoid5 IS NOT NULL
               AND NOT (h.geoid5 BETWEEN '09001' AND '09015')
             """
@@ -636,6 +638,7 @@ def run_lender_analysis(
                 reverse_clause = "(h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')"
             else:
                 reverse_clause = "1=1"
+            lien_clause = lien_status_clause(query_filters)
             
             # Build loan_purpose filter clause
             loan_purpose = query_filters.get('loan_purpose', ['purchase', 'refinance', 'equity'])
@@ -666,6 +669,7 @@ def run_lender_analysis(
               AND {loan_type_clause}
               AND {purpose_sql}
               AND {reverse_clause}
+              AND {lien_clause}
               AND c.cbsa_code IS NOT NULL
             GROUP BY 1
             """
@@ -919,6 +923,7 @@ def run_lender_analysis(
             reverse_clause = "(h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')"
         else:
             reverse_clause = "1=1"
+        lien_clause = lien_status_clause(query_filters)
         
         # Use GEOIDs directly instead of county_state to avoid matching issues
         geoids_escaped_for_query = [escape_sql_string(g) for g in target_county_geoids]
@@ -964,6 +969,7 @@ def run_lender_analysis(
           AND {construction_clause}
           AND {loan_type_clause}
           AND {reverse_clause}
+          AND {lien_clause}
           AND {purpose_codes_sql('h')}
           {lender_type_filter}
         GROUP BY h.lei, l.type_name
@@ -1377,7 +1383,8 @@ def run_lender_analysis(
                 'total_units': query_filters.get('total_units', ['1', '2', '3', '4']),
                 'construction_method': query_filters.get('construction', ['1']),
                 'loan_type': query_filters.get('loan_type', ['1', '2', '3', '4']),
-                'reverse_mortgage': 'excluded' if query_filters.get('exclude_reverse_mortgages', True) else 'included'
+                'reverse_mortgage': 'excluded' if query_filters.get('exclude_reverse_mortgages', True) else 'included',
+                'lien_status': query_filters.get('lien_status', 'first')
             }
         }
         

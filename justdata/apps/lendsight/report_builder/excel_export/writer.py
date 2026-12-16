@@ -16,7 +16,7 @@ from justdata.apps.lendsight.report_builder.income_base import INCOME_METHOD_SEN
 from justdata.apps.lendsight.comparison import COMPARISON_METHOD, PP_FORMAT, write_comparison_sheet
 from justdata.apps.lendsight.census_utils import acs_product_label
 from justdata.apps.lendsight.lmi_text import texts as lmi_texts
-from justdata.apps.lendsight.method_notes import CENSUS_FILES, CONNECTICUT_NOTE, LOAN_PURPOSE_RULE, POPULATION_WHO, is_connecticut
+from justdata.apps.lendsight.method_notes import CENSUS_FILES, CONNECTICUT_NOTE, LIEN_RULE, LOAN_PURPOSE_RULE, POPULATION_WHO, is_connecticut
 from justdata.apps.lendsight.report_builder.sections.concentration import HHI_METHOD_SENTENCE, hhi_comparison_rows
 from justdata.shared.utils.hhi import SOURCE_SENTENCE
 from justdata.shared.utils.no_data import apply_text_number_formats, dash_missing, text_numbers_to_numbers
@@ -206,6 +206,7 @@ def save_mortgage_excel_report(report_data: Dict[str, pd.DataFrame], output_path
         methods_content.append(('', 'Forward loans (excludes reverse mortgages)'))
         methods_content.append(('', 'Site-built properties (construction method = 1)'))
         methods_content.append(('', '1-4 unit properties (total_units IN (1, 2, 3, 4))'))
+        methods_content.append(('', LIEN_RULE))
         methods_content.append(('', LOAN_PURPOSE_RULE))
         if metadata and 'loan_purpose' in metadata:
             loan_purpose = metadata['loan_purpose']
