@@ -48,7 +48,7 @@ def _dta(z, name):
 def _same_frame(csv, dta):
     assert list(csv.columns) == list(dta.columns) and len(csv) == len(dta)
     for c in csv.columns:
-        if dta[c].dtype == object:
+        if not pd.api.types.is_numeric_dtype(dta[c]):     # object in pandas 2, str in pandas 3
             assert (csv[c].fillna('').astype(str) == dta[c].fillna('').astype(str)).all(), c
         else:
             a, b = csv[c].astype('float64').to_numpy(), dta[c].astype('float64').to_numpy()
