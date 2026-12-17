@@ -295,7 +295,13 @@ def create_app():
           "request" signed in but without app access (public_registered)
           "signin"  signed out
         """
+        from justdata.main import landing_content as lc
         from justdata.main.landing_content import DATA_INVENTORY, citation_text, count_words
+        from justdata.main.access_request import config as access_config
+
+        # The request address shows only when the request flow is on.
+        base_url = access_config.public_base_url()
+        request_url = (base_url + access_config.REQUEST_PATH) if access_config.enabled() else ''
 
         user_type = get_user_type()
         if is_privileged_user(user_type) or is_tester(user_type):
@@ -308,10 +314,15 @@ def create_app():
         return render_template(
             'home.html',
             app_name='JustData',
-            app_description=(
-                'JustData turns federal mortgage, small business and branch records '
-                'into analysis that holds up in a hearing, a newsroom or a negotiation.'
-            ),
+            app_description=lc.META_DESCRIPTION,
+            page_title=lc.PAGE_TITLE,
+            canonical_url=base_url + '/',
+            json_ld=lc.json_ld(base_url, request_url),
+            site_summary=lc.SITE_SUMMARY,
+            tools=lc.public_tools(),
+            data_sentence=lc.data_sentence(),
+            access_statement=lc.ACCESS_STATEMENT,
+            request_url=request_url,
             data_inventory=DATA_INVENTORY,
             citation=citation_text(),
             hero_cta=hero_cta,

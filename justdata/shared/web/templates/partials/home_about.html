@@ -1,0 +1,29 @@
+{# What each tool shows and who can use JustData, as plain text for readers, search engines and AI assistants.
+   The words come from main/landing_content.py and the nav registry; the JSON-LD in home.html reads the same data.
+   Expects: site_summary, tools, data_sentence, access_statement, request_url (empty unless the request flow is on). #}
+<section id="about" class="home-band home-band--muted home-about" aria-labelledby="home-about-h">
+    <div class="home-container">
+        <h2 id="home-about-h" class="home-h2">What JustData shows</h2>
+        <p class="home-about-lead">{{ site_summary }}</p>
+        <div class="home-about-grid">
+            {% for tool in tools %}
+            <div class="home-about-tool" data-about="{{ tool.key }}">
+                <h3>{{ tool.name }}</h3>
+                <p>{{ tool.sentence }}</p>
+                <p class="home-about-q">Example question: {{ tool.question }}</p>
+            </div>
+            {% endfor %}
+        </div>
+        <p class="home-about-data">{{ data_sentence }}</p>
+    </div>
+</section>
+<section id="access" class="home-band home-band--tight home-access" aria-labelledby="home-access-h">
+    <div class="home-container">
+        <h2 id="home-access-h" class="home-h2">Who can use JustData</h2>
+        <p class="home-panel-text">{{ access_statement }}</p>
+        {% if request_url %}
+        <p class="home-panel-text home-access-request"><a class="btn btn-accent" href="{{ request_url }}">Request access</a>
+            <span>Request access at <span class="home-access-url">{{ request_url }}</span></span></p>
+        {% endif %}
+    </div>
+</section>
