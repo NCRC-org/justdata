@@ -12,7 +12,8 @@ from justdata.shared.core.hmda_income_fix import use_corrected_hmda
 
 import os
 
-from justdata.shared.core.sod_years import SOD_LATEST_YEAR, sod_all_years
+from justdata.shared.core.sod_years import SOD_LATEST_YEAR
+from justdata.apps.mergermeter.ct_sources import hmda_source, sb_geoids, sod_source
 
 # Configuration for hybrid routing
 SUMMARY_PROJECT_ID = os.getenv('JUSTDATA_PROJECT_ID', 'justdata-ncrc')
@@ -241,7 +242,7 @@ filtered_hmda AS (
         CASE WHEN h.is_asian THEN 1 ELSE 0 END as is_asian,
         CASE WHEN h.is_native_american THEN 1 ELSE 0 END as is_native_american,
         CASE WHEN h.is_hopi THEN 1 ELSE 0 END as is_hopi
-    FROM `justdata-ncrc.shared.de_hmda` h
+    FROM {hmda_source(assessment_area_geoids)} h
     LEFT JOIN cbsa_crosswalk c
         ON h.geoid5 = c.county_code
     WHERE CAST(h.activity_year AS STRING) IN ('{years_list}')
@@ -499,7 +500,7 @@ filtered_hmda AS (
         CASE WHEN h.is_asian THEN 1 ELSE 0 END as is_asian,
         CASE WHEN h.is_native_american THEN 1 ELSE 0 END as is_native_american,
         CASE WHEN h.is_hopi THEN 1 ELSE 0 END as is_hopi
-    FROM `justdata-ncrc.shared.de_hmda` h
+    FROM {hmda_source(assessment_area_geoids)} h
     LEFT JOIN cbsa_crosswalk c
         ON h.geoid5 = c.county_code
     WHERE CAST(h.activity_year AS STRING) IN ('{years_list}')
@@ -642,7 +643,7 @@ SELECT
 WHERE FALSE
 """
 
-    geoid5_list = "', '".join([str(g).zfill(5) for g in assessment_area_geoids])
+    geoid5_list = "', '".join([str(g).zfill(5) for g in sb_geoids(assessment_area_geoids)])
     years_list = "', '".join([str(y) for y in years])
 
     # Build respondent_id IN clause from all IDs
@@ -782,7 +783,7 @@ filtered_branches AS (
         b.br_lmi,
         b.br_minority as cr_minority,
         b.uninumbr
-    FROM {sod_all_years()} b
+    FROM {sod_source(assessment_area_geoids)} b
     LEFT JOIN cbsa_crosswalk c
         ON CAST(b.geoid5 AS STRING) = c.county_code
     WHERE CAST(b.year AS STRING) = '{year}'
@@ -909,7 +910,7 @@ filtered_branches AS (
         b.br_lmi,
         b.br_minority as cr_minority,
         b.uninumbr
-    FROM {sod_all_years()} b
+    FROM {sod_source(assessment_area_geoids)} b
     LEFT JOIN cbsa_crosswalk c
         ON CAST(b.geoid5 AS STRING) = c.county_code
     WHERE CAST(b.year AS STRING) = '{year}'
@@ -1037,7 +1038,7 @@ filtered_branches AS (
         CAST(b.geoid5 AS STRING) as geoid5,
         c.county_state,
         b.uninumbr
-    FROM {sod_all_years()} b
+    FROM {sod_source(assessment_area_geoids)} b
     LEFT JOIN cbsa_crosswalk c
         ON CAST(b.geoid5 AS STRING) = c.county_code
     WHERE CAST(b.year AS STRING) = '{year}'
@@ -1102,7 +1103,7 @@ SELECT
 WHERE FALSE
 """
 
-    geoid5_list = "', '".join([str(g).zfill(5) for g in assessment_area_geoids])
+    geoid5_list = "', '".join([str(g).zfill(5) for g in sb_geoids(assessment_area_geoids)])
     years_list = "', '".join([str(y) for y in years])
 
     # Build respondent_id IN clause from all IDs

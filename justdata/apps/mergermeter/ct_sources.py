@@ -1,0 +1,156 @@
+"""Connecticut rows in the area the user chose, for MergerMeter's queries.
+
+Connecticut has two sets of county-level codes, old counties and planning
+regions, and neither is made of the other (shared/utils/ct_geography.py).
+MergerMeter used to widen a choice to every code of the other kind that touched
+it, so Litchfield County pulled in three whole planning regions.
+
+Here a Connecticut loan or branch is placed by its census tract. The functions
+return what follows FROM: the table itself when no Connecticut area is chosen,
+so every other query is unchanged, or the table with geoid5 replaced by the
+chosen area the row lies in (NULL when it lies in none). The queries then
+filter, join and group on geoid5 as they do for any county, and each row counts
+once. If a planning region and an old county that overlap are both chosen, a row
+in both counts in the region.
+
+CRA small business data has no tract, so it cannot be placed: see sb_geoids.
+"""
+
+from typing import Iterable, List
+
+from justdata.shared.core.sod_years import sod_all_years
+from justdata.shared.utils import ct_geography as ct
+
+HMDA_TABLE = 'justdata-ncrc.shared.de_hmda'
+
+# SOD gives a village, not its town, for some branches. Used only for a branch
+# with no census tract.
+_VILLAGE_TOWNS = {'cos cob': 'greenwich'}
+
+
+def _norm(geoids: Iterable) -> List[str]:
+    return sorted({ct.norm(g) for g in geoids if str(g or '').strip()})
+
+
+def ct_choice(geoids: Iterable) -> List[str]:
+    """The Connecticut areas in a list, planning regions before old counties."""
+    gs = _norm(geoids)
+    return [g for g in gs if ct.is_planning_region(g)] + [g for g in gs if ct.is_old_county(g)]
+
+
+def _quoted(values: Iterable[str]) -> str:
+    return ', '.join(f"'{v}'" for v in values)
+
+
+def hmda_source(geoids: Iterable) -> str:
+    """de_hmda for a FROM clause. Its geoid5 is the planning region in every
+    year, so a region matches on it and an old county is found by tract."""
+    chosen = ct_choice(geoids)
+    if not chosen:
+        return f'`{HMDA_TABLE}`'
+    whens = ' '.join(
+        f"WHEN geoid5 = '{g}' THEN '{g}'" if ct.is_planning_region(g)
+        else f"WHEN {ct.hmda_old_county_predicate(g, '')} THEN '{g}'"
+        for g in chosen)
+    return (f"(SELECT * REPLACE(CASE WHEN NOT STARTS_WITH(geoid5, '09') THEN geoid5 {whens} END AS geoid5) "
+            f"FROM `{HMDA_TABLE}`)")
+
+
+def _towns_in(geoid5: str) -> List[str]:
+    """Lower-case towns (and known villages) of an old county or region."""
+    side = 0 if ct.is_old_county(geoid5) else 1
+    towns = {t for t, pair in ct._towns().items() if pair[side] == geoid5}
+    return sorted(towns | {v for v, t in _VILLAGE_TOWNS.items() if t in towns})
+
+
+def _sod_in(geoid5: str) -> str:
+    """SQL condition: the SOD branch lies in this area. By tract; a branch with
+    no tract by its town, or by its own code when the town is not known."""
+    tract = "LPAD(CAST(geoid AS STRING), 11, '0')"
+    by_tract = f'{tract} IN ({_quoted(ct.tracts_in(geoid5))})'
+    if ct.is_old_county(geoid5):
+        by_tract = f"(STARTS_WITH({tract}, '{geoid5}') OR {by_tract})"
+    town = "LOWER(TRIM(IFNULL(city, '')))"
+    known = _quoted(sorted(set(ct._towns()) | set(_VILLAGE_TOWNS)))
+    return (f"({by_tract} OR (geoid IS NULL AND ({town} IN ({_quoted(_towns_in(geoid5))})"
+            f" OR ({town} NOT IN ({known}) AND CAST(geoid5 AS STRING) = '{geoid5}'))))")
+
+
+def sod_source(geoids: Iterable) -> str:
+    """Every SOD year for a FROM clause, Connecticut branches in the chosen area."""
+    chosen = ct_choice(geoids)
+    if not chosen:
+        return sod_all_years()
+    whens = ' '.join(f"WHEN {_sod_in(g)} THEN '{g}'" for g in chosen)
+    return (f"(SELECT * REPLACE(CASE WHEN NOT STARTS_WITH(CAST(geoid5 AS STRING), '09') "
+            f"THEN CAST(geoid5 AS STRING) {whens} END AS geoid5) FROM {sod_all_years()})")
+
+
+def sod_region_source() -> str:
+    """SOD for building assessment areas from branches: every Connecticut branch
+    under its planning region, the coding SOD itself uses from 2024."""
+    return sod_source(ct.CT_PLANNING_REGIONS)
+
+
+def hhi_groups(geoids: Iterable) -> List[List[str]]:
+    """The county lists to run market concentration on. One branch can belong to
+    an old county and a region that are both listed, and each market needs all its
+    deposits, so old counties run on their own. When every region is listed the
+    old counties would repeat the state and are left out."""
+    gs = _norm(geoids)
+    old = [g for g in gs if ct.is_old_county(g)]
+    rest = [g for g in gs if not ct.is_old_county(g)]
+    regions = {g for g in rest if ct.is_planning_region(g)}
+    if not old or not regions:
+        return [gs] if gs else []
+    return [rest] if regions == set(ct.CT_PLANNING_REGIONS) else [rest, old]
+
+
+def _whole_state(geoids: Iterable) -> bool:
+    gs = set(_norm(geoids))
+    return gs >= set(ct.CT_OLD_COUNTIES) or gs >= set(ct.CT_PLANNING_REGIONS)
+
+
+def sb_geoids(geoids: Iterable) -> List[str]:
+    """Codes to read from CRA small business data, which reports Connecticut by
+    old county through 2023 and by planning region from 2024. Only the whole
+    state is the same area under both codings, so only then are both read."""
+    gs = _norm(geoids)
+    if _whole_state(gs):
+        return sorted(set(gs) | set(ct.CT_OLD_COUNTIES) | set(ct.CT_PLANNING_REGIONS))
+    return gs
+
+
+def sb_missing_years(geoids: Iterable, years: Iterable) -> List[int]:
+    """Years with no small business data for at least one chosen Connecticut area."""
+    if _whole_state(geoids):
+        return []
+    ys = {int(y) for y in years}
+    return sorted({y for g in ct_choice(geoids) for y in ys - set(ct.sb_years(g, ys))})
+
+
+def ct_note(geoids: Iterable) -> str:
+    """Notes sheet text for a run with Connecticut areas; '' without any."""
+    if not ct_choice(geoids):
+        return ''
+    return (
+        "Connecticut has eight old counties and nine planning regions, and a region is not a group of old "
+        "counties. Mortgage loans and bank branches are placed in the area chosen by census tract, or by town "
+        "for a branch with no tract. If an old county and a region that overlap are both chosen for a bank, a "
+        "loan or branch in both counts once, in the region. Small business data are reported by old county "
+        "through 2023 and by planning region from 2024, with no tract, so an area has small business figures "
+        "only for the years reported under its own kind of code. The whole state has figures for every year.")
+
+
+def sb_gap_warning(geoids: Iterable, years: Iterable, baseline_years: Iterable) -> str:
+    """Warning when a chosen Connecticut area has no small business data for
+    some years of the run; '' when none is missing."""
+    missing = sb_missing_years(geoids, list(years) + list(baseline_years))
+    if not missing:
+        return ''
+    text = (f"Connecticut small business data are missing for {', '.join(map(str, missing))} in at least one chosen "
+            "area: the data use old counties through 2023 and planning regions from 2024.")
+    if sb_missing_years(geoids, baseline_years):
+        text += (" Small business goals still divide by every baseline year, so the Connecticut goals are too low, "
+                 "or missing if no baseline year has data. Choose baseline years reported for the area.")
+    return text

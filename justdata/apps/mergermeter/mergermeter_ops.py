@@ -50,6 +50,7 @@ from justdata.shared.utils.unified_env import ensure_unified_env_loaded, get_uni
 # Use absolute imports from repo root (like other apps) - avoids issues with gunicorn
 from justdata.apps.mergermeter.config import TEMPLATES_DIR, STATIC_DIR, OUTPUT_DIR, PROJECT_ID
 from justdata.shared.core.sod_years import SOD_LATEST_YEAR
+from justdata.apps.mergermeter import ct_sources
 from justdata.apps.mergermeter.version import __version__
 
 # GCS storage for persistent file storage across Cloud Run instances
@@ -569,7 +570,7 @@ def _perform_analysis(job_id, form_data):
         update_progress(job_id, {'percent': 10, 'step': 'Mapping counties to GEOIDs...', 'done': False, 'error': None})
 
         # Map counties to GEOIDs and enrich with metadata
-        map_counties_to_geoids, enrich_counties_with_metadata, expand_connecticut_geoids = _import_local_module('county_mapper', 'map_counties_to_geoids', 'enrich_counties_with_metadata', 'expand_connecticut_geoids')
+        map_counties_to_geoids, enrich_counties_with_metadata = _import_local_module('county_mapper', 'map_counties_to_geoids', 'enrich_counties_with_metadata')
 
         # If using national data, get all US counties from BigQuery
         if use_national_data:
@@ -614,13 +615,6 @@ def _perform_analysis(job_id, form_data):
         else:
             acquirer_geoids, acquirer_unmapped = map_counties_to_geoids(acquirer_counties)
             target_geoids, target_unmapped = map_counties_to_geoids(target_counties)
-
-            # Expand any Connecticut geoid to both the legacy-county and planning-region
-            # vintage, since NCRC's tables aren't all vintage-consistent for CT (e.g.
-            # bizsight.sb_county_summary is legacy-coded through 2023, planning-region-coded
-            # from 2024) -- a single-vintage filter list silently drops CT for the other years.
-            acquirer_geoids = expand_connecticut_geoids(acquirer_geoids)
-            target_geoids = expand_connecticut_geoids(target_geoids)
 
             # Enrich counties with full metadata (state_name, county_name, geoid5, cbsa_code, cbsa_name)
             acquirer_counties_enriched = enrich_counties_with_metadata(acquirer_counties, acquirer_geoids)
@@ -1096,7 +1090,7 @@ def _perform_analysis(job_id, form_data):
                             CASE WHEN h.is_asian THEN 1 ELSE 0 END as is_asian,
                             CASE WHEN h.is_native_american THEN 1 ELSE 0 END as is_native_american,
                             CASE WHEN h.is_hopi THEN 1 ELSE 0 END as is_hopi
-                        FROM `justdata-ncrc.shared.de_hmda` h
+                        FROM {ct_sources.hmda_source(geoids)} h
                         WHERE CAST(h.activity_year AS STRING) IN ('{years_list}')
                             AND CAST(h.lei AS STRING) = '{lei}'
                             AND h.geoid5 IN ('{geoid5_list}')
@@ -1200,7 +1194,7 @@ def _perform_analysis(job_id, form_data):
             # Build county-level SB query aggregated by state
             def build_county_level_sb_query(sb_ids, geoids, years):
                 """Build SB query aggregated by county (GEOID5) then by state"""
-                geoid5_list = "', '".join([str(g).zfill(5) for g in geoids])
+                geoid5_list = "', '".join([str(g).zfill(5) for g in ct_sources.sb_geoids(geoids)])
                 years_list = "', '".join([str(y) for y in years])
 
                 # Build respondent_id IN clause from all IDs
@@ -1363,6 +1357,9 @@ def _perform_analysis(job_id, form_data):
             'target_name': target_name,
             'acquirer_name_short': acquirer_name_short,
             'single_bank_mode': single_bank_mode,
+            'ct_gap': '' if use_national_data else ' '.join(dict.fromkeys(filter(None, (
+                ct_sources.sb_gap_warning(g, sb_years, baseline_sb_years) for g in (acquirer_geoids, target_geoids))))),
+            'ct_note': '' if use_national_data else ct_sources.ct_note(all_geoids),
             'peer_group': peer_group,  # the Notes sheet names the peer group used (QA F6, 2026-12-04)
             'excel_filename': excel_file.name  # Store the actual filename for later retrieval
         }
@@ -1432,6 +1429,8 @@ def _perform_analysis(job_id, form_data):
             mortgage_goals_data=mortgage_goals_data,
             sb_goals_data=sb_goals_data if sb_goals_data is not None and not sb_goals_data.empty else None
         ) or []
+        if metadata['ct_gap']:
+            validation_warnings = list(validation_warnings) + [{'issue': metadata['ct_gap']}]
         
         # Save metadata
         # Stage timings so far (queries and the Excel build); /report-data returns them
