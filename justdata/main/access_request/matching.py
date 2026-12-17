@@ -35,7 +35,7 @@ MAX_QUERY_CHARS = 200
 
 # Name search score needed to return a result (0 to 1). Chosen from measurement
 # against the real table, see the build notes in the pull request.
-NAME_SCORE_THRESHOLD = 0.72
+NAME_SCORE_THRESHOLD = 0.75
 # Results further than this below the best score are dropped.
 NAME_SCORE_WINDOW = 0.20
 
@@ -204,7 +204,18 @@ _EXPANSIONS = {
     "svcs": ("services",),
     "svc": ("service",),
 }
-_ALIASES = {"neighbourhood": "neighborhood", "centre": "center"}
+_ALIASES = {"neighbourhood": "neighborhood", "centre": "center", "corp": "corporation"}
+# "City of Tampa" is filler when other words remain: "Housing Authority of the City of Tampa".
+_FILLER_PHRASES = frozenset({("city", "of"), ("county", "of"), ("town", "of"), ("village", "of")})
+# Whole-query short names for large banks. Only where the short name is safe.
+_QUERY_ALIASES = {
+    "bofa": ("bank of america",),
+    "chase": ("jpmorgan chase",),
+    "citi": ("citi", "citigroup"),
+}
+# Words that describe the kind of organization more than which one it is. They count for less.
+_GENERIC = frozenset({"bank", "financial", "group", "holdings", "holding", "bancorp", "bancshares", "services", "service", "national", "federal", "savings", "trust"})
+_GEO_FILLER = frozenset({"county", "counties", "greater", "area", "metro", "metropolitan", "region", "regional", "valley"})
 
 
 def _strip_accents(text: str) -> str:
@@ -216,6 +227,47 @@ def _strip_suffix(tokens: list[str]) -> list[str]:
     while len(tokens) > 1 and tokens[-1] in _SUFFIX_TOKENS:
         tokens.pop()
     return tokens
+
+
+def _drop_filler_phrases(tokens: list[str]) -> list[str]:
+    out: list[str] = []
+    i = 0
+    while i < len(tokens):
+        if i + 1 < len(tokens) and (tokens[i], tokens[i + 1]) in _FILLER_PHRASES and len(tokens) > 2:
+            i += 2
+            continue
+        out.append(tokens[i])
+        i += 1
+    return out
+
+
+def _initials(text) -> set[str]:
+    """Initials of a multi-word name, for matching 'CFPB' to 'Consumer Financial Protection Bureau'.
+    Two forms: with and without a legal ending. Names under 3 words give nothing."""
+    text = _strip_accents(str(text or "")).lower().replace("&", " and ").replace("'", "")
+    words = [w for w in re.findall(r"[a-z0-9]+", text) if w not in _DROP_TOKENS]
+    out = set()
+    for ws in (words, _strip_suffix(words)):
+        if len(ws) >= 3:
+            ini = "".join(w[0] for w in ws)
+            if 3 <= len(ini) <= 6:
+                out.add(ini)
+    return out
+
+
+def _domain_fit(name: str, domain: str) -> float:
+    """How well a company name fits a domain, 0 to 1. Used to order companies sharing a domain."""
+    label = domain.split(".")[0]
+    compact = "".join(normalize_name(name))
+    if not label or not compact:
+        return 0.0
+    if compact == label:
+        return 1.0
+    if label in _initials(name):
+        return 0.95
+    if len(label) >= 3 and (label in compact or compact in label):
+        return 0.8
+    return difflib.SequenceMatcher(None, label, compact).ratio() * 0.7
 
 
 def normalize_name(text) -> tuple[str, ...]:
@@ -232,6 +284,7 @@ def normalize_name(text) -> tuple[str, ...]:
     # "n a" left over from "N.A."
     if len(tokens) > 2 and tokens[-2:] == ["n", "a"]:
         tokens = tokens[:-2] + ["na"]
+    tokens = _drop_filler_phrases([t for t in tokens if t not in _DROP_TOKENS or t == "of"])
     tokens = [_ALIASES.get(t, t) for t in tokens if t not in _DROP_TOKENS]
     tokens = _strip_suffix(tokens)
     expanded: list[str] = []
@@ -256,6 +309,9 @@ class _Index:
         self.by_domain: dict[str, list[int]] = defaultdict(list)
         self.postings: dict[str, list[int]] = defaultdict(list)
         self.place_tokens: set[str] = set()
+        self.compact: dict[str, list[int]] = defaultdict(list)
+        self.initials: dict[str, list[int]] = defaultdict(list)
+        self.single: dict[str, list[int]] = defaultdict(list)
 
         for row in rows:
             cid = row.get("id")
@@ -283,6 +339,12 @@ class _Index:
             self.place_tokens.update(normalize_name(company.city))
             for t in set(toks):
                 self.postings[t].append(idx)
+            if toks:
+                self.compact["".join(toks)].append(idx)
+            for ini in _initials(name):
+                self.initials[ini].append(idx)
+            if len(toks) == 1 and 3 <= len(toks[0]) <= 6 and toks[0].isalpha():
+                self.single[toks[0]].append(idx)
             dom = clean_domain(row.get("domain"))
             if dom and not is_public_suffix(dom):
                 self.by_domain[dom].append(idx)
@@ -296,9 +358,9 @@ class _Index:
                 self.trigrams[g].add(t)
         stable = sorted(range(len(self.companies)), key=self._sort_key)
         rank = {i: r for r, i in enumerate(stable)}
-        for lst in self.by_domain.values():
-            lst.sort(key=rank.__getitem__)
         self.rank = rank
+        for dom, lst in self.by_domain.items():
+            lst.sort(key=lambda i, d=dom: (-_domain_fit(self.companies[i].name, d), rank[i]))
 
     def _sort_key(self, i: int):
         c = self.companies[i]
@@ -318,8 +380,9 @@ class _Index:
         out: dict[str, float] = {}
         if q in self.postings:
             out[q] = 1.0
-        if len(q) < 4:
-            return out
+            return out  # an exact word is never also matched to look-alikes
+        if len(q) < 5:
+            return out  # no fuzzy matching of words of 4 letters or fewer
         counts: dict[str, int] = defaultdict(int)
         grams = _grams(q)
         for g in grams:
@@ -335,15 +398,72 @@ class _Index:
                 out[t] = r
         return out
 
+    def _join_and_split(self, qtoks: list[str]) -> list[str]:
+        """Words typed split or joined differently from the table: 'Pay Pal' / 'Paypal'."""
+        out: list[str] = []
+        i = 0
+        while i < len(qtoks):
+            t = qtoks[i]
+            if i + 1 < len(qtoks) and t + qtoks[i + 1] in self.postings:
+                out.append(t + qtoks[i + 1])
+                i += 2
+                continue
+            if t not in self.postings and len(t) >= 6:
+                best = None
+                for k in range(3, len(t) - 2):
+                    left, right = t[:k], t[k:]
+                    if left in self.postings and right in self.postings:
+                        w = self.idf[left] + self.idf[right]
+                        if best is None or w > best[0]:
+                            best = (w, left, right)
+                if best:
+                    out.extend([best[1], best[2]])
+                    i += 1
+                    continue
+            out.append(t)
+            i += 1
+        return out
+
     def search_name(self, query: str, limit: int) -> list[Company]:
         qtoks = list(dict.fromkeys(normalize_name(query)))
         if not qtoks:
             return []
+        found: list[int] = []
+
+        def add(ids):
+            for i in ids:
+                if i not in found:
+                    found.append(i)
+
+        # whole-query aliases for large banks
+        for alias in _QUERY_ALIASES.get("".join(qtoks) if len(qtoks) == 1 else "", ()):
+            add(self._score(list(dict.fromkeys(normalize_name(alias)))))
+        # same letters, different spacing
+        compact = "".join(qtoks)
+        add(sorted(self.compact.get(compact, ()), key=self._sort_key))
+        # scored token match
+        add(self._score(qtoks))
+        respaced = list(dict.fromkeys(self._join_and_split(qtoks)))
+        if respaced != qtoks:
+            add(self._score(respaced))
+        # initials, always ranked below name matches
+        raw = re.findall(r"[a-z0-9]+", _strip_accents(query).lower())
+        if len(raw) == 1 and 3 <= len(raw[0]) <= 6 and raw[0].isalpha():
+            hits = self.initials.get(raw[0], ())
+            if 0 < len({self.tokens[i] for i in hits}) <= 4:  # a handful of distinct names, not a crowd
+                add(sorted(hits, key=self._sort_key))
+        return [self.companies[i] for i in found[:limit]]
+
+    def _score(self, qtoks: list[str]) -> list[int]:
+        if not qtoks:
+            return []
         matches = {q: self._token_matches(q) for q in qtoks}
-        weights = {q: self.idf.get(q, max(self.idf.values(), default=1.0)) for q in qtoks}
+        weights = {q: self.idf.get(q, max(self.idf.values(), default=1.0)) * (0.4 if q in _GENERIC else 1.0) for q in qtoks}
         total_w = sum(weights.values())
         if total_w <= 0:
             return []
+        # a distinctive typed word that is nowhere in the table, not even misspelled, points to another organization
+        unknown = sum(1 for q in qtoks if not matches[q] and len(q) >= 5 and q not in self.place_tokens)
 
         pre: dict[int, float] = defaultdict(float)
         for q, m in matches.items():
@@ -360,11 +480,11 @@ class _Index:
         scored: list[tuple[float, int]] = []
         for i in cands:
             ctoks = set(self.tokens[i])
-            ctoks_w = {t: self.idf.get(t, 1.0) for t in ctoks}
-            c_total = sum(ctoks_w.values()) or 1.0
+            ctoks_w = {t: self.idf.get(t, 1.0) * (0.4 if t in _GENERIC else 1.0) for t in ctoks}
             q_hit = 0.0
             c_hit: dict[str, float] = {}
             place_miss = 0
+            city_credit: list[str] = []
             for q in qtoks:
                 m = matches[q]
                 best = 0.0
@@ -376,21 +496,37 @@ class _Index:
                         c_hit[t] = s
                 if best < 0.8 and q in self.place_tokens:
                     if q in self.city_tokens[i]:
-                        best = 0.6
+                        city_credit.append(q)
                     else:
                         place_miss += 1
                 q_hit += weights[q] * best
+            # A place word that is only in the company's city field counts more when
+            # everything the company's name has beyond the query is itself a place word
+            # (an affiliate named for its county, for example).
+            if city_credit:
+                unmatched = [t for t in ctoks if c_hit.get(t, 0.0) < 0.8]
+                geo_only = all(
+                    t in self.place_tokens or t in _GEO_FILLER or t in _US_STATE_CODES or len(t) <= 2
+                    for t in unmatched
+                )
+                credit = 0.9 if geo_only else 0.5
+                for q in city_credit:
+                    q_hit += weights[q] * credit
+                if geo_only:
+                    for t in unmatched:
+                        ctoks_w[t] *= 0.3
+            c_total = sum(ctoks_w.values()) or 1.0
             qcov = q_hit / total_w
             ccov = sum(ctoks_w[t] * s for t, s in c_hit.items()) / c_total
             score = 0.7 * qcov + 0.3 * ccov
             score *= 0.6 ** place_miss
+            score *= 0.8 ** unknown
             scored.append((score, i))
         scored.sort(key=lambda p: (-p[0], self._sort_key(p[1])))
         if not scored or scored[0][0] < NAME_SCORE_THRESHOLD:
             return []
         best = scored[0][0]
-        keep = [i for s, i in scored if s >= NAME_SCORE_THRESHOLD and s >= best - NAME_SCORE_WINDOW]
-        return [self.companies[i] for i in keep[:limit]]
+        return [i for s, i in scored if s >= NAME_SCORE_THRESHOLD and s >= best - NAME_SCORE_WINDOW]
 
 
 def _grams(token: str) -> set[str]:

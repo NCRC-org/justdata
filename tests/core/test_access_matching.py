@@ -18,6 +18,20 @@ ROWS = [
     {"id": "9", "name": "Café Résumé Workforce Center", "domain": None, "city": "Plainfield", "state": "ZZ"},
     {"id": "10", "name": "Riverbend Bank, N.A.", "domain": "riverbend.example", "city": "Riverbend", "state": "ZZ"},
     {"id": "11", "name": "", "domain": "blank.example", "city": "", "state": ""},
+    {"id": "12", "name": "JPFolder Mortgage Group", "domain": None, "city": "Hollis", "state": "ZZ"},
+    {"id": "13", "name": "PayWell", "domain": None, "city": "Hollis", "state": "ZZ"},
+    {"id": "14", "name": "Lakeview Housing Authority", "domain": None, "city": "Lakeview", "state": "ZZ"},
+    {"id": "15", "name": "Consumer Fairness Protection Board", "domain": None, "city": "Fairmont", "state": "ZZ"},
+    {"id": "16", "name": "Truvale Financial Corporation", "domain": None, "city": "Riverbend", "state": "ZZ"},
+    {"id": "17", "name": "Truvall Capital", "domain": None, "city": "Riverbend", "state": "ZZ"},
+    {"id": "18", "name": "Haven Builders of Fairmont County", "domain": None, "city": "Fairmont", "state": "ZZ"},
+    {"id": "19", "name": "Haven Builders of Lakeview County", "domain": None, "city": "Lakeview", "state": "ZZ"},
+    {"id": "20", "name": "National Hollis Alliance Network", "domain": "hollisshared.example", "city": "Hollis", "state": "ZZ"},
+    {"id": "21", "name": "Unrelated Roofing Supply", "domain": "hollisshared.example", "city": "Elsewhere", "state": "ZZ"},
+    {"id": "22", "name": "Bank of Zorro", "domain": None, "city": "Zorro", "state": "ZZ"},
+    {"id": "23", "name": "Zorro Bank", "domain": None, "city": "Elsewhere", "state": "ZZ"},
+    {"id": "24", "name": "Nat Hollis Alliance Org", "domain": "nhan.example", "city": "Hollis", "state": "ZZ"},
+    {"id": "25", "name": "Nine Harbor Area Network", "domain": "nhan.example", "city": "Hollis", "state": "ZZ"},
 ]
 
 
@@ -211,3 +225,51 @@ def test_staff_facts_not_found_and_failure(monkeypatch):
 
     monkeypatch.setattr(m, "_bq_client", boom)
     assert m.staff_facts("a@b.example", "5") == {"contact_exists": None, "membership_status": None}
+
+
+def test_split_and_joined_words():
+    assert ids(m.suggest_by_name("JP Folder Mortgage Group"))[0] == "12"
+    assert ids(m.suggest_by_name("Pay Well"))[0] == "13"
+    assert ids(m.suggest_by_name("PayWell"))[0] == "13"
+
+
+def test_city_of_county_of_are_filler():
+    assert ids(m.suggest_by_name("Housing Authority of the City of Lakeview"))[0] == "14"
+    assert ids(m.suggest_by_name("Lakeview Housing Authority"))[0] == "14"
+
+
+def test_initials_rank_below_exact_name():
+    assert ids(m.suggest_by_name("CFPB")) == ["15"]
+    # an exact name comes first, initials after
+    rows = ROWS + [{"id": "30", "name": "CFPB", "domain": None, "city": "", "state": ""}]
+    idx = m._Index(rows)
+    assert [c.id for c in idx.search_name("CFPB", 5)] == ["30", "15"]
+
+
+def test_exact_word_blocks_look_alikes_and_short_words_not_fuzzy():
+    assert ids(m.suggest_by_name("Truvale")) == ["16"]
+    assert "17" not in ids(m.suggest_by_name("Truvale Financial"))
+    # words of 4 letters or fewer are not fuzzy matched
+    assert m.suggest_by_name("Zorx") == []
+
+
+def test_affiliate_named_for_county_matches_city_word():
+    got = ids(m.suggest_by_name("Haven Builders Fairmont"))
+    assert got[:1] == ["18"] and "19" not in got
+
+
+def test_shared_domain_best_fit_first():
+    assert ids(m.suggest_by_email("x@hollisshared.example")) == ["20", "21"]
+    # initials of the name spell the domain label
+    assert ids(m.suggest_by_email("x@nhan.example")) == ["25", "24"]
+
+
+def test_query_alias_for_big_bank_short_names():
+    rows = ROWS + [
+        {"id": "40", "name": "Bank of Sample Nation", "domain": None, "city": "", "state": ""},
+        {"id": "41", "name": "Sample Nation Chase Bank", "domain": None, "city": "", "state": ""},
+    ]
+    idx = m._Index(rows)
+    # no big bank in this table, so the aliases find nothing
+    assert idx.search_name("BofA", 5) == []
+    assert [c.id for c in idx.search_name("Chase", 5)][:1] == ["41"]
