@@ -105,7 +105,7 @@ def test_mergermeter_sod_queries_read_every_year():
         sql = (APP / 'apps/mergermeter/sql_templates' / name).read_text()
         assert '{SOD_ALL_YEARS}' in sql and 'branchsight.sod`' not in sql, name
     hhi = (APP / 'apps/mergermeter/hhi_calculator.py').read_text()
-    assert 'FROM {sod_all_years()} b' in hhi and 'branchsight.sod`' not in hhi
+    assert 'FROM {sod_source(county_geoids)} b' in hhi and 'branchsight.sod`' not in hhi
 
 
 def test_sod_all_years_reads_both_tables():
