@@ -63,7 +63,7 @@ def _create_sb_goals_sheet(wb: Workbook, sb_goals_data: pd.DataFrame, years_sb: 
         cell.font = HEADER_FONT
         cell.border = BORDER_THIN
 
-    # Goals annualize over the baseline years actually chosen (default 2023-2024).
+    # Goals annualize over the baseline years actually chosen (default: the latest two).
     num_years = len(years_sb) if years_sb else 2
 
     # Row 2: Multipliers

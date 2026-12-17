@@ -21,7 +21,7 @@ from justdata.backend import (
 from justdata.shared.utils.analysis_cache import store_cached_result
 from justdata.shared.utils.progress_tracker import get_progress, update_progress
 from justdata.shared.utils.error_ref import GENERIC_ERROR, REQUEST_ERROR, user_error
-from .config import TEMPLATES_DIR, STATIC_DIR, OUTPUT_DIR, PROJECT_ID, WORKBOOK_RETENTION_DAYS
+from .config import TEMPLATES_DIR, STATIC_DIR, OUTPUT_DIR, PROJECT_ID, WORKBOOK_RETENTION_DAYS, SB_DEFAULT_YEARS
 from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 from .version import __version__
 from justdata.shared.utils.gcs_storage import download_json
@@ -121,8 +121,8 @@ def _page(job_id=None):
         hmda_default_start=hmda_default_start,
         hmda_default_end=hmda_default_end,
         sb_years=sb_years,
-        sb_default_start=sb_latest - 1,
-        sb_default_end=sb_latest,
+        sb_default_start=SB_DEFAULT_YEARS[0],
+        sb_default_end=SB_DEFAULT_YEARS[1],
         hmda_filters=HMDA_FILTERS,
         can_force_refresh=bool(user_permissions.get('executive_tools')),
         app_base_url=url_for('mergermeter.index').rstrip('/'),
@@ -210,13 +210,13 @@ def analyze():
             # Analysis year ranges (HMDA defaults from shared source of truth; SB is a separate cadence)
             'hmda_start_year': request.form.get('hmda_start_year', _hmda_default_start).strip(),
             'hmda_end_year': request.form.get('hmda_end_year', _hmda_default_end).strip(),
-            'sb_start_year': request.form.get('sb_start_year', '2023').strip(),
-            'sb_end_year': request.form.get('sb_end_year', '2024').strip(),
+            'sb_start_year': request.form.get('sb_start_year', str(SB_DEFAULT_YEARS[0])).strip(),
+            'sb_end_year': request.form.get('sb_end_year', str(SB_DEFAULT_YEARS[1])).strip(),
             # Goal baseline year ranges
             'baseline_hmda_start_year': request.form.get('baseline_hmda_start_year', _hmda_default_start).strip(),
             'baseline_hmda_end_year': request.form.get('baseline_hmda_end_year', _hmda_default_end).strip(),
-            'baseline_sb_start_year': request.form.get('baseline_sb_start_year', '2023').strip(),
-            'baseline_sb_end_year': request.form.get('baseline_sb_end_year', '2024').strip(),
+            'baseline_sb_start_year': request.form.get('baseline_sb_start_year', str(SB_DEFAULT_YEARS[0])).strip(),
+            'baseline_sb_end_year': request.form.get('baseline_sb_end_year', str(SB_DEFAULT_YEARS[1])).strip(),
             'action_taken': request.form.get('action_taken', '1'),
             'occupancy_type': request.form.get('occupancy_type', '1'),
             'total_units': request.form.get('total_units', '1-4'),
@@ -951,8 +951,8 @@ def api_generate():
 
         hmda_start = str(data.get('hmda_years_start', 2023))
         hmda_end = str(data.get('hmda_years_end', 2024))
-        sb_start = str(data.get('sb_years_start', 2023))
-        sb_end = str(data.get('sb_years_end', 2024))
+        sb_start = str(data.get('sb_years_start', SB_DEFAULT_YEARS[0]))
+        sb_end = str(data.get('sb_years_end', SB_DEFAULT_YEARS[1]))
 
         form_data = {
             'acquirer_lei': (bank_a.get('lei') or '').strip(),

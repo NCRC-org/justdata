@@ -48,7 +48,7 @@ class _StepClock:
 from justdata.shared.utils.unified_env import ensure_unified_env_loaded, get_unified_config
 
 # Use absolute imports from repo root (like other apps) - avoids issues with gunicorn
-from justdata.apps.mergermeter.config import TEMPLATES_DIR, STATIC_DIR, OUTPUT_DIR, PROJECT_ID
+from justdata.apps.mergermeter.config import TEMPLATES_DIR, STATIC_DIR, OUTPUT_DIR, PROJECT_ID, SB_DEFAULT_YEARS
 from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 from justdata.apps.mergermeter import ct_sources
 from justdata.apps.mergermeter.version import __version__
@@ -258,7 +258,7 @@ def analyze():
             'use_national_data': request.form.get('use_national_data', '0'),
             'loan_purpose': request.form.get('loan_purpose', ''),
             'hmda_years': request.form.get('hmda_years', '2023,2024'),
-            'sb_years': request.form.get('sb_years', '2023,2024'),
+            'sb_years': request.form.get('sb_years', ','.join(map(str, SB_DEFAULT_YEARS))),
             'action_taken': request.form.get('action_taken', '1'),
             'occupancy_type': request.form.get('occupancy_type', '1'),
             'total_units': request.form.get('total_units', '1-4'),
@@ -552,14 +552,14 @@ def _perform_analysis(job_id, form_data):
         # Parse analysis year ranges (for analysis sheets)
         hmda_start_year = int(form_data.get('hmda_start_year') or _hmda_def_start)
         hmda_end_year = int(form_data.get('hmda_end_year') or _hmda_def_end)
-        sb_start_year = int(form_data.get('sb_start_year') or 2023)
-        sb_end_year = int(form_data.get('sb_end_year') or 2024)
+        sb_start_year = int(form_data.get('sb_start_year') or SB_DEFAULT_YEARS[0])
+        sb_end_year = int(form_data.get('sb_end_year') or SB_DEFAULT_YEARS[1])
 
         # Parse baseline year ranges (for goals sheets)
         baseline_hmda_start_year = int(form_data.get('baseline_hmda_start_year') or _hmda_def_start)
         baseline_hmda_end_year = int(form_data.get('baseline_hmda_end_year') or _hmda_def_end)
-        baseline_sb_start_year = int(form_data.get('baseline_sb_start_year') or 2023)
-        baseline_sb_end_year = int(form_data.get('baseline_sb_end_year') or 2024)
+        baseline_sb_start_year = int(form_data.get('baseline_sb_start_year') or SB_DEFAULT_YEARS[0])
+        baseline_sb_end_year = int(form_data.get('baseline_sb_end_year') or SB_DEFAULT_YEARS[1])
 
         # Generate year lists from ranges
         hmda_years = [str(y) for y in range(hmda_start_year, hmda_end_year + 1)]
