@@ -548,25 +548,15 @@
                                     <div style="flex: 0 0 auto;">
                                         <label for="sb_start_year" style="font-size: 0.75rem; margin-bottom: 2px; display: block; color: #666;">SB Start</label>
                                         <select id="sb_start_year" name="sb_start_year" required style="padding: 6px 10px; font-size: 0.85rem; min-width: 75px;">
-                                            <option value="2018">2018</option>
-                                            <option value="2019">2019</option>
-                                            <option value="2020">2020</option>
-                                            <option value="2021">2021</option>
-                                            <option value="2022">2022</option>
-                                            <option value="2023" selected>2023</option>
-                                            <option value="2024">2024</option>
+                                            {% for y in range(2018, sb_default_years[1] + 1) %}<option value="{{ y }}"{% if y == sb_default_years[0] %} selected{% endif %}>{{ y }}</option>
+                                            {% endfor %}
                                         </select>
                                     </div>
                                     <div style="flex: 0 0 auto;">
                                         <label for="sb_end_year" style="font-size: 0.75rem; margin-bottom: 2px; display: block; color: #666;">SB End</label>
                                         <select id="sb_end_year" name="sb_end_year" required style="padding: 6px 10px; font-size: 0.85rem; min-width: 75px;">
-                                            <option value="2018">2018</option>
-                                            <option value="2019">2019</option>
-                                            <option value="2020">2020</option>
-                                            <option value="2021">2021</option>
-                                            <option value="2022">2022</option>
-                                            <option value="2023">2023</option>
-                                            <option value="2024" selected>2024</option>
+                                            {% for y in range(2018, sb_default_years[1] + 1) %}<option value="{{ y }}"{% if y == sb_default_years[1] %} selected{% endif %}>{{ y }}</option>
+                                            {% endfor %}
                                         </select>
                                     </div>
                                 </div>
@@ -593,25 +583,15 @@
                                     <div style="flex: 0 0 auto;">
                                         <label for="baseline_sb_start_year" style="font-size: 0.75rem; margin-bottom: 2px; display: block; color: #666;">SB Start</label>
                                         <select id="baseline_sb_start_year" name="baseline_sb_start_year" required style="padding: 6px 10px; font-size: 0.85rem; min-width: 75px;">
-                                            <option value="2018">2018</option>
-                                            <option value="2019">2019</option>
-                                            <option value="2020">2020</option>
-                                            <option value="2021">2021</option>
-                                            <option value="2022">2022</option>
-                                            <option value="2023" selected>2023</option>
-                                            <option value="2024">2024</option>
+                                            {% for y in range(2018, sb_default_years[1] + 1) %}<option value="{{ y }}"{% if y == sb_default_years[0] %} selected{% endif %}>{{ y }}</option>
+                                            {% endfor %}
                                         </select>
                                     </div>
                                     <div style="flex: 0 0 auto;">
                                         <label for="baseline_sb_end_year" style="font-size: 0.75rem; margin-bottom: 2px; display: block; color: #666;">SB End</label>
                                         <select id="baseline_sb_end_year" name="baseline_sb_end_year" required style="padding: 6px 10px; font-size: 0.85rem; min-width: 75px;">
-                                            <option value="2018">2018</option>
-                                            <option value="2019">2019</option>
-                                            <option value="2020">2020</option>
-                                            <option value="2021">2021</option>
-                                            <option value="2022">2022</option>
-                                            <option value="2023">2023</option>
-                                            <option value="2024" selected>2024</option>
+                                            {% for y in range(2018, sb_default_years[1] + 1) %}<option value="{{ y }}"{% if y == sb_default_years[1] %} selected{% endif %}>{{ y }}</option>
+                                            {% endfor %}
                                         </select>
                                     </div>
                                 </div>

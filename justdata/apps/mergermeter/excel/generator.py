@@ -599,7 +599,8 @@ def build_mergermeter_workbook(
         total_units=total_units,
         construction_method=construction_method,
         not_reverse=not_reverse,
-        single_bank_mode=single_bank_mode
+        single_bank_mode=single_bank_mode,
+        ct_note=' '.join(filter(None, ((metadata or {}).get('ct_note'), (metadata or {}).get('ct_gap'))))
     )
     
     logger.info(f"Excel workbook saved to: {output_path}")
@@ -620,6 +621,10 @@ def build_mergermeter_workbook(
         # Run output validation before final save
         from justdata.apps.mergermeter.output_validator import validate_workbook, add_warnings_sheet
         validation_warnings = validate_workbook(wb)
+        ct_gap = (metadata or {}).get('ct_gap')
+        if ct_gap:
+            validation_warnings.append({'sheet': 'SB Goals and SB DATA', 'row': 1, 'issue': ct_gap,
+                                        'severity': 'warning'})
         add_warnings_sheet(wb, validation_warnings)  # Always add — shows clean message if empty
         if validation_warnings:
             print(f"[VALIDATION] {len(validation_warnings)} data quality issues found:")
