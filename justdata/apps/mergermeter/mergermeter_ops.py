@@ -3676,17 +3676,14 @@ def _extract_sb_goals_data(raw_data):
     acquirer_subject = raw_data.get('bank_a_sb_subject', [])
     target_subject = raw_data.get('bank_b_sb_subject', [])
 
-    def weighted(records, weights):
-        """Connecticut figures scaled for years with no data (ct_sources.sb_year_weights)."""
-        if not weights:
-            return records
-        fields = ('sb_loans_total', 'sb_loans_amount', 'lmict_count', 'lmict_loans_amount',
-                  'loans_rev_under_1m_count', 'amount_rev_under_1m')
-        return [r if str(r.get('state_code')) != '09' else
-                {**r, **{f: r[f] * weights.get(str(r.get('year')), 1) for f in fields if r.get(f) is not None}}
+    def with_weight(records, weights):
+        """(record, weight): how much its loan counts weigh in goals. Above 1 only for
+        Connecticut years standing in for years with no data (ct_sources.sb_year_weights).
+        Averages use the loans and dollars as reported."""
+        return [(r, (weights or {}).get(str(r.get('year')), 1) if str(r.get('state_code')) == '09' else 1)
                 for r in records]
-    acquirer_subject = weighted(acquirer_subject, raw_data.get('bank_a_ct_sb_weights'))
-    target_subject = weighted(target_subject, raw_data.get('bank_b_ct_sb_weights'))
+    records = (with_weight(acquirer_subject, raw_data.get('bank_a_ct_sb_weights'))
+               + with_weight(target_subject, raw_data.get('bank_b_ct_sb_weights')))
 
     # Debug: Log what fields are available
     if acquirer_subject:
@@ -3747,10 +3744,12 @@ def _extract_sb_goals_data(raw_data):
         return {
             'SB Loans': 0,
             '#LMICT': 0,
-            'LMICT Total Amount': 0,  # Temp field for calculating average
+            'LMICT Total Amount': 0,  # Temp fields for calculating average
+            'LMICT Reported': 0,
             'Avg SB LMICT Loan Amount': 0,
             'Loans Rev Under $1m': 0,
-            'Rev Under $1m Total Amount': 0,  # Temp field for calculating average
+            'Rev Under $1m Total Amount': 0,  # Temp fields for calculating average
+            'Rev Under $1m Reported': 0,
             'Avg Loan Amt for <$1M GAR SB': 0,
         }
 
@@ -3758,7 +3757,7 @@ def _extract_sb_goals_data(raw_data):
     state_data = {}
     grand_total = empty_sb_metrics()
 
-    for record in acquirer_subject + target_subject:
+    for record, weight in records:
         state = get_state(record)
 
         if state not in state_data:
@@ -3767,12 +3766,13 @@ def _extract_sb_goals_data(raw_data):
         # Total SB Loans
         total_loans = get_value(record, 'sb_loans', 'sb_loans_total', 'SB Loans', 'total_loans', 'Total Loans', 'loan_count')
         total_amount = get_value(record, 'sb_amount', 'sb_loans_amount', 'SB Amount', 'total_amount', 'Total Amount')
-        state_data[state]['SB Loans'] += total_loans
+        state_data[state]['SB Loans'] += total_loans * weight
 
         # LMICT (Loans in LMI Census Tracts)
         lmict_loans = get_value(record, 'lmict_count', 'lmict_loans', 'sb_lmi_loans', 'LMICT Loans', 'lmi_tract_loans')
         lmict_amount = get_value(record, 'lmict_loans_amount', 'lmict_amount', 'sb_lmi_amount', 'LMICT Amount', 'lmi_tract_amount')
-        state_data[state]['#LMICT'] += lmict_loans
+        state_data[state]['#LMICT'] += lmict_loans * weight
+        state_data[state]['LMICT Reported'] += lmict_loans
         state_data[state]['LMICT Total Amount'] += lmict_amount
 
         # Loans to businesses with revenue under $1M
@@ -3785,7 +3785,8 @@ def _extract_sb_goals_data(raw_data):
             rev_under_1m_loans = int(total_loans * 0.35)
             rev_under_1m_amount = total_amount * 0.35
 
-        state_data[state]['Loans Rev Under $1m'] += rev_under_1m_loans
+        state_data[state]['Loans Rev Under $1m'] += rev_under_1m_loans * weight
+        state_data[state]['Rev Under $1m Reported'] += rev_under_1m_loans
         state_data[state]['Rev Under $1m Total Amount'] += rev_under_1m_amount
 
     # Calculate averages and grand totals
@@ -3793,23 +3794,25 @@ def _extract_sb_goals_data(raw_data):
 
     for state, metrics in state_data.items():
         # Calculate averages for this state
-        if metrics['#LMICT'] > 0:
-            metrics['Avg SB LMICT Loan Amount'] = metrics['LMICT Total Amount'] / metrics['#LMICT']
-        if metrics['Loans Rev Under $1m'] > 0:
-            metrics['Avg Loan Amt for <$1M GAR SB'] = metrics['Rev Under $1m Total Amount'] / metrics['Loans Rev Under $1m']
+        if metrics['LMICT Reported'] > 0:
+            metrics['Avg SB LMICT Loan Amount'] = metrics['LMICT Total Amount'] / metrics['LMICT Reported']
+        if metrics['Rev Under $1m Reported'] > 0:
+            metrics['Avg Loan Amt for <$1M GAR SB'] = metrics['Rev Under $1m Total Amount'] / metrics['Rev Under $1m Reported']
 
         # Aggregate to grand total
         grand_total['SB Loans'] += metrics['SB Loans']
         grand_total['#LMICT'] += metrics['#LMICT']
         grand_total['LMICT Total Amount'] += metrics['LMICT Total Amount']
+        grand_total['LMICT Reported'] += metrics['LMICT Reported']
         grand_total['Loans Rev Under $1m'] += metrics['Loans Rev Under $1m']
         grand_total['Rev Under $1m Total Amount'] += metrics['Rev Under $1m Total Amount']
+        grand_total['Rev Under $1m Reported'] += metrics['Rev Under $1m Reported']
 
     # Calculate grand total averages
-    if grand_total['#LMICT'] > 0:
-        grand_total['Avg SB LMICT Loan Amount'] = grand_total['LMICT Total Amount'] / grand_total['#LMICT']
-    if grand_total['Loans Rev Under $1m'] > 0:
-        grand_total['Avg Loan Amt for <$1M GAR SB'] = grand_total['Rev Under $1m Total Amount'] / grand_total['Loans Rev Under $1m']
+    if grand_total['LMICT Reported'] > 0:
+        grand_total['Avg SB LMICT Loan Amount'] = grand_total['LMICT Total Amount'] / grand_total['LMICT Reported']
+    if grand_total['Rev Under $1m Reported'] > 0:
+        grand_total['Avg Loan Amt for <$1M GAR SB'] = grand_total['Rev Under $1m Total Amount'] / grand_total['Rev Under $1m Reported']
 
     # Clean up temp fields
     for state in list(state_data.keys()) + ['Grand Total']:
@@ -3819,6 +3822,8 @@ def _extract_sb_goals_data(raw_data):
             data = state_data[state]
         data.pop('LMICT Total Amount', None)
         data.pop('Rev Under $1m Total Amount', None)
+        data.pop('LMICT Reported', None)
+        data.pop('Rev Under $1m Reported', None)
 
     # Build final result with Grand Total first
     sb_data['Grand Total'] = grand_total
