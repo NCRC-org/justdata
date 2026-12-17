@@ -3,7 +3,7 @@
 A session opened by a grant carries the grant's end (grant_ends, epoch seconds) and the time it was last checked
 (grant_checked) inside the signed cookie. Most requests only compare two numbers. When the end has passed, or the
 check is five minutes old, the grant is read again: an extension or a level change is picked up, and a grant
-that ended or was revoked ends the session unless HubSpot still authorizes the person.
+that ended or was revoked ends the session, and unticks the HubSpot box (admission.check_box).
 
 If storage cannot be read mid-session the session continues for up to an hour after the last good check, and
 never past the end date it carries: a short outage must not sign everyone out. At sign-in the same failure refuses.
@@ -79,13 +79,15 @@ def _check_hubspot_session(session_user: dict, now: int) -> Verdict:
     if now - max(good, _seconds(session_user, STAMP_TRIED)) < HUBSPOT_RECHECK_SECONDS:
         return KEEP
     email = session_user.get("email") or ""
-    result = ta.check_tester_access(email)
+    grant, state = admission.read_grant(email)
+    result = admission.check_box(email, grant, state)
+    if state in admission.OVER and not result.authorized:
+        return _ended(grant)            # no benefit of the doubt for someone whose access has ended
     if result.authorized:
         fresh = {k: v for k, v in session_user.items() if k != STAMP_TRIED}
         return Verdict(session_user={**fresh, TESTER_STAMP: now})
     if result.reason in ta.UNAVAILABLE_REASONS and now - good < HUBSPOT_OUTAGE_SECONDS:
         return Verdict(session_user={**session_user, STAMP_TRIED: now})
-    grant, state = admission.read_grant(email)
     if state == rules.ACTIVE and session_user.get("email_verified"):
         return _on_grant(session_user, grant, now)
     return _ended(grant)
@@ -109,8 +111,7 @@ def check(session_user: dict, now: Optional[int] = None) -> Verdict:
         return _on_grant(session_user, grant, now)
 
     # The grant is over, which unticks the HubSpot box too. Only a box ticked again since then keeps the session.
-    admission.close_if_over(email, grant, state)
-    if ta.check_tester_access(email).authorized:
+    if admission.check_box(email, grant, state).authorized:
         plain = {k: v for k, v in session_user.items() if k not in (STAMP_ENDS, STAMP_CHECKED)}
         return Verdict(session_user={**plain, TESTER_STAMP: now},
                        user_type=admission.hubspot_role(_account_type(session_user.get("uid"))))

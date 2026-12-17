@@ -6,8 +6,7 @@ import time
 import httpx
 import pytest
 
-from justdata.main.access_grants import hubspot_box, rules, session_check, session_keys, store as grant_store
-from justdata.main import firestore_txn
+from justdata.main.access_grants import admission, hubspot_box, rules, session_check, session_keys, store as grant_store
 from justdata.main.auth import session_revocation
 from justdata.main.auth.access_overlay import TESTER_STAMP
 from justdata.main.auth.routes import login
@@ -80,7 +79,6 @@ def box(hubspot, monkeypatch):
         return _response(200)
 
     monkeypatch.setattr(hubspot_box, "_patch", fake_patch)
-    monkeypatch.setattr(firestore_txn, "_runner", lambda db, fn: fn(None))
     return state
 
 
@@ -112,10 +110,37 @@ def test_a_grant_that_runs_out_closes_the_box_too_and_only_once(unified_client, 
 def test_if_hubspot_cannot_be_updated_the_next_check_tries_again(unified_client, signin, grants, hubspot, mirror, box):
     put_grant(grants, PAT, ends_in_days=-1)
     box["fail"] = True
-    sign_in(unified_client)
-    assert read_grant(grants, PAT)["status"] == "active"
+    assert sign_in(unified_client).status_code == 403                 # the box is still ticked, and admits nobody
+    assert read_grant(grants, PAT)["box_pending"] is True
     box["fail"] = False
-    assert sign_in(unified_client).status_code == 403 and read_grant(grants, PAT)["status"] == "ended"
+    assert sign_in(unified_client).status_code == 403
+    assert read_grant(grants, PAT)["box_pending"] is False and len(box["patches"]) == 1
+
+
+@pytest.mark.parametrize("status", ["revoked", "ended"])
+def test_the_nightly_copy_never_readmits_someone_whose_access_ended(unified_client, signin, grants, hubspot, mirror,
+                                                                    box, status):
+    hubspot.reply, mirror.rows = httpx.ConnectError("down"), ["true"]
+    assert sign_in(unified_client).status_code == 200                 # the copy still helps everyone else
+    put_grant(grants, PAT, status=status, ends_in_days=-1)
+    assert sign_in(unified_client).status_code == 403
+    old = int(time.time()) - session_check.HUBSPOT_RECHECK_SECONDS - 1
+    assert session_check.check({"uid": UID, "email": PAT, "email_verified": True, TESTER_STAMP: old}).ended
+
+
+def test_a_stale_closer_does_not_touch_an_extended_grant(signin, grants, hubspot, box):
+    stale = dict(put_grant(grants, PAT, ends_in_days=-1))
+    put_grant(grants, PAT, ends_in_days=30)                           # staff extended it in the meantime
+    assert admission.close_if_over(PAT, stale, rules.ENDED) is True
+    assert box["patches"] == [] and read_grant(grants, PAT)["status"] == "active"
+
+
+def test_two_checks_at_once_untick_once_and_a_later_hand_tick_stays(signin, grants, hubspot, box):
+    stale = dict(put_grant(grants, PAT, ends_in_days=-1))
+    admission.close_if_over(PAT, stale, rules.ENDED)
+    hubspot.reply = _response(200, {ta.TESTER_PROPERTY: "true"})      # ticked again by hand
+    admission.close_if_over(PAT, stale, rules.ENDED)                  # the second check, still holding the old read
+    assert len(box["patches"]) == 1
 
 
 def test_on_staging_only_the_box_admits_while_the_request_form_is_off(unified_client, signin, grants, hubspot,
@@ -137,8 +162,8 @@ def test_both_a_grant_and_the_box_the_grant_is_read_first(unified_client, signin
     assert hubspot.calls == []
 
 
-def test_an_ended_grant_does_not_affect_a_person_with_the_box(unified_client, signin, grants, hubspot, mirror):
-    put_grant(grants, PAT, ends_in_days=-3)
+def test_an_ended_grant_already_closed_does_not_stop_a_box_ticked_since(unified_client, signin, grants, hubspot, mirror):
+    put_grant(grants, PAT, ends_in_days=-3, status="ended")
     hubspot.reply = _response(200, {ta.TESTER_PROPERTY: "true"})
     resp = sign_in(unified_client)
     assert resp.status_code == 200 and resp.get_json()["user_type"] == "tester"
@@ -286,17 +311,15 @@ def test_an_extension_and_a_level_change_reach_an_open_session(unified_client, s
     assert sess["firebase_user"][session_keys.STAMP_ENDS] > before and sess["user_type"] == "member"
 
 
-def test_a_person_the_box_still_authorizes_keeps_their_session_when_the_grant_ends(unified_client, signin, grants,
-                                                                                    hubspot, mirror):
+def test_a_session_ends_with_the_grant_even_if_the_box_was_ticked(unified_client, signin, grants, hubspot, mirror, box):
+    """Jay, 2026-12-17: ending access closes both ways in."""
     put_grant(grants, PAT)
     sign_in(unified_client)
     put_grant(grants, PAT, ends_in_days=-1)
     with unified_client.session_transaction() as sess:
         sess["firebase_user"][session_keys.STAMP_CHECKED] = 0
-    hubspot.reply = _response(200, {ta.TESTER_PROPERTY: "true"})
-    assert unified_client.get("/api/auth/status").get_json()["authenticated"] is True
-    sess = session_of(unified_client)
-    assert session_keys.STAMP_ENDS not in sess["firebase_user"] and sess["user_type"] == "tester"
+    assert unified_client.get("/api/auth/status").get_json()["authenticated"] is False
+    assert len(box["patches"]) == 1
 
 
 def test_a_storage_outage_mid_session_keeps_it_only_until_the_stamped_date(grants, monkeypatch):

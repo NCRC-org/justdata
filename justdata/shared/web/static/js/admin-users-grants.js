@@ -56,6 +56,7 @@ function accessCell(user) {
     return `
     <div class="grant-cell">
         <p class="${grant.active ? '' : 'grant-ended'}"><strong>${when}</strong></p>
+        ${grant.box_pending ? '<p class="grant-ended"><strong>HubSpot was not updated. Uncheck JustData Authorized there.</strong></p>' : ''}
         <p>Level: ${grantText(grant.level_label)}</p>
         <p>Source: ${grantText(user.accessSource || 'Access grant')}</p>
         <p class="grant-reason">Reason: ${grantText(grant.reason)}</p>

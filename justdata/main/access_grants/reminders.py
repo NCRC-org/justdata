@@ -38,7 +38,8 @@ def run() -> dict:
     now = rules.now_utc()
     grants = grant_store.get_store()
     renew_url = f"{config.confirm_base_url()}{config.RENEW_PATH}"
-    counts = {"reminders_sent": 0, "reminders_failed": 0, "skipped_test_site": 0, "marked_ended": 0, "purged": 0}
+    counts = {"reminders_sent": 0, "reminders_failed": 0, "skipped_test_site": 0, "marked_ended": 0,
+              "hubspot_failed": 0, "purged": 0}
 
     for grant in grants.list_active():
         email = grant.get("email") or ""
@@ -57,7 +58,16 @@ def run() -> dict:
                 else:
                     counts["reminders_sent"] += 1
         if view.state == rules.ENDED:
-            counts["marked_ended"] += admission.close_if_over(email, grant, view.state)
+            counts["marked_ended"] += 1
+            admission.close_if_over(email, grant, view.state)
+
+    # Boxes HubSpot would not let go of, from this run or an earlier one: try once more, then report them.
+    for grant in grants.list_box_pending():
+        email = grant.get("email") or ""
+        if not admission.close_if_over(email, grant, rules.view(grant, now).state):
+            counts["hubspot_failed"] += 1
+    if counts["hubspot_failed"]:
+        logger.error("access grants: %d ended grants still have the HubSpot box ticked", counts["hubspot_failed"])
 
     counts["purged"] = request_store.get_store().purge_expired(now)
     logger.info("access grants: daily job %s", counts)

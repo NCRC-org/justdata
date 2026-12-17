@@ -10,7 +10,7 @@ import logging
 
 from flask import Blueprint, abort, jsonify
 
-from justdata.main.access_grants import hubspot_box, present, rules, store as grant_store
+from justdata.main.access_grants import admission, hubspot_box, present, rules, store as grant_store
 from justdata.main.access_request import config
 from justdata.main.access_request.web import SERVER_TROUBLE, bad, clean_text, json_request
 from justdata.main.auth import VALID_USER_TYPES, admin_required, get_current_user, login_required
@@ -76,6 +76,10 @@ def change(action):
     logger.info("access grants: %s", action)
     out = {"ok": True, "grant": present.summary(grant, now)}
     if action == "end":   # both ways in close together
-        result = hubspot_box.untick(email)
+        try:
+            result = admission.close_box(email)
+        except Exception as e:   # noqa: BLE001 - access has ended; only the note that HubSpot is done was not saved
+            logger.warning("access grants: HubSpot step not recorded (%s)", type(e).__name__)
+            result = hubspot_box.FAILED
         out.update(hubspot=hubspot_box.MESSAGES[result], hubspot_failed=result == hubspot_box.FAILED)
     return jsonify(out)

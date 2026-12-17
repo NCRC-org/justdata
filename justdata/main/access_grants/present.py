@@ -33,6 +33,8 @@ def summary(grant: Optional[dict], now=None) -> Optional[dict]:
     v = rules.view(grant, now or rules.now_utc())
     return {
         "state": v.state, "state_label": STATE_LABELS.get(v.state, v.state),
+        # Access is over and HubSpot could not be updated, so staff should uncheck the box there.
+        "box_pending": bool(grant.get("box_pending")) and not v.active,
         "active": v.active, "days_left": v.days_left,
         "level": grant.get("level"), "level_label": ROLE_TITLES.get(grant.get("level"), grant.get("level") or ""),
         "ends": ap_date(v.ends_at) or "", "ends_epoch": int(v.ends_at.timestamp()) if v.ends_at else None,
