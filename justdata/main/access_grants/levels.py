@@ -16,7 +16,8 @@ def _geography(perms: dict) -> str:
     limit, n = perms.get("geographic_limit"), perms.get("max_counties")
     if limit == "unlimited" or n is None:
         return "Any number of counties."
-    return "One county at a time." if n == 1 else f"Up to {n} counties at a time."
+    many = "one county" if n == 1 else f"up to {n} counties"
+    return f"The county reports take {many} at a time. DataExplorer takes a whole metro or more."
 
 
 def describe(level: str) -> str:

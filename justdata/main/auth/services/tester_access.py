@@ -209,21 +209,23 @@ def _ensure_refusal_table(client) -> None:
 
 
 def log_refusal(uid: str, result: AdmissionResult) -> None:
-    """One row per refusal: UID, reason and source. No email."""
+    """One row per refusal: UID, reason and source. No email. Written with INSERT, not a streaming insert:
+    BigQuery refuses to delete a streamed row for up to 90 minutes, and that blocked account deletion for
+    anyone refused a short time before (end-to-end test, 2026-12-17)."""
     print(f"[tester_access] refused uid={uid} reason={result.reason} source={result.source}")
     try:
         from justdata.shared.utils.bigquery_client import get_bigquery_client
 
         client = get_bigquery_client(project_id=_project_id())
         _ensure_refusal_table(client)
-        errors = client.insert_rows_json(_refusal_table(), [{
-            "refused_at": datetime.now(timezone.utc).isoformat(),
-            "uid": uid,
-            "reason": result.reason,
-            "source": result.source,
-        }])
-        if errors:
-            logger.warning("Tester check: refusal log insert errors: %s", errors)
+        from google.cloud.bigquery import QueryJobConfig, ScalarQueryParameter as Param
+        client.query(
+            f"INSERT INTO `{_refusal_table()}` (refused_at, uid, reason, source) "
+            "VALUES (@refused_at, @uid, @reason, @source)",
+            job_config=QueryJobConfig(query_parameters=[
+                Param("refused_at", "TIMESTAMP", datetime.now(timezone.utc)),
+                Param("uid", "STRING", uid), Param("reason", "STRING", result.reason),
+                Param("source", "STRING", result.source)])).result(timeout=10)
     except Exception as e:
         logger.warning("Tester check: could not log the refusal: %s", e)
 

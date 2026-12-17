@@ -1498,7 +1498,7 @@
 
             if (failCount > 0) {
                 const failures = result.results.filter(r => !r.success);
-                showToast(`Deleted ${successCount} users. ${failCount} failed.`, 'warning');
+                showToast(`Deleted ${successCount}. Not deleted: ${failCount}. ${failures.map(f => `${f.email || f.uid}: ${f.error || 'unknown problem'}`).join(' ')}`, 'error');
                 console.error('Delete failures:', failures);
             } else {
                 showToast(`Successfully deleted ${successCount} user(s)`, 'success');

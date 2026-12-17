@@ -63,6 +63,14 @@
         ? m.counties + ' of ' + m.total_counties + ' counties'
         : 'all ' + m.counties + ' ' + (m.counties === 1 ? 'county' : 'counties');
       var nonMetro = /non-metro$/.test(m.name);
+      // One county of several: name the county, so the figures are not read as the whole metro's.
+      var picked = md.selected_counties || [];
+      if (picked.length === 1 && m.counties === 1 && m.total_counties !== 1 && picked[0].name) {
+        return { title: ' in ' + picked[0].name, line: picked[0].name + ' (' + cs + ' in ' + m.name + ')', tile: 'In ' + picked[0].name };
+      }
+      if (m.total_counties && m.counties < m.total_counties && !nonMetro) {
+        return { title: ' in ' + m.counties + ' counties of ' + m.name, line: m.name + ', ' + cs, tile: 'In ' + cs + ' of the ' + short + ' metro' };
+      }
       return { title: ' in ' + m.name, line: m.name + ', ' + cs, tile: nonMetro ? 'In ' + m.name + ' counties' : 'In the ' + short + ' metro' };
     }
     if (scope === 'loan_cbsas') return { title: ' in ' + n + ' ' + plural, line: U.t(APPS, 'Metros with at least 1% of the lender’s loans, ' + n + ' ' + plural), tile: 'In the ' + n + ' ' + plural + ' analyzed' };
@@ -92,7 +100,7 @@
       ['Location', [niceName(l.city), l.state].filter(Boolean).join(', ')],
       ['LEI', l.lei], ['RSSD', rssd],
       ['Years analyzed', yearsLabel(rd.years || md.years)],
-      ['Peers', (md.peer_selection_method || DASH) + (md.peer_count !== undefined && !md.peers_chosen_by_user ? ', ' + Number(md.peer_count).toLocaleString('en-US') + (Number(md.peer_count) === 1 ? ' lender' : ' lenders') : '')],
+      ['Peers', (root.DELenderPeers ? root.DELenderPeers.noPeersText(md) : '') || (md.peer_selection_method || DASH) + (md.peer_count !== undefined && !md.peers_chosen_by_user ? ', ' + Number(md.peer_count).toLocaleString('en-US') + (Number(md.peer_count) === 1 ? ' lender' : ' lenders') + (md.peers_by_purpose ? ' in all, counting each lender once across all years and loan purposes' : '') : '')],
       ['Geography', geo().line],
       ['HMDA filters', filtersText(md.hmda_filters)]
     ];
@@ -136,13 +144,14 @@
     var lenderBase = total ? count(total[y + '_Subject']) : null;
     var peerBase = total ? count(total[y + '_Peer']) : null;
     var lenderSmall = lenderBase !== null && lenderBase < MIN;
+    var noPeers = peerBase === 0 || (peerBase === null && Number(md.peer_count) === 0);
     var peerSmall = peerBase !== null && peerBase < MIN;
     [['loans_by_borrower_income', 'Low to Moderate Income Borrowers', 'To LMI borrowers'],
      ['loans_by_neighborhood_income', 'Low to Moderate Income Census Tracts', 'In LMI census tracts'],
      ['loans_by_neighborhood_demographics', 'Majority Minority', 'In majority-minority tracts']].forEach(function (t) {
       var r = find(t[0], t[1]);
       if (!r) return;
-      var peerText = peerSmall ? DASH + ' (the peer group had fewer than ' + MIN + ' ' + UNIT_LOWER + ')' : (r[y + '_Peer'] || DASH);
+      var peerText = noPeers ? 'none in ' + y : peerSmall ? DASH + ' (the peer group had fewer than ' + MIN + ' ' + UNIT_LOWER + ')' : (r[y + '_Peer'] || DASH);
       tiles.push({
         fig: (lenderSmall || none) ? DASH : r[y + '_Subject'],
         label: t[2] + ', ' + y,
@@ -155,7 +164,7 @@
     var white = find('loans_by_race_ethnicity', 'White');
     var mine = root.DECounts.minorityShare(white, y, 'Subject'), theirs = root.DECounts.minorityShare(white, y, 'Peer');
     if (white && (mine !== null || theirs !== null || none)) {
-      var minorityPeers = peerSmall ? DASH + ' (the peer group had fewer than ' + MIN + ' ' + UNIT_LOWER + ')' : (theirs === null ? DASH : theirs.toFixed(1) + '%');
+      var minorityPeers = noPeers ? 'none in ' + y : peerSmall ? DASH + ' (the peer group had fewer than ' + MIN + ' ' + UNIT_LOWER + ')' : (theirs === null ? DASH : theirs.toFixed(1) + '%');
       var at = tiles.map(function (t) { return t.label.indexOf('In LMI census tracts') === 0; }).indexOf(true);
       tiles.splice(at < 0 ? tiles.length : at, 0, {
         fig: (lenderSmall || none || mine === null) ? DASH : mine.toFixed(1) + '%',
