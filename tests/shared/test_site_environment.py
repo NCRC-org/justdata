@@ -111,7 +111,8 @@ def _deploy(branch, tmp_path):
                 f"GITHUB_ENV='{env_file.as_posix()}'\nGITHUB_STEP_SUMMARY=/dev/null\n")
         r = subprocess.run([bash, "-c", "set -e\n" + exports + stub + script], capture_output=True, text=True,
                            encoding="utf-8")
-        assert r.returncode == 0, r.stderr
+        if r.returncode:
+            raise RuntimeError(r.stdout + r.stderr)
         out = r.stdout
         if env_file.exists():
             values.update(re.findall(r"^([A-Z_]+)=(.*)$", env_file.read_text(encoding="utf-8"), re.M))
@@ -142,6 +143,34 @@ def test_staging_deploy_gets_the_early_access_settings(tmp_path):
     # The request form is off, and so is support chat: Slack replies reach one site only.
     assert plain["ACCESS_REQUEST_ENABLED"] == "false" and "ACCESS_REQUEST_BASE_URL" not in plain
     assert not any(k.startswith("SLACK_") for k in secrets)
+    assert set(_last(args, "--remove-secrets").split(",")) == {"SLACK_BOT_TOKEN", "SLACK_SIGNING_SECRET"}
+
+
+def test_staging_deploy_stops_without_its_storage():
+    yaml = pytest.importorskip("yaml")
+    steps = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["deploy"]["steps"]
+    names = [s.get("name") for s in steps]
+    check = steps[names.index("Check staging's storage exists")]
+    assert check["if"] == "github.ref == 'refs/heads/staging'" and "cache_staging" in check["run"]
+    assert names.index("Check staging's storage exists") < names.index("Deploy to Cloud Run")
+
+
+def test_no_other_branch_can_deploy(tmp_path):
+    with pytest.raises(RuntimeError, match="Only main, staging and testing deploy"):
+        _deploy("feature/anything", tmp_path)
+
+
+def test_only_justdata_org_writes_the_daily_summary(platform_app, monkeypatch):
+    from justdata.shared.services import analytics_aggregator
+    runs = []
+    monkeypatch.setattr(analytics_aggregator, "check_and_trigger_aggregation", lambda: runs.append(1))
+    for name in ("testing", "staging"):
+        _site(monkeypatch, name, "true")
+        platform_app.test_client().get("/about")
+    assert runs == []
+    _site(monkeypatch, "production")
+    platform_app.test_client().get("/about")
+    assert runs == [1]
 
 
 def test_testing_deploy_keeps_its_settings(tmp_path):

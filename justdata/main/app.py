@@ -233,6 +233,10 @@ def create_app():
         """
         # Only check on HTML page requests (not API, static files, etc.)
         # Public share links (/s/) never start it: a visitor must not cause a BigQuery job.
+        # It writes justdata.org's summary, so testing and staging never run it.
+        from justdata.shared.core.environment import site_name
+        if site_name() in ("testing", "staging"):
+            return
         if request.endpoint and not request.path.startswith(('/api/', '/static/', '/favicon', '/s/')):
             try:
                 from justdata.shared.services.analytics_aggregator import check_and_trigger_aggregation
