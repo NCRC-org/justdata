@@ -11,6 +11,33 @@ from justdata.main.support.contact import STAFF_NOTE, _sent_at, clean_line
 
 MEMBER_NOTE = ("This organization is an active member. Member organizations get access through their "
                "staff list, so check that list before approving.")
+LAPSED_NOTE = "This organization's membership has lapsed."
+
+# The statuses that count as a current member. Taken from apps/hubspot/membership.py so the two never drift;
+# this copy is used only if that module cannot be imported.
+_FALLBACK_ACTIVE = frozenset({"CURRENT", "GRACE PERIOD", "LIFETIME MEMBER", "NATIONAL PARTNER", "RECIPROCAL"})
+
+
+def _normalize(status) -> str:
+    return " ".join(str(status or "").split()).upper()
+
+
+def active_statuses() -> frozenset:
+    try:
+        from justdata.apps.hubspot.membership import _ACTIVE_MEMBERSHIP
+        return frozenset(_normalize(s) for s in _ACTIVE_MEMBERSHIP)
+    except Exception:   # noqa: BLE001
+        return _FALLBACK_ACTIVE
+
+
+def membership_note(status) -> str:
+    """The extra staff line for a membership status: current members, then lapsed, else none."""
+    norm = _normalize(status)
+    if norm in active_statuses():
+        return MEMBER_NOTE
+    if norm == "LAPSED":
+        return LAPSED_NOTE
+    return ""
 
 
 def _yes_no_unknown(value) -> str:
@@ -40,7 +67,7 @@ def build(record: dict, facts: dict, groups: dict, now=None):
         ("Email", email or "(not valid)"),
         ("Group", groups.get(record.get("group"), "") or "Not given"),
         ("Purpose", clean_line(record.get("purpose"), 600) or "Not given"),
-        ("Job title", clean_line(record.get("job_title"), 120)),
+        ("Job title", clean_line(record.get("job_title"), 120) or "Not given"),
         ("Organization", organization_line(record.get("organization"))),
         ("Wants NCRC updates", "Yes" if opt.get("value") else "No"),
     ]
@@ -52,8 +79,9 @@ def build(record: dict, facts: dict, groups: dict, now=None):
 
     parts = [f"<p><strong>{esc(STAFF_NOTE.format(reply=reply_label))}</strong></p>",
              "<p>" + "<br>".join(f"{esc(k)}: {esc(str(v))}" for k, v in lines) + "</p>"]
-    if str(facts.get("membership_status") or "").strip().lower() == "active":
-        parts.append(f"<p><strong>{esc(MEMBER_NOTE)}</strong></p>")
+    note = membership_note(facts.get("membership_status"))
+    if note:
+        parts.append(f"<p><strong>{esc(note)}</strong></p>")
     channel = support_config.channel_email()
     if email and channel:
         href = (f"mailto:{email}?bcc={quote(channel, safe='@')}"

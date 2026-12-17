@@ -6,7 +6,7 @@
   POST /request-access/finish/<token>/companies   company name search for a valid pending token
   POST /request-access/finish/<token>        confirm: validate, re-read the company, confirm in a transaction, post to Slack
 
-Every route answers only when config.ready(). The finish routes send Cache-Control: no-store,
+Every route answers only when config.enabled(). The finish routes send Cache-Control: no-store,
 Referrer-Policy: no-referrer and noindex, and the finish page loads no analytics, because its address
 holds a token. Nothing logged here holds an email address or a token: records are named by the first
 8 characters of the token's hash.
@@ -79,7 +79,7 @@ def _company_dict(c) -> dict:
 
 @access_request_bp.before_request
 def _only_when_ready():
-    if not config.ready():
+    if not config.enabled():
         abort(404)
 
 
@@ -129,9 +129,15 @@ def _bad(message: str, field: str = "", status: int = 400):
     return jsonify({"ok": False, "error": message, "field": field}), status
 
 
+def _private(**context):
+    """Context for a page whose address holds a token: no chat, feedback form, tours or early access note.
+    base_app.html reads private_page; the two overrides cover the header partial's own checks."""
+    return {"private_page": True, "early_access_enabled": lambda: False, "support_chat_enabled": False, **context}
+
+
 def _plain_unavailable():
-    return render_template("request_access_unavailable.html", app_name="Request access",
-                           app_description="This access link is no longer valid."), 404
+    return render_template("request_access_unavailable.html", **_private(
+        app_name="Request access", app_description="This access link is no longer valid.")), 404
 
 
 # ------------------------------------------------------------------ the public page
@@ -237,8 +243,8 @@ def _pending(token: str):
 def finish_page(token):
     store, _h, rec = _pending(token)
     if store is None:
-        return render_template("request_access_unavailable.html", app_name="Request access",
-                               trouble=True, app_description="Request access to JustData."), 503
+        return render_template("request_access_unavailable.html", **_private(
+            app_name="Request access", trouble=True, app_description="Request access to JustData.")), 503
     if rec is None:
         return _plain_unavailable()
     personal = bool(rec.get("personal_email"))
@@ -247,6 +253,7 @@ def finish_page(token):
                                       ][:config.COMPANY_RESULTS]
     return render_template(
         "request_access_finish.html",
+        **_private(),
         app_name="Finish your request",
         app_description="Finish your JustData access request.",
         name=rec.get("name") or "", email=rec.get("email") or "", personal=personal,
@@ -296,8 +303,6 @@ def finish_submit(token):
     job_title = contact.clean_line(data.get("job_title"), JOB_TITLE_MAX)
     if not name:
         return _bad("Enter your name.", "name")
-    if not job_title:
-        return _bad("Enter your job title.", "job_title")
     org_in = data.get("organization") if isinstance(data.get("organization"), dict) else {}
     if org_in.get("kind") == "matched":
         company_id = contact.clean_line(org_in.get("company_id"), COMPANY_ID_MAX)

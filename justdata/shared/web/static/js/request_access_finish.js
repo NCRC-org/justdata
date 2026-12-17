@@ -134,7 +134,6 @@
     var name = el('fnName').value.trim();
     var title = el('fnTitle').value.trim();
     if (!name) { showError('Enter your name.', 'fnName'); return; }
-    if (!title) { showError('Enter your job title.', 'fnTitle'); return; }
 
     var organization;
     var pick = selectedRadio();

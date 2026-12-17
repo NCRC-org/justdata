@@ -103,7 +103,7 @@ def clean_line(value, limit: int) -> str:
 
 def _clean_page_url(raw) -> str:
     raw = clean_line(raw, PAGE_URL_MAX)
-    return raw if raw.startswith(("http://", "https://")) else ""
+    return config.strip_private_path(raw) if raw.startswith(("http://", "https://")) else ""
 
 
 def _sent_at(now=None) -> str:

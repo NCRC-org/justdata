@@ -34,10 +34,11 @@
             <div class="form-field">
                 <span class="ra-label" id="fnEmailLabel">Email</span>
                 <p class="ra-static" aria-labelledby="fnEmailLabel">{{ email }}</p>
+                <p class="ra-confirmed" id="fnConfirmed">Your email address is confirmed.</p>
             </div>
             <div class="form-field">
-                <label for="fnTitle">Job title</label>
-                <input type="text" id="fnTitle" name="job_title" autocomplete="organization-title" maxlength="{{ job_title_max }}" required>
+                <label for="fnTitle">Job title (optional)</label>
+                <input type="text" id="fnTitle" name="job_title" autocomplete="organization-title" maxlength="{{ job_title_max }}">
             </div>
 
             <fieldset class="ra-fieldset" id="fnOrgSet">

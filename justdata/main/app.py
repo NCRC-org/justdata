@@ -118,7 +118,7 @@ def create_app():
     app.register_blueprint(contact_bp)
     app.jinja_env.globals['support_contact_enabled'] = contact_enabled
     # Public access request flow (/request-access). Every route answers only when
-    # access_request.config.ready(); the global gate below admits its paths only when enabled().
+    # access_request.config.enabled() (switch on and every needed setting present); the gate below reads the same.
     from justdata.main.access_request.blueprint import access_request_bp
     app.register_blueprint(access_request_bp)
     # Holidays and temporary closures for the chat window's hours notice (main/support/hours.py).

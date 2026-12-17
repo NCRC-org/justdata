@@ -92,7 +92,7 @@ def _clean_page_url(raw):
     if not isinstance(raw, str):
         return ""
     raw = raw.strip()[:PAGE_URL_MAX]
-    return raw if raw.startswith(("http://", "https://")) else ""
+    return config.strip_private_path(raw) if raw.startswith(("http://", "https://")) else ""
 
 
 def _user_profile(store, uid):

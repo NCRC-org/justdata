@@ -273,15 +273,17 @@ def test_turnstile_widget_uses_the_site_key_and_never_the_secret(flow):
 # ================================================================== ready() and the gate
 
 @pytest.mark.parametrize("unset", ["GRAPH_TENANT_ID", "SUPPORT_CHANNEL_EMAIL", "ACCESS_REQUEST_BASE_URL"])
-def test_routes_answer_only_when_ready(flow, unset):
+def test_incomplete_setup_leaves_every_route_behind_the_gate(flow, unset):
     assert flow.client.get("/request-access").status_code == 200
     flow.patch.delenv(unset)
-    assert not config.ready() and config.enabled()
+    assert config.switched_on() and not config.enabled() and not config.ready()
     for method, path in (("get", "/request-access"), ("post", "/request-access"),
                          ("get", "/request-access/finish/abc"), ("post", "/request-access/finish/abc"),
                          ("post", "/request-access/finish/abc/companies")):
-        r = getattr(flow.client, method)(path, headers=ORIGIN)
-        assert r.status_code == 404, (method, path)
+        r = getattr(flow.client, method)(path, headers=ORIGIN, **({"json": {}} if method == "post" else {}))
+        closed = getattr(flow.client, method)("/some-closed-page", headers=ORIGIN,
+                                              **({"json": {}} if method == "post" else {}))
+        assert (r.status_code, r.get_data()) == (closed.status_code, closed.get_data()), (method, path)
 
 
 def test_ready_needs_real_turnstile_keys_in_production(flow):
@@ -510,7 +512,9 @@ def test_finish_page_headers_prefill_and_no_analytics(flow):
     assert not re.search(r'<input[^>]*type="email"', main) and 'name="email"' not in main   # not editable
     assert "firebase-analytics" not in html and "data-public-analytics" not in html
     assert "gtag" not in html and "request_access_finish.js" in html
-    assert "Your organization" in html and "Job title" in html and "Send request" in html
+    assert "Your organization" in html and "Job title (optional)" in html and "Send request" in html
+    assert "Your email address is confirmed." in html
+    assert not re.search(r'id="fnTitle"[^>]*required', html)
     assert token not in html                                          # the page never repeats its own address
     assert 'rel="canonical"' not in html
 
@@ -671,13 +675,50 @@ def test_personal_address_is_flagged_for_the_reviewer(flow):
     assert "Flag: Personal email address" in channel_posts(flow)[0]["body"]["content"]
 
 
-def test_active_member_adds_the_staff_list_line(flow):
-    flow.matching.facts = {"contact_exists": False, "membership_status": "active"}
+@pytest.mark.parametrize("status", ["CURRENT", "GRACE PERIOD", "LIFETIME MEMBER", "NATIONAL PARTNER",
+                                    "RECIPROCAL", "current", "Grace Period", " lifetime  member ", "Reciprocal"])
+def test_every_current_membership_status_adds_the_staff_list_line(flow, status):
+    flow.matching.facts = {"contact_exists": False, "membership_status": status}
     token = start(flow)
     confirm(flow, token)
     html = channel_posts(flow)[0]["body"]["content"]
     assert slack_post.MEMBER_NOTE in html and "Already in HubSpot: No" in html
+    assert slack_post.LAPSED_NOTE not in html
     assert "member organizations get access through their staff list" in html.lower()
+
+
+def test_the_flagged_statuses_are_exactly_the_hubspot_membership_set(flow):
+    from justdata.apps.hubspot.membership import _ACTIVE_MEMBERSHIP
+    assert slack_post.active_statuses() == frozenset(_ACTIVE_MEMBERSHIP)
+    for status in _ACTIVE_MEMBERSHIP:
+        assert slack_post.membership_note(status) == slack_post.MEMBER_NOTE
+        assert slack_post.membership_note(status.lower()) == slack_post.MEMBER_NOTE
+
+
+@pytest.mark.parametrize("status", ["LAPSED", "lapsed", " Lapsed "])
+def test_a_lapsed_member_gets_its_own_short_line(flow, status):
+    flow.matching.facts = {"contact_exists": True, "membership_status": status}
+    token = start(flow)
+    confirm(flow, token)
+    html = channel_posts(flow)[0]["body"]["content"]
+    assert "This organization&#x27;s membership has lapsed." in html
+    assert slack_post.MEMBER_NOTE not in html
+
+
+@pytest.mark.parametrize("status", [None, "", "PROSPECT", "NON-MEMBER", "ACTIVE", "active"])
+def test_other_statuses_add_no_membership_line(flow, status):
+    flow.matching.facts = {"contact_exists": True, "membership_status": status}
+    token = start(flow)
+    confirm(flow, token)
+    html = channel_posts(flow)[0]["body"]["content"]
+    assert slack_post.MEMBER_NOTE not in html and "lapsed" not in html
+
+
+def test_job_title_is_optional_and_slack_says_not_given(flow):
+    token = start(flow)
+    assert confirm(flow, token, job_title="").status_code == 200
+    assert flow.db.rows("access_requests_")[0]["job_title"] == ""
+    assert "Job title: Not given" in channel_posts(flow)[0]["body"]["content"]
 
 
 def test_unknown_facts_read_as_unknown(flow):
@@ -761,7 +802,7 @@ def test_company_details_sent_by_the_browser_are_ignored(flow):
 
 
 @pytest.mark.parametrize("over,field", [
-    ({"name": ""}, "name"), ({"job_title": " "}, "job_title"), ({"organization": {}}, "organization"),
+    ({"name": ""}, "name"), ({"organization": {}}, "organization"),
     ({"organization": {"kind": "new", "name": ""}}, "organization"), ({"organization": "c1"}, "organization")])
 def test_confirm_validates_the_fields(flow, over, field):
     token = start(flow)
@@ -998,3 +1039,170 @@ def test_no_log_line_holds_an_email_address_a_name_or_a_token(flow, caplog):
 
 def test_short_id_is_eight_characters():
     assert astore.short_id("a" * 64) == "a" * 8
+
+
+# ================================================================== one meaning of "on"
+
+def test_switched_on_but_incomplete_is_off_everywhere_at_once(flow, caplog):
+    flow.patch.delenv("TURNSTILE_SITE_KEY", raising=False)
+    flow.patch.setenv("JUSTDATA_ENV", "production")           # production needs real keys: they are missing
+    assert config.switched_on() and not config.enabled()
+    assert not config.gate_admits("/request-access")
+    from justdata.main import crawl_rules
+    assert "request-access" not in crawl_rules.robots_text() and "request-access" not in crawl_rules.sitemap_xml()
+    assert flow.client.get("/request-access").status_code == 401           # the gate, as today
+    assert "/request-access" not in flow.client.get("/").get_data(as_text=True)
+
+
+def test_a_complete_setup_is_on_everywhere_at_once(flow):
+    set_production_keys(flow)
+    flow.patch.setenv("JUSTDATA_ENV", "production")
+    from justdata.main import crawl_rules
+    assert config.enabled() and config.gate_admits("/request-access")
+    assert "request-access" in crawl_rules.robots_text() and "/request-access" in crawl_rules.sitemap_xml()
+    assert 'href="/request-access"' in flow.client.get("/").get_data(as_text=True)
+    assert flow.client.get("/request-access").status_code == 200
+
+
+def test_incomplete_logs_one_warning_per_process_naming_settings_never_values(flow, caplog):
+    flow.patch.setattr(config, "_warned", False)
+    flow.patch.delenv("SUPPORT_CHANNEL_EMAIL")
+    flow.patch.setenv("ACCESS_REQUEST_BASE_URL", "https://secret-value.example.org")
+    flow.patch.delenv("ACCESS_REQUEST_BASE_URL")
+    with caplog.at_level(logging.WARNING, logger=config.logger.name):
+        for _ in range(25):
+            assert config.enabled() is False
+    warnings = [r for r in caplog.records if "ACCESS_REQUEST_ENABLED is on" in r.getMessage()]
+    assert len(warnings) == 1
+    assert "SUPPORT_CHANNEL_EMAIL" in warnings[0].getMessage() and "ACCESS_REQUEST_BASE_URL" in warnings[0].getMessage()
+    assert "secret-value" not in warnings[0].getMessage() and "example.slack.com" not in warnings[0].getMessage()
+
+
+def test_off_logs_nothing_and_enabled_makes_no_network_call(flow, caplog):
+    flow.patch.setattr(config, "_warned", False)
+    flow.patch.setenv("ACCESS_REQUEST_ENABLED", "false")
+    with caplog.at_level(logging.DEBUG):
+        assert config.enabled() is False
+    assert not [r for r in caplog.records if "access request" in r.getMessage()]
+    flow.patch.setenv("ACCESS_REQUEST_ENABLED", "true")
+    flow.patch.setattr(turnstile, "http_post", lambda *a, **k: (_ for _ in ()).throw(AssertionError("network")))
+    assert config.enabled() is True
+
+
+# ================================================================== keep the token out of shared tools
+
+def _signed_in_tester(env):
+    with env.client.session_transaction() as sess:
+        sess["firebase_user"] = {"tester_checked_at": 1, "uid": "t1", "email": "t1@example.org",
+                                 "name": "Pat", "email_verified": True}
+        sess["user_type"] = "tester"
+
+
+def test_finish_page_has_no_chat_feedback_tour_or_early_access_note(flow):
+    flow.patch.setenv("JUSTDATA_ENV", "testing")
+    flow.patch.setenv("SLACK_BOT_TOKEN", "xoxb-test-not-real")
+    flow.patch.setenv("SLACK_SIGNING_SECRET", "test-signing-secret-not-real")
+    _signed_in_tester(flow)
+    # Sanity: on an ordinary page these tools do render for this visitor, so the check below means something.
+    home = flow.client.get("/contact").get_data(as_text=True)
+    for marker in ('id="supportChat"', 'id="eaNote"', 'id="eaBadge"', "js/early-access.js", "js/tour.js", "js/hints.js"):
+        assert marker in home, marker
+    token = start(flow)
+    for path in (f"/request-access/finish/{token}", "/request-access/finish/unknown-token"):
+        page = flow.client.get(path).get_data(as_text=True)
+        for marker in ('id="supportChat"', "support-chat.js", 'id="eaNote"', 'id="eaBadge"', "early-access",
+                       "js/tour.js", "driver", "js/hints.js", "data-tour-start", "data-ea-feedback"):
+            assert marker not in page, (path, marker)
+
+
+def test_page_urls_lose_everything_after_the_finish_path(flow):
+    flow.patch.setenv("SLACK_BOT_TOKEN", "xoxb-test-not-real")
+    flow.patch.setenv("SLACK_SIGNING_SECRET", "test-signing-secret-not-real")
+    from justdata.main.support import config as sc, contact
+    dirty = "https://x.example.org/request-access/finish/SECRETTOKEN123?x=1#frag"
+    assert sc.strip_private_path(dirty) == "https://x.example.org/request-access/finish/"
+    assert sc.strip_private_path("https://x.example.org/lendsight/?a=1") == "https://x.example.org/lendsight/?a=1"
+    assert contact._clean_page_url(dirty) == "https://x.example.org/request-access/finish/"
+    from justdata.main.support import blueprint as chat_bp
+    assert chat_bp._clean_page_url(dirty) == "https://x.example.org/request-access/finish/"
+    # End to end through the feedback door: the token never reaches the channel email.
+    sign_in(flow.client)
+    r = flow.client.post("/support/feedback", json={"message": "hi", "page_url": dirty, "website": ""})
+    assert r.status_code == 200
+    assert "SECRETTOKEN123" not in repr(flow.graph.sends)
+    assert "/request-access/finish/" in repr(flow.graph.sends)
+
+
+def test_other_pages_still_render_the_shared_tools_exactly_as_before(flow):
+    flow.patch.setenv("JUSTDATA_ENV", "testing")
+    _signed_in_tester(flow)
+    for path in ("/contact", "/about", "/"):
+        page = flow.client.get(path).get_data(as_text=True)
+        assert 'id="eaNote"' in page and "js/early-access.js" in page, path
+
+
+# ================================================================== with the real matching module
+
+@pytest.fixture
+def real(flow):
+    """The real matching.py over its own invented-name rows (tests/core/test_access_matching.py); the two
+    BigQuery reads are replaced, so nothing reaches BigQuery."""
+    import importlib
+    from tests.core.test_access_matching import ROWS
+    flow.patch.delitem(sys.modules, "justdata.main.access_request.matching", raising=False)
+    flow.patch.delattr("justdata.main.access_request.matching", raising=False)
+    real_matching = importlib.import_module("justdata.main.access_request.matching")
+    real_matching.reset_cache()
+    flow.patch.setitem(sys.modules, "justdata.main.access_request.matching", real_matching)
+    flow.patch.setattr("justdata.main.access_request.matching", real_matching, raising=False)
+    flow.patch.setattr(real_matching, "_fetch_rows", lambda: list(ROWS))
+    seen = []
+
+    class FakeBQ:
+        def query(self, sql, job_config=None):
+            seen.append(sql)
+            rows = [1] if "hubspot.contacts" in sql else [{"membership_status": flow.status}]
+            return types.SimpleNamespace(result=lambda: rows)
+
+    flow.status = "CURRENT"
+    flow.queries = seen
+    flow.patch.setattr(real_matching, "_bq_client", lambda: FakeBQ())
+    yield flow
+    real_matching.reset_cache()
+
+
+def test_real_matching_domain_match_search_confirm_and_staff_facts(real):
+    token = start(real, email="pat@brookdalecdc.example")
+    page = real.client.get(f"/request-access/finish/{token}").get_data(as_text=True)
+    assert "Is one of these your organization?" in page
+    assert "Community Development Corporation of Brookdale" in page and "Brookdale, ZZ" in page
+    r = search(real, token, "CDC of Plainfield")
+    rows = r.get_json()["companies"]
+    assert rows[0] == {"id": "1", "name": "Community Development Corporation of Plainfield",
+                       "city": "Plainfield", "state": "ZZ"}
+    assert all(set(c) == {"id", "name", "city", "state"} for c in rows) and len(rows) <= 5
+    assert confirm(real, token, organization={"kind": "matched", "company_id": "2"}).status_code == 200
+    org = real.db.rows("access_requests_")[0]["organization"]
+    assert org == {"kind": "matched", "company_id": "2", "name": "Community Development Corporation of Brookdale",
+                   "city": "Brookdale", "state": "ZZ"}
+    html = channel_posts(real)[0]["body"]["content"]
+    assert "Already in HubSpot: Yes" in html and "Membership status: CURRENT" in html
+    assert "member organizations get access through their staff list" in html.lower()
+
+
+def test_real_matching_lapsed_and_forged_and_personal(real):
+    real.status = "LAPSED"
+    token = start(real, email="pat@gmail.com")
+    page = real.client.get(f"/request-access/finish/{token}").get_data(as_text=True)
+    assert "Is one of these" not in page                       # a personal address never gets domain matches
+    assert confirm(real, token, organization={"kind": "matched", "company_id": "99999"}).status_code == 400
+    assert confirm(real, token, organization={"kind": "matched", "company_id": "4"}).status_code == 200
+    html = channel_posts(real)[0]["body"]["content"]
+    assert "Flag: Personal email address" in html and "membership has lapsed" in html
+
+
+def test_real_matching_new_organization_looks_up_the_contact_only(real):
+    token = start(real, email="pat@nowhere.example")
+    assert confirm(real, token, organization={"kind": "new", "name": "Invented Co-op"}).status_code == 200
+    assert not any("hubspot.companies" in q for q in real.queries)
+    assert "Membership status: Unknown" in channel_posts(real)[0]["body"]["content"]

@@ -3,8 +3,9 @@
 Every value is read when it is used, never at import, so a redeploy with new env vars
 takes effect without a code change. All names are listed in env.example.
 
-  ACCESS_REQUEST_ENABLED       Master switch. Off unless "1", "true" or "yes". When off, nothing links to
-                               the flow and every route stays behind the existing gate.
+  ACCESS_REQUEST_ENABLED       Master switch. Off unless "1", "true" or "yes". The flow is on (enabled()) only
+                               when the switch is on AND the settings below and the mail settings are all
+                               present. Otherwise nothing links to it and every route stays behind the gate.
   ACCESS_REQUEST_BASE_URL      Address the confirmation link is built from (never the request's Host header).
                                Falls back to SUPPORT_SITE_URL outside production and to PUBLIC_BASE_URL in
                                production.
@@ -19,8 +20,11 @@ takes effect without a code change. All names are listed in env.example.
 The flow also needs the support settings that already exist: the Graph mail values and
 SUPPORT_CHANNEL_EMAIL (main/support/config.py).
 """
+import logging
 import os
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 REQUEST_PATH = "/request-access"
 FINISH_PREFIX = "/request-access/finish/"
@@ -45,9 +49,31 @@ TURNSTILE_TEST_SECRET_KEY = "1x0000000000000000000000000000000AA"
 _TEST_KEY_PREFIXES = ("1x0000", "2x0000", "3x0000")
 
 
-def enabled() -> bool:
-    """The request flow is on. Off by default: nothing links to it until it is built and set up."""
+def switched_on() -> bool:
+    """The raw switch, ACCESS_REQUEST_ENABLED. Use enabled() everywhere else."""
     return os.environ.get("ACCESS_REQUEST_ENABLED", "").strip().lower() in ("1", "true", "yes")
+
+
+_warned = False
+
+
+def enabled() -> bool:
+    """The one meaning of "on": the switch is on AND every setting the flow needs is present. Homepage links,
+    the menu, crawl rules, the gate and the routes all read this, so they cannot disagree. Switched on but
+    incomplete logs one warning per process naming what is missing (never values) and returns False.
+    Cheap: environment reads and a few pattern checks, no network."""
+    global _warned
+    if not switched_on():
+        return False
+    try:
+        missing = _missing()
+    except Exception:   # noqa: BLE001 - a settings problem never breaks a page
+        return False
+    if missing and not _warned:
+        _warned = True
+        logger.warning("access request: ACCESS_REQUEST_ENABLED is on but the flow is off; missing: %s",
+                       ", ".join(missing))
+    return not missing
 
 
 def public_base_url() -> str:
@@ -128,11 +154,9 @@ def confirm_base_url() -> str:
     return value if value.lower().startswith(allowed) and len(value) > len(allowed[0]) else ""
 
 
-def why_not_ready() -> Optional[str]:
-    """None when the flow can run, otherwise the names of what is missing (never values)."""
+def _missing() -> list:
+    """Names of the settings the flow still needs (never their values)."""
     from justdata.main.support import config as support_config, notify
-    if not enabled():
-        return "ACCESS_REQUEST_ENABLED is off"
     missing = []
     if notify.configured() is not None:
         missing.append("the Graph mail settings")
@@ -142,15 +166,20 @@ def why_not_ready() -> Optional[str]:
         missing.append("TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY")
     if not confirm_base_url():
         missing.append("ACCESS_REQUEST_BASE_URL (or SUPPORT_SITE_URL)")
+    return missing
+
+
+def why_not_ready() -> Optional[str]:
+    """None when the flow is on, otherwise what is missing (setting names only)."""
+    if not switched_on():
+        return "ACCESS_REQUEST_ENABLED is off"
+    missing = _missing()
     return ("missing: " + ", ".join(missing)) if missing else None
 
 
 def ready() -> bool:
-    """Enabled and every piece it needs is set. The routes answer only when this is true."""
-    try:
-        return why_not_ready() is None
-    except Exception:   # noqa: BLE001 - a settings problem never breaks a page
-        return False
+    """Same as enabled(), kept so older callers read the same way."""
+    return enabled()
 
 
 def gate_admits(path: str) -> bool:

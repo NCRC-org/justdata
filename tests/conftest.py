@@ -258,3 +258,29 @@ def mocked_ai_client(monkeypatch):
     monkeypatch.setattr(aip, "_flush_ai_usage_to_bigquery", lambda: None)
     monkeypatch.delenv("JUSTDATA_AI_DISABLED", raising=False)
     yield client_class
+
+
+# ---------------------------------------------------------------------------
+# Access request flow
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def access_flow_on(monkeypatch):
+    """Turn the public access request flow fully on with invented settings. enabled() needs the switch AND the
+    mail, channel, Turnstile and link-base settings, so a test that sets only ACCESS_REQUEST_ENABLED would see
+    it off. Nothing here is a real credential, and nothing reaches the network."""
+    from justdata.main.access_request import config as access_config
+    for name, value in {
+        "ACCESS_REQUEST_ENABLED": "true",
+        "ACCESS_REQUEST_BASE_URL": "https://flow.example.org",
+        "GRAPH_TENANT_ID": "00000000-0000-4000-8000-000000000001",
+        "GRAPH_CLIENT_ID": "00000000-0000-4000-8000-000000000002",
+        "GRAPH_CERT_THUMBPRINT": "00112233445566778899AABBCCDDEEFF00112233",
+        "GRAPH_PRIVATE_KEY": "-----BEGIN PRIVATE KEY-----\\nnot-a-real-key\\n-----END PRIVATE KEY-----",
+        "SUPPORT_CHANNEL_EMAIL": "justdata-support-test123@example.slack.com",
+        "TURNSTILE_SITE_KEY": "fake-site-key-for-tests",
+        "TURNSTILE_SECRET_KEY": "fake-secret-key-for-tests",
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(access_config, "_warned", False)
+    return access_config

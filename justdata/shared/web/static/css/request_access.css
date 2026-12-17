@@ -34,6 +34,13 @@
 }
 
 /* The honeypot sits off screen. It is not display:none, so simple bots still fill it. */
+.ra-confirmed {
+    margin: var(--s-2) 0 0;
+    font-size: var(--fs-body-sm);
+    font-weight: var(--fw-semibold);
+    color: var(--color-success-text);
+}
+
 .ra-hp {
     position: absolute;
     left: -10000px;

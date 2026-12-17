@@ -12,9 +12,7 @@ def set_env(doors, env, request_flow=False):
     doors.patch.delenv("JUSTDATA_ENV", raising=False)
     if env:
         doors.patch.setenv("JUSTDATA_ENV", env)
-    if request_flow:
-        doors.patch.setenv("ACCESS_REQUEST_ENABLED", "true")
-    else:
+    if not request_flow:   # request_flow=True tests take the access_flow_on fixture (tests/conftest.py)
         doors.patch.delenv("ACCESS_REQUEST_ENABLED", raising=False)
     doors.patch.delenv("PUBLIC_BASE_URL", raising=False)
 
@@ -22,7 +20,7 @@ def set_env(doors, env, request_flow=False):
 # ---------------------------------------------------------------- robots.txt
 
 @pytest.mark.parametrize("env", [None, "staging", "testing"])
-def test_robots_blocks_everything_outside_production(client, doors, env):
+def test_robots_blocks_everything_outside_production(client, doors, env, access_flow_on):
     set_env(doors, env, request_flow=True)
     r = client.get("/robots.txt")
     assert r.status_code == 200 and r.mimetype == "text/plain"
@@ -54,7 +52,7 @@ def test_robots_production_allows_only_home_and_assets(client, doors):
     assert "Sitemap: https://justdata.org/sitemap.xml" in lines
 
 
-def test_robots_production_adds_request_access_only_when_enabled(client, doors):
+def test_robots_production_adds_request_access_only_when_enabled(client, doors, access_flow_on):
     set_env(doors, "production", request_flow=True)
     lines = client.get("/robots.txt").get_data(as_text=True).splitlines()
     assert "Allow: /request-access$" in lines and "Disallow: /" in lines
@@ -69,7 +67,7 @@ def test_robots_uses_public_base_url(client, doors):
 # ---------------------------------------------------------------- sitemap.xml
 
 @pytest.mark.parametrize("env", [None, "staging", "testing"])
-def test_sitemap_is_404_outside_production(client, doors, env):
+def test_sitemap_is_404_outside_production(client, doors, env, access_flow_on):
     set_env(doors, env, request_flow=True)
     assert client.get("/sitemap.xml").status_code == 404
 
@@ -82,7 +80,7 @@ def test_sitemap_production_lists_home_only_by_default(client, doors):
     assert "<loc>https://justdata.org/</loc>" in body and "request-access" not in body
 
 
-def test_sitemap_production_lists_request_access_when_enabled(client, doors):
+def test_sitemap_production_lists_request_access_when_enabled(client, doors, access_flow_on):
     set_env(doors, "production", request_flow=True)
     body = client.get("/sitemap.xml").get_data(as_text=True)
     assert "<loc>https://justdata.org/</loc>" in body
