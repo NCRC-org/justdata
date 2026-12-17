@@ -7,8 +7,10 @@ way, in Python, from the raw census rows and the raw tract level loan rows, and 
   1. every census row is one per year and tract (the join cannot multiply a loan);
   2. the cutoffs, worked out with numpy for every area and year, give the same group for every
      loan as the SQL does (count per year, loan purpose and group must match exactly);
-  3. no loan is lost or added: the grouped query's total equals the raw rows' total, by year and
-     loan purpose, and loans in no group are only those the rules leave out.
+  3. no loan is lost or added in the lender's counties: the grouped query's total equals the raw
+     rows' total there, by year and loan purpose. Raw rows with no county (geoid5) cannot be sent to
+     the county-filtered report query, so they are left out of both sides and counted separately.
+     Loans in no group are only those the rules leave out.
 
 Run from the repo root (SELECT queries only; jobs run in hdma1-242116, as the other QA scripts do):
     python scripts/dataexplorer/minority_quartile_check.py                 # three default lenders
@@ -90,10 +92,9 @@ def grouped_rows(client, lei, years, geoids):
 def check(client, lei, label, tracts, cutoffs):
     raw = raw_rows(client, lei, YEARS)
     geoids = sorted({r['geoid5'] for r in raw if r.get('geoid5')})
-    expected, raw_totals = defaultdict(int), defaultdict(int)
+    expected = defaultdict(int)
     for r in raw:
         key = (int(r['year']), str(r['loan_purpose']))
-        raw_totals[key] += int(r['total_originations'])
         if r.get('geoid5') not in geoids:
             continue
         found = tracts.get((int(r['year']), str(r['tract_code'] or '').zfill(11)))
@@ -123,6 +124,8 @@ def check(client, lei, label, tracts, cutoffs):
     print('  share by group: ' + ', '.join(f'{g or "none"} {100 * n / loans:.1f}%' for g, n in
                                           sorted(by_group.items(), key=lambda x: str(x[0]))))
     print(f'  loans in no group: {ungrouped:,} ({100 * ungrouped / loans:.2f}%)')
+    no_county = sum(int(r['total_originations']) for r in raw if not r.get('geoid5'))
+    print(f'  raw loans with no county, outside the comparison: {no_county:,}')
     print('  ' + ('PASS' if not problems else 'FAIL'))
     for p in problems[:20]:
         print('   ', p)
