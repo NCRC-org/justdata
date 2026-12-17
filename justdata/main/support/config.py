@@ -174,6 +174,16 @@ CONTACT_TOPICS = {
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
 
 
+PRIVATE_PATH_PREFIX = "/request-access/finish/"
+
+
+def strip_private_path(url: str) -> str:
+    """The page address with anything after /request-access/finish/ removed. That address holds a token
+    that must never reach Slack, a log or a database, whatever a browser sends."""
+    i = (url or "").find(PRIVATE_PATH_PREFIX)
+    return url[:i + len(PRIVATE_PATH_PREFIX)] if i != -1 else url
+
+
 def valid_email(value) -> str:
     """The address stripped, or "" when it is not a plain single email address."""
     value = (value or "").strip()

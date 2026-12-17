@@ -4,7 +4,9 @@
 <title>{% block title %}{{ app_name }} - JustData{% endblock %}</title>
 {% include 'partials/_head.html' %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
-{% if not public_share and early_access_enabled is defined and early_access_enabled() %}<link rel="stylesheet" href="{{ url_for('static', filename='css/early-access.css') }}">{% if shell_header_user %}<link rel="stylesheet" href="{{ url_for('static', filename='vendor/driver/driver.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='css/tour.css') }}">{% endif %}{% endif %}
+{# private_page: a page whose address holds a token (the access request finish page) loads none of the shared
+   tools below: no chat, feedback form, tours or early access note. Unset everywhere else, so nothing changes. #}
+{% if not public_share and not private_page and early_access_enabled is defined and early_access_enabled() %}<link rel="stylesheet" href="{{ url_for('static', filename='css/early-access.css') }}">{% if shell_header_user %}<link rel="stylesheet" href="{{ url_for('static', filename='vendor/driver/driver.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='css/tour.css') }}">{% endif %}{% endif %}
 {# Share links (shared/sharing): public_share is set only on a public /s/<token> page, which
    draws no account UI and loads no sign-in scripts. share_admin shows admins the Share menu. #}
 {% if public_share %}{% include 'partials/_share_meta.html' %}{% endif %}
@@ -33,8 +35,10 @@
     {% block after_content %}{% endblock %}
 
     {% include 'partials/_footer.html' %}
-    {% if support_chat_enabled and not public_share %}{% include 'partials/_support_chat.html' %}{% endif %}
-    {% if not public_share %}
+    {% if support_chat_enabled and not public_share and not private_page %}{% include 'partials/_support_chat.html' %}{% endif %}
+    {# A private page (a token in its address) loads no sign-in dialog, no Firebase and none of the auth scripts:
+       they would only write the address to the console and call Google for nothing. #}
+    {% if not public_share and not private_page %}
     {% include 'partials/_auth_modal.html' %}
     {% include 'partials/_early_access.html' %}
     {% include 'member_request_modal.html' %}
@@ -48,18 +52,22 @@
     <!-- escapeHtml() for every page's own scripts -->
     <script src="{{ url_for('static', filename='js/escape-html.js') }}"></script>
 
-    {% if not public_share %}
+    {% if not public_share and not private_page %}
     <!-- JustData Auth -->
     <script src="{{ url_for('static', filename='js/auth.js') }}"></script>
 
     <!-- JustData Analytics Event Logging -->
     <script src="{{ url_for('static', filename='js/analytics-events.js') }}"></script>
+    {% endif %}
+    {% if not public_share %}
 
     <!-- JustData Shell (nav, header user menu, auth modal, member-request modals).
          Split into three files to stay under CI's 500-line JS limit; see
          shell-nav.js's header comment. Order matters: shell-auth.js and
          shell-member.js call functions shell-nav.js defines at module scope. -->
     <script src="{{ url_for('static', filename='js/shell-nav.js') }}"></script>
+    {% endif %}
+    {% if not public_share and not private_page %}
     <script src="{{ url_for('static', filename='js/shell-auth.js') }}"></script>
     <script src="{{ url_for('static', filename='js/shell-member.js') }}"></script>
     <!-- "Forgot password?" in the sign-in modal; separate from auth.js -->
@@ -67,8 +75,8 @@
     {% endif %}
     {% if public_share or share_admin %}<script src="{{ url_for('static', filename='js/share.js') }}"></script>{% endif %}
     {# Tours (js/tour.js, js/tours/<page>.js, driver.js in static/vendor/driver): signed-in users on the testing deploy. #}
-    {% if not public_share and shell_header_user and early_access_enabled is defined and early_access_enabled() %}<script src="{{ url_for('static', filename='vendor/driver/driver.js.iife.js') }}"></script><script src="{{ url_for('static', filename='js/tour.js') }}"></script>{% endif %}
-    {% if not public_share and early_access_enabled is defined and early_access_enabled() %}<script src="{{ url_for('static', filename='js/hints.js') }}"></script><script src="{{ url_for('static', filename='js/early-access.js') }}"></script>{% endif %}
+    {% if not public_share and not private_page and shell_header_user and early_access_enabled is defined and early_access_enabled() %}<script src="{{ url_for('static', filename='vendor/driver/driver.js.iife.js') }}"></script><script src="{{ url_for('static', filename='js/tour.js') }}"></script>{% endif %}
+    {% if not public_share and not private_page and early_access_enabled is defined and early_access_enabled() %}<script src="{{ url_for('static', filename='js/hints.js') }}"></script><script src="{{ url_for('static', filename='js/early-access.js') }}"></script>{% endif %}
 
     {% block extra_js %}{% endblock %}
 </body>

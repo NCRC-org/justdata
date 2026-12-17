@@ -88,8 +88,7 @@ def test_disabled_state_has_no_request_link_or_address(platform_app):
     assert "Create an account" in html  # today's call to action stays
 
 
-def test_enabled_state_shows_link_and_full_address(platform_app, monkeypatch):
-    monkeypatch.setenv("ACCESS_REQUEST_ENABLED", "true")
+def test_enabled_state_shows_link_and_full_address(platform_app, access_flow_on):
     html = _signed_out(platform_app)
     assert 'href="https://justdata.org/request-access"' in html
     assert ">Request access<" in html
@@ -98,8 +97,7 @@ def test_enabled_state_shows_link_and_full_address(platform_app, monkeypatch):
     assert "Create an account" not in html  # request access comes first; the owner's decision, 2026-12-17
 
 
-def test_public_base_url_is_used(platform_app, monkeypatch):
-    monkeypatch.setenv("ACCESS_REQUEST_ENABLED", "1")
+def test_public_base_url_is_used(platform_app, monkeypatch, access_flow_on):
     monkeypatch.setenv("PUBLIC_BASE_URL", "https://example.test/")
     html = _signed_out(platform_app)
     assert 'rel="canonical" href="https://example.test/"' in html

@@ -33,6 +33,9 @@ CACHE_TTL_SECONDS = 4 * 3600
 RETRY_AFTER_SECONDS = 60
 MAX_QUERY_CHARS = 200
 
+# Seconds a BigQuery read may take inside a visitor's request (the company list load, the staff facts).
+BQ_TIMEOUT = 15
+
 # Name search score needed to return a result (0 to 1). Chosen from measurement
 # against the real table, see the build notes in the pull request.
 NAME_SCORE_THRESHOLD = 0.75
@@ -321,6 +324,7 @@ class _Index:
         self.city_tokens: list[frozenset] = []
         self.by_id: dict[str, int] = {}
         self.by_domain: dict[str, list[int]] = defaultdict(list)
+        self.domains_of: dict[int, set[str]] = defaultdict(set)
         self.postings: dict[str, list[int]] = defaultdict(list)
         self.place_tokens: set[str] = set()
         self.compact: dict[str, list[int]] = defaultdict(list)
@@ -362,6 +366,7 @@ class _Index:
             dom = clean_domain(row.get("domain"))
             if dom and not is_public_suffix(dom):
                 self.by_domain[dom].append(idx)
+                self.domains_of[idx].add(dom)
 
         n = max(len(self.companies), 1)
         self.idf = {t: math.log((n + 1) / (len(p) + 1)) + 1.0 for t, p in self.postings.items()}
@@ -590,7 +595,7 @@ def _fetch_rows() -> list[dict]:
     FROM `{_project()}.hubspot.companies`
     WHERE name IS NOT NULL
     """
-    return [dict(r) for r in _bq_client().query(sql).result()]
+    return [dict(r) for r in _bq_client().query(sql).result(timeout=BQ_TIMEOUT)]
 
 
 MIN_REFRESH_FRACTION = 0.5
@@ -712,6 +717,27 @@ def get_company(company_id: str) -> Optional[Company]:
         return None
 
 
+def email_matches_company(email: str, company_id: str) -> Optional[bool]:
+    """Staff only, never shown to the visitor: does the email's domain (or a parent of it) match the company's
+    own website domain? True or False, or None when it cannot be said (personal address, no company, no
+    domain on file, data not readable)."""
+    try:
+        if not email or not company_id or is_personal_email(email):
+            return None
+        domain = _email_domain(email)
+        index = _get_index()
+        if not domain or index is None:
+            return None
+        i = index.by_id.get(str(company_id).strip())
+        domains = index.domains_of.get(i) if i is not None else None
+        if not domains:
+            return None
+        return any(c in domains for c in _domain_candidates(domain))
+    except Exception as exc:
+        logger.warning("access matching: domain check failed (%s)", type(exc).__name__)
+        return None
+
+
 def staff_facts(email: str, company_id: Optional[str]) -> dict:
     """Facts for the staff Slack post. Never shown to the visitor.
 
@@ -737,7 +763,7 @@ def staff_facts(email: str, company_id: Optional[str]) -> dict:
             LIMIT 1
             """
             cfg = QueryJobConfig(query_parameters=[ScalarQueryParameter("email", "STRING", email.strip().lower())])
-            result["contact_exists"] = len(list(client.query(sql, job_config=cfg).result())) > 0
+            result["contact_exists"] = len(list(client.query(sql, job_config=cfg).result(timeout=BQ_TIMEOUT))) > 0
         if company_id is not None and str(company_id).strip():
             sql = f"""
             SELECT membership_status FROM `{project}.hubspot.companies`
@@ -745,7 +771,7 @@ def staff_facts(email: str, company_id: Optional[str]) -> dict:
             LIMIT 1
             """
             cfg = QueryJobConfig(query_parameters=[ScalarQueryParameter("cid", "STRING", str(company_id).strip())])
-            rows = list(client.query(sql, job_config=cfg).result())
+            rows = list(client.query(sql, job_config=cfg).result(timeout=BQ_TIMEOUT))
             if rows:
                 status = rows[0]["membership_status"]
                 result["membership_status"] = str(status).strip() if status else None

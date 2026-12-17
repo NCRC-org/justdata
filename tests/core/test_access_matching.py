@@ -190,7 +190,7 @@ def test_logs_hold_no_email_domain_or_typed_name(monkeypatch, caplog):
 
 
 class _Rows(list):
-    def result(self):
+    def result(self, timeout=None):
         return self
 
 

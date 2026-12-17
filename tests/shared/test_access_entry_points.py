@@ -63,8 +63,7 @@ def test_off_refusal_page_keeps_the_invitation_wording(platform_app):
 # --- on ---------------------------------------------------------------------
 
 @pytest.fixture
-def on(platform_app, monkeypatch):
-    monkeypatch.setenv("ACCESS_REQUEST_ENABLED", "true")
+def on(platform_app, access_flow_on):
     return platform_app
 
 
