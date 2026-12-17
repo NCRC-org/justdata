@@ -26,9 +26,11 @@
 {% block content %}
 {% include "partials/home_hero.html" %}
 {% include "partials/home_apps.html" %}
-{# Viewers who can open the tools already have the cards above. #}
-{% if hero_cta != "apps" %}{% include "partials/home_about.html" %}{% endif %}
+{# Viewers who can open the tools already have the cards above, so they get neither text section. #}
+{% if hero_cta != "apps" %}{% include "partials/home_access.html" %}{% endif %}
 {% include "partials/home_roster.html" %}
 {% include "partials/home_audiences.html" %}
 {% include "partials/home_cited.html" %}
+{# Near the bottom (Jay, 2026-12-17). #}
+{% if hero_cta != "apps" %}{% include "partials/home_about.html" %}{% endif %}
 {% endblock %}
