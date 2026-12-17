@@ -49,7 +49,19 @@ from google.cloud import bigquery  # noqa: E402
 from justdata.apps.dataexplorer import lender_report_builder as lrb  # noqa: E402
 from justdata.apps.dataexplorer.lender_analysis import core, pushdown  # noqa: E402
 from justdata.apps.dataexplorer.lender_analysis.filters import apply_filters_to_sql_template  # noqa: E402
-from justdata.apps.dataexplorer.lender_analysis.peer_rows import PeerRowFolder, minority_band_value  # noqa: E402
+from justdata.apps.dataexplorer.lender_analysis.peer_rows import PeerRowFolder, minority_quartile_for  # noqa: E402
+
+# The old path's tract rows are grouped by minority quartile the way minority_quartile_check.py does it in
+# Python (2026-12-17): each tract against its own area's cutoffs, worked out with numpy. Filled in main().
+_QUARTILES = {'tracts': {}, 'cutoffs': {}}
+
+
+def quartile_of(row):
+    """The row's minority quartile: the group the SQL assigned, or for a raw tract row, the Python one."""
+    if 'minority_quartile' in row:
+        return row['minority_quartile']
+    found = _QUARTILES['tracts'].get((int(row['year']), str(row.get('tract_code') or '').zfill(11)))
+    return minority_quartile_for(found[1], _QUARTILES['cutoffs'].get((int(row['year']), found[0]))) if found else None
 from justdata.apps.lendsight.data_utils import loan_purpose_param  # noqa: E402
 import justdata.shared.utils.bigquery_client as bqmod  # noqa: E402
 
@@ -191,7 +203,7 @@ class Fold:
         for r in rows:
             r = dict(r.items())
             key = (r.get('geoid5') if self.with_county else None, r.get('year'), r.get('loan_purpose'),
-                   minority_band_value(r.get('tract_minority_population_percent')))
+                   quartile_of(r))
             n = int(r.get('total_originations') or 0)
             g = self.g.setdefault(key, {'n': 0, 's': {}, 'w': {}})
             g['n'] += n
@@ -204,7 +216,7 @@ class Fold:
     def rows(self):
         out = []
         for (geo, year, purpose, band), g in self.g.items():
-            row = {'year': year, 'loan_purpose': purpose, 'tract_minority_population_percent': band,
+            row = {'year': year, 'loan_purpose': purpose, 'minority_quartile': band,
                    'total_originations': g['n'], **g['s']}
             if self.with_county:
                 row['geoid5'] = geo
@@ -243,6 +255,8 @@ def old_path(case_inputs, client, stream):
         else:
             rows = [dict(r.items()) for r in it]
             times['rows']['subject'] += len(rows)
+            for r in rows:
+                r['minority_quartile'] = quartile_of(r)
             subj_raw.extend(rows)
         times['subject_s'] += time.time() - t
         times['bytes'] += job.total_bytes_billed or 0
@@ -270,6 +284,8 @@ def old_path(case_inputs, client, stream):
         sql = old_inner_sql(template, geo_clause(batch, f"h.lei IN ('{leis_sql}')"), years, purpose)
         job, it, t = run(sql, 'peers')
         rows = [dict(r.items()) for r in it]
+        for r in rows:
+            r['minority_quartile'] = quartile_of(r)
         times['rows']['peers'] += len(rows)
         peer_folder.add(rows)
         rows = None
@@ -363,6 +379,8 @@ def main(case_name):
     wizard['years'] = YEARS
     wizard['filters'] = wizard.get('filters', {})
     client = LoggingClient()
+    from minority_quartile_check import census_universe
+    _QUARTILES['tracts'], _QUARTILES['cutoffs'], _ = census_universe(bigquery.Client(project='hdma1-242116'), YEARS)
 
     # Local setup: jobs in hdma1-242116, de_hmda local, background and peer sheet off.
     core.get_bigquery_client = lambda *a, **k: client
@@ -456,12 +474,12 @@ def main(case_name):
         out = {}
         for r in rows:
             k = (r.get('geoid5') if with_county else None, str(r['year']), str(r['loan_purpose']),
-                 minority_band_value(r.get('tract_minority_population_percent')))
+                 quartile_of(r))
             if k in out:
                 raise SystemExit(f'DUPLICATE KEY in a frame (would have been overwritten): {k}')
             out[k] = r
         return out
-    drop = {'year', 'loan_purpose', 'tract_minority_population_percent', 'geoid5'}
+    drop = {'year', 'loan_purpose', 'tract_minority_population_percent', 'minority_quartile', 'geoid5'}
 
     def clean(framed):
         return {str(k): {x: y for x, y in v.items() if x not in drop} for k, v in framed.items()}
