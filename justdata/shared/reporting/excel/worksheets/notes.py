@@ -60,7 +60,8 @@ def _create_notes_sheet(
     not_reverse: str,
     single_bank_mode: bool = False,
     baseline_years_hmda: Optional[List[int]] = None,
-    baseline_years_sb: Optional[List[int]] = None
+    baseline_years_sb: Optional[List[int]] = None,
+    ct_note: str = ''
 ):
     """Create Notes sheet with methodology and data sources."""
     ws = wb.create_sheet("Notes", 0)
@@ -125,6 +126,10 @@ def _create_notes_sheet(
     ws.cell(row, 2, f"Assessment areas generated from branches use the counties where the bank had at least one "
                     f"branch in FDIC Summary of Deposits {SOD_LATEST_YEAR}. Assessment areas entered or uploaded "
                     f"by the user are used as provided.")
+    if ct_note:
+        row += 1
+        ws.cell(row, 1, "Connecticut:")
+        ws.cell(row, 2, ct_note)
     row += 2
 
     # Filters Applied section
