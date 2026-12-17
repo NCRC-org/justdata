@@ -152,7 +152,8 @@ roster and the footer all render from it through `inject_shell()` in
 `shared/web/templates/partials/` (`_header.html`, `_nav.html`,
 `_footer.html`, `_auth_modal.html`). The registry decides presentation only.
 Who can open what is `ACCESS_MATRIX` in `justdata/main/auth/`, read through
-`get_access_row()`. On the testing deploy (`JUSTDATA_ENV=testing`),
+`get_access_row()`. On the early access sites (testing, and staging with
+`EARLY_ACCESS_SITE=true`; see `shared/core/environment.py`),
 `main/auth/access_overlay.py` rewrites a row at read time: non-staff see only
 LendSight, BizSight and BranchSight. `scripts/check_tester_gate.py --role ...`
 checks the deployed gate for one account.

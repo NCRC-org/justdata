@@ -32,7 +32,7 @@ from typing import Optional, Literal, Dict, List, TYPE_CHECKING
 import firebase_admin
 from firebase_admin import credentials, auth as firebase_auth, firestore
 
-from justdata.main.auth.access_overlay import is_testing_env, overlay_row, testing_session_ok
+from justdata.main.auth.access_overlay import is_early_access_site, overlay_row, testing_session_ok
 from justdata.main.auth.session_keys import clear_app_session
 from justdata.main.auth.session_revocation import is_revoked
 
@@ -761,7 +761,7 @@ def get_current_user() -> Optional[dict]:
         user = None
 
     # Testing site: a session opened by an access grant stops when the grant ends (access_grants/session_check.py).
-    if user and is_testing_env() and session.get('firebase_user'):
+    if user and is_early_access_site() and session.get('firebase_user'):
         user = _apply_grant_check(user)
 
     g.current_user = user

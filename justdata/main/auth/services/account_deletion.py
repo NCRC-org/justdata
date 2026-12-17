@@ -34,7 +34,7 @@ are deleted here.
 
 Sign-in accounts and user records are shared by every deploy, so a deletion on
 any site removes the person everywhere, and their usage rows are deleted from
-both the testing and the live datasets.
+every site's dataset (shared/core/environment.py).
 
 Admins (ADMIN_EMAILS or a stored admin role) are never deleted by this routine.
 """
@@ -43,10 +43,12 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional
 
+from justdata.shared.core import environment
+
 logger = logging.getLogger(__name__)
 
 PROJECT = "justdata-ncrc"
-CACHE_DATASETS = ("cache_testing", "cache")
+CACHE_DATASETS = tuple(environment.CACHE_DATASETS.values())   # every site
 BACKFILL_TABLE = f"{PROJECT}.firebase_analytics.backfilled_events"
 GA_EXPORT_DATASET = f"{PROJECT}.analytics_521852976"
 DELETION_LOG = "account_deletions"   # Firestore collection: one record per deletion, no email

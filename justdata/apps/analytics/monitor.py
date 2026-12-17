@@ -377,7 +377,8 @@ def summarize(usage: List[dict], cache: List[dict], refusals: int, built_by: Dic
 
 
 def dataset() -> str:
-    return "cache_testing" if os.getenv("JUSTDATA_ENV") == "testing" else "cache"
+    from justdata.shared.core.environment import cache_dataset
+    return cache_dataset()
 
 
 def load_monitor(since: date, groups: Iterable[str], apps: Iterable[str]) -> dict:

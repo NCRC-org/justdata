@@ -12,15 +12,15 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional, Any, List
 from google.cloud import bigquery
+from justdata.shared.core.environment import cache_dataset
 from justdata.shared.utils.bigquery_client import get_bigquery_client
 
 # Project and dataset
 PROJECT_ID = os.getenv('JUSTDATA_PROJECT_ID', 'justdata-ncrc')
 
-# The external-testing deployment writes to its own dataset so tester activity
-# never mixes with staff/production cache entries or usage rows. Same schema,
-# separate tables. Anything other than JUSTDATA_ENV=testing uses the live dataset.
-DATASET_ID = 'cache_testing' if os.getenv('JUSTDATA_ENV') == 'testing' else 'cache'
+# Each site writes to its own dataset, so early access activity never mixes with
+# the cache entries or usage rows of justdata.org. Same schema, separate tables.
+DATASET_ID = cache_dataset()
 
 # Table names
 CACHE_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_cache'

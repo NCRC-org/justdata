@@ -10,7 +10,7 @@ from justdata.main.auth import (
     auth_bp, init_firebase, get_current_user, is_authenticated, is_privileged_user,
     login_required, admin_required
 )
-from justdata.main.auth.access_overlay import is_tester, is_testing_env, testing_gate_admits
+from justdata.main.auth.access_overlay import is_tester, is_early_access_site, testing_gate_admits
 from justdata.main.config import MainConfig
 from justdata.shared.web.app_factory import resolve_secret_key
 import os
@@ -137,8 +137,8 @@ def create_app():
     app.jinja_env.globals['support_closures_json'] = closures_json
     # The early access note and badge (shared/web/static/js/early-access.js) show on the
     # testing deploy only.
-    from justdata.main.auth.access_overlay import is_testing_env
-    app.jinja_env.globals['early_access_enabled'] = is_testing_env
+    from justdata.main.auth.access_overlay import is_early_access_site
+    app.jinja_env.globals['early_access_enabled'] = is_early_access_site
     print("[INFO] Auth blueprint registered at /api/auth")
 
     # NCRC report links for templates, from the one shared list
@@ -448,7 +448,7 @@ def create_app():
         On the testing site the link lands on the verify page instead, which
         signs the user in once Firebase reports the email verified (spec 08).
         """
-        if is_testing_env():
+        if is_early_access_site():
             return verify_email()
         return render_template(
             'email_verified.html',
@@ -460,7 +460,7 @@ def create_app():
     def verify_email():
         return render_template(
             'verify_email.html',
-            app_description='Verify your email to sign in to JustData testing.',
+            app_description='Verify your email to sign in to JustData.',
         )
 
     # Where a refused testing-site sign-in lands (spec 08)
@@ -475,7 +475,7 @@ def create_app():
             'access_refused.html',
             reason=reason,
             staff=staff,
-            app_description='JustData testing is open to invited testers.',
+            app_description='JustData is open to invited early access users.',
         )
 
     # Register blueprints
@@ -694,7 +694,7 @@ def create_app():
             refusals=recent_refusals(),
             reason_labels=REASON_LABELS,
             limit=REFUSALS_SHOWN,
-            app_description='Refused sign-ins on the testing site',
+            app_description='Refused sign-ins on this site',
         )
 
     # Staff: confirmed access requests not yet posted to Slack (every environment), and, on the testing

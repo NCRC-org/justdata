@@ -35,7 +35,7 @@ from justdata.main.auth import (
     is_allowlisted_email,
     ADMIN_EMAILS,
 )
-from justdata.main.auth.access_overlay import TESTER_STAMP, is_testing_env
+from justdata.main.auth.access_overlay import TESTER_STAMP, is_early_access_site
 from justdata.main.auth.session_keys import clear_app_session
 from justdata.main.auth.session_revocation import is_revoked
 
@@ -55,7 +55,7 @@ def _refusal_response(admission, email):
         staff = '&who=staff' if email.lower().endswith('@ncrc.org') else ''
         redirect = f'/access-refused?reason={reason}{staff}'
     return jsonify({
-        'error': 'Not authorized for the testing site',
+        'error': 'Not on the early access list',
         'code': 'tester_not_authorized',
         'reason': reason,
         'redirect': redirect,
@@ -149,7 +149,7 @@ def auth_login():
     # then it gets no session: on every deploy for an admin address, and on the testing site for anyone not staff,
     # before the tester list is checked.
     if auth_provider == 'password' and not email_verified and (
-            is_allowlisted_email(email) or is_testing_env()):
+            is_allowlisted_email(email) or is_early_access_site()):
         clear_session_user()
         print(f"[auth] email not verified uid={uid}")
         return jsonify({
@@ -165,7 +165,7 @@ def auth_login():
     # check itself fails. The rule is access_grants.rules.decide.
     tester_checked_at = None
     admission = None
-    if is_testing_env():
+    if is_early_access_site():
         # Imported here: access_grants imports this package, so a top-level import would be circular.
         from justdata.main.access_grants.admission import admit
         admin_fallback = bool(email_verified) and email.lower() in {e.lower() for e in ADMIN_EMAILS}

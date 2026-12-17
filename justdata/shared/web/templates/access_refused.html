@@ -3,7 +3,7 @@
 {# Where a refused testing-site sign-in lands (spec 08). The two messages never
    say whether an account or HubSpot contact exists. #}
 
-{% block title %}Testing access - JustData{% endblock %}
+{% block title %}Early access - JustData{% endblock %}
 
 {% block content %}
 <div class="page-header">
@@ -12,7 +12,7 @@
     <p class="page-subtitle">Sign-in is paused for a moment. Your account is fine.</p>
     {% elif staff %}
     <h1>Your NCRC account isn't on the early access list yet</h1>
-    <p class="page-subtitle">The testing site admits NCRC staff the same way as outside early access users.</p>
+    <p class="page-subtitle">This site admits NCRC staff the same way as outside early access users.</p>
     {% elif access_request_enabled %}
     <h1>This address does not have access yet</h1>
     <p class="page-subtitle">Request access first. You can sign in once it is approved.</p>
@@ -29,7 +29,7 @@
             {% if support_contact_enabled is defined and support_contact_enabled() %}<a href="/contact">contact JustData</a>{% else %}email
             <a href="mailto:{{ ncrc_contact.email }}">{{ ncrc_contact.email }}</a>{% endif %}.</p>
         {% elif staff %}
-        <p>The testing site admits NCRC staff through the early access list. Ask the JustData
+        <p>This site admits NCRC staff through the early access list. Ask the JustData
             team to add you, then sign in again the same way. Your access on justdata.org
             doesn't change.</p>
         {% elif access_request_enabled %}
@@ -38,7 +38,7 @@
         <p>Already approved? Sign in with the address NCRC approved.</p>
         <p><button type="button" class="btn btn-secondary" onclick="openLoginModal()">Sign in</button></p>
         {% else %}
-        <p>If you were invited to test JustData,
+        <p>If you were invited to use JustData,
             {% if support_contact_enabled is defined and support_contact_enabled() %}<a href="/contact">contact JustData</a> and give the address you signed in with{% else %}email
             <a href="mailto:{{ ncrc_contact.email }}">{{ ncrc_contact.email }}</a>
             from the address you signed in with{% endif %}, and we'll check your invitation.

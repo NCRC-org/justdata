@@ -38,7 +38,12 @@ def test_testing_env_uses_isolated_dataset(monkeypatch):
         assert ".cache_testing." in table
 
 
-@pytest.mark.parametrize("env", [None, "staging", "production"])
+def test_staging_uses_its_own_dataset(monkeypatch):
+    cache = _reload_with_env(monkeypatch, "staging")
+    assert cache.DATASET_ID == "cache_staging" and ".cache_staging." in cache.USAGE_TABLE
+
+
+@pytest.mark.parametrize("env", [None, "production"])
 def test_every_other_env_uses_the_live_dataset(monkeypatch, env):
     cache = _reload_with_env(monkeypatch, env)
     assert cache.DATASET_ID == "cache"

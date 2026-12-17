@@ -32,7 +32,8 @@ jobs:
       - name: Set deployment target based on branch
         run: |
           # JUSTDATA_ENV picks the BigQuery cache dataset at runtime, so tester
-          # traffic on justdata-testing never lands in the same tables as prod.
+          # traffic never lands in the same tables as prod. EARLY_ACCESS marks the sites
+          # early access users sign in to: testing and staging (Jay, 2026-12-17).
           if [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
             echo "DEPLOY_SERVICE_NAME=justdata" >> $GITHUB_ENV
             echo "JUSTDATA_ENV=production" >> $GITHUB_ENV
@@ -40,11 +41,13 @@ jobs:
           elif [[ "${{ github.ref }}" == "refs/heads/testing" ]]; then
             echo "DEPLOY_SERVICE_NAME=justdata-testing" >> $GITHUB_ENV
             echo "JUSTDATA_ENV=testing" >> $GITHUB_ENV
+            echo "EARLY_ACCESS=true" >> $GITHUB_ENV
             echo "🧑‍🔬 Deploying to EXTERNAL TESTING (justdata-testing)"
           else
             echo "DEPLOY_SERVICE_NAME=justdata-test" >> $GITHUB_ENV
             echo "JUSTDATA_ENV=staging" >> $GITHUB_ENV
-            echo "🧪 Deploying to DEV (justdata-test)"
+            echo "EARLY_ACCESS=true" >> $GITHUB_ENV
+            echo "🧪 Deploying to STAGING, the early access site (justdata-test)"
           fi
 
       - name: Authenticate to Google Cloud
@@ -111,9 +114,9 @@ jobs:
       - name: Resolve optional secrets
         run: |
           OPTIONAL_SECRETS="FDIC_API_KEY=fdic-api-key"
-          # justdata-testing only (spec 08): the sign-in HubSpot check. Without
+          # Early access sites only (spec 08): the sign-in HubSpot check. Without
           # it the check refuses sign-ins and logs why, so it stays optional.
-          if [ "${{ env.DEPLOY_SERVICE_NAME }}" = "justdata-testing" ]; then
+          if [ "${{ env.EARLY_ACCESS }}" = "true" ]; then
             OPTIONAL_SECRETS="$OPTIONAL_SECRETS HUBSPOT_ACCESS_TOKEN=hubspot-access-token"
           fi
           UPDATE=""
@@ -143,7 +146,8 @@ jobs:
             OPTIONAL_ARGS+=(--update-secrets "$OPTIONAL_SECRETS_UPDATE")
           fi
 
-          # justdata-testing only (Jad, 2026-10-22, Workflow 13360117508):
+          # Early access sites only: testing since 2026-10-22 (Jad, Workflow 13360117508),
+          # staging since 2026-12-17 (Jay).
           # 16 gunicorn threads with concurrency 16, so Cloud Run starts another
           # instance instead of queueing on a busy one; session affinity, since
           # progress lives on the instance that ran the job; and a 1,920 s
@@ -161,11 +165,26 @@ jobs:
           # Tier 1 list price, 2026-12-08: $0.000018 per vCPU-second and $0.000002 per
           # GiB-second, about $0.16 an hour for one 2 vCPU, 4 GiB instance. gcloud
           # keeps this setting if the flag is later removed: revert with --cpu-throttling.
-          # justdata-test and justdata keep their current flags.
+          # justdata keeps its current flags.
           RUN_TIMEOUT=3600
-          if [ "${{ env.DEPLOY_SERVICE_NAME }}" = "justdata-testing" ]; then
+          if [ "${{ env.EARLY_ACCESS }}" = "true" ]; then
             RUN_TIMEOUT=1920
             OPTIONAL_ARGS+=(--memory 4Gi --concurrency 8 --session-affinity --no-cpu-throttling --set-env-vars "GUNICORN_THREADS=16")
+            # Staging admits no early access user without this (shared/core/environment.py).
+            OPTIONAL_ARGS+=(--set-env-vars "EARLY_ACCESS_SITE=true")
+            # The feedback form, the Contact page and report-ready emails (main/support/contact.py).
+            # Required mounts: the secrets must exist (placeholders are fine) before this deploys.
+            OPTIONAL_ARGS+=(--update-secrets "GRAPH_TENANT_ID=support-graph-tenant-id:latest,GRAPH_CLIENT_ID=support-graph-client-id:latest,GRAPH_CERT_THUMBPRINT=support-graph-cert-thumbprint:latest,GRAPH_PRIVATE_KEY=support-graph-private-key:latest,SUPPORT_CHANNEL_EMAIL=support-channel-email:latest,SUPPORT_FALLBACK_EMAIL=support-fallback-email:latest")
+          fi
+          if [ "${{ env.DEPLOY_SERVICE_NAME }}" = "justdata-test" ]; then
+            # The public access request form stays off on staging: early access users get in by the
+            # HubSpot box only (Jay, 2026-12-17). Turning it on also needs ACCESS_REQUEST_BASE_URL
+            # and either real Turnstile keys or ACCESS_REQUEST_TEST_RECIPIENTS.
+            OPTIONAL_ARGS+=(--set-env-vars "ACCESS_REQUEST_ENABLED=false")
+            # No SLACK_* here, so the support chat button is off: JustData Bot sends staff replies to
+            # one events URL, the testing site's, and a reply to a staging user would be lost.
+          fi
+          if [ "${{ env.DEPLOY_SERVICE_NAME }}" = "justdata-testing" ]; then
             # DataExplorer "Email me when it's ready": the queue that restarts a lost run
             # (scripts/setup-report-email-queue.sh). Emails still go out if it does not exist.
             OPTIONAL_ARGS+=(--set-env-vars "REPORT_TASK_QUEUE=report-follow-up")
@@ -181,13 +200,11 @@ jobs:
             OPTIONAL_ARGS+=(--set-env-vars "^;^ACCESS_REQUEST_TEST_RECIPIENTS=76206d8ec13d356bd555735c5c40929c02c50b2f62576bf1a417162373589349,a63e06153afe91bc83aeca64a1fe686c068ea58a1effeb2702dd7cefd9f0d94a")
             # Support chat (justdata/main/support, docs/support-chat/README.md). No on/off
             # env var: chat turns on when the Slack secrets hold real values, the notice
-            # email when the Graph ones do; "unset" placeholders read as off. These are
-            # required mounts, so the eight secrets must exist (placeholders are fine)
+            # email when the Graph ones above do; "unset" placeholders read as off. These are
+            # required mounts, so both secrets must exist (placeholders are fine)
             # before this deploys. :latest is read when each revision starts, so a new
             # secret version takes effect on the next deploy or services update.
-            # support-channel-email and support-fallback-email power the feedback form and the
-            # Contact page (main/support/contact.py).
-            OPTIONAL_ARGS+=(--update-secrets "SLACK_BOT_TOKEN=support-slack-bot-token:latest,SLACK_SIGNING_SECRET=support-slack-signing-secret:latest,GRAPH_TENANT_ID=support-graph-tenant-id:latest,GRAPH_CLIENT_ID=support-graph-client-id:latest,GRAPH_CERT_THUMBPRINT=support-graph-cert-thumbprint:latest,GRAPH_PRIVATE_KEY=support-graph-private-key:latest,SUPPORT_CHANNEL_EMAIL=support-channel-email:latest,SUPPORT_FALLBACK_EMAIL=support-fallback-email:latest")
+            OPTIONAL_ARGS+=(--update-secrets "SLACK_BOT_TOKEN=support-slack-bot-token:latest,SLACK_SIGNING_SECRET=support-slack-signing-secret:latest")
           fi
 
           # SECRET_KEY signs the session cookie, which carries the user's role.
