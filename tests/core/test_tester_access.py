@@ -414,9 +414,13 @@ def test_refusal_log_holds_uid_and_reason_only_with_90_day_partitions(monkeypatc
         def create_table(self, table, exists_ok):
             captured.table = table
 
-        def insert_rows_json(self, table_id, rows):
-            captured.table_id, captured.rows = table_id, rows
-            return []
+        def insert_rows_json(self, *a, **k):
+            raise AssertionError("a streamed row cannot be deleted for up to 90 minutes, which blocks account deletion")
+
+        def query(self, sql, job_config):
+            captured.sql = sql
+            captured.rows = [{p.name: p.value for p in job_config.query_parameters}]
+            return SimpleNamespace(result=lambda timeout=None: None)
 
     monkeypatch.setenv("JUSTDATA_ENV", "testing")
     monkeypatch.setattr(ta, "_refusal_table_ready", False)
@@ -424,7 +428,7 @@ def test_refusal_log_holds_uid_and_reason_only_with_90_day_partitions(monkeypatc
                         lambda **k: FakeClient())
     ta.log_refusal(UID, ta.AdmissionResult(False, ta.NOT_AUTHORIZED, "hubspot_api"))
 
-    assert captured.table_id.endswith(".cache_testing.signin_refusals")
+    assert captured.sql.startswith("INSERT INTO `") and ".cache_testing.signin_refusals`" in captured.sql
     assert captured.table.time_partitioning.expiration_ms == 90 * 24 * 60 * 60 * 1000
     row = captured.rows[0]
     assert set(row) == {"refused_at", "uid", "reason", "source"}
