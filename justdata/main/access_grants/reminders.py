@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 def message(grant: dict, days_left: int, renew_url: str):
     """(subject, plain text body) for a reminder."""
-    first = (grant.get("name") or "").split(" ")[0] or "there"
+    first = (grant.get("name") or "").split(" ")[0].rstrip(",;.") or "there"
     date = ap_date(grant.get("ends_at"))
     if days_left > 0:
         subject = f"Your JustData access ends on {date}"

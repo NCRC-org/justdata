@@ -124,7 +124,7 @@ def _facts_for(rows):
 
 def reply_text(rec: dict) -> str:
     """The short reply staff copy. It carries the exact approved address and the end date."""
-    first = (rec.get("name") or "").split(" ")[0] or "there"
+    first = (rec.get("name") or "").split(" ")[0].rstrip(",;.") or "there"
     base = config.confirm_base_url() or config.public_base_url()
     until = ap_date((rec.get("grant") or {}).get("ends_at")) or "the date shown in your account"
     if rec.get("kind") == "renewal":

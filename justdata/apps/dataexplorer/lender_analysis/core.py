@@ -928,7 +928,8 @@ def run_lender_analysis(
         # One query for every county. The county list goes in as an array parameter
         # (it was 14 batches of 200 counties, each rebuilt as an IN list).
         if progress_tracker:
-            progress_tracker.update_progress('querying_data', 28, f'Querying lender volumes for {len(geoids_escaped_for_query)} counties...')
+            progress_tracker.update_progress('querying_data', 28, f'Querying lender volumes for {len(geoids_escaped_for_query)} '
+                                             f'{"county" if len(geoids_escaped_for_query) == 1 else "counties"}...')
 
         # Build lender type condition based on comparison_group. The condition applies to
         # the peers only: the subject lender is always kept (matched by LEI parameter) so a
@@ -1205,6 +1206,7 @@ def run_lender_analysis(
         lender_info['assets'] = assets
         
         # Build report
+        selected_counties = _county_names(client, target_county_geoids) if geography_scope == 'custom' else None
         # Pass all metros data separately so top metros table shows ALL metros, not just selected geography
         report_data = build_lender_report(
             subject_hmda_data=subject_results,
@@ -1218,7 +1220,7 @@ def run_lender_analysis(
             action_taken=query_filters.get('action_taken', ['1']),
             all_metros_data=all_metros_results,  # For top metros table - shows all metros, not just selected geography
             geography_scope=geography_scope,  # Pass geography scope to conditionally build Table 3
-            selected_counties=_county_names(client, target_county_geoids) if geography_scope == 'custom' else None,
+            selected_counties=selected_counties,
             loan_purposes=query_filters.get('loan_purpose')
         )
 
@@ -1314,6 +1316,8 @@ def run_lender_analysis(
             'peer_max_percent': peer_max_percent,
             'geography': f"{len(target_counties)} counties",  # Don't list all counties
             'markets_analyzed': markets_analyzed,
+            # Named only when one county was chosen: the report title and first tile name it.
+            **({'selected_counties': selected_counties} if selected_counties and len(selected_counties) == 1 else {}),
             # Format geographic selection method: replace underscores, title case, then fix CBSAs capitalization
             'geographic_selection_method': geography_scope.replace('_', ' ').title().replace('Cbsas', 'CBSAs').replace('Cbsa', 'CBSA'),  # e.g., "All CBSAs", "Branch CBSAs", "Loan CBSAs"
             'geography_scope': geography_scope,

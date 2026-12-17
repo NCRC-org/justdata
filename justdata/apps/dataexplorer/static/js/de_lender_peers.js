@@ -51,6 +51,17 @@
     return '';
   }
 
+  /** Why a report has no peers at all in the years shown, or '' when it has some (or the user chose them). */
+  function noPeersText(metadata, n) {
+    metadata = metadata || {};
+    n = n === undefined ? metadata.peer_count : n;
+    if (n === undefined || n === null || Number(n) !== 0 || metadata.peers_chosen_by_user) return '';
+    if ((metadata.comparison_group || 'peers') !== 'peers') return '';
+    var byPurpose = metadata.peers_by_purpose || {}, keys = Object.keys(byPurpose);
+    if (keys.length && keys.every(function (k) { return byPurpose[k].status === 'no_subject_loans'; })) return '';   // said on the tab
+    return 'None. No other lender in this geography made between 25% and 400% as many of these loans as this lender in any year shown.';
+  }
+
   /** The "Peers: ..." sentence under the Section 2 heading for one purpose tab. Falls back to the whole report's peer figures. */
   function introText(metadata, purpose) {
     var e = purposeEntry(metadata, purpose) || {};
@@ -58,6 +69,10 @@
     var n = e.count !== undefined ? e.count : metadata.peer_count;
     var shown = n !== undefined && !metadata.peers_chosen_by_user;
     var by = e.by_year, years = (metadata.years || []).map(String);
+    var shownTotal = by && years.length && years.every(function (y) { return by[y]; })
+      ? years.reduce(function (t, y) { return t + Number(by[y].count || 0); }, 0) : n;
+    var noneAtAll = noPeersText(metadata, shownTotal);
+    if (noneAtAll) return 'Peers: ' + noneAtAll + ' The tables show the lender without a peer comparison.';
     var perYear = by && years.length && years.every(function (y) { return by[y]; }) && !metadata.peers_chosen_by_user
       ? years.map(function (y) { return Number(by[y].count).toLocaleString('en-US') + ' in ' + y; }).join(', ') : '';
     var counts = perYear ? ' (' + perYear + ')' : (shown ? ' (' + Number(n).toLocaleString('en-US') + (Number(n) === 1 ? ' lender)' : ' lenders)') : '');
@@ -120,7 +135,7 @@
     return rows;
   }
 
-  var api = { peersSheet: peersSheet, applyNotes: applyNotes, methodText: methodText, HEADERS: HEADERS, VOLUME_RULE: VOLUME_RULE, hasPurpose: hasPurpose, rowsFor: rowsFor, purposeEntry: purposeEntry, statusNote: statusNote, introText: introText };
+  var api = { peersSheet: peersSheet, applyNotes: applyNotes, methodText: methodText, HEADERS: HEADERS, VOLUME_RULE: VOLUME_RULE, hasPurpose: hasPurpose, rowsFor: rowsFor, purposeEntry: purposeEntry, statusNote: statusNote, introText: introText, noPeersText: noPeersText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DELenderPeers = api;
 })(typeof window !== 'undefined' ? window : globalThis);

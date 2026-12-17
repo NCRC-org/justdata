@@ -132,6 +132,7 @@
 }
 
 .ar-confirm[hidden],
+.ar-grant[hidden],
 .ar-actions[hidden],
 .ar-result[hidden] {
     display: none;

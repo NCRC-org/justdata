@@ -146,8 +146,9 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # widened to every planning region or old county that touches it (2026-12-17).
 # MergerMeter 7: Connecticut small business goals use the average of the baseline years that have
 # data (2026-12-17).
+# DataExplorer 24: a Lender Report for one county of a metro names the county (2026-12-17).
 REPORT_REVISIONS = {'bizsight': 39, 'lendsight': 40, 'branchsight': 28, 'mergermeter': 7,
-                    'dataexplorer': 23}
+                    'dataexplorer': 24}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 # analysis_results.status. A run whose tables are stored while its narratives
