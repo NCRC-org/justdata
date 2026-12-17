@@ -630,7 +630,7 @@
 }
 
 /* "New to JustData? Request access first." line under the sign-in dialog tabs (request flow on) */
-.auth-help--new {
+.auth-help.auth-help--new {
     margin: 0 0 var(--s-4);
 }
 

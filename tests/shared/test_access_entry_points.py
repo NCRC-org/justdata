@@ -110,7 +110,7 @@ def test_on_sign_in_dialog_has_one_short_line_and_still_offers_account_creation(
 def test_on_refusal_page_has_one_way_to_ask_and_a_line_for_approved_people(on):
     html = _get(on, "/access-refused")
     card = html.split('id="accessRefused"', 1)[1].split("</section>", 1)[0]
-    assert "This address does not have access to JustData yet. Request access with your work email address." in card
+    assert "Use your work email address when you request access." in card
     assert 'href="/request-access">Request access</a>' in card
     assert "Already approved? Sign in with the address NCRC approved." in card
     assert "/contact" not in card and "mailto:" not in card  # no second way to ask
