@@ -1,0 +1,77 @@
+"""What search engines and AI crawlers may see (robots.txt, sitemap.xml, X-Robots-Tag).
+
+Production exposes the homepage and, once the flow is on, /request-access. Every
+other deploy (staging, testing, local) is closed to crawlers entirely. The rules
+are one `User-agent: *` group, so they bind AI crawlers the same as search engines.
+"""
+from flask import Flask, Response, abort, request
+
+from justdata.main.access_request import config as access_request
+
+# Paths the homepage needs to render. Everything else under /static stays disallowed.
+ASSET_PREFIXES = ("/static/css/", "/static/js/", "/static/img/", "/static/vendor/")
+
+# Served without a robots header: static files and the crawl files themselves.
+_ASSET_ROOTS = ("/static/", "/shared/", "/favicon.ico")
+_CRAWL_FILES = ("/robots.txt", "/sitemap.xml")
+
+
+def is_production() -> bool:
+    import os
+    return os.getenv("JUSTDATA_ENV") == "production"
+
+
+def public_paths() -> tuple:
+    """The page paths a crawler may index in production."""
+    paths = ["/"]
+    if access_request.enabled():
+        paths.append(access_request.REQUEST_PATH)
+    return tuple(paths)
+
+
+def robots_text() -> str:
+    if not is_production():
+        return "User-agent: *\nDisallow: /\n"
+    lines = ["User-agent: *", "Allow: /$"]
+    lines += [f"Allow: {p}" for p in ASSET_PREFIXES]
+    lines.append("Allow: /favicon.ico")
+    if access_request.enabled():
+        lines.append(f"Allow: {access_request.REQUEST_PATH}$")
+    lines.append("Disallow: /")
+    lines.append("")
+    lines.append(f"Sitemap: {access_request.public_base_url()}/sitemap.xml")
+    return "\n".join(lines) + "\n"
+
+
+def sitemap_xml() -> str:
+    base = access_request.public_base_url()
+    urls = "".join(
+        f"  <url><loc>{base}{'/' if p == '/' else p}</loc></url>\n" for p in public_paths()
+    )
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + "</urlset>\n")
+
+
+def register_crawl_rules(app: Flask) -> None:
+    @app.route("/robots.txt")
+    def robots_txt():
+        return Response(robots_text(), mimetype="text/plain")
+
+    @app.route("/sitemap.xml")
+    def sitemap():
+        if not is_production():
+            abort(404)
+        return Response(sitemap_xml(), mimetype="application/xml")
+
+    @app.after_request
+    def robots_header(resp):
+        path = request.path
+        if is_production():
+            if path.startswith(_ASSET_ROOTS) or path in _CRAWL_FILES:
+                return resp
+            # Only a real page is indexable; a 401 on "/" (gate closed) is not.
+            if path in public_paths() and resp.status_code == 200:
+                return resp
+        # A route that already set its own header (share links send "noindex") keeps it.
+        resp.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
+        return resp

@@ -40,7 +40,9 @@ def _get(app, path, user_type):
 def _is_restricted(resp, path):
     if path.startswith("/api/"):
         return resp.status_code == 403
-    return resp.status_code == 200 and RESTRICTED_MARKER in resp.get_data(as_text=True)
+    # 401 for signed-out visitors, 200 for signed-in people without access
+    # (the exact codes are pinned in tests/core/test_crawl_rules.py).
+    return resp.status_code in (200, 401) and RESTRICTED_MARKER in resp.get_data(as_text=True)
 
 
 def _gated_paths(app):
