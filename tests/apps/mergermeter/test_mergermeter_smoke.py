@@ -6,9 +6,9 @@ def test_mergermeter_index(unified_client):
     assert resp.status_code in (200, 302, 401, 403)
 
 
-def test_mergermeter_health(unified_client):
-    resp = unified_client.get("/mergermeter/health")
-    assert resp.status_code == 200
+def test_mergermeter_health(staff_client):
+    resp = staff_client.get("/mergermeter/health")
+    assert resp.status_code == 200 and resp.is_json
 
 
 def test_mergermeter_goals_calculator(unified_client):
