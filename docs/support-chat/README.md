@@ -163,7 +163,7 @@ Both secrets must exist before the next deploy of justdata-testing, because the 
 
 ## Other environments
 
-The secret mounts are in the `justdata-testing` block of the workflow only. Staging and production get no Slack or Graph values, so chat stays off there. Two things to settle before turning it on elsewhere:
+The Slack secrets are mounted on `justdata-testing` only. Staging gets the Graph and support address secrets, so the feedback form, the Contact page and report-ready emails work there, and chat stays off. Production gets neither. Two things to settle before turning it on elsewhere:
 - **Events URL:** JustData Bot can send events to only one URL.
 - **CPU throttling:** The notice email is sent on a background thread after Slack gets its acknowledgment. justdata-testing runs with `--no-cpu-throttling`. On a service with CPU throttling, the email can be delayed until the next request.
 

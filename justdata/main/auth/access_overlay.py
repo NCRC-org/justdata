@@ -1,4 +1,6 @@
-"""Testing-site access overlay (JUSTDATA_ENV=testing only).
+"""Access overlay for the early access sites: testing, and staging when
+EARLY_ACCESS_SITE=true (shared/core/environment.py). Where this file says
+"testing", read "an early access site".
 
 The external-tester deploy (`justdata-testing`) shows non-staff users exactly
 four apps: the three Sight apps and DataExplorer (added 2026-12-08, Jay).
@@ -30,7 +32,7 @@ A signed-in public_registered user may also open /apps itself on the testing
 deploy (TESTING_REGISTERED_PATHS), to see the locked tools and request access.
 """
 
-import os
+from justdata.shared.core.environment import is_early_access_site
 
 # The three Sight apps plus DataExplorer, the premium card (Jay, 2026-12-08).
 # ACCESS_MATRIX keeps DataExplorer hidden from every non-staff role, so it is
@@ -70,17 +72,12 @@ TESTING_REGISTERED_PATHS = frozenset({"/apps", "/account", "/api/account/profile
                                       "/api/account/delete"})   # Delete account (2026-12-04)
 
 
-def is_testing_env() -> bool:
-    """Read at call time so tests can set JUSTDATA_ENV per case."""
-    return os.getenv("JUSTDATA_ENV") == "testing"
-
-
 def overlay_row(app_name: str, row: dict, staff_roles) -> dict:
     """Return the matrix row for app_name with the testing overlay applied.
 
     Outside JUSTDATA_ENV=testing the row is returned unchanged.
     """
-    if not is_testing_env():
+    if not is_early_access_site():
         return row
     out = dict(row)
     for role in set(out) | set(TESTER_ROLES):
@@ -103,7 +100,7 @@ def testing_gate_admits(path: str, user_type: str, signed_in: bool = False) -> b
     deploy, so staging and production keep the staff-only gate unchanged.
     Routes still apply their own require_access checks after this.
     """
-    if not is_testing_env():
+    if not is_early_access_site():
         return False
     if path in TESTING_PUBLIC_PATHS or user_type in TESTER_ROLES:
         return True
@@ -112,7 +109,7 @@ def testing_gate_admits(path: str, user_type: str, signed_in: bool = False) -> b
 
 def is_tester(user_type: str) -> bool:
     """A tester role on the testing deploy (can open the four tester apps)."""
-    return is_testing_env() and user_type in TESTER_ROLES
+    return is_early_access_site() and user_type in TESTER_ROLES
 
 
 # Testing site: every session must have passed the tester check (spec 08
@@ -125,7 +122,7 @@ TESTER_STAMP = "tester_checked_at"
 def testing_session_ok(user: dict, session_user: dict) -> bool:
     """On the testing deploy, True only if the stamped session belongs to
     this user. Always True elsewhere."""
-    if not is_testing_env() or not user:
+    if not is_early_access_site() or not user:
         return True
     stamped = session_user or {}
     return bool(stamped.get(TESTER_STAMP)) and stamped.get("uid") == user.get("uid")

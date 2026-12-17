@@ -105,7 +105,7 @@ def test_env_is_carried_on_each_run_and_the_loader_reads_the_right_dataset():
     assert seen == ["cache"]
     seen.clear()
     P.load_usage_rows(None, "all", runner=runner)
-    assert sorted(seen) == ["cache", "cache_testing"]
+    assert sorted(seen) == ["cache", "cache_staging", "cache_testing"]
     runs = build([row(env="production"), row(env="testing")])["runs"]
     assert sorted(r["env"] for r in runs) == ["production", "testing"]
     assert P.clean_env("nonsense") == "all" and P.clean_env("Testing") == "testing"

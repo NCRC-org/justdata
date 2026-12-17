@@ -1,5 +1,5 @@
 """
-Testing-site admission (spec 08, JUSTDATA_ENV=testing only).
+Early access admission (spec 08), on testing and on staging when it is an early access site.
 
 HubSpot is one of two ways in to the testing site (the other is an access
 grant, access_grants/rules.py). A sign-in HubSpot decides is
@@ -31,6 +31,7 @@ import httpx
 from justdata.main.access_grants.check_reasons import (  # noqa: F401  (re-exported: callers read ta.AUTHORIZED)
     AUTHORIZED, HUBSPOT_UNAVAILABLE, NO_CONTACT, NOT_AUTHORIZED, TOKEN_MISSING, UNAVAILABLE_REASONS)
 from justdata.main.auth.services.firebase_client import get_firestore_client
+from justdata.shared.core.environment import cache_dataset
 
 logger = logging.getLogger(__name__)
 
@@ -74,8 +75,7 @@ def _project_id() -> str:
 
 
 def _refusal_table() -> str:
-    dataset = "cache_testing" if os.getenv("JUSTDATA_ENV") == "testing" else "cache"
-    return f"{_project_id()}.{dataset}.signin_refusals"
+    return f"{_project_id()}.{cache_dataset()}.signin_refusals"
 
 
 def _ticked(value) -> bool:

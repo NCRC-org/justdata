@@ -1,10 +1,9 @@
 """Tester Monitor: who pulls which county in which Sight app, and what is stored.
 
 The admin landing page of Analytics (Jay, 2026-12-01). It reads the deploy's
-own logs only: on the testing site `cache_testing.usage_log`,
-`cache_testing.analysis_cache` and `cache_testing.signin_refusals`; elsewhere
-the `cache` dataset. Production and staging activity never reaches the testing
-page and the other way round. Counts start at `DEFAULT_SINCE` unless the page
+own logs only: `usage_log`, `analysis_cache` and `signin_refusals` in this site's
+dataset (shared/core/environment.py). Activity on one site never shows on
+another's page. Counts start at `DEFAULT_SINCE` unless the page
 asks for another date; nothing is deleted.
 
 The logic below takes plain rows, so it is tested without BigQuery
@@ -377,7 +376,8 @@ def summarize(usage: List[dict], cache: List[dict], refusals: int, built_by: Dic
 
 
 def dataset() -> str:
-    return "cache_testing" if os.getenv("JUSTDATA_ENV") == "testing" else "cache"
+    from justdata.shared.core.environment import cache_dataset
+    return cache_dataset()
 
 
 def load_monitor(since: date, groups: Iterable[str], apps: Iterable[str]) -> dict:

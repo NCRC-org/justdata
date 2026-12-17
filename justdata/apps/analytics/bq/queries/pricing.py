@@ -32,6 +32,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional
 from justdata.apps.analytics.sql_loader import load_sql
 from justdata.apps.analytics.bq import client as _client_module
 from justdata.apps.analytics.bq.client import get_bigquery_client, run_query
+from justdata.shared.core.environment import CACHE_DATASETS
 from justdata.shared.utils.query_context import BQ_USD_PER_TIB
 
 APPS = ["lendsight", "bizsight", "branchsight", "dataexplorer", "mergermeter", "branchmapper"]
@@ -50,9 +51,9 @@ COMPLETE_NOTES = {
     "branchmapper": "no AI narratives",
     "mergermeter": "no AI narratives in the run (the AI summary is optional and added when requested)",
 }
-ENVS = ("all", "production", "testing")
+ENVS = ("all", "production", "staging", "testing")
 # usage_log lives in the dataset of the deploy that wrote it.
-DATASETS = {"production": "cache", "testing": "cache_testing"}
+DATASETS = {name: CACHE_DATASETS[name] for name in ("production", "staging", "testing")}
 PROJECT = "justdata-ncrc"
 REGION = "region-us"
 
@@ -586,7 +587,7 @@ def clean_env(value: Optional[str]) -> str:
 
 def load_usage_rows(client, env: str, days: int = 90, runner: Callable = run_query) -> List[dict]:
     rows: List[dict] = []
-    for name in (["production", "testing"] if env == "all" else [env]):
+    for name in (list(DATASETS) if env == "all" else [env]):
         sql = load_sql("pricing_usage_runs.sql").format(dataset=DATASETS[name])
         for r in runner(client, sql, {"days": int(days), "apps": APPS}).result():
             rows.append({**dict(r.items()), "env": name})

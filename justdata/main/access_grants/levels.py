@@ -25,7 +25,7 @@ def describe(level: str) -> str:
     formats = [rules.EXPORT_NAMES.get(f, f) for f in perms.get("export_formats", [])]
     exports = f"Exports to {plain_list(formats)}." if formats else "No exports."
     apps = plain_list([APP_NAMES[a] for a in TESTER_APPS])
-    return f"Opens {apps} on the testing site. {_geography(perms)} {exports}"
+    return f"Opens {apps} during early access. {_geography(perms)} {exports}"
 
 
 def options() -> List[dict]:

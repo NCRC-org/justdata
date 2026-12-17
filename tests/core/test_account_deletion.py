@@ -288,10 +288,11 @@ def test_real_bigquery_steps_bind_the_uid():
         run()
     assert all(params.get("uid") == "u1" and "u1" not in sql and "Pat@" not in sql for sql, params in seen)
     by_email = [sql for sql, params in seen if params.get("email") == "Pat@Example.org"]
-    assert len(by_email) == 3     # both usage logs and the backfill table store the email
+    assert len(by_email) == 4     # each site's usage log and the backfill table store the email
     assert all("LOWER(user_email) = LOWER(@email)" in sql for sql in by_email)
     tables = " ".join(sql for sql, _ in seen)
-    for t in ("cache_testing.usage_log", "cache.usage_log", "cache_testing.signin_refusals",
+    for t in ("cache_testing.usage_log", "cache_staging.usage_log", "cache.usage_log", "cache_testing.signin_refusals",
+              "cache_staging.signin_refusals",
               "firebase_analytics.backfilled_events", "analytics_521852976.events_*"):
         assert t in tables
 

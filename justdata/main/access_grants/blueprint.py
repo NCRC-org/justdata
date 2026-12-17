@@ -18,7 +18,7 @@ from justdata.main.access_grants import reminders
 from justdata.main.access_grants.session_keys import ENDED_KEY
 from justdata.main.access_request import config
 from justdata.main.account.content import ap_day
-from justdata.main.auth.access_overlay import is_testing_env
+from justdata.main.auth.access_overlay import is_early_access_site
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +34,7 @@ def _job_token() -> str:
 
 @grants_bp.route("/access-ended", methods=["GET"])
 def access_ended():
-    if not is_testing_env():
+    if not is_early_access_site():
         abort(404)
     try:
         ended_on = ap_day(date.fromisoformat(session.get(ENDED_KEY) or ""))
