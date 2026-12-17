@@ -26,6 +26,16 @@ def cache_dataset() -> str:
     return CACHE_DATASETS.get(site_name(), "cache")
 
 
+def access_grants_admit() -> bool:
+    """Whether an access grant (an approved access request) can admit someone without the HubSpot box.
+    Always on testing. On staging only while the request form is on there; until then the box is the only
+    way in (Jay, 2026-12-17)."""
+    site = site_name()
+    if site == "testing":
+        return True
+    return site == "staging" and (os.getenv("ACCESS_REQUEST_ENABLED") or "").strip().lower() in ("1", "true", "yes")
+
+
 def is_early_access_site() -> bool:
     """Every sign-in is checked against the early access list, and people on it can
     open the early access apps. Always on for testing. On staging it needs

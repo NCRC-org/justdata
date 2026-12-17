@@ -119,13 +119,13 @@ jobs:
         if: github.ref == 'refs/heads/staging'
         run: |
           # Staging keeps its own saved reports and usage rows. Without the dataset every report fails.
-          if ! OUT=$(bq show --format=none "${{ env.PROJECT_ID }}:cache_staging" 2>&1); then
-            if echo "$OUT" | grep -qi "not found"; then
-              echo "::error::BigQuery dataset cache_staging does not exist. Run scripts/migration/36_create_cache_staging.sql first."
+          # A check that cannot run stops the deploy too: the version already running stays up.
+          for TABLE in analysis_cache analysis_results analysis_result_sections usage_log signin_refusals; do
+            if ! OUT=$(bq show --format=none "${{ env.PROJECT_ID }}:cache_staging.$TABLE" 2>&1); then
+              echo "::error::Could not confirm cache_staging.$TABLE exists. If it is missing, run scripts/migration/36_create_cache_staging.sql. $OUT"
               exit 1
             fi
-            echo "::warning::Could not check for cache_staging: $OUT"
-          fi
+          done
 
       - name: Resolve optional secrets
         run: |
