@@ -168,7 +168,6 @@
 .home-about-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--s-6) var(--gutter); border-top: 2px solid var(--color-border-strong); padding-top: var(--s-6); }
 .home-about-tool h3 { font-family: var(--font-display); font-size: var(--fs-h3); font-weight: var(--fw-bold); text-transform: uppercase; letter-spacing: var(--ls-tight); line-height: var(--lh-tight); margin: 0 0 var(--s-3); }
 .home-about-tool p { margin: 0 0 var(--s-3); line-height: var(--lh-normal); }
-.home-about-q { color: var(--color-fg-muted); }
 .home-about-data { margin: var(--s-6) 0 0; color: var(--color-fg-muted); line-height: var(--lh-normal); }
 .home-access .home-panel-text { max-width: 70ch; }
 .home-access-request { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3) var(--s-4); margin-top: var(--s-4); }

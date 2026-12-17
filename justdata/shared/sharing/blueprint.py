@@ -48,6 +48,19 @@ def inject_share():
     return {"public_share": public, "share_admin": admin}
 
 
+@share_bp.app_context_processor
+def inject_access_request():
+    """access_request_enabled / access_request_path: the public request flow is on.
+    Templates link to it only when it is (nav, sign-in dialog, hero, refusal page).
+    Lives here because this blueprint's context processors reach every page."""
+    try:
+        from justdata.main.access_request import config as access_config
+        on = access_config.enabled()
+        return {"access_request_enabled": on, "access_request_path": access_config.REQUEST_PATH}
+    except Exception:  # noqa: BLE001 - a template must still render
+        return {"access_request_enabled": False, "access_request_path": ""}
+
+
 def _json_body():
     body = request.get_json(silent=True)
     return body if isinstance(body, dict) else {}
