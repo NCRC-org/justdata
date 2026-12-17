@@ -56,6 +56,12 @@ def test_signed_out_html_has_statement_and_tool_sentences(platform_app):
         assert tool["sentence"] in html
         assert tool["question"] in html
     assert lc.data_sentence() in html
+    # The example questions show once, on the tool cards above; the about section no longer repeats them.
+    # The JSON-LD may keep them, so look at the page without its script block.
+    visible = re.sub(r'<script type="application/ld\+json">.*?</script>', "", html, flags=re.S)
+    assert "Example question" not in visible
+    for tool in tools:
+        assert visible.count(tool["question"]) == 1
 
 
 def test_tool_sentences_follow_style():
@@ -89,7 +95,7 @@ def test_enabled_state_shows_link_and_full_address(platform_app, monkeypatch):
     assert ">Request access<" in html
     assert 'class="home-access-url">https://justdata.org/request-access<' in html
     assert _ld(html)["@graph"][2]["significantLink"] == "https://justdata.org/request-access"
-    assert "Create an account" in html
+    assert "Create an account" not in html  # request access comes first; the owner's decision, 2026-12-17
 
 
 def test_public_base_url_is_used(platform_app, monkeypatch):

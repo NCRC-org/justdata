@@ -6,6 +6,9 @@
 <a href="/apps" class="btn btn-accent btn-lg">Open the apps</a>
 {% elif hero_cta == 'request' %}
 <button type="button" class="btn btn-accent btn-lg" onclick="openMemberRequestModal()">Request member access</button>
+{% elif access_request_enabled and not is_authenticated %}
+<a href="{{ access_request_path }}" class="btn btn-accent btn-lg">Request access</a>
+<button type="button" class="btn btn-ghost-light btn-lg" onclick="openLoginModal()">Sign in</button>
 {% elif register_only %}
 <button type="button" class="btn btn-accent btn-lg" onclick="openLoginModal('register')">Create an account</button>
 {% else %}

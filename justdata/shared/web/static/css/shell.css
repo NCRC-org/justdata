@@ -629,6 +629,11 @@
     }
 }
 
+/* "New to JustData? Request access first." line under the sign-in dialog tabs (request flow on) */
+.auth-help.auth-help--new {
+    margin: 0 0 var(--s-4);
+}
+
 /* "Trouble signing in?" line under the sign-in form (shown when the contact doors are on) */
 .auth-help {
     margin: var(--s-3) 0 0;
