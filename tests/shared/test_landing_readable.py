@@ -145,7 +145,12 @@ def test_json_ld_is_safe_inside_a_script_tag():
 
 def test_no_hidden_text(platform_app):
     html = _signed_out(platform_app)
-    start = html.index('id="about"')
-    about = html[start:html.index("</section>", html.index('id="access"'))]
-    assert "display:none" not in about.replace(" ", "") and "hidden" not in about
-    assert "visually-hidden" not in about
+    for section in ("about", "access"):
+        start = html.index(f'id="{section}"')
+        text = html[start:html.index("</section>", start)]
+        assert "display:none" not in text.replace(" ", "") and "hidden" not in text
+
+
+def test_who_can_use_it_is_high_and_what_it_shows_is_near_the_bottom(platform_app):
+    html = _signed_out(platform_app)
+    assert html.index('id="apps"') < html.index('id="access"') < html.index('id="cited"') < html.index('id="about"')
