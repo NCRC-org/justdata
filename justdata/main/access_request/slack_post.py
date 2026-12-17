@@ -62,7 +62,7 @@ def organization_line(org: dict) -> str:
     return f"{org.get('name', '')} (new organization, typed by the person)"
 
 
-def build(record: dict, facts: dict, groups: dict, now=None, domain_match=None, ref: str = ""):
+def build(record: dict, facts: dict, groups: dict, now=None, domain_match=None, ref: str = "", review_url: str = ""):
     """(subject, html body). domain_match is matching.email_matches_company's answer for staff. ref is the
     first 8 characters of the record id: the same reference on two posts means a repeat."""
     esc = html.escape
@@ -96,6 +96,8 @@ def build(record: dict, facts: dict, groups: dict, now=None, domain_match=None, 
     note = membership_note(facts.get("membership_status"))
     if note:
         parts.append(f"<p><strong>{esc(note)}</strong></p>")
+    if review_url:   # the staff review page: an address and the reference only, no personal data
+        parts.append(f'<p><a href="{esc(review_url, quote=True)}">Review this request</a></p>')
     channel = support_config.channel_email()
     if email and channel:
         href = (f"mailto:{quote(email, safe='@')}?bcc={quote(channel, safe='@')}"

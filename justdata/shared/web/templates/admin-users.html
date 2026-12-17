@@ -739,6 +739,7 @@
                 <i class="fas fa-sync-alt"></i> Sync All Users
             </button>
             <a class="btn-secondary" href="/admin/sign-in-refusals">Refused sign-ins</a>
+            {% if access_review_link %}<a class="btn-secondary" href="/admin/access-requests">Access requests</a>{% endif %}
             <button class="btn-primary" onclick="openCreateModal()">
                 <i class="fas fa-plus"></i> Create User
             </button>

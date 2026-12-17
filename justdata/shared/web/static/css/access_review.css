@@ -1,0 +1,216 @@
+/* Staff access request review. Tokens only (css/tokens.css). Cards, not a wide table, so it reads at 390px. */
+.ar-wrap {
+    max-width: 880px;
+    margin: 0 auto;
+}
+
+.ar-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-4);
+    margin: 0 0 var(--s-4);
+}
+
+.ar-tabs {
+    display: flex;
+    gap: var(--s-2);
+    margin: 0 0 var(--s-4);
+    border-bottom: 1px solid var(--color-border);
+}
+
+.ar-tabs a {
+    padding: var(--s-3) var(--s-4);
+    text-decoration: none;
+    color: var(--color-fg-muted);
+    border-bottom: 3px solid transparent;
+    font-weight: var(--fw-medium);
+}
+
+.ar-tabs a[aria-current="page"] {
+    color: var(--color-fg);
+    border-bottom-color: var(--ncrc-cyan-500);
+}
+
+.ar-tabs a:focus-visible,
+.ar-card:focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+}
+
+.ar-summary,
+.ar-empty {
+    margin: 0 0 var(--s-4);
+}
+
+.ar-live:empty {
+    display: none;
+}
+
+.ar-card {
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: var(--r-lg);
+    padding: var(--s-5);
+    margin: 0 0 var(--s-5);
+}
+
+.ar-overdue {
+    border-color: var(--color-danger);
+    border-width: 2px;
+}
+
+.ar-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--s-2) var(--s-4);
+    margin: 0 0 var(--s-3);
+}
+
+.ar-head h2 {
+    margin: 0;
+    font-size: var(--fs-h3);
+    overflow-wrap: anywhere;
+}
+
+.ar-age {
+    margin: 0;
+    font-weight: var(--fw-semibold);
+    color: var(--color-fg-muted);
+}
+
+.ar-age-late {
+    color: var(--color-danger-text);
+    background: var(--color-danger-bg);
+    padding: var(--s-1) var(--s-3);
+    border-radius: var(--r-pill);
+}
+
+.ar-facts {
+    margin: 0 0 var(--s-4);
+    display: grid;
+    gap: var(--s-2);
+}
+
+.ar-fact {
+    display: grid;
+    grid-template-columns: minmax(0, 14rem) minmax(0, 1fr);
+    gap: var(--s-1) var(--s-4);
+    font-size: var(--fs-body-sm);
+}
+
+.ar-fact dt {
+    color: var(--color-fg-muted);
+}
+
+.ar-fact dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.ar-flag {
+    margin: 0 0 var(--s-4);
+    padding: var(--s-3);
+    background: var(--color-warning-bg);
+    color: var(--color-warning-text);
+    border-radius: var(--r-md);
+    font-size: var(--fs-body-sm);
+}
+
+.ar-actions,
+.ar-confirm-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-3);
+}
+
+.ar-confirm {
+    padding: var(--s-4);
+    background: var(--color-bg-muted);
+    border-radius: var(--r-md);
+}
+
+.ar-confirm[hidden],
+.ar-actions[hidden],
+.ar-result[hidden] {
+    display: none;
+}
+
+.ar-confirm label,
+.ar-next label {
+    display: block;
+    margin: var(--s-3) 0 var(--s-2);
+    font-weight: var(--fw-medium);
+    font-size: var(--fs-body-sm);
+}
+
+.ar-confirm textarea,
+.ar-reply {
+    width: 100%;
+    box-sizing: border-box;
+    padding: var(--s-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--r-md);
+    font-family: var(--font-body);
+    font-size: var(--fs-body);
+}
+
+.ar-confirm-text {
+    margin: 0;
+    font-weight: var(--fw-medium);
+}
+
+.ar-confirm-text:focus {
+    outline: none;
+}
+
+.ar-confirm-buttons {
+    margin-top: var(--s-3);
+}
+
+.ar-hubspot,
+.ar-next {
+    margin: var(--s-4) 0;
+    padding: var(--s-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--r-md);
+}
+
+.ar-hubstate {
+    margin: 0 0 var(--s-3);
+}
+
+.ar-next h3 {
+    margin: 0 0 var(--s-2);
+    font-size: var(--fs-h4);
+}
+
+.ar-result {
+    margin: var(--s-3) 0 0;
+    font-weight: var(--fw-semibold);
+    color: var(--color-success-text);
+}
+
+.ar-result.ar-result-bad {
+    color: var(--color-danger-text);
+}
+
+.ar-wrap .btn {
+    min-height: 44px;
+}
+
+@media (max-width: 480px) {
+    .ar-card {
+        padding: var(--s-4);
+    }
+
+    .ar-fact {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .ar-actions .btn,
+    .ar-confirm-buttons .btn {
+        flex: 1 1 100%;
+    }
+}
