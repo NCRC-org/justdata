@@ -17,7 +17,7 @@ from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 from justdata.apps.dataexplorer.ct_branch_geo import sod_region_geoid5_sql
 from justdata.apps.dataexplorer.data_utils import get_peer_lenders, validate_years
 from justdata.apps.dataexplorer.excel_years import EXCEL_KEY, export_years_for, rows_for_years
-from justdata.apps.dataexplorer.lender_analysis import ncua_branches, pushdown
+from justdata.apps.dataexplorer.lender_analysis import ncua_branches, peer_volumes, pushdown
 from justdata.apps.dataexplorer.lender_report_builder import build_lender_report
 from justdata.apps.lendsight.core import load_sql_template
 # The wizard's loan purposes reach the subject-lender queries (QA follow-up F4,
@@ -866,131 +866,22 @@ def run_lender_analysis(
         if progress_tracker:
             progress_tracker.update_progress('querying_data', 25, 'Finding peer lenders...')
         
-        # Query aggregated volumes for all lenders to find peers
-        years_str = "', '".join(map(str, validated_years))
-        years_int_str = ", ".join(map(str, validated_years))  # Unquoted for INT64 columns (de_hmda)
-        # Batch counties into chunks to avoid very long IN clauses
-        counties_escaped = [escape_sql_string(c) for c in target_counties]
-        # Build filter clauses from query_filters
-        action_taken = query_filters.get('action_taken', ['1'])
-        if len(action_taken) == 1:
-            action_taken_clause = f"h.action_taken = '{action_taken[0]}'"
-        else:
-            action_taken_values = "', '".join(action_taken)
-            action_taken_clause = f"h.action_taken IN ('{action_taken_values}')"
-        
-        occupancy = query_filters.get('occupancy', ['1'])
-        if len(occupancy) == 1:
-            occupancy_clause = f"h.occupancy_type = '{occupancy[0]}'"
-        else:
-            occupancy_values = "', '".join(occupancy)
-            occupancy_clause = f"h.occupancy_type IN ('{occupancy_values}')"
-        
-        total_units = query_filters.get('total_units', ['1', '2', '3', '4'])
-        if total_units == ['5+']:
-            total_units_clause = "(h.total_units IN ('5-24','25-49','50-99','100-149','>149'))"
-        elif len(total_units) == 1:
-            total_units_clause = f"h.total_units = '{total_units[0]}'"
-        else:
-            total_units_values = "', '".join(total_units)
-            total_units_clause = f"h.total_units IN ('{total_units_values}')"
-        
-        construction = query_filters.get('construction', ['1'])
-        if len(construction) == 1:
-            construction_clause = f"h.construction_method = '{construction[0]}'"
-        else:
-            construction_values = "', '".join(construction)
-            construction_clause = f"h.construction_method IN ('{construction_values}')"
-        
-        loan_type = query_filters.get('loan_type', ['1', '2', '3', '4'])
-        if len(loan_type) == 1:
-            loan_type_clause = f"h.loan_type = '{loan_type[0]}'"
-        else:
-            loan_type_values = "', '".join(loan_type)
-            loan_type_clause = f"h.loan_type IN ('{loan_type_values}')"
-        
-        exclude_reverse = query_filters.get('exclude_reverse_mortgages', True)
-        if exclude_reverse:
-            reverse_clause = "(h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')"
-        else:
-            reverse_clause = "1=1"
-        lien_clause = lien_status_clause(query_filters)
-        
-        # Use GEOIDs directly instead of county_state to avoid matching issues
+        # The lenders' loan counts the peers are chosen from: the report's own filters, one query,
+        # grouped by lender, purpose and year (peer_volumes.py).
         geoids_escaped_for_query = [escape_sql_string(g) for g in target_county_geoids]
-        
         logger.info(f"Querying lender volumes for peer selection: {len(target_county_geoids)} GEOIDs, {len(validated_years)} years")
-        logger.info(f"GEOIDs being used: {target_county_geoids[:10]}... (showing first 10)")
-        logger.debug(f"Subject lender LEI: {subject_lei}")
-        logger.debug(f"Years: {years_str}")
-        logger.debug(f"Filter clauses: action_taken={action_taken_clause}, occupancy={occupancy_clause}")
-        
-        # One query for every county. The county list goes in as an array parameter
-        # (it was 14 batches of 200 counties, each rebuilt as an IN list).
         if progress_tracker:
             progress_tracker.update_progress('querying_data', 28, f'Querying lender volumes for {len(geoids_escaped_for_query)} '
                                              f'{"county" if len(geoids_escaped_for_query) == 1 else "counties"}...')
-
-        # Build lender type condition based on comparison_group. The condition applies to
-        # the peers only: the subject lender is always kept (matched by LEI parameter) so a
-        # group of a different type does not remove it from the query.
-        type_condition = ""
-        if comparison_group == 'banks':
-            type_condition = "(LOWER(l.type_name) LIKE '%bank%' OR LOWER(l.type_name) LIKE '%affiliate%')"
-        elif comparison_group == 'credit_unions':
-            type_condition = "LOWER(l.type_name) LIKE '%credit union%'"
-        elif comparison_group == 'mortgage':
-            type_condition = "LOWER(l.type_name) LIKE '%mortgage%'"
-        # For 'all' or 'peers', no type filter needed
-        lender_type_filter = f"AND (UPPER(h.lei) = UPPER(@subject_lei) OR {type_condition})" if type_condition else ""
-
-        # One query, grouped by purpose: each chosen purpose gets its own volumes.
         purposes = purpose_views(query_filters.get('loan_purpose'))
-        volume_query = f"""
-        SELECT
-            h.lei,
-            l.type_name,
-            {purpose_name_sql('h')} AS purpose_name,
-            h.activity_year AS year,
-            SUM(h.loan_amount) as total_volume,
-            COUNT(*) as loans
-        FROM `{PROJECT_ID}.shared.de_hmda` h
-        LEFT JOIN `{PROJECT_ID}.lendsight.lenders18` l
-            ON h.lei = l.lei
-        WHERE h.geoid5 IN UNNEST(@geoids)
-          AND h.activity_year IN UNNEST(@years)
-          AND {action_taken_clause}
-          AND {occupancy_clause}
-          AND {total_units_clause}
-          AND {construction_clause}
-          AND {loan_type_clause}
-          AND {reverse_clause}
-          AND {lien_clause}
-          AND {purpose_codes_sql('h', purposes)}
-          {lender_type_filter}
-        GROUP BY 1, 2, 3, 4
-        """
-
-        volumes = {p: {} for p in purposes}  # purpose -> lei -> volume, loans, type (all years added up)
-        volumes_by_year = {p: {} for p in purposes}  # purpose -> year -> lei -> loans, volume, type
+        volume_query = peer_volumes.peer_volume_sql(PROJECT_ID, query_filters, comparison_group, purposes)
         try:
             volume_rows, _ = pushdown.run_query(
                 client, volume_query,
                 pushdown.query_params(years=export_years, loan_purpose=loan_purpose_param(purposes), geoids=target_county_geoids,
                                       subject_lei=subject_lei),
                 label='peer selection volumes')
-            for row in volume_rows:
-                lei, purpose = row.get('lei'), row.get('purpose_name')
-                if not lei or purpose not in volumes:
-                    continue
-                v = volumes[purpose].setdefault(lei, {'total_volume': 0, 'loans': 0, 'type_name': row.get('type_name', '')})
-                v['total_volume'] += float(row.get('total_volume') or 0)
-                v['loans'] += int(row.get('loans') or 0)
-                if row.get('year') is not None:
-                    vy = volumes_by_year[purpose].setdefault(int(row['year']), {}).setdefault(
-                        lei, {'total_volume': 0, 'loans': 0, 'type_name': row.get('type_name', '')})
-                    vy['total_volume'] += float(row.get('total_volume') or 0)
-                    vy['loans'] += int(row.get('loans') or 0)
+            volumes, volumes_by_year = peer_volumes.fold_volume_rows(volume_rows, purposes)
             logger.info(f"Volume query: Found {len(volume_rows)} rows")
         except Exception as e:
             return _query_failure(progress_tracker, 'lender volume', e)

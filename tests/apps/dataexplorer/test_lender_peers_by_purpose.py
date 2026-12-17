@@ -417,3 +417,25 @@ def test_a_run_keeps_only_the_cells_each_peer_set_was_chosen_for(run):
     result, seen = run(volumes=volumes)
     assert result['success'] is True
     assert {r['year'] for r in result['peer_list']} == {2021, 2022, 2023, 2024, 2025}
+
+
+def test_the_widened_range_breaks_ties_by_lei_so_every_run_picks_the_same_20():
+    """With no lender at 50% to 200%, the 20 largest at 25% to 400% are kept. Lenders tied at the 20th place
+    are decided by LEI, not by the order the database returned them (2026-12-17)."""
+    import random
+    from justdata.apps.dataexplorer.lender_analysis import peers_by_purpose as pbp
+    by_lei = {'SUBJECT': {'loans': 100}}
+    by_lei.update({f'BIG{i:02d}': {'loans': 300} for i in range(15)})      # 300%: widened range only
+    by_lei.update({f'TIE{i:02d}': {'loans': 30} for i in range(10)})       # 30%: ten tied for the last five places
+    by_lei['TINY'] = {'loans': 10}                                         # 10%: outside both ranges
+    picks = set()
+    for seed in range(20):
+        items = list(by_lei.items())
+        random.Random(seed).shuffle(items)
+        out = pbp.select_peers_by_purpose({'purchase': dict(items)}, 'SUBJECT', ['purchase'], 'peers', None, 0.5, 2.0)
+        assert out['purchase']['strategy'] == 'expanded' and out['purchase']['count'] == 20
+        picks.add(tuple(sorted(out['purchase']['leis'])))
+    assert len(picks) == 1
+    chosen = set(picks.pop())
+    assert {f'BIG{i:02d}' for i in range(15)} <= chosen and 'TINY' not in chosen
+    assert {x for x in chosen if x.startswith('TIE')} == {f'TIE{i:02d}' for i in range(5)}
