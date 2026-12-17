@@ -5,8 +5,8 @@ county, tract, year and loan purpose. For a nationwide lender that is millions
 of rows once peers are included, and moving them into Python took about 19
 minutes and more than 4 GiB on Cloud Run (2026-12-07).
 
-The Lender Report reads those rows only by year, loan purpose and tract minority
-band (subject and peers), or by county, year and loan purpose (all metros). This
+The Lender Report reads those rows only by year, loan purpose and the tract's minority
+quartile within its own area (subject and peers), or by county, year and loan purpose (all metros). This
 module wraps the SAME template query as a CTE and adds up the rows in BigQuery,
 so a few dozen rows come back instead of millions. Nothing about which loans are
 counted changes: the template's filters, the county filter, the monthly income
@@ -35,20 +35,58 @@ logger = logging.getLogger(__name__)
 COUNTY_WHERE = "WHERE h.county_state = @county"
 YEAR_FILTER = "AND h.activity_year = @year"
 
-# Mirrors peer_rows.minority_band_value: 0 to under 20, 20 to under 50, 50 to
-# under 80 and 80 to 100 become the stand-in values 10, 35, 65 and 90. A share
-# outside 0 to 100 is kept as it is and a missing share stays missing.
-MINORITY_BAND_SQL = """CASE
-      WHEN tract_minority_population_percent IS NULL OR IS_NAN(tract_minority_population_percent) THEN NULL
-      WHEN tract_minority_population_percent >= 0 AND tract_minority_population_percent < 20 THEN 10.0
-      WHEN tract_minority_population_percent >= 20 AND tract_minority_population_percent < 50 THEN 35.0
-      WHEN tract_minority_population_percent >= 50 AND tract_minority_population_percent < 80 THEN 65.0
-      WHEN tract_minority_population_percent >= 80 AND tract_minority_population_percent <= 100 THEN 90.0
-      ELSE tract_minority_population_percent
+# Minority quartile of each loan's tract within its own area (Jay, 2026-12-17; method checked by Codex).
+# The area is the tract's FFIEC MSA/MD for that year, or its state's nonmetropolitan area (msamd 99999).
+# Cutoffs are the 25th, 50th and 75th percentiles (PERCENTILE_CONT, numpy's default) of the minority share
+# across every populated tract in the area that year, loans or not, as LendSight does for an area. A tract
+# at or below a cutoff takes the lower group. The tract's own share comes from the same census row as the
+# cutoffs. A loan whose tract has no census row, no share or no area keeps a NULL group and stays in every
+# total. Each HMDA year uses that year's FFIEC file; a year with no file leaves its loans unclassified.
+CENSUS_YEAR_TABLES = ('justdata-ncrc.shared.census_legacy', 'justdata-ncrc.shared.census')
+QUARTILE_CTES = """census_rows AS (
+  SELECT y, geoid, ANY_VALUE(msamd) AS msamd, ANY_VALUE(share) AS share, ANY_VALUE(persons) AS persons
+  FROM (
+    {union}
+  )
+  WHERE y IN UNNEST(@years)
+  GROUP BY y, geoid
+),
+tract_areas AS (
+  SELECT y, geoid, share,
+    CASE WHEN msamd IS NULL OR TRIM(msamd) = '' THEN NULL
+         WHEN TRIM(msamd) = '99999' THEN CONCAT(SUBSTR(geoid, 1, 2), '-99999')
+         ELSE TRIM(msamd) END AS area
+  FROM census_rows
+  WHERE persons > 0 AND NOT ENDS_WITH(geoid, '999999')  -- FFIEC county summary rows are not tracts
+    AND share IS NOT NULL AND NOT IS_NAN(share) AND share BETWEEN 0 AND 100
+),
+area_cutoffs AS (
+  SELECT DISTINCT y, area,
+    PERCENTILE_CONT(share, 0.25) OVER (PARTITION BY y, area) AS q25,
+    PERCENTILE_CONT(share, 0.5) OVER (PARTITION BY y, area) AS q50,
+    PERCENTILE_CONT(share, 0.75) OVER (PARTITION BY y, area) AS q75
+  FROM tract_areas
+  WHERE area IS NOT NULL
+)"""
+_CENSUS_SELECT = ("SELECT CAST(year AS INT64) AS y, LPAD(CAST(geoid AS STRING), 11, '0') AS geoid, msamd, "
+                  "minority_population AS share, total_persons AS persons FROM `{table}`")
+MINORITY_QUARTILE_SQL = """CASE
+      WHEN a.share IS NULL OR q.area IS NULL THEN NULL
+      WHEN a.share <= q.q25 THEN 'low'
+      WHEN a.share <= q.q50 THEN 'moderate'
+      WHEN a.share <= q.q75 THEN 'middle'
+      ELSE 'high'
     END"""
+MINORITY_QUARTILES = ('low', 'moderate', 'middle', 'high')
+
+
+def quartile_ctes() -> str:
+    union = "\n    UNION ALL\n    ".join(_CENSUS_SELECT.format(table=t) for t in CENSUS_YEAR_TABLES)
+    return QUARTILE_CTES.format(union=union)
+
 
 # Columns the wrapper groups by; the template must provide them.
-_REQUIRED_DIMS = ('year', 'loan_purpose', 'tract_minority_population_percent', 'geoid5', 'total_originations')
+_REQUIRED_DIMS = ('year', 'loan_purpose', 'tract_code', 'geoid5', 'total_originations')
 
 
 class PushdownTemplateError(ValueError):
@@ -196,7 +234,7 @@ def aggregate_columns(sql: str) -> Tuple[List[str], List[str]]:
         problems.append('a column name appears twice')
     unknown = [n for n in names if column_kind(n) is None and n not in _REQUIRED_DIMS
                and n not in ('county_state', 'lender_name', 'lender_type', 'tract_code',
-                             'tract_to_msa_income_percentage')]
+                             'tract_to_msa_income_percentage', 'tract_minority_population_percent')]
     if unknown:
         problems.append(f'columns the report does not know how to add up: {unknown}')
     if problems:
@@ -206,11 +244,14 @@ def aggregate_columns(sql: str) -> Tuple[List[str], List[str]]:
 
 def _wrap(inner_sql: str, dims: Sequence[str], sums: Sequence[str], averages: Sequence[str],
           band: bool) -> str:
-    """The CTE wrapper. dims are plain tract_rows columns; band adds the minority band as a dimension."""
+    """The CTE wrapper. dims are plain tract_rows columns; band adds the tract's minority quartile within its
+    own area (minority_quartile) as a dimension, joined from the FFIEC census file for the loan's year."""
     inner = strip_trailing_order_by(inner_sql)
+    # tract_rows' own column names never collide with the joined tables' (y, geoid, share, area, q25, q50, q75),
+    # so the columns stay unqualified and every tract_rows column reads the same with or without the join.
     select = list(dims)
     if band:
-        select.append(f"{MINORITY_BAND_SQL} AS tract_minority_population_percent")
+        select.append(f"{MINORITY_QUARTILE_SQL} AS minority_quartile")
     select.append("SUM(total_originations) AS total_originations")
     select += [f"SUM({c}) AS {c}" for c in sums]
     for c in averages:
@@ -219,14 +260,23 @@ def _wrap(inner_sql: str, dims: Sequence[str], sums: Sequence[str], averages: Se
         w = weight_column_for(c, sums)
         select.append(f"SAFE_DIVIDE(SUM(IFNULL({c}, 0) * {w}), SUM(IF({c} IS NULL, 0, {w}))) AS {c}")
     group_by = ', '.join(str(i) for i in range(1, len(dims) + (1 if band else 0) + 1))
-    return ("WITH tract_rows AS (\n" + inner + "\n)\nSELECT\n  "
-            + ",\n  ".join(select)
-            + f"\nFROM tract_rows\nGROUP BY {group_by}\nORDER BY {group_by}")
+    ctes = "WITH tract_rows AS (\n" + inner + "\n)"
+    source = "FROM tract_rows"
+    if band:
+        # LEFT JOINs: a loan whose tract is not in the census file stays in every total, with no group.
+        # census_rows has one row per year and tract, so the join never multiplies a loan.
+        ctes += ",\n" + quartile_ctes()
+        source = ("FROM tract_rows\n"
+                  "LEFT JOIN tract_areas a ON a.y = CAST(tract_rows.year AS INT64)"
+                  " AND a.geoid = LPAD(CAST(tract_rows.tract_code AS STRING), 11, '0')\n"
+                  "LEFT JOIN area_cutoffs q ON q.y = a.y AND q.area = a.area")
+    return (ctes + "\nSELECT\n  " + ",\n  ".join(select)
+            + f"\n{source}\nGROUP BY {group_by}\nORDER BY {group_by}")
 
 
 def lender_aggregate_sql(inner_sql: str, extra_dims: Sequence[str] = ()) -> str:
     """Wrap a template query so it returns the report's rows: one per year, loan
-    purpose and tract minority band (plus extra_dims, such as geoid5)."""
+    purpose and tract minority quartile within its area (plus extra_dims, such as geoid5)."""
     sums, averages = aggregate_columns(inner_sql)
     return _wrap(inner_sql, ['year', 'loan_purpose', *extra_dims], sums, averages, band=True)
 
@@ -257,7 +307,7 @@ def _prepare_template(sql_template: str, where: str, query_filters: Dict[str, An
 
 
 def peer_query(sql_template: str, query_filters: Dict[str, Any]) -> str:
-    """Peer rows by year, purpose and minority band, for @geoids and @leis in one query."""
+    """Peer rows by year, purpose and minority quartile, for @geoids and @leis in one query."""
     inner = _prepare_template(
         sql_template,
         "WHERE h.geoid5 IN UNNEST(@geoids)\n                        AND h.lei IN UNNEST(@leis)",
@@ -266,7 +316,7 @@ def peer_query(sql_template: str, query_filters: Dict[str, Any]) -> str:
 
 
 def subject_query(sql_template: str, query_filters: Dict[str, Any], by_county: bool = False) -> str:
-    """The subject lender's rows by year, purpose and minority band, for @geoids and @subject_lei.
+    """The subject lender's rows by year, purpose and minority quartile, for @geoids and @subject_lei.
 
     by_county adds geoid5 as a dimension. The county view of a single-metro
     ("custom") report and the top metros fallback need it; other reports do not,

@@ -447,6 +447,16 @@ def create_lender_neighborhood_income_comparison_table(
     return create_lender_comparison_table(subject_df, peer_df, years, metric_configs, format_type='percentage')
 
 
+# Rows of the neighborhood demographics table, highest group first. Each loan's tract is placed against the
+# minority share cutoffs of its own area (pushdown.py); the labels say so because the cutoffs differ by area.
+MINORITY_QUARTILE_ROWS = (
+    ('high', 'High Minority (above the 75th percentile in its area) (%)'),
+    ('middle', 'Middle Minority (50th to 75th percentile in its area) (%)'),
+    ('moderate', 'Moderate Minority (25th to 50th percentile in its area) (%)'),
+    ('low', 'Low Minority (25th percentile or below in its area) (%)'),
+)
+
+
 def create_lender_neighborhood_demographics_comparison_table(
     subject_df: pd.DataFrame,
     peer_df: pd.DataFrame,
@@ -461,22 +471,19 @@ def create_lender_neighborhood_demographics_comparison_table(
     
     # tract_code is not read below. Subject rows folded by the database (pushdown.py)
     # carry the minority band instead of a tract, so it is not required.
-    required_cols = ['total_originations', 'mmct_originations',
-                     'tract_minority_population_percent']
+    required_cols = ['total_originations', 'mmct_originations', 'minority_quartile']
     
     if not all(col in subject_df.columns for col in required_cols):
         logger.warning("Missing required demographics columns")
         return pd.DataFrame()
     
-    # Use fixed percentage ranges (not quartiles) because lender analysis may span multiple CBSAs
-    # Fixed thresholds ensure consistent categorization across different geographies
-    # Fixed thresholds ensure consistent categorization across different geographies
-    # High Minority: ≥80%
-    # Middle Minority: 50%-<80%
-    # Moderate Minority: 20%-<50%
-    # Low Minority: <20%
-    
-    # Build comparison table manually with fixed ranges
+    # Minority quartiles within each loan's own area (Jay, 2026-12-17). pushdown.py places every loan's tract
+    # in its FFIEC MSA/MD (or state nonmetro area) quartile for that year; the rows carry the group in
+    # minority_quartile, so subject and peers are measured the same way however many metros they span.
+    # The shares are of all loans, so a loan whose tract has no census row is in no group and the four
+    # shares can add to slightly under 100%. Majority Minority (50% or more) overlaps the four groups.
+
+    # Build the comparison table
     recent_years = sorted(years)
     
     # Create copies for filtering
@@ -552,246 +559,40 @@ def create_lender_neighborhood_demographics_comparison_table(
         mmct_row[f'{year}_Diff_IsNegative'] = difference < 0
     rows.append(mmct_row)
     
-    # Fixed percentage ranges (ordered: High, Middle, Moderate, Low)
-    # High Minority: ≥80%
-    high_row = {'Metric': 'High Minority (≥80%) (%)'}
-    for year in recent_years:
-        subject_year = subject_df_copy[subject_df_copy['year'] == year] if 'year' in subject_df_copy.columns else pd.DataFrame()
-        peer_year = peer_df_copy[peer_df_copy['year'] == year] if 'year' in peer_df_copy.columns else pd.DataFrame()
-        
-        # Initialize variables
-        subject_high = 0
-        subject_total = 0
-        peer_high = 0
-        peer_total = 0
-        
-        if not subject_year.empty:
-            subject_high = int(subject_year[
-                (subject_year['tract_minority_population_percent'].notna()) &
-                (subject_year['tract_minority_population_percent'] >= 80.0) & 
-                (subject_year['tract_minority_population_percent'] <= 100.0)
-            ]['total_originations'].sum())
-            subject_total = int(subject_year['total_originations'].sum())
-            subject_pct = (subject_high / subject_total * 100) if subject_total > 0 else 0.0
-        else:
-            subject_pct = 0.0
-        
-        if not peer_year.empty:
-            peer_high = int(peer_year[
-                (peer_year['tract_minority_population_percent'].notna()) &
-                (peer_year['tract_minority_population_percent'] >= 80.0) & 
-                (peer_year['tract_minority_population_percent'] <= 100.0)
-            ]['total_originations'].sum())
-            peer_total = int(peer_year['total_originations'].sum())
-            peer_pct = (peer_high / peer_total * 100) if peer_total > 0 else 0.0
-        else:
-            peer_pct = 0.0
-        
-        difference = subject_pct - peer_pct
-        
-        # Chi-squared test for significance
-        is_significant = None
-        if subject_total > 0 and peer_total > 0:
-            is_significant = chi_squared_test_significant(
-                subject_high, subject_total,
-                peer_high, peer_total
-            )
-        
-        diff_str = f"{difference:+.1f}pp"
-        if is_significant:
-            diff_str += '*'
-        
-        high_row[f'{year}_Subject'] = f"{subject_pct:.1f}%"
-        high_row[f'{year}_Peer'] = f"{peer_pct:.1f}%"
-        high_row[f'{year}_Subject_n'] = subject_high
-        high_row[f'{year}_Subject_base'] = subject_total
-        high_row[f'{year}_Peer_n'] = peer_high
-        high_row[f'{year}_Peer_base'] = peer_total
-        high_row[f'{year}_Diff'] = diff_str
-        high_row[f'{year}_Diff_Significant'] = is_significant
-        high_row[f'{year}_Diff_Tested'] = is_significant is not None
-        high_row[f'{year}_Diff_IsNegative'] = difference < 0
-    rows.append(high_row)
-    
-    # Middle Minority: 50%-<80%
-    middle_row = {'Metric': 'Middle Minority (50%-<80%) (%)'}
-    for year in recent_years:
-        subject_year = subject_df_copy[subject_df_copy['year'] == year] if 'year' in subject_df_copy.columns else pd.DataFrame()
-        peer_year = peer_df_copy[peer_df_copy['year'] == year] if 'year' in peer_df_copy.columns else pd.DataFrame()
-        
-        # Initialize variables
-        subject_middle = 0
-        subject_total = 0
-        peer_middle = 0
-        peer_total = 0
-        
-        if not subject_year.empty:
-            subject_middle = int(subject_year[
-                (subject_year['tract_minority_population_percent'].notna()) &
-                (subject_year['tract_minority_population_percent'] >= 50.0) & 
-                (subject_year['tract_minority_population_percent'] < 80.0)
-            ]['total_originations'].sum())
-            subject_total = int(subject_year['total_originations'].sum())
-            subject_pct = (subject_middle / subject_total * 100) if subject_total > 0 else 0.0
-        else:
-            subject_pct = 0.0
-        
-        if not peer_year.empty:
-            peer_middle = int(peer_year[
-                (peer_year['tract_minority_population_percent'].notna()) &
-                (peer_year['tract_minority_population_percent'] >= 50.0) & 
-                (peer_year['tract_minority_population_percent'] < 80.0)
-            ]['total_originations'].sum())
-            peer_total = int(peer_year['total_originations'].sum())
-            peer_pct = (peer_middle / peer_total * 100) if peer_total > 0 else 0.0
-        else:
-            peer_pct = 0.0
-        
-        difference = subject_pct - peer_pct
-        
-        # Chi-squared test for significance
-        is_significant = None
-        if subject_total > 0 and peer_total > 0:
-            is_significant = chi_squared_test_significant(
-                subject_middle, subject_total,
-                peer_middle, peer_total
-            )
-        
-        diff_str = f"{difference:+.1f}pp"
-        if is_significant:
-            diff_str += '*'
-        
-        middle_row[f'{year}_Subject'] = f"{subject_pct:.1f}%"
-        middle_row[f'{year}_Peer'] = f"{peer_pct:.1f}%"
-        middle_row[f'{year}_Subject_n'] = subject_middle
-        middle_row[f'{year}_Subject_base'] = subject_total
-        middle_row[f'{year}_Peer_n'] = peer_middle
-        middle_row[f'{year}_Peer_base'] = peer_total
-        middle_row[f'{year}_Diff'] = diff_str
-        middle_row[f'{year}_Diff_Significant'] = is_significant
-        middle_row[f'{year}_Diff_Tested'] = is_significant is not None
-        middle_row[f'{year}_Diff_IsNegative'] = difference < 0
-    rows.append(middle_row)
-    
-    # Moderate Minority: 20%-<50%
-    moderate_row = {'Metric': 'Moderate Minority (20%-<50%) (%)'}
-    for year in recent_years:
-        subject_year = subject_df_copy[subject_df_copy['year'] == year] if 'year' in subject_df_copy.columns else pd.DataFrame()
-        peer_year = peer_df_copy[peer_df_copy['year'] == year] if 'year' in peer_df_copy.columns else pd.DataFrame()
-        
-        # Initialize variables
-        subject_moderate = 0
-        subject_total = 0
-        peer_moderate = 0
-        peer_total = 0
-        
-        if not subject_year.empty:
-            subject_moderate = int(subject_year[
-                (subject_year['tract_minority_population_percent'].notna()) &
-                (subject_year['tract_minority_population_percent'] >= 20.0) & 
-                (subject_year['tract_minority_population_percent'] < 50.0)
-            ]['total_originations'].sum())
-            subject_total = int(subject_year['total_originations'].sum())
-            subject_pct = (subject_moderate / subject_total * 100) if subject_total > 0 else 0.0
-        else:
-            subject_pct = 0.0
-        
-        if not peer_year.empty:
-            peer_moderate = int(peer_year[
-                (peer_year['tract_minority_population_percent'].notna()) &
-                (peer_year['tract_minority_population_percent'] >= 20.0) & 
-                (peer_year['tract_minority_population_percent'] < 50.0)
-            ]['total_originations'].sum())
-            peer_total = int(peer_year['total_originations'].sum())
-            peer_pct = (peer_moderate / peer_total * 100) if peer_total > 0 else 0.0
-        else:
-            peer_pct = 0.0
-        
-        difference = subject_pct - peer_pct
-        
-        # Chi-squared test for significance
-        is_significant = None
-        if subject_total > 0 and peer_total > 0:
-            is_significant = chi_squared_test_significant(
-                subject_moderate, subject_total,
-                peer_moderate, peer_total
-            )
-        
-        diff_str = f"{difference:+.1f}pp"
-        if is_significant:
-            diff_str += '*'
-        
-        moderate_row[f'{year}_Subject'] = f"{subject_pct:.1f}%"
-        moderate_row[f'{year}_Peer'] = f"{peer_pct:.1f}%"
-        moderate_row[f'{year}_Subject_n'] = subject_moderate
-        moderate_row[f'{year}_Subject_base'] = subject_total
-        moderate_row[f'{year}_Peer_n'] = peer_moderate
-        moderate_row[f'{year}_Peer_base'] = peer_total
-        moderate_row[f'{year}_Diff'] = diff_str
-        moderate_row[f'{year}_Diff_Significant'] = is_significant
-        moderate_row[f'{year}_Diff_Tested'] = is_significant is not None
-        moderate_row[f'{year}_Diff_IsNegative'] = difference < 0
-    rows.append(moderate_row)
-    
-    # Low Minority: <20%
-    low_row = {'Metric': 'Low Minority (<20%) (%)'}
-    for year in recent_years:
-        subject_year = subject_df_copy[subject_df_copy['year'] == year] if 'year' in subject_df_copy.columns else pd.DataFrame()
-        peer_year = peer_df_copy[peer_df_copy['year'] == year] if 'year' in peer_df_copy.columns else pd.DataFrame()
-        
-        # Initialize variables
-        subject_low = 0
-        subject_total = 0
-        peer_low = 0
-        peer_total = 0
-        
-        if not subject_year.empty:
-            subject_low = int(subject_year[
-                (subject_year['tract_minority_population_percent'].notna()) &
-                (subject_year['tract_minority_population_percent'] >= 0.0) & 
-                (subject_year['tract_minority_population_percent'] < 20.0)
-            ]['total_originations'].sum())
-            subject_total = int(subject_year['total_originations'].sum())
-            subject_pct = (subject_low / subject_total * 100) if subject_total > 0 else 0.0
-        else:
-            subject_pct = 0.0
-        
-        if not peer_year.empty:
-            peer_low = int(peer_year[
-                (peer_year['tract_minority_population_percent'].notna()) &
-                (peer_year['tract_minority_population_percent'] >= 0.0) & 
-                (peer_year['tract_minority_population_percent'] < 20.0)
-            ]['total_originations'].sum())
-            peer_total = int(peer_year['total_originations'].sum())
-            peer_pct = (peer_low / peer_total * 100) if peer_total > 0 else 0.0
-        else:
-            peer_pct = 0.0
-        
-        difference = subject_pct - peer_pct
-        
-        # Chi-squared test for significance
-        is_significant = None
-        if subject_total > 0 and peer_total > 0:
-            is_significant = chi_squared_test_significant(
-                subject_low, subject_total,
-                peer_low, peer_total
-            )
-        
-        diff_str = f"{difference:+.1f}pp"
-        if is_significant:
-            diff_str += '*'
-        
-        low_row[f'{year}_Subject'] = f"{subject_pct:.1f}%"
-        low_row[f'{year}_Peer'] = f"{peer_pct:.1f}%"
-        low_row[f'{year}_Subject_n'] = subject_low
-        low_row[f'{year}_Subject_base'] = subject_total
-        low_row[f'{year}_Peer_n'] = peer_low
-        low_row[f'{year}_Peer_base'] = peer_total
-        low_row[f'{year}_Diff'] = diff_str
-        low_row[f'{year}_Diff_Significant'] = is_significant
-        low_row[f'{year}_Diff_Tested'] = is_significant is not None
-        low_row[f'{year}_Diff_IsNegative'] = difference < 0
-    rows.append(low_row)
+    # The four quartile groups, highest first, as the table has always been ordered.
+    for key, label in MINORITY_QUARTILE_ROWS:
+        row = {'Metric': label}
+        for year in recent_years:
+            subject_year = subject_df_copy[subject_df_copy['year'] == year] if 'year' in subject_df_copy.columns else pd.DataFrame()
+            peer_year = peer_df_copy[peer_df_copy['year'] == year] if 'year' in peer_df_copy.columns else pd.DataFrame()
+            subject_n = subject_total = peer_n = peer_total = 0
+            subject_pct = peer_pct = 0.0
+            if not subject_year.empty:
+                subject_n = int(subject_year.loc[subject_year['minority_quartile'] == key, 'total_originations'].sum())
+                subject_total = int(subject_year['total_originations'].sum())
+                subject_pct = (subject_n / subject_total * 100) if subject_total > 0 else 0.0
+            if not peer_year.empty:
+                peer_n = int(peer_year.loc[peer_year['minority_quartile'] == key, 'total_originations'].sum())
+                peer_total = int(peer_year['total_originations'].sum())
+                peer_pct = (peer_n / peer_total * 100) if peer_total > 0 else 0.0
+            difference = subject_pct - peer_pct
+            is_significant = None
+            if subject_total > 0 and peer_total > 0:
+                is_significant = chi_squared_test_significant(subject_n, subject_total, peer_n, peer_total)
+            diff_str = f"{difference:+.1f}pp"
+            if is_significant:
+                diff_str += '*'
+            row[f'{year}_Subject'] = f"{subject_pct:.1f}%"
+            row[f'{year}_Peer'] = f"{peer_pct:.1f}%"
+            row[f'{year}_Subject_n'] = subject_n
+            row[f'{year}_Subject_base'] = subject_total
+            row[f'{year}_Peer_n'] = peer_n
+            row[f'{year}_Peer_base'] = peer_total
+            row[f'{year}_Diff'] = diff_str
+            row[f'{year}_Diff_Significant'] = is_significant
+            row[f'{year}_Diff_Tested'] = is_significant is not None
+            row[f'{year}_Diff_IsNegative'] = difference < 0
+        rows.append(row)
 
     _blank_years_without_lender(rows, subject_df_copy, recent_years)
     _blank_years_without_peers(rows, peer_df_copy, recent_years)
