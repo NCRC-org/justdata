@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+from justdata.main import firestore_txn
 from justdata.main.access_grants import store as grant_store
 from justdata.main.auth import ACCESS_MATRIX, determine_user_type, get_access_row
 from justdata.main.auth.access_overlay import TESTER_APPS
@@ -190,6 +191,7 @@ def signin(monkeypatch):
     grants_db = Db()      # no access grants: the sign-in falls through to HubSpot
     monkeypatch.setattr(grant_store, "_store_factory", lambda: grant_store.GrantStore(grants_db))
     state.grants_db = grants_db
+    monkeypatch.setattr(firestore_txn, "_runner", lambda db, fn: fn(None))
     return state
 
 
