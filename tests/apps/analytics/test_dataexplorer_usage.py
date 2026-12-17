@@ -1,4 +1,5 @@
 """Analytics > DataExplorer: page logic from plain rows, routes and access."""
+import time
 import json
 from datetime import date, datetime, timezone
 
@@ -117,7 +118,7 @@ def _client(app, role):
     c = app.test_client()
     with c.session_transaction() as s:
         s["user_type"] = role
-        s["firebase_user"] = {"tester_checked_at": 1, "uid": f"t-{role}", "email": "t@example.org", "email_verified": True}
+        s["firebase_user"] = {"tester_checked_at": int(time.time()), "uid": f"t-{role}", "email": "t@example.org", "email_verified": True}
     return c
 
 

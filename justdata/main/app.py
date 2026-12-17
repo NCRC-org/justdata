@@ -57,7 +57,7 @@ HEADER_ROLE_LABELS = {
     'member': 'Member',
     'member_premium': 'Premium Member',
     'non_member_org': 'Institutional',
-    'tester': 'Tester',
+    'tester': 'Early access user',
     'public_registered': 'Registered',
     'public_anonymous': 'Guest',
 }

@@ -146,7 +146,7 @@
         {% if agreements %}
         <section id="agreements" class="account-section" aria-labelledby="agreements-h">
             <h2 id="agreements-h">Agreements</h2>
-            {% if agreements.tester_date %}<p>You accepted the tester agreement on {{ agreements.tester_date }}.</p>{% endif %}
+            {% if agreements.tester_date %}<p>You accepted the early access agreement on {{ agreements.tester_date }}.</p>{% endif %}
             {% if agreements.links %}
             <ul>{% for label, path in agreements.links %}<li><a href="{{ path }}">{{ label }}</a></li>{% endfor %}</ul>
             {% endif %}

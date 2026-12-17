@@ -286,3 +286,12 @@ def access_flow_on(monkeypatch):
     monkeypatch.delenv("K_SERVICE", raising=False)
     monkeypatch.setattr(access_config, "_warned", False)
     return access_config
+
+
+@pytest.fixture(autouse=True)
+def _fresh_session_revocations():
+    """Sign-out and deletion cutoffs are cached per process; one test's must not reach the next."""
+    from justdata.main.auth import session_revocation
+    session_revocation._cache.clear()
+    yield
+    session_revocation._cache.clear()

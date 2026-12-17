@@ -373,7 +373,7 @@ TIER_PRICING = {
     'member': {'price': 900, 'billing': 'yearly', 'label': 'Member'},
     'member_premium': {'price_range': (500, 750), 'billing': 'yearly', 'label': 'Member Premium', 'addon': True},
     'non_member_org': {'price_range': (5000, 15000), 'billing': 'yearly', 'label': 'Institutional'},
-    'tester': {'price': 0, 'billing': 'free', 'label': 'Tester'},
+    'tester': {'price': 0, 'billing': 'free', 'label': 'Early access user'},
     'staff': {'price': 0, 'billing': 'free', 'label': 'Staff', 'internal': True},
     'senior_executive': {'price': 0, 'billing': 'free', 'label': 'Senior Executive', 'internal': True},
     'admin': {'price': 0, 'billing': 'free', 'label': 'Admin', 'internal': True}

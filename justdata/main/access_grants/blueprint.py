@@ -41,7 +41,7 @@ def access_ended():
     except ValueError:
         ended_on = ""
     resp = render_template("access_ended.html", app_name="Access ended", ended_on=ended_on,
-                           renew_url=config.RENEW_PATH if config.enabled() else "",
+                           renew_url=config.RENEW_PATH if ended_on and config.enabled() else "",
                            app_description="Your JustData access has ended.")
     return resp, 200, {"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow"}
 
@@ -51,6 +51,6 @@ def daily_job():
     token = _job_token()
     if not token or not config.staff_pages_on():
         abort(404)
-    if not hmac.compare_digest(request.headers.get(TOKEN_HEADER, ""), token):
+    if not hmac.compare_digest(request.headers.get(TOKEN_HEADER, "").encode("utf-8"), token.encode("utf-8")):
         return jsonify({"error": "not allowed"}), 401
     return jsonify(reminders.run())

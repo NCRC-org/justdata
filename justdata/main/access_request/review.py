@@ -165,7 +165,7 @@ def _renewal_info(rec: dict) -> dict:
             "used_for": r.get("used_for") or "", "needs_next": r.get("needs_next") or "",
             "reports_run": "Unknown" if r.get("reports_run") is None else str(r.get("reports_run")),
             "renewals": str(r.get("renewals", 0)),
-            "ends": ap_date(r.get("ends_at")) or "Unknown", "level": ROLE_TITLES.get(r.get("level"), "Unknown")}
+            "ends": ap_date(r.get("ends_at")) or "Unknown", "ended_early": bool(r.get("ended_early")), "level": ROLE_TITLES.get(r.get("level"), "Unknown")}
 
 
 def _grant_summary(grant) -> dict:

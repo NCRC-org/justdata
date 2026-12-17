@@ -59,5 +59,6 @@ def confirm_fields(rec: dict, grant: dict, answers: dict) -> dict:
         "organization": {"kind": "on_file", "company_id": "", "name": grant.get("organization") or "",
                          "city": "", "state": ""},
         "renewal": {**answers, "reports_run": usage.reports_run(rec.get("email")), "renewals": renewals,
-                    "level": grant.get("level"), "ends_at": grant.get("ends_at")},
+                    "level": grant.get("level"), "ends_at": grant.get("ends_at"),
+                    "ended_early": grant.get("status") == rules.REVOKED},
     }

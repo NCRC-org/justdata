@@ -11,7 +11,7 @@ ET = ZoneInfo("America/New_York")
 # The role in plain words, with its article: "You have <this> account."
 ROLE_NAMES = {
     "public_registered": "a registered",
-    "tester": "a JustData tester",
+    "tester": "a JustData early access",
     "member": "an NCRC member",
     "member_premium": "an NCRC premium member",
     "non_member_org": "a partner organization",
@@ -22,7 +22,7 @@ ROLE_NAMES = {
 
 ROLE_TITLES = {
     "public_registered": "Registered account",
-    "tester": "Tester",
+    "tester": "Early access user",
     "member": "NCRC member",
     "member_premium": "NCRC premium member",
     "non_member_org": "Partner organization",

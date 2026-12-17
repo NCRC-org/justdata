@@ -133,7 +133,6 @@ def level_for_session(account_type: str, grant_level: str) -> str:
 
 # ---------------------------------------------------------------- who is admitted
 
-HUBSPOT_ASKED = (ta.AUTHORIZED, ta.NO_CONTACT, ta.NOT_AUTHORIZED, ta.TOKEN_MISSING, ta.HUBSPOT_UNAVAILABLE)
 SOURCE_GRANT, SOURCE_RECENT, SOURCE_HUBSPOT, SOURCE_FALLBACK = "grant", "recent_check", "hubspot", "admin_fallback"
 REFUSE_GRANT_UNREADABLE = "grant_unreadable"
 

@@ -321,7 +321,7 @@ def test_other_staff_get_no_fallback_when_the_check_errors(unified_client, signi
 def test_staff_refusal_page_wording(unified_client, monkeypatch):
     monkeypatch.setenv("JUSTDATA_ENV", "testing")
     page = unified_client.get("/access-refused?reason=not_listed&who=staff").get_data(as_text=True)
-    assert "Your NCRC account isn" in page and "on the tester list yet" in page
+    assert "Your NCRC account isn" in page and "on the early access list yet" in page
     assert "Ask the JustData" in page and "justdata.org" in page
     plain = unified_client.get("/access-refused?reason=not_listed").get_data(as_text=True)
     assert "NCRC account" not in plain
@@ -393,9 +393,9 @@ def test_tester_type_is_kept_at_signin():
 # The refusal page
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("reason, heading", [("not_listed", "not on the tester list"),
-                                             ("unavailable", "couldn't check the tester list"),
-                                             ("anything-else", "not on the tester list")])
+@pytest.mark.parametrize("reason, heading", [("not_listed", "not on the early access list"),
+                                             ("unavailable", "couldn't check the early access list"),
+                                             ("anything-else", "not on the early access list")])
 def test_refusal_page_renders_signed_out_on_testing(unified_client, monkeypatch, reason, heading):
     monkeypatch.setenv("JUSTDATA_ENV", "testing")
     resp = unified_client.get(f"/access-refused?reason={reason}")

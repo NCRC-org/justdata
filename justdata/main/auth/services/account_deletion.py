@@ -22,6 +22,9 @@ their result chunks) are deleted too, in both collections. So are share links
 (report_shares_<env>): every share the person made and every share of their
 DataExplorer reports, with the stored copies and preview images.
 
+Open sessions on other browsers end within about a minute: a marker with the UID
+and the time only is written to deleted_accounts and kept.
+
 Kept on purpose: the shared report cache (no person is attached to a cached
 report once their usage rows are gone), Cloud request logs (they expire on
 their own schedule) and HubSpot (Jay: the contact and the tester box are
@@ -246,6 +249,9 @@ def delete_account(uid: str, requested_by: str, *, email: Optional[str] = None,
         return result
 
     if user_ref is not None:
+        # First, so a browser still signed in to this account is signed out (within about a minute).
+        from justdata.main.auth.session_revocation import mark_deleted
+        mark_deleted(db, uid)
         user_ref.delete()
         result.counts["user record"] = 1 if user_doc else 0
 

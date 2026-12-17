@@ -1,5 +1,6 @@
 """Approving a request grants access in one step; renewals; staff changes to a grant. Fakes only: Firestore,
 matching, mail, HubSpot and BigQuery. Every address ends in .example or example.org."""
+import time
 import re
 from datetime import timedelta
 
@@ -121,7 +122,7 @@ def test_the_page_offers_levels_lengths_and_a_required_reason(flow):
     make(flow, group="member_staff")
     admin(flow)
     html = flow.client.get("/admin/access-requests").get_data(as_text=True)
-    for text in ("NCRC member", "Partner organization", "Tester", "NCRC premium member", "Opens LendSight",
+    for text in ("NCRC member", "Partner organization", "Early access user", "NCRC premium member", "Opens LendSight",
                  "30 days", "90 days", "180 days", "365 days", "Why this person gets access", "up to 300 characters"):
         assert text in html, text
     assert re.search(r'<option value="member" [^>]*selected', html)
@@ -134,7 +135,7 @@ def test_the_approved_card_has_no_hubspot_step_and_gives_the_date(flow):
     admin(flow)
     act(flow, rid, "approve")
     html = flow.client.get("/admin/access-requests?view=decided").get_data(as_text=True)
-    assert "tick JustData" not in html and "Access is already on" in html and "Tester, until " in html
+    assert "tick JustData" not in html and "Access is already on" in html and "Early access user, until " in html
     assert "Your access runs until" in html and "create an account with pat@example.org" in html
 
 
@@ -238,6 +239,15 @@ def test_the_review_page_marks_a_renewal_and_shows_the_history(flow):
     assert "<b>x</b>" not in html and "&lt;b&gt;x&lt;/b&gt;" in html
     assert re.search(r'<option value="member" [^>]*selected', html)       # the suggested level is the current one
     assert "Opt" not in html.split("Renewal")[1].split("</dl>")[0]
+
+
+def test_a_renewal_after_staff_ended_access_early_says_so(flow):
+    put_grant(flow.db, PAT, env="dev", status="revoked", ends_in_days=0)
+    renew_start(flow)
+    finish_renewal(flow, renewal_token(flow))
+    admin(flow)
+    html = flow.client.get("/admin/access-requests").get_data(as_text=True)
+    assert "Staff ended this access early, on " in html and "Current access ends" not in html
 
 
 def renew_and_approve(flow, body=None):
@@ -404,5 +414,5 @@ def admin_client_with_grants(unified_client, monkeypatch):
     with unified_client.session_transaction() as sess:
         sess["user_type"] = "admin"
         sess["firebase_user"] = {"uid": "admin-uid", "email": "admin@example.org", "email_verified": True,
-                                 "tester_checked_at": 1}
+                                 "tester_checked_at": int(time.time())}
     return unified_client

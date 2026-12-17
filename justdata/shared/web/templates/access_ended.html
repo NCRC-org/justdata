@@ -14,11 +14,11 @@
 {% block content %}
 <div class="page-header">
     <h1>Your access has ended</h1>
-    <p class="page-subtitle">{% if ended_on %}Your access ended on {{ ended_on }}. Ask NCRC to renew it.{% else %}Your access has ended. Ask NCRC to renew it.{% endif %}</p>
+    <p class="page-subtitle">{% if ended_on %}Your access ended on {{ ended_on }}. Ask NCRC to renew it.{% else %}Contact NCRC if you still need JustData.{% endif %}</p>
 </div>
 <section class="ra-section">
     <div class="ra-card">
-        <p>Renewing takes a few minutes. We email you a link, you answer three questions and NCRC replies within two business days.</p>
+        {% if renew_url %}<p>Renewing takes a few minutes. We email you a link, you answer three questions and NCRC replies within two business days.</p>{% endif %}
         <p>
             {% if renew_url %}<a class="btn btn-primary btn-lg" href="{{ renew_url }}">Renew</a>{% else %}<a class="btn btn-primary btn-lg" href="/contact">Contact NCRC</a>{% endif %}
         </p>

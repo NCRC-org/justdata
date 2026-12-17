@@ -33,7 +33,7 @@ ROLE_GROUPS = {
     "admins": ("admin",),
 }
 DEFAULT_GROUPS = ("testers", "staff")
-GROUP_LABELS = {"testers": "Tester", "staff": "Staff", "admins": "Admin"}
+GROUP_LABELS = {"testers": "Early access user", "staff": "Staff", "admins": "Admin"}
 
 # Each report run now logs what it measurably cost: BigQuery bytes billed at the
 # on-demand price, plus AI tokens (shared/utils/query_context.py). Before that,
@@ -350,7 +350,7 @@ def summarize(usage: List[dict], cache: List[dict], refusals: int, built_by: Dic
                   "per": _money(t / totals["measured_built"]) if has else "—",
                   "is_total": True})
 
-    testers = {p["email"] for p in people_rows if p["role"] == "Tester"}
+    testers = {p["email"] for p in people_rows if p["role"] == GROUP_LABELS["testers"]}
     medians = [f"{APP_LABELS[a]} {_seconds(median(by_app[a]['ms']))}" for a in SIGHT_APPS if by_app[a]["ms"]]
     slowest = max(((r.get("response_time_ms") or 0, r) for r in usage
                    if r.get("app_name") in SIGHT_APPS and not r.get("error_message")),

@@ -79,7 +79,7 @@
                 {{ fact('Reports run', v.renewal_info.reports_run) }}
                 {{ fact('Times renewed before', v.renewal_info.renewals) }}
                 {{ fact('Current level', v.renewal_info.level) }}
-                {{ fact('Current access ends', v.renewal_info.ends) }}
+                {% if v.renewal_info.ended_early %}{{ fact('Flag', 'Staff ended this access early, on ' ~ v.renewal_info.ends) }}{% else %}{{ fact('Current access ends', v.renewal_info.ends) }}{% endif %}
                 {% else %}
                 {{ fact('Group', v.group) }}
                 {{ fact('Purpose', v.purpose) }}

@@ -1,6 +1,7 @@
 """The public access request flow (main/access_request): the page, the confirmation email, the private finish
 page, limits, the gate, the testing outbox and logging. Mail, Turnstile, Firestore and matching are all faked;
 nothing here reaches the network. Every address ends in .example, .test or example.org."""
+import time
 import logging
 import re
 import sys
@@ -827,7 +828,7 @@ def test_control_characters_are_flattened(flow):
 
 def admin(env):
     with env.client.session_transaction() as sess:
-        sess["firebase_user"] = {"tester_checked_at": 1, "uid": "admin1", "email": "admin1@ncrc.org",
+        sess["firebase_user"] = {"tester_checked_at": int(time.time()), "uid": "admin1", "email": "admin1@ncrc.org",
                                  "email_verified": True, "name": "Admin"}
         sess["user_type"] = "admin"
 
@@ -1019,7 +1020,7 @@ def test_off_logs_nothing_and_enabled_makes_no_network_call(flow, caplog):
 
 def _signed_in_tester(env):
     with env.client.session_transaction() as sess:
-        sess["firebase_user"] = {"tester_checked_at": 1, "uid": "t1", "email": "t1@example.org",
+        sess["firebase_user"] = {"tester_checked_at": int(time.time()), "uid": "t1", "email": "t1@example.org",
                                  "name": "Pat", "email_verified": True}
         sess["user_type"] = "tester"
 

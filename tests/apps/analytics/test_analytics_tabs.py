@@ -1,5 +1,6 @@
 """Tabs across the top of every Analytics page (Jay, 2026-12-04): Sight apps,
 DataExplorer and Stored reports, the current one marked."""
+import time
 import pytest
 
 from justdata.apps.analytics import dataexplorer_usage as deu
@@ -26,7 +27,7 @@ def _admin(app):
     c = app.test_client()
     with c.session_transaction() as s:
         s["user_type"] = "admin"
-        s["firebase_user"] = {"tester_checked_at": 1, "uid": "t-admin", "email": "t@example.org", "email_verified": True}
+        s["firebase_user"] = {"tester_checked_at": int(time.time()), "uid": "t-admin", "email": "t@example.org", "email_verified": True}
     return c
 
 

@@ -7,6 +7,8 @@ import httpx
 import pytest
 
 from justdata.main.access_grants import rules, session_check, session_keys, store as grant_store
+from justdata.main.auth import session_revocation
+from justdata.main.auth.access_overlay import TESTER_STAMP
 from justdata.main.auth.routes import login
 from justdata.main.auth.services import tester_access as ta
 from tests.core.grant_helpers import put_grant, read_grant
@@ -241,7 +243,8 @@ def test_a_storage_outage_mid_session_keeps_it_only_until_the_stamped_date(grant
 
 def test_a_session_that_is_not_a_grant_session_costs_nothing(monkeypatch):
     monkeypatch.setattr(grant_store, "_store_factory", lambda: (_ for _ in ()).throw(AssertionError("read")))
-    assert session_check.check({"uid": "u", "email": PAT}) == session_check.KEEP
+    monkeypatch.setattr(ta, "check_tester_access", lambda email: (_ for _ in ()).throw(AssertionError("asked")))
+    assert session_check.check({"uid": "u", "email": PAT, TESTER_STAMP: 1000}, now=1100) == session_check.KEEP
     stamped = {"uid": "u", "email": PAT, session_keys.STAMP_ENDS: 99999999999, session_keys.STAMP_CHECKED: 1000}
     assert session_check.check(stamped, now=1100) == session_check.KEEP        # checked a minute ago
 
@@ -249,3 +252,78 @@ def test_a_session_that_is_not_a_grant_session_costs_nothing(monkeypatch):
 def test_the_access_ended_page_exists_on_the_testing_site_only(unified_client, monkeypatch):
     monkeypatch.setenv("JUSTDATA_ENV", "staging")
     assert unified_client.get("/access-ended").status_code != 200
+
+
+def test_a_storage_outage_keeps_a_grant_session_for_an_hour_at_most(grants, monkeypatch):
+    user = {"uid": "u", "email": PAT, session_keys.STAMP_ENDS: 10**10, session_keys.STAMP_CHECKED: 1000}
+    monkeypatch.setattr(grant_store, "_store_factory", lambda: (_ for _ in ()).throw(RuntimeError("down")))
+    assert not session_check.check(user, now=1000 + 3500).ended
+    assert session_check.check(user, now=1000 + 3700).ended
+
+
+# ------------------------------------------------------------------ sessions HubSpot admitted
+
+def _box_session(client, hubspot, minutes_ago):
+    hubspot.reply = _response(200, {ta.TESTER_PROPERTY: "true"})
+    assert sign_in(client).status_code == 200
+    with client.session_transaction() as sess:
+        sess["firebase_user"] = {**sess["firebase_user"], TESTER_STAMP: int(time.time()) - minutes_ago * 60}
+    hubspot.calls.clear()
+
+
+def signed_in(client):
+    return client.get("/api/auth/status").get_json()["authenticated"]
+
+
+def test_unticking_the_box_ends_an_open_session(unified_client, signin, grants, hubspot, mirror):
+    _box_session(unified_client, hubspot, minutes_ago=16)
+    hubspot.reply = _response(200, {ta.TESTER_PROPERTY: "false"})
+    assert signed_in(unified_client) is False
+    page = unified_client.get("/access-ended").get_data(as_text=True)
+    assert "Your access has ended" in page and "Contact NCRC" in page and "/request-access/renew" not in page
+
+
+def test_a_ticked_box_keeps_the_session_and_is_asked_once(unified_client, signin, grants, hubspot, mirror):
+    _box_session(unified_client, hubspot, minutes_ago=16)
+    assert signed_in(unified_client) and signed_in(unified_client)
+    assert len(hubspot.calls) == 1
+
+
+def test_a_hubspot_outage_keeps_a_session_for_a_day_and_is_not_asked_every_time(monkeypatch, grants):
+    asked = []
+    monkeypatch.setattr(ta, "check_tester_access", lambda email: asked.append(email) or
+                        ta.AdmissionResult(False, ta.HUBSPOT_UNAVAILABLE, "none"))
+    user = {"uid": "u", "email": PAT, TESTER_STAMP: 1000}
+    first = session_check.check(user, now=3000)
+    assert not first.ended and first.session_user[TESTER_STAMP] == 1000      # the last good answer does not move
+    assert session_check.check(first.session_user, now=3100) == session_check.KEEP and len(asked) == 1
+    assert session_check.check(first.session_user, now=1000 + 25 * 3600).ended
+
+
+def test_unticking_the_box_moves_a_person_with_a_grant_onto_the_grant(unified_client, signin, grants, hubspot, mirror):
+    _box_session(unified_client, hubspot, minutes_ago=16)
+    put_grant(grants, PAT, level="member")
+    hubspot.reply = _response(404)
+    assert signed_in(unified_client)
+    sess = session_of(unified_client)
+    assert sess["user_type"] == "member" and sess["firebase_user"][session_keys.STAMP_ENDS] > time.time()
+
+
+# ------------------------------------------------------------------ deleted accounts
+
+@pytest.mark.parametrize("by_grant", [True, False])
+def test_an_old_session_of_a_deleted_account_is_signed_out(unified_client, signin, grants, hubspot, mirror,
+                                                           monkeypatch, by_grant):
+    """Even when the HubSpot box is still ticked: the account is gone, so its open sessions are too."""
+    hubspot.reply = _response(200, {ta.TESTER_PROPERTY: "true"})
+    if by_grant:
+        put_grant(grants, PAT)
+    assert sign_in(unified_client).status_code == 200 and signed_in(unified_client)
+    monkeypatch.setattr(session_revocation, "get_firestore_client", lambda: grants)
+    session_revocation.mark_deleted(grants, UID)
+    session_revocation._cache.clear()                     # another server, which has not seen the deletion
+    try:
+        assert signed_in(unified_client) is False
+        assert set(grants.docs[("deleted_accounts", UID)]) == {session_revocation.FIELD}    # no address kept
+    finally:
+        session_revocation._cache.clear()

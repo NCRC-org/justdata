@@ -208,7 +208,8 @@ def test_your_account_says_when_access_runs_until_and_links_to_renewal(unified_c
     sign_in(unified_client, user_type="tester")
     with unified_client.session_transaction() as sess:
         sess["firebase_user"] = {**sess["firebase_user"], "grant_ends": int(rules.end_of_day(
-            rules.eastern_date(rules.now_utc()) + timedelta(days=40)).timestamp())}
+            rules.eastern_date(rules.now_utc()) + timedelta(days=40)).timestamp()),
+                                 "grant_checked": int(rules.now_utc().timestamp())}
     html = unified_client.get("/account").get_data(as_text=True)
     assert re.search(r"Your access runs until [A-Z][a-z]+\.? \d{1,2}, \d{4}\.", html)
     sign_in(unified_client, user_type="tester")

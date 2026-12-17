@@ -5,6 +5,7 @@ the staff tools section. Testing deploy: tester roles open DataExplorer through
 the overlay. Other deploys: the ACCESS_MATRIX rows still hide it from every
 non-staff role.
 """
+import time
 import re
 
 import pytest
@@ -30,7 +31,7 @@ def _get(app, path, user_type):
     client = app.test_client()
     with client.session_transaction() as s:
         s["user_type"] = user_type
-        s["firebase_user"] = {"tester_checked_at": 1, "uid": f"t-{user_type}",
+        s["firebase_user"] = {"tester_checked_at": int(time.time()), "uid": f"t-{user_type}",
                               "email": "t@example.org", "email_verified": True}
     resp = client.get(path)
     assert resp.status_code == 200, (path, user_type)
@@ -113,7 +114,7 @@ def test_home_premium_card_for_viewers_who_cannot_open_it(monkeypatch, user_type
     with client.session_transaction() as s:
         s["user_type"] = user_type
         if signed_in:
-            s["firebase_user"] = {"tester_checked_at": 1, "uid": "t", "email": "t@example.org", "email_verified": True}
+            s["firebase_user"] = {"tester_checked_at": int(time.time()), "uid": "t", "email": "t@example.org", "email_verified": True}
     cards = _section(client.get("/").get_data(as_text=True), "apps")
     de = cards[cards.index('data-card="dataexplorer"'):]
     assert "home-app--premium" in cards
