@@ -26,7 +26,18 @@ def test_robots_blocks_everything_outside_production(client, doors, env):
     set_env(doors, env, request_flow=True)
     r = client.get("/robots.txt")
     assert r.status_code == 200 and r.mimetype == "text/plain"
-    assert r.get_data(as_text=True) == "User-agent: *\nDisallow: /\n"
+    preview, everyone = r.get_data(as_text=True).split("\n\n")
+    assert everyone == "User-agent: *\nDisallow: /\n"
+    # Link preview bots may draw a card for a shared report and read nothing else.
+    assert [ln for ln in preview.splitlines() if not ln.startswith("User-agent")] == [
+        "Allow: /s/", "Allow: /static/img/", "Disallow: /"]
+    assert "User-agent: LinkedInBot" in preview and "User-agent: Twitterbot" in preview
+
+
+def test_only_preview_bots_may_read_share_links(client, doors):
+    set_env(doors, "production")
+    preview, everyone = client.get("/robots.txt").get_data(as_text=True).split("\n\n", 1)
+    assert "Allow: /s/" in preview and "/s/" not in everyone
 
 
 def test_robots_production_allows_only_home_and_assets(client, doors):

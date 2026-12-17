@@ -3,7 +3,12 @@
 Production exposes the homepage and, once the flow is on, /request-access. Every
 other deploy (staging, testing, local) is closed to crawlers entirely. The rules
 are one `User-agent: *` group, so they bind AI crawlers the same as search engines.
+
+The exception is the bots that draw a preview card when someone posts a link. They may
+read shared reports (/s/), which stay out of search through their own noindex header.
 """
+import os
+
 from flask import Flask, Response, abort, request
 
 from justdata.main.access_request import config as access_request
@@ -16,8 +21,19 @@ _ASSET_ROOTS = ("/static/", "/shared/", "/favicon.ico")
 _CRAWL_FILES = ("/robots.txt", "/sitemap.xml")
 
 
+# Bots that fetch a page only because a person posted its link.
+PREVIEW_BOTS = ("Twitterbot", "LinkedInBot", "facebookexternalhit", "Slackbot", "Slackbot-LinkExpanding")
+
+
+def _preview_rules() -> list:
+    lines = [f"User-agent: {bot}" for bot in PREVIEW_BOTS]
+    lines += ["Allow: /s/", "Allow: /static/img/"]
+    if is_production():
+        lines += [f"Allow: {p}$" for p in public_paths()]
+    return lines + ["Disallow: /", ""]
+
+
 def is_production() -> bool:
-    import os
     return os.getenv("JUSTDATA_ENV") == "production"
 
 
@@ -31,8 +47,8 @@ def public_paths() -> tuple:
 
 def robots_text() -> str:
     if not is_production():
-        return "User-agent: *\nDisallow: /\n"
-    lines = ["User-agent: *", "Allow: /$"]
+        return "\n".join(_preview_rules() + ["User-agent: *", "Disallow: /"]) + "\n"
+    lines = _preview_rules() + ["User-agent: *", "Allow: /$"]
     lines += [f"Allow: {p}" for p in ASSET_PREFIXES]
     lines.append("Allow: /favicon.ico")
     if access_request.enabled():
