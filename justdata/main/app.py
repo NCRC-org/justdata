@@ -345,6 +345,8 @@ def create_app():
         # The request address shows only when the request flow is on.
         base_url = access_config.public_base_url()
         request_url = (base_url + access_config.REQUEST_PATH) if access_config.enabled() else ''
+        # What people read is this site's own address: staging's form is not the one on justdata.org.
+        shown_request_url = (access_config.confirm_base_url() + access_config.REQUEST_PATH) if request_url else ''
 
         user_type = get_user_type()
         if is_privileged_user(user_type) or is_tester(user_type):
@@ -365,7 +367,7 @@ def create_app():
             tools=lc.public_tools(),
             data_sentence=lc.data_sentence(),
             access_statement=lc.ACCESS_STATEMENT,
-            request_url=request_url,
+            request_url=shown_request_url,
             data_inventory=DATA_INVENTORY,
             citation=citation_text(),
             hero_cta=hero_cta,

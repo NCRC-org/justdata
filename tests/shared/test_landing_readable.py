@@ -9,6 +9,8 @@ import re
 
 import pytest
 
+from justdata.main.access_request import config as access_config
+
 from justdata.main import landing_content as lc
 
 
@@ -92,9 +94,17 @@ def test_enabled_state_shows_link_and_full_address(platform_app, access_flow_on)
     html = _signed_out(platform_app)
     assert 'href="https://justdata.org/request-access"' not in html   # links stay on this site (testing, staging)
     assert ">Request access<" in html
-    assert 'class="home-access-url">https://justdata.org/request-access<' in html
+    assert f'class="home-access-url">{access_config.confirm_base_url()}/request-access<' in html   # this site's own form
     assert _ld(html)["@graph"][2]["significantLink"] == "https://justdata.org/request-access"
     assert "Create an account" not in html  # request access comes first; the owner's decision, 2026-12-17
+
+
+def test_staging_names_its_own_form_not_the_one_on_justdata_org(platform_app, access_flow_on, monkeypatch):
+    monkeypatch.setenv("JUSTDATA_ENV", "staging")
+    monkeypatch.setenv("ACCESS_REQUEST_BASE_URL", "https://staging.example")
+    html = _signed_out(platform_app)
+    assert 'class="home-access-url">https://staging.example/request-access<' in html
+    assert "Request access at <span class=\"home-access-url\">https://justdata.org" not in html
 
 
 def test_public_base_url_is_used(platform_app, monkeypatch, access_flow_on):
