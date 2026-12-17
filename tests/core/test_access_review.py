@@ -9,7 +9,7 @@ import pytest
 
 from justdata.main.access_request import blueprint as bp_mod, config, hubspot, review, store as astore
 from tests.core.test_access_request import (  # noqa: F401  (fixtures and helpers)
-    BASE, EMAIL, INJECT, ORIGIN, Db, Ref, _race, channel_posts, confirm, doors, client, flow, optimistic, start)
+    BASE, EMAIL, INJECT, ORIGIN, Db, Ref, race, channel_posts, confirm, doors, client, flow, optimistic, start)
 from tests.core.test_support_chat import sign_in
 
 ADMIN = "admin1"
@@ -37,9 +37,14 @@ def shows_review(resp) -> bool:
     return resp.status_code == 200 and 'id="accessReview"' in resp.get_data(as_text=True)
 
 
+APPROVE = {"level": "tester", "days": 90, "reason": "Reporter covering lending in North Carolina"}
+
+
 def act(env, rid, action, body=None, headers=ORIGIN, client=None):
     c = client or env.client
-    return c.post(f"/admin/access-requests/{rid}/{action}", json=body if body is not None else {}, headers=headers)
+    if body is None:
+        body = dict(APPROVE) if action == "approve" else {}
+    return c.post(f"/admin/access-requests/{rid}/{action}", json=body, headers=headers)
 
 
 @pytest.fixture(autouse=True)
@@ -210,11 +215,11 @@ def test_the_slack_post_links_to_the_review_page_with_no_personal_data(flow):
 def test_approve_records_who_when_and_the_would_be_hubspot_write_and_sends_nothing(flow):
     rid = make(flow)
     admin(flow)
-    r = act(flow, rid, "approve", {"note": "Checked the staff list"})
+    r = act(flow, rid, "approve", {**APPROVE, "note": "Checked the staff list"})
     assert r.status_code == 200
     body = r.get_json()
     assert body["status"] == "approved" and body["hubspot_state"] == "would_send"
-    assert "pat@example.org" in body["reply"] and "create an account or sign in" in body["reply"]
+    assert "pat@example.org" in body["reply"] and "create an account with pat@example.org" in body["reply"] and "Your access runs until" in body["reply"]
     d = doc(flow, rid)
     assert d["status"] == "approved" and d["decided_by"]["uid"] == ADMIN and d["decided_at"]
     assert d["decision_note"] == "Checked the staff list"
@@ -287,7 +292,7 @@ def test_two_admins_deciding_at_once_make_exactly_one_decision(optimistic):
         sign_in(c, uid=f"admin{i}", user_type="admin")
         return act(flow, rid, actions[i], client=c).status_code
 
-    codes = _race(6, go)
+    codes = race(6, go)
     assert sorted(codes).count(200) == 1 and sorted(codes).count(409) == 5
     assert doc(flow, rid)["status"] in ("approved", "declined", "spam", "membership")
     if doc(flow, rid)["status"] == "spam":
@@ -315,7 +320,7 @@ def test_two_windows_retrying_one_failed_write_make_one_attempt(optimistic):
         sign_in(c, uid=f"admin{i}", user_type="admin")
         return act(flow, rid, "retry", client=c).status_code
 
-    codes = _race(4, go)
+    codes = race(4, go)
     assert sorted(codes).count(409) >= 1
     assert doc(flow, rid)["hubspot"]["state"] in ("would_send", "writing")
 
@@ -351,8 +356,8 @@ def test_approved_requests_show_the_next_steps_and_a_copyable_reply(flow):
     admin(flow)
     act(flow, rid, "approve")
     html = flow.client.get("/admin/access-requests?view=decided").get_data(as_text=True)
-    assert "tick JustData Authorized" in html and "Nothing is sent automatically" in html
-    assert 'data-copy="reply-' in html and "Hello Pat," in html and "sign in with pat@example.org" in html
+    assert "Access is already on" in html and "Nothing is sent automatically" in html and "tick JustData" not in html
+    assert 'data-copy="reply-' in html and "Hello Pat," in html and "create an account with pat@example.org" in html
     assert "justdata_tester_authorized" not in html.lower()
 
 

@@ -1,0 +1,69 @@
+/* The Access column on /admin/users: end date, level, source, reason and the three changes. Tokens only. */
+.grant-cell {
+    min-width: 220px;
+    max-width: 300px;
+    font-size: 0.875rem;
+}
+
+.grant-cell p {
+    margin: 0 0 var(--s-1);
+}
+
+.grant-ended {
+    color: var(--color-danger);
+}
+
+.grant-reason {
+    color: var(--color-fg-muted);
+    overflow-wrap: anywhere;
+}
+
+.grant-cell details {
+    margin-top: var(--s-2);
+}
+
+.grant-cell summary {
+    cursor: pointer;
+    color: var(--ncrc-cyan-500);
+    min-height: 24px;
+}
+
+.grant-cell summary:focus-visible,
+.grant-cell select:focus-visible,
+.grant-cell button:focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+}
+
+.grant-controls {
+    display: grid;
+    gap: var(--s-2);
+    margin-top: var(--s-2);
+}
+
+.grant-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-2);
+    align-items: center;
+}
+
+.grant-row select {
+    flex: 1 1 120px;
+    min-height: 36px;
+}
+
+.grant-row .btn {
+    min-height: 36px;
+}
+
+.grant-status {
+    min-height: 1.25em;
+    margin: var(--s-1) 0 0;
+}
+
+.grant-history {
+    margin: var(--s-2) 0 0;
+    padding-left: var(--s-4);
+    color: var(--color-fg-muted);
+}

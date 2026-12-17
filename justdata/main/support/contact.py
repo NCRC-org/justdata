@@ -86,7 +86,7 @@ class _Limiter:
 limiter = _Limiter()
 
 
-def _client_ip() -> str:
+def client_ip() -> str:
     """The client address Cloud Run's front end appended (the last X-Forwarded-For entry)."""
     forwarded = [p.strip() for p in (request.headers.get("X-Forwarded-For") or "").split(",") if p.strip()]
     return forwarded[-1] if forwarded else (request.remote_addr or "unknown")
@@ -106,7 +106,7 @@ def _clean_page_url(raw) -> str:
     return config.strip_private_path(raw) if raw.startswith(("http://", "https://")) else ""
 
 
-def _sent_at(now=None) -> str:
+def sent_at(now=None) -> str:
     """Eastern time like "2026-12-11, 9:30 am ET" (fixed UTC-5 when no time zone data)."""
     now = now or datetime.now(timezone.utc)
     try:
@@ -139,7 +139,7 @@ def build_email(kind: str, *, name: str, email: str, message: str, organization:
         lines.append(("Reference", reference))
     if page:
         lines.append(("Page", page))
-    lines.append(("Sent", _sent_at(now)))
+    lines.append(("Sent", sent_at(now)))
 
     parts = [f"<p><strong>{esc(STAFF_NOTE.format(reply=reply_label))}</strong></p>"]
     parts.append("<p>" + "<br>".join(f"{esc(k)}: {esc(v)}" for k, v in lines) + "</p>")

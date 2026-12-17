@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
 
 REQUEST_PATH = "/request-access"
 FINISH_PREFIX = "/request-access/finish/"
+RENEW_PATH = "/request-access/renew"
 
 TOKEN_HOURS = 24
 PURGE_DAYS_AFTER_EXPIRY = 7

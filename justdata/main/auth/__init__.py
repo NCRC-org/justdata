@@ -32,7 +32,7 @@ from typing import Optional, Literal, Dict, List, TYPE_CHECKING
 import firebase_admin
 from firebase_admin import credentials, auth as firebase_auth, firestore
 
-from justdata.main.auth.access_overlay import overlay_row, testing_session_ok
+from justdata.main.auth.access_overlay import is_testing_env, overlay_row, testing_session_ok
 from justdata.main.auth.session_keys import clear_app_session
 from justdata.main.auth.session_revocation import is_revoked
 
@@ -760,7 +760,28 @@ def get_current_user() -> Optional[dict]:
             clear_session_user()
         user = None
 
+    # Testing site: a session opened by an access grant stops when the grant ends (access_grants/session_check.py).
+    if user and is_testing_env() and session.get('firebase_user'):
+        user = _apply_grant_check(user)
+
     g.current_user = user
+    return user
+
+
+def _apply_grant_check(user: dict) -> Optional[dict]:
+    """Keep, refresh or end a grant session. Returns the user to keep, or None when access has ended."""
+    from justdata.main.access_grants import session_check
+    verdict = session_check.check(session['firebase_user'])
+    if verdict.ended:
+        clear_session_user()
+        session_check.remember_ended(session, verdict.ended_on)
+        g.access_ended = True
+        return None
+    if verdict.session_user is not None:
+        session['firebase_user'] = verdict.session_user
+        user = verdict.session_user
+    if verdict.user_type:
+        session['user_type'] = verdict.user_type
     return user
 
 

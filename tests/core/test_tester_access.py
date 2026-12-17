@@ -14,10 +14,12 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+from justdata.main.access_grants import store as grant_store
 from justdata.main.auth import ACCESS_MATRIX, determine_user_type, get_access_row
 from justdata.main.auth.access_overlay import TESTER_APPS
 from justdata.main.auth.routes import login
 from justdata.main.auth.services import tester_access as ta
+from tests.core.firestore_fakes import Db
 
 EMAIL = "fake.tester@example.org"
 UID = "test-tester-uid"
@@ -185,6 +187,9 @@ def signin(monkeypatch):
     monkeypatch.setattr(ta, "get_firestore_client", lambda: state.db)
     monkeypatch.setattr(ta, "log_refusal", lambda uid, result: state.refusals.append((uid, result)))
     monkeypatch.setenv("JUSTDATA_ENV", "testing")
+    grants_db = Db()      # no access grants: the sign-in falls through to HubSpot
+    monkeypatch.setattr(grant_store, "_store_factory", lambda: grant_store.GrantStore(grants_db))
+    state.grants_db = grants_db
     return state
 
 

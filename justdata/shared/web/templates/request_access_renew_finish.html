@@ -1,0 +1,74 @@
+{% extends "base_app.html" %}
+{# The private page a renewal link opens. Its address holds a token: noindex, no referrer, no analytics.
+   Only Send request confirms. #}
+
+{% block title %}Renew your JustData access | NCRC{% endblock %}
+
+{% block extra_head %}
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/request_access.css') }}">
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/request_access_renew_finish.js') }}" defer></script>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Renew your access</h1>
+    <p class="page-subtitle">{{ email }}</p>
+</div>
+
+<section class="ra-section">
+    <div class="ra-card" id="renewFinish">
+        {% if on_file %}
+        <p class="ra-intro">{% if on_file.ended %}Your access ended{% else %}Your access ends{% endif %}{% if on_file.ends_on %} on {{ on_file.ends_on }}{% endif %}. Answer three questions and NCRC will reply within two business days.</p>
+        <form id="renewForm" class="ra-form" novalidate>
+            <fieldset class="ra-fieldset" id="rnStillSet">
+                <legend>Are you still at {{ on_file.organization or 'your organization' }}?</legend>
+                <div class="ra-options" role="radiogroup">
+                    <label class="ra-option"><input type="radio" name="still_there" value="yes"><span>Yes</span></label>
+                    <label class="ra-option"><input type="radio" name="still_there" value="no"><span>No</span></label>
+                </div>
+            </fieldset>
+            <div class="form-field" id="rnNowAtWrap" hidden>
+                <label for="rnNowAt">Where do you work now? (optional)</label>
+                <input type="text" id="rnNowAt" name="now_at" maxlength="{{ now_at_max }}" autocomplete="organization">
+            </div>
+            <div class="form-field">
+                <label for="rnUsedFor">What have you used JustData for?</label>
+                <textarea id="rnUsedFor" name="used_for" rows="3" maxlength="{{ text_max }}" required></textarea>
+            </div>
+            <div class="form-field">
+                <label for="rnNeeds">What do you need next?</label>
+                <textarea id="rnNeeds" name="needs_next" rows="3" maxlength="{{ text_max }}" required></textarea>
+            </div>
+
+            <p id="rnError" class="alert alert-danger ra-error" role="alert" hidden></p>
+            <noscript><p class="alert alert-info">Turn on JavaScript in your browser to send this form.</p></noscript>
+
+            <button type="submit" class="btn btn-primary btn-lg" id="rnSubmit">Send request</button>
+        </form>
+        {% else %}
+        <h2>We found no access to renew for this address</h2>
+        <p>If you want access, you can request it.</p>
+        <p><a class="btn btn-primary" href="/request-access">Request access</a></p>
+        {% endif %}
+
+        <div id="rnDone" class="ra-done" role="status" tabindex="-1" hidden>
+            <h2>Request received</h2>
+            <p>NCRC replies within two business days.</p>
+        </div>
+
+        <div id="rnGone" class="ra-done" role="alert" tabindex="-1" hidden>
+            <h2>This link has expired or was already used</h2>
+            <p>If you already sent your request, NCRC has it and you do not need to do anything.</p>
+            <p><a href="/request-access/renew">Ask for a new link</a></p>
+        </div>
+    </div>
+</section>
+{% endblock %}

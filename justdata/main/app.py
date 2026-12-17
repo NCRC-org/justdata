@@ -3,7 +3,7 @@ Main Flask application for JustData.
 Serves as the central entry point with all sub-apps as blueprints.
 """
 
-from flask import Flask, render_template, session, request, jsonify, send_from_directory, redirect
+from flask import Flask, g, render_template, session, request, jsonify, send_from_directory, redirect
 from werkzeug.middleware.proxy_fix import ProxyFix
 from justdata.main.auth import (
     get_user_type, set_user_type, get_app_access, get_access_row, get_user_permissions,
@@ -38,6 +38,9 @@ EXEMPT_PATHS = [
     # Cloud Tasks follow-up for an emailed DataExplorer report: authenticated by a header
     # signed with the site's key, not a session (apps/dataexplorer/report_email.py).
     '/dataexplorer/internal/follow-report',
+    # Cloud Scheduler's daily access grants job: authenticated by its own token header, not a session
+    # (main/access_grants/blueprint.py).
+    '/internal/access-grants/',
 ]
 
 
@@ -124,6 +127,11 @@ def create_app():
     # Staff review page and its actions (/admin/access-requests); 404s while the flow is off.
     from justdata.main.access_request.review import review_bp
     app.register_blueprint(review_bp)
+    # Access grants: the "access ended" page, the daily job and the staff changes on /admin/users.
+    from justdata.main.access_grants.admin import grants_admin_bp
+    from justdata.main.access_grants.blueprint import grants_bp
+    app.register_blueprint(grants_bp)
+    app.register_blueprint(grants_admin_bp)
     # Holidays and temporary closures for the chat window's hours notice (main/support/hours.py).
     from justdata.main.support.hours import closures_json
     app.jinja_env.globals['support_closures_json'] = closures_json
@@ -253,11 +261,21 @@ def create_app():
         if gate_admits(path):
             return None
 
+        # Settle the session first: a grant that has ended signs the person out here, before the role is read.
+        get_current_user()
+
         # Testing deploy only: tester roles, anyone on the exact public paths
         # (/, /about, /contact), and a signed-in public_registered user on
         # /apps. See main/auth/access_overlay.py.
         if testing_gate_admits(path, get_user_type(), signed_in=is_authenticated()):
             return None
+
+        # Access ended during this request (a grant ran out): send a browser to the page that says so.
+        if g.get('access_ended'):
+            if request.is_json or path.startswith('/api/'):
+                return jsonify({'error': 'Your access has ended', 'code': 'access_ended',
+                                'redirect': '/access-ended'}), 401
+            return redirect('/access-ended')
 
         # Check if user is privileged
         if not is_privileged_user():
@@ -649,6 +667,7 @@ def create_app():
         # was undefined and the page returned 500 (Jay round 2 #1).
         from justdata.main.auth.services.tester_access import REASON_LABELS
         from justdata.main.access_request.config import staff_pages_on
+        from justdata.main.access_grants import levels as grant_levels, rules as grant_rules
 
         return render_template(
             'admin-users.html',
@@ -658,6 +677,8 @@ def create_app():
             tester_reason_labels=REASON_LABELS,
             current_user=get_current_user(),
             access_review_link=staff_pages_on(),
+            grant_levels=grant_levels.options(),
+            grant_lengths=grant_rules.LENGTH_CHOICES,
         )
 
     # Refused testing-site sign-ins (spec 08): UID, time and reason, no email
@@ -697,9 +718,9 @@ def create_app():
             print(f"[WARN] Unposted access requests not read: {type(e).__name__}")
         # For checking the network limiter on the deployed site: the address it would count for this viewer,
         # and how many entries the X-Forwarded-For header holds. Admin only; the header itself is not shown.
-        from justdata.main.support.contact import _client_ip
+        from justdata.main.support.contact import client_ip
         forwarded = [p for p in (request.headers.get('X-Forwarded-For') or '').split(',') if p.strip()]
-        viewer_ip = _client_ip()
+        viewer_ip = client_ip()
         return render_template(
             'request_access_outbox.html',
             viewer_ip=viewer_ip,

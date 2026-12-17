@@ -72,8 +72,12 @@ def ap_date(value) -> Optional[str]:
         return None
     if value.tzinfo is None:
         value = value.replace(tzinfo=timezone.utc)
-    local = value.astimezone(ET)
-    return f"{_AP_MONTHS[local.month]} {local.day}, {local.year}"
+    return ap_day(value.astimezone(ET).date())
+
+
+def ap_day(day) -> str:
+    """A calendar date, AP style: "Nov. 20, 2026"."""
+    return f"{_AP_MONTHS[day.month]} {day.day}, {day.year}"
 
 
 def provider_names(provider_ids: Iterable[str]) -> List[str]:

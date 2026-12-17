@@ -52,6 +52,9 @@
             <h2 id="access-h">Access</h2>
             <p>{{ role_sentence }}{% if not has_apps %} You can <a href="/apps#request-access">ask for access</a>.{% endif %}</p>
             {% if access_confirmed %}<p class="account-muted">Access last confirmed {{ access_confirmed }}.</p>{% endif %}
+            {% if access_until %}
+            <p>Your access runs until {{ access_until }}.{% if renew_url %} To keep it, <a href="{{ renew_url }}">ask NCRC to renew it</a>.{% endif %}</p>
+            {% endif %}
             {% if is_admin %}<p><a href="/admin/users">Admin tools</a></p>{% endif %}
         </section>
 

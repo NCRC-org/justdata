@@ -38,9 +38,28 @@ from justdata.main.auth import (
 from justdata.main.auth.access_overlay import TESTER_STAMP, is_testing_env
 from justdata.main.auth.session_keys import clear_app_session
 from justdata.main.auth.session_revocation import is_revoked
-from justdata.main.auth.services.tester_access import UNAVAILABLE_REASONS, admit_or_refuse
 
 login_bp = Blueprint("auth_login", __name__)
+
+
+def _refusal_response(admission, email):
+    """The 403 a refused testing-site sign-in gets, with the page the browser goes to."""
+    from justdata.main.access_grants.admission import PAGE_ENDED, PAGE_UNAVAILABLE
+    from justdata.main.access_grants.session_check import remember_ended
+    if admission.page == PAGE_ENDED:
+        remember_ended(session, admission.ended_on)
+        redirect = '/access-ended'
+        reason = PAGE_ENDED
+    else:
+        reason = 'unavailable' if admission.page == PAGE_UNAVAILABLE else 'not_listed'
+        staff = '&who=staff' if email.lower().endswith('@ncrc.org') else ''
+        redirect = f'/access-refused?reason={reason}{staff}'
+    return jsonify({
+        'error': 'Not authorized for the testing site',
+        'code': 'tester_not_authorized',
+        'reason': reason,
+        'redirect': redirect,
+    }), 403
 
 
 @login_bp.route('/status', methods=['GET'])
@@ -139,27 +158,22 @@ def auth_login():
             'redirect': '/verify-email',
         }), 403
 
-    # Testing site: every sign-in goes through the HubSpot tester check, staff
-    # included; an ncrc.org address alone admits no one (spec 08 addendum,
-    # 2026-12-01). The role still comes from the verified domain and the lists.
-    # A refusal keeps the Firebase account and the user record, and opens no
-    # session. The two ADMIN_EMAILS accounts are admitted on a verified email
-    # only when the check itself fails.
+    # Testing site: every sign-in is admitted by an active access grant or by the HubSpot tester check, staff
+    # included; an ncrc.org address alone admits no one (spec 08 addendum, 2026-12-01). The role still comes
+    # from the verified domain and the lists. A refusal keeps the Firebase account and the user record, and
+    # opens no session. The two ADMIN_EMAILS accounts are admitted on a verified email only when the HubSpot
+    # check itself fails. The rule is access_grants.rules.decide.
     tester_checked_at = None
+    admission = None
     if is_testing_env():
+        # Imported here: access_grants imports this package, so a top-level import would be circular.
+        from justdata.main.access_grants.admission import admit
         admin_fallback = bool(email_verified) and email.lower() in {e.lower() for e in ADMIN_EMAILS}
-        admission, user_type = admit_or_refuse(uid, email, firestore_user, user_type,
-                                               admin_fallback=admin_fallback)
-        if not admission.authorized:
+        admission = admit(uid, email, email_verified, firestore_user, user_type, admin_fallback=admin_fallback)
+        if not admission.admitted:
             clear_session_user()
-            reason = 'unavailable' if admission.reason in UNAVAILABLE_REASONS else 'not_listed'
-            staff = '&who=staff' if email.lower().endswith('@ncrc.org') else ''
-            return jsonify({
-                'error': 'Not authorized for the testing site',
-                'code': 'tester_not_authorized',
-                'reason': reason,
-                'redirect': f'/access-refused?reason={reason}{staff}',
-            }), 403
+            return _refusal_response(admission, email)
+        user_type = admission.user_type
         tester_checked_at = int(time.time())
 
     # Store user in session
@@ -175,6 +189,10 @@ def auth_login():
     if tester_checked_at:
         # Testing site: this session passed the tester check (see TESTER_STAMP).
         user[TESTER_STAMP] = tester_checked_at
+    if admission and admission.grant_ends:
+        # Opened by an access grant: the session stops when the grant does (access_grants/session_check.py).
+        from justdata.main.access_grants.session_keys import STAMP_CHECKED, STAMP_ENDS
+        user[STAMP_ENDS], user[STAMP_CHECKED] = admission.grant_ends, tester_checked_at
     # A new sign-in starts with no page state from whoever used this browser
     # before (BZ-022).
     clear_app_session()

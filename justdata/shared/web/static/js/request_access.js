@@ -1,7 +1,7 @@
 /**
  * Request access form (/request-access). The page is readable without this script; this sends the
  * form as JSON and shows the one answer, "Check your email". Nothing typed here is put in an address
- * or sent anywhere except POST /request-access.
+ * or sent anywhere except POST to the form's endpoint (/request-access, or /request-access/renew for a renewal).
  */
 (function () {
   'use strict';
@@ -10,6 +10,7 @@
   var form = document.getElementById('requestForm');
   if (!card || !form) return;
 
+  var endpoint = card.getAttribute('data-endpoint') || '/request-access';
   var errorBox = document.getElementById('raError');
   var submit = document.getElementById('raSubmit');
   var done = document.getElementById('raDone');
@@ -48,8 +49,8 @@
   form.addEventListener('submit', function (event) {
     event.preventDefault();
     errorBox.hidden = true;
-    if (!value('raName')) { showError('Enter your name.'); document.getElementById('raName').focus(); return; }
-    if (!value('raEmail')) { showError('Enter your work email.'); document.getElementById('raEmail').focus(); return; }
+    if (document.getElementById('raName') && !value('raName')) { showError('Enter your name.'); document.getElementById('raName').focus(); return; }
+    if (!value('raEmail')) { showError(document.getElementById('raName') ? 'Enter your work email.' : 'Enter your email.'); document.getElementById('raEmail').focus(); return; }
     var tokenField = form.querySelector('[name="cf-turnstile-response"]');
     var payload = {
       name: value('raName'),
@@ -60,7 +61,7 @@
       turnstile: tokenField ? tokenField.value : ''
     };
     submit.disabled = true;
-    fetch('/request-access', {
+    fetch(endpoint, {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },

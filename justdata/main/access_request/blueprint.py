@@ -33,11 +33,12 @@ import logging
 import secrets
 import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
-from urllib.parse import urlparse
 
 from flask import Blueprint, abort, jsonify, render_template, request
 
-from justdata.main.access_request import config, mailer, slack_post, store as store_mod, turnstile
+from justdata.main.access_request import config, mailer, renewal, slack_post, store as store_mod, turnstile
+from justdata.main.access_request.web import (
+    SERVER_TROUBLE, bad, call_matching, clean_text, json_request, open_store, staff_facts)
 from justdata.main.support import config as support_config, contact, notify
 
 logger = logging.getLogger(__name__)
@@ -49,7 +50,6 @@ JOB_TITLE_MAX = 120
 ORG_NAME_MAX = 150
 PURPOSE_MAX = 600
 COMPANY_ID_MAX = 64
-FACTS_TIMEOUT_SECONDS = 5
 RETRIES_PER_REQUEST = 3          # unposted records retried on one POST
 CLEANUP_WAIT_SECONDS = 3         # the most a visitor's request waits for purge and retry
 PURGE_EVERY_SECONDS = 600        # purge runs at most this often per instance
@@ -71,58 +71,13 @@ UNAVAILABLE = {"ok": False, "code": "unavailable",
                "error": "This link has expired or was already used. You can request access again."}
 MAYBE_NOT_SENT = ("We may not have been able to send the email. If it does not arrive in a few minutes, "
                   "try again tomorrow.")
-SERVER_TROUBLE = "Something went wrong on our end. Please try again in a few minutes."
-_facts_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="access-facts")
 _cleanup_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="access-cleanup")
 _last_purge = None               # time.monotonic() of the last purge started in this process
-
-
-def _matching():
-    """The matching module, or None when it cannot be loaded."""
-    try:
-        from justdata.main.access_request import matching
-        return matching
-    except Exception as e:   # noqa: BLE001
-        logger.warning("access request: matching unavailable (%s)", type(e).__name__)
-        return None
-
-
-def _call(name, default, *args):
-    """Call a matching function. It returns `default` when matching cannot be used or raises."""
-    mod = _matching()
-    if mod is None:
-        return default
-    try:
-        return getattr(mod, name)(*args)
-    except Exception as e:   # noqa: BLE001
-        logger.warning("access request: matching.%s failed (%s)", name, type(e).__name__)
-        return default
-
-
-def _staff_facts(email, company_id) -> dict:
-    """matching.staff_facts with a 5 second limit; {} when it is slow or fails."""
-    mod = _matching()
-    if mod is None:
-        return {}
-    future = _facts_pool.submit(mod.staff_facts, email, company_id)
-    try:
-        return future.result(timeout=FACTS_TIMEOUT_SECONDS) or {}
-    except FutureTimeout:
-        logger.warning("access request: staff facts timed out")
-        return {}
-    except Exception as e:   # noqa: BLE001
-        logger.warning("access request: staff facts failed (%s)", type(e).__name__)
-        return {}
 
 
 def _company_dict(c) -> dict:
     return {"id": str(getattr(c, "id", "") or ""), "name": str(getattr(c, "name", "") or ""),
             "city": str(getattr(c, "city", "") or ""), "state": str(getattr(c, "state", "") or "")}
-
-
-def _text(value, limit: int) -> str:
-    """One clean line from anything: non-strings read as empty, never an error."""
-    return contact.clean_line(value, limit)
 
 
 def _group(value) -> str:
@@ -150,41 +105,6 @@ def _private_headers(resp):
 
 
 # ------------------------------------------------------------------ helpers
-
-def _same_origin() -> bool:
-    """The Origin (or, without one, the Referer) names this site. A request with neither is refused."""
-    source = request.headers.get("Origin") or request.headers.get("Referer") or ""
-    if not source:
-        return False
-    try:
-        parsed = urlparse(source)
-    except ValueError:
-        return False
-    # Scheme and host must both match this request. The scheme is the one after ProxyFix (X-Forwarded-Proto).
-    return parsed.scheme == request.scheme and parsed.netloc.lower() == request.host.lower()
-
-
-def _json():
-    """(data, error response). JSON only, from this site."""
-    if not request.is_json:
-        return None, (jsonify({"ok": False, "error": "Send JSON."}), 415)
-    if not _same_origin():
-        return None, (jsonify({"ok": False, "error": "This request did not come from the JustData site."}), 403)
-    data = request.get_json(silent=True)
-    return (data if isinstance(data, dict) else {}), None
-
-
-def _store():
-    try:
-        return store_mod.get_store()
-    except Exception as e:   # noqa: BLE001
-        logger.warning("access request: storage unavailable (%s)", type(e).__name__)
-        return None
-
-
-def _bad(message: str, field: str = "", status: int = 400):
-    return jsonify({"ok": False, "error": message, "field": field}), status
-
 
 def _private(**context):
     """Context for a page whose address holds a token: no chat, feedback form, tours or early access note.
@@ -234,11 +154,14 @@ def _post_to_slack(store, token_hash: str, rec: dict, retry: bool = False) -> bo
     rid = store_mod.short_id(token_hash)
     org = rec.get("organization") or {}
     company_id = org.get("company_id") or None
-    facts = _staff_facts(rec.get("email"), company_id)
-    match = _call("email_matches_company", None, rec.get("email"), company_id) if company_id else None
+    facts = staff_facts(rec.get("email"), company_id)
+    match = call_matching("email_matches_company", None, rec.get("email"), company_id) if company_id else None
     base = config.confirm_base_url()
     review_url = f"{base}/admin/access-requests#r-{rid}" if base else ""
-    subject, body = slack_post.build(rec, facts, GROUPS, domain_match=match, ref=rid, review_url=review_url)
+    if rec.get("kind") == renewal.KIND:
+        subject, body = slack_post.build_renewal(rec, ref=rid, review_url=review_url)
+    else:
+        subject, body = slack_post.build(rec, facts, GROUPS, domain_match=match, ref=rid, review_url=review_url)
     posted = False
     try:
         posted = contact.deliver(subject, body)
@@ -276,39 +199,61 @@ def form_page():
     )
 
 
-def _test_site_allows(email: str) -> bool:
-    """On a deployed test site (Cloudflare test keys on testing or staging) real email goes only to fake
-    domains (the outbox, testing only) and to the allowlist of address digests."""
-    if not config.deployed_test_mode():
-        return True
-    return mailer.goes_to_outbox(email) or config.recipient_digest(email) in config.allowed_test_recipients()
-
-
 @access_request_bp.route(config.REQUEST_PATH, methods=["POST"])
 def submit():
-    data, err = _json()
+    data, err = json_request()
     if err:
         return err
     # A filled honeypot gets the normal answer and nothing else happens.
-    if _text(data.get("website"), 200):
+    if clean_text(data.get("website"), 200):
         return jsonify(CHECK_EMAIL)
-    name = _text(data.get("name"), NAME_MAX)
-    email = support_config.valid_email(_text(data.get("email"), 254)).lower()
-    group = _group(data.get("group"))
-    purpose = _text(data.get("purpose"), PURPOSE_MAX)
+    name = clean_text(data.get("name"), NAME_MAX)
+    email = support_config.valid_email(clean_text(data.get("email"), 254)).lower()
     if not name:
-        return _bad("Enter your name.", "name")
+        return bad("Enter your name.", "name")
     if not email:
-        return _bad("Enter a full email address, like name@example.org.", "email")
-    if not _test_site_allows(email):
-        return _bad(config.TEST_SITE_MESSAGE, "email", 403)
-    ip = contact._client_ip()
-    if not turnstile.verify(data.get("turnstile"), ip):
-        return _bad("We could not run the robot check. Reload the page and try again.", "turnstile")
+        return bad("Enter a full email address, like name@example.org.", "email")
+    personal = bool(call_matching("is_personal_email", False, email))
+    return _send_confirmation(data, email, {
+        "name": name, "email": email, "group": _group(data.get("group")),
+        "purpose": clean_text(data.get("purpose"), PURPOSE_MAX), "personal_email": personal})
 
-    store = _store()
+
+@access_request_bp.route(config.RENEW_PATH, methods=["GET"])
+def renew_page():
+    site_key, _secret = config.turnstile_keys()
+    return render_template(
+        "request_access_renew.html", app_name="Renew access",
+        app_description="Ask NCRC to renew your access to JustData.", turnstile_site_key=site_key)
+
+
+@access_request_bp.route(config.RENEW_PATH, methods=["POST"])
+def renew_submit():
+    """The same confirmation flow as a new request, started from an email address alone. The answer is the same
+    for every address: nothing here says whether the address has a grant."""
+    data, err = json_request()
+    if err:
+        return err
+    if clean_text(data.get("website"), 200):
+        return jsonify(CHECK_EMAIL)
+    email = support_config.valid_email(clean_text(data.get("email"), 254)).lower()
+    if not email:
+        return bad("Enter a full email address, like name@example.org.", "email")
+    return _send_confirmation(data, email, {"name": "", "email": email, "kind": renewal.KIND}, renewal=True)
+
+
+def _send_confirmation(data: dict, email: str, record: dict, renewal: bool = False):
+    """Everything after the fields are valid: the test-site rule, the robot check, the limits, the pending
+    record and the confirmation email. Always the same "Check your email" unless something failed."""
+    if not mailer.may_send_to(email):
+        return bad(config.TEST_SITE_MESSAGE, "email", 403)
+    ip = contact.client_ip()
+    if not turnstile.verify(data.get("turnstile"), ip):
+        return bad("We could not run the robot check. Reload the page and try again.", "turnstile")
+
+    store = open_store()
     if store is None:
-        return _bad(SERVER_TROUBLE, "", 503)
+        return bad(SERVER_TROUBLE, "", 503)
     # The network count is an ATTEMPT count: it is taken once the robot check passes and is never given back,
     # whatever happens to the email. The email and site counts below are SEND counts: they are given back
     # only when the email definitely did not go out.
@@ -317,41 +262,39 @@ def submit():
         hour, day = store_mod.window_key(3600), store_mod.window_key(86400)
         ip_key, email_key = config.network_key(ip), config.canonical_email(email)
         if not store.take("ip", ip_key, hour, config.ip_hourly()):
-            return _bad("Too many requests from your network. Please try again later.", "", 429)
+            return bad("Too many requests from your network. Please try again later.", "", 429)
         if not store.take("email", email_key, day, config.email_daily()):
             return jsonify(CHECK_EMAIL)   # the same answer; no email goes out
         taken.append(("email", email_key, day))
         # The site counts come last, only for an email that will really go out.
         if not store.take("site_hour", "all", hour, config.site_hourly()):
             _give_back(store, taken)
-            return _bad("We are getting a lot of requests right now. Please try again later.", "", 429)
+            return bad("We are getting a lot of requests right now. Please try again later.", "", 429)
         taken.append(("site_hour", "all", hour))
         if not store.take("site_day", "all", day, config.site_daily()):
             _give_back(store, taken)
-            return _bad("We are getting a lot of requests today. Please try again tomorrow.", "", 429)
+            return bad("We are getting a lot of requests today. Please try again tomorrow.", "", 429)
         taken.append(("site_day", "all", day))
     except Exception as e:   # noqa: BLE001 - counters unreadable: refuse to send
         logger.warning("access request: limits unreadable (%s)", type(e).__name__)
-        return _bad(SERVER_TROUBLE, "", 503)
+        return bad(SERVER_TROUBLE, "", 503)
 
     token = secrets.token_urlsafe(32)
     token_hash = store_mod.hash_token(token)
     rid = store_mod.short_id(token_hash)
-    personal = bool(_call("is_personal_email", False, email))
     try:
-        store.create_pending(token_hash, {
-            "name": name, "email": email, "group": group, "purpose": purpose, "personal_email": personal})
+        store.create_pending(token_hash, record)
     except Exception as e:   # noqa: BLE001
         logger.warning("access request %s: could not save (%s)", rid, type(e).__name__)
         _give_back(store, taken)
-        return _bad(SERVER_TROUBLE, "", 503)
-    result = mailer.send_confirmation(email, token, rid)
+        return bad(SERVER_TROUBLE, "", 503)
+    result = mailer.send_confirmation(email, token, rid, renewal=renewal)
     if result == notify.FAILED:
         _give_back(store, taken)   # definitely not sent: the person can try again
-        return _bad(SERVER_TROUBLE, "", 503)
+        return bad(SERVER_TROUBLE, "", 503)
     if result == notify.UNKNOWN:
         # It may have been sent. Keep the counts so a retry cannot send a second email.
-        return _bad(MAYBE_NOT_SENT, "", 503)
+        return bad(MAYBE_NOT_SENT, "", 503)
     _cleanup_and_retry(store)
     return jsonify(CHECK_EMAIL)
 
@@ -369,7 +312,7 @@ def _give_back(store, taken):
 def _pending(token: str):
     """(store, token hash, record), the record None unless the link is pending and unexpired.
     The store is None when storage is down."""
-    store = _store()
+    store = open_store()
     if store is None:
         return None, "", None
     token_hash = store_mod.hash_token(token)
@@ -388,9 +331,11 @@ def finish_page(token):
             app_name="Request access", trouble=True, app_description="Request access to JustData.")), 503
     if rec is None:
         return _plain_unavailable()
+    if rec.get("kind") == renewal.KIND:
+        return _renewal_finish_page(rec)
     personal = bool(rec.get("personal_email"))
     suggestions = [] if personal else [_company_dict(c) for c in
-                                      (_call("suggest_by_email", [], rec.get("email"), config.COMPANY_RESULTS) or [])
+                                      (call_matching("suggest_by_email", [], rec.get("email"), config.COMPANY_RESULTS) or [])
                                       ][:config.COMPANY_RESULTS]
     return render_template(
         "request_access_finish.html",
@@ -406,74 +351,114 @@ def finish_page(token):
     )
 
 
+def _renewal_finish_page(rec: dict):
+    """The three renewal questions, for a confirmed address. Only this person, who opened the emailed link, is
+    told whether a grant is on file."""
+    grant, trouble = renewal.load_grant(rec.get("email"))
+    if trouble:
+        return render_template("request_access_unavailable.html", **_private(
+            app_name="Renew access", trouble=True, app_description="Renew your JustData access.")), 503
+    return render_template(
+        "request_access_renew_finish.html", **_private(), app_name="Renew your access",
+        app_description="Ask NCRC to renew your JustData access.", email=rec.get("email") or "",
+        on_file=renewal.finish_context(grant, store_mod.utcnow()) if grant else None,
+        text_max=renewal.USED_FOR_MAX, now_at_max=renewal.NOW_AT_MAX)
+
+
+def _renewal_finish_submit(store, token_hash: str, rec: dict, data: dict):
+    rid = store_mod.short_id(token_hash)
+    grant, trouble = renewal.load_grant(rec.get("email"))
+    if trouble:
+        return bad(SERVER_TROUBLE, "", 503)
+    if grant is None:
+        return bad("There is no access on file to renew. Request access instead.", "")
+    answers, problem = renewal.parse_answers(data)
+    if problem:
+        return bad(*problem)
+    now = store_mod.utcnow()
+    try:
+        outcome, confirmed = store.confirm(token_hash, renewal.confirm_fields(rec, grant, answers), now)
+    except Exception as e:   # noqa: BLE001
+        logger.warning("access request %s: confirm failed (%s)", rid, type(e).__name__)
+        return bad(SERVER_TROUBLE, "", 503)
+    if outcome != "ok":
+        return jsonify(UNAVAILABLE), 410
+    _post_to_slack(store, token_hash, confirmed)
+    logger.info("access request %s: renewal confirmed", rid)
+    _cleanup_and_retry(store)
+    return jsonify({"ok": True})
+
+
 @access_request_bp.route(config.FINISH_PREFIX + "<token>/companies", methods=["POST"])
 def company_search(token):
-    data, err = _json()
+    data, err = json_request()
     if err:
         return err
     store, token_hash, rec = _pending(token)
     if store is None:
-        return _bad(SERVER_TROUBLE, "", 503)
+        return bad(SERVER_TROUBLE, "", 503)
     if rec is None:
         return jsonify(UNAVAILABLE), 410
-    query = _text(data.get("q"), 100)
+    query = clean_text(data.get("q"), 100)
     if len(query) < config.COMPANY_SEARCH_MIN_CHARS:
         return jsonify({"ok": True, "companies": []})
     try:
         if not store.take("company_search", token_hash, "all", config.COMPANY_SEARCHES_PER_TOKEN, keep_days=8):
-            return _bad("You have used all your searches. Type your organization's name instead.", "", 429)
-        if not store.take("search_ip", config.network_key(contact._client_ip()), store_mod.window_key(3600),
+            return bad("You have used all your searches. Type your organization's name instead.", "", 429)
+        if not store.take("search_ip", config.network_key(contact.client_ip()), store_mod.window_key(3600),
                           config.COMPANY_SEARCHES_PER_IP_HOURLY):
-            return _bad("Too many searches from your network. Type your organization's name instead.", "", 429)
+            return bad("Too many searches from your network. Type your organization's name instead.", "", 429)
         if not store.take("search_site", "all", store_mod.window_key(86400), config.COMPANY_SEARCHES_SITE_DAILY):
-            return _bad("Search is busy today. Type your organization's name instead.", "", 429)
+            return bad("Search is busy today. Type your organization's name instead.", "", 429)
     except Exception as e:   # noqa: BLE001
         logger.warning("access request %s: search count unreadable (%s)", store_mod.short_id(token_hash),
                        type(e).__name__)
-        return _bad(SERVER_TROUBLE, "", 503)
-    found = _call("suggest_by_name", [], query, config.COMPANY_RESULTS) or []
+        return bad(SERVER_TROUBLE, "", 503)
+    found = call_matching("suggest_by_name", [], query, config.COMPANY_RESULTS) or []
     return jsonify({"ok": True, "companies": [_company_dict(c) for c in found][:config.COMPANY_RESULTS]})
 
 
 @access_request_bp.route(config.FINISH_PREFIX + "<token>", methods=["POST"])
 def finish_submit(token):
-    data, err = _json()
+    data, err = json_request()
     if err:
         return err
     store, token_hash, rec = _pending(token)
     if store is None:
-        return _bad(SERVER_TROUBLE, "", 503)
+        return bad(SERVER_TROUBLE, "", 503)
     if rec is None:
         return jsonify(UNAVAILABLE), 410
     rid = store_mod.short_id(token_hash)
     try:
         if not store.take("finish_submit", token_hash, "all", config.FINISH_SUBMITS_PER_TOKEN, keep_days=8):
-            return _bad("Too many tries with this link. Request access again.", "", 429)
+            return bad("Too many tries with this link. Request access again.", "", 429)
     except Exception as e:   # noqa: BLE001
         logger.warning("access request %s: submit count unreadable (%s)", rid, type(e).__name__)
-        return _bad(SERVER_TROUBLE, "", 503)
+        return bad(SERVER_TROUBLE, "", 503)
 
+    if rec.get("kind") == renewal.KIND:
+        return _renewal_finish_submit(store, token_hash, rec, data)
     if data.get("wording_version") != config.wording_version():
-        return _bad("This page is out of date. Reload it and try again.", "wording", 409)
-    name = _text(data.get("name"), NAME_MAX)
-    job_title = _text(data.get("job_title"), JOB_TITLE_MAX)
+        return bad("This page is out of date. Reload it and try again.", "wording", 409)
+    name = clean_text(data.get("name"), NAME_MAX)
+    job_title = clean_text(data.get("job_title"), JOB_TITLE_MAX)
     group = _group(data.get("group"))
-    purpose = _text(data.get("purpose"), PURPOSE_MAX)
+    purpose = clean_text(data.get("purpose"), PURPOSE_MAX)
     if not name:
-        return _bad("Enter your name.", "name")
+        return bad("Enter your name.", "name")
     org_in = data.get("organization") if isinstance(data.get("organization"), dict) else {}
     if org_in.get("kind") == "matched":
-        company_id = _text(org_in.get("company_id"), COMPANY_ID_MAX)
-        company = _call("get_company", None, company_id) if company_id else None
+        company_id = clean_text(org_in.get("company_id"), COMPANY_ID_MAX)
+        company = call_matching("get_company", None, company_id) if company_id else None
         if company is None:
-            return _bad("Choose an organization from the list, or type its name.", "organization")
+            return bad("Choose an organization from the list, or type its name.", "organization")
         c = _company_dict(company)   # only what matching returns; nothing the browser sent is used
         organization = {"kind": "matched", "company_id": c["id"], "name": c["name"],
                         "city": c["city"], "state": c["state"]}
     else:
-        typed = _text(org_in.get("name"), ORG_NAME_MAX)
+        typed = clean_text(org_in.get("name"), ORG_NAME_MAX)
         if not typed:
-            return _bad("Choose your organization or type its name.", "organization")
+            return bad("Choose your organization or type its name.", "organization")
         organization = {"kind": "new", "company_id": "", "name": typed, "city": "", "state": ""}
 
     now = store_mod.utcnow()
@@ -485,7 +470,7 @@ def finish_submit(token):
             "organization": organization, "opt_in": opt_in}, now)
     except Exception as e:   # noqa: BLE001
         logger.warning("access request %s: confirm failed (%s)", rid, type(e).__name__)
-        return _bad(SERVER_TROUBLE, "", 503)
+        return bad(SERVER_TROUBLE, "", 503)
     if outcome != "ok":
         return jsonify(UNAVAILABLE), 410
 

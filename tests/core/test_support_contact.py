@@ -136,8 +136,8 @@ def test_page_must_be_a_web_address(client, doors):
 
 def test_sent_time_reads_like_ncrc_style():
     from datetime import datetime, timezone
-    assert contact_mod._sent_at(datetime(2026, 12, 11, 14, 30, tzinfo=timezone.utc)) == "2026-12-11, 9:30 am ET"
-    assert contact_mod._sent_at(datetime(2026, 12, 11, 21, 5, tzinfo=timezone.utc)) == "2026-12-11, 4:05 pm ET"
+    assert contact_mod.sent_at(datetime(2026, 12, 11, 14, 30, tzinfo=timezone.utc)) == "2026-12-11, 9:30 am ET"
+    assert contact_mod.sent_at(datetime(2026, 12, 11, 21, 5, tzinfo=timezone.utc)) == "2026-12-11, 4:05 pm ET"
 
 
 def test_chat_header_says_staff_replies_reach_the_user():
