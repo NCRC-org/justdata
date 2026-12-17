@@ -169,3 +169,17 @@ def test_testing_deploy_public_pages_stay_200_signed_out(client, doors):
     for path in ("/", "/about", "/contact", "/access-refused", "/email-verified"):
         assert client.get(path).status_code == 200, path
     assert client.get("/lendsight/").status_code == 401
+
+
+def test_sitemap_escapes_and_validates_base_url(client, doors, caplog):
+    from justdata.main import crawl_rules
+    doors.patch.setattr(crawl_rules, "_warned_base", False)
+    doors.patch.setenv("JUSTDATA_ENV", "production")
+    for bad in ("http://example.org", "https://example.org/app", "https://a.org/?x=1&y=2", "example.org", "", "https://a&b.org"):
+        doors.patch.setenv("PUBLIC_BASE_URL", bad)
+        body = client.get("/sitemap.xml").get_data(as_text=True)
+        assert "<loc>https://justdata.org/</loc>" in body, bad
+    assert sum("PUBLIC_BASE_URL" in r.getMessage() for r in caplog.records) == 1
+    doors.patch.setenv("PUBLIC_BASE_URL", "https://example.org/")
+    assert "<loc>https://example.org/</loc>" in client.get("/sitemap.xml").get_data(as_text=True)
+    assert crawl_rules.escape("a&b") == "a&amp;b"

@@ -81,7 +81,19 @@ _US_STATE_CODES = frozenset(
 _HOST_SUFFIXES = frozenset(
     {"github.io", "herokuapp.com", "appspot.com", "web.app", "firebaseapp.com", "blogspot.com",
      "wordpress.com", "squarespace.com", "wixsite.com", "weebly.com", "azurewebsites.net",
-     "cloudfront.net", "netlify.app", "vercel.app", "pages.dev"}
+     "cloudfront.net", "netlify.app", "vercel.app", "pages.dev",
+     # multi-tenant hosts: every customer gets a subdomain, so a parent match proves nothing
+     "sharepoint.com", "sharepoint.us", "sharepoint.cn", "sharepoint.de",
+     "onmicrosoft.com", "onmicrosoft.us", "sites.google.com", "googleusercontent.com",
+     "googlesites.com", "myshopify.com", "godaddysites.com", "notion.site", "webflow.io",
+     "carrd.co", "canva.site", "wixstudio.io", "mailchimpsites.com", "hubspotpagebuilder.com",
+     "hs-sites.com", "azurestaticapps.net", "windows.net", "cloudapp.azure.com",
+     "azureedge.net", "amazonaws.com", "elasticbeanstalk.com", "onrender.com", "fly.dev",
+     "workers.dev", "glitch.me", "surge.sh", "repl.co", "replit.app", "ngrok.io",
+     "typepad.com", "tumblr.com", "livejournal.com",
+     "000webhostapp.com", "bubbleapps.io", "framer.website", "strikingly.com", "jimdofree.com",
+     "business.site", "square.site", "ucoz.com", "blogspot.ca", "my.salesforce.com",
+     "force.com", "atlassian.net"}
 )
 _LABEL_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$")
 
@@ -210,11 +222,13 @@ _FILLER_PHRASES = frozenset({("city", "of"), ("county", "of"), ("town", "of"), (
 # Whole-query short names for large banks. Only where the short name is safe.
 _QUERY_ALIASES = {
     "bofa": ("bank of america",),
-    "chase": ("jpmorgan chase",),
-    "citi": ("citi", "citigroup"),
+    "chase": ("jpmorgan chase", "jp morgan chase"),
+    "citi": ("citi", "citigroup", "citibank"),
 }
+MAX_QUERY_WORDS = 12
 # Words that describe the kind of organization more than which one it is. They count for less.
 _GENERIC = frozenset({"bank", "financial", "group", "holdings", "holding", "bancorp", "bancshares", "services", "service", "national", "federal", "savings", "trust"})
+_ALIAS_EXTRA = _GENERIC | {"na", "bank", "co"}
 _GEO_FILLER = frozenset({"county", "counties", "greater", "area", "metro", "metropolitan", "region", "regional", "valley"})
 
 
@@ -425,9 +439,14 @@ class _Index:
         return out
 
     def search_name(self, query: str, limit: int) -> list[Company]:
+        query = " ".join(query.split()[:MAX_QUERY_WORDS])
         qtoks = list(dict.fromkeys(normalize_name(query)))
         if not qtoks:
             return []
+        # A reserved short name means one organization and nothing else: if it is not in
+        # the table, there is no suggestion. Never fall through to a look-alike.
+        if len(qtoks) == 1 and qtoks[0] in _QUERY_ALIASES:
+            return [self.companies[i] for i in self._alias_matches(qtoks[0])[:limit]]
         found: list[int] = []
 
         def add(ids):
@@ -435,9 +454,6 @@ class _Index:
                 if i not in found:
                     found.append(i)
 
-        # whole-query aliases for large banks
-        for alias in _QUERY_ALIASES.get("".join(qtoks) if len(qtoks) == 1 else "", ()):
-            add(self._score(list(dict.fromkeys(normalize_name(alias)))))
         # same letters, different spacing
         compact = "".join(qtoks)
         add(sorted(self.compact.get(compact, ()), key=self._sort_key))
@@ -453,6 +469,19 @@ class _Index:
             if 0 < len({self.tokens[i] for i in hits}) <= 4:  # a handful of distinct names, not a crowd
                 add(sorted(hits, key=self._sort_key))
         return [self.companies[i] for i in found[:limit]]
+
+    def _alias_matches(self, alias_key: str) -> list[int]:
+        """Companies whose name is one of the alias's full names, give or take 'N.A.' or 'Bank'."""
+        hits: set[int] = set()
+        for full in _QUERY_ALIASES[alias_key]:
+            want = frozenset(normalize_name(full))
+            if not want:
+                continue
+            for i in self.postings.get(min(want, key=lambda t: len(self.postings.get(t, ()))), ()):
+                toks = set(self.tokens[i])
+                if want <= toks and toks - want <= _ALIAS_EXTRA:
+                    hits.add(i)
+        return sorted(hits, key=lambda i: (len(self.tokens[i]), self._sort_key(i)))
 
     def _score(self, qtoks: list[str]) -> list[int]:
         if not qtoks:
@@ -564,27 +593,51 @@ def _fetch_rows() -> list[dict]:
     return [dict(r) for r in _bq_client().query(sql).result()]
 
 
+MIN_REFRESH_FRACTION = 0.5
+
+
 def _get_index() -> Optional[_Index]:
+    """The loaded copy. Only the very first load makes callers wait.
+
+    After the copy expires one thread reloads while the others keep using the old
+    copy. A reload that returns nothing, or under half the companies already held,
+    is thrown away and tried again later.
+    """
     global _index, _loaded_at, _failed_at
     now = time.monotonic()
-    if _index is not None and now - _loaded_at < CACHE_TTL_SECONDS:
-        return _index
+    held = _index
+    if held is not None and now - _loaded_at < CACHE_TTL_SECONDS:
+        return held
     if _failed_at and now - _failed_at < RETRY_AFTER_SECONDS:
-        return _index
-    with _lock:
+        return held
+    if held is None:
+        _lock.acquire()  # first load: everyone waits for the one loader
+    elif not _lock.acquire(blocking=False):
+        return held  # someone else is refreshing; serve the old copy
+    try:
         now = time.monotonic()
-        if _index is not None and now - _loaded_at < CACHE_TTL_SECONDS:
-            return _index
+        held = _index
+        if held is not None and now - _loaded_at < CACHE_TTL_SECONDS:
+            return held
         if _failed_at and now - _failed_at < RETRY_AFTER_SECONDS:
-            return _index
+            return held
         try:
             built = _Index(_fetch_rows())
-            _index, _loaded_at, _failed_at = built, time.monotonic(), 0.0
-            logger.info("access matching: loaded %d companies", len(built.companies))
+            have = len(held.companies) if held is not None else 0
+            if not built.companies or len(built.companies) < MIN_REFRESH_FRACTION * have:
+                _failed_at = time.monotonic()
+                logger.warning(
+                    "access matching: refresh rejected (%d companies, %d held)", len(built.companies), have
+                )
+            else:
+                _index, _loaded_at, _failed_at = built, time.monotonic(), 0.0
+                logger.info("access matching: loaded %d companies", len(built.companies))
         except Exception as exc:  # never raise to the caller
             _failed_at = time.monotonic()
             logger.warning("access matching: load failed (%s)", type(exc).__name__)
         return _index
+    finally:
+        _lock.release()
 
 
 def reset_cache() -> None:
