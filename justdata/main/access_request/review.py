@@ -4,8 +4,8 @@
   POST /admin/access-requests/<id>/<action>      JSON only, same origin, admin. action is approve, membership,
                                                  decline, spam or retry
 
-Same protection as /admin/sign-in-refusals (login_required, admin_required). The page answers only while the
-access request flow is on (access_request.config.enabled()), like every other part of the flow.
+Same protection as /admin/sign-in-refusals (login_required, admin_required). The page keeps working when the
+public flow is switched off, so people who already asked still get an answer.
 
 Nothing here sets, reads into a write, or offers to set the HubSpot box that authorizes a tester. Staff tick
 JustData Authorized in HubSpot by hand after approving. Nothing here sends mail: the reply is text for staff to
@@ -39,9 +39,9 @@ _facts_pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="access-revie
 
 
 @review_bp.before_request
-def _only_when_ready():
-    if not config.enabled():
-        abort(404)
+def _known_environment_only():
+    if not config.staff_pages_on():
+        abort(404)   # the records of an unnamed environment are nobody's
 
 
 @review_bp.after_request
@@ -85,7 +85,7 @@ def age_text(days: int) -> str:
 
 def _when(dt) -> str:
     dt = store_mod.aware(dt)
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if dt else ""
+    return contact._sent_at(dt) if dt else ""   # Eastern, like "2026-12-17, 9:30 am ET"
 
 
 # ------------------------------------------------------------------ what the page shows

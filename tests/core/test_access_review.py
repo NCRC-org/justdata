@@ -88,12 +88,22 @@ def test_the_page_and_actions_need_an_admin(flow):
     assert r.headers["Cache-Control"] == "no-store" and "noindex" in r.headers["X-Robots-Tag"]
 
 
-def test_the_page_is_404_while_the_flow_is_off(flow):
+def test_people_who_already_asked_can_be_answered_after_the_flow_is_switched_off(flow):
+    rid = make(flow)
     admin(flow)
     flow.patch.setenv("ACCESS_REQUEST_ENABLED", "false")
+    assert flow.client.get("/request-access").status_code != 200
+    assert "pat@example.org" in flow.client.get("/admin/access-requests").get_data(as_text=True)
+    assert 'href="/admin/access-requests"' in flow.client.get("/admin/users").get_data(as_text=True)
+    assert act(flow, rid, "decline").status_code == 200
+
+
+def test_the_page_is_404_in_an_unnamed_environment(flow):
+    admin(flow)
+    flow.patch.setenv("JUSTDATA_ENV", "Testing")
+    flow.patch.delenv("ACCESS_REQUEST_LOCAL_DEV", raising=False)
     assert flow.client.get("/admin/access-requests").status_code == 404
     assert act(flow, "0" * 64, "approve").status_code == 404
-    assert "/admin/access-requests" not in flow.client.get("/admin/users").get_data(as_text=True)
 
 
 def test_actions_refuse_cross_site_and_non_json_requests(flow):
@@ -143,7 +153,7 @@ def test_the_page_shows_every_fact_and_the_updates_wording(flow):
                  "Wants NCRC updates", config.OPT_IN_WORDING, "Slack post", "Posted", "Reference",
                  "Waiting for review" if False else "Received today"):
         assert text in html, text
-    assert "UTC" in html
+    assert " ET" in html and "UTC" not in html
 
 
 def test_a_personal_address_and_a_new_organization_show_their_flags(flow):

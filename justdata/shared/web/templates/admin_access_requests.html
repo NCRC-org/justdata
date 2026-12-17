@@ -73,7 +73,7 @@
                 {{ fact('Group', v.group) }}
                 {{ fact('Purpose', v.purpose) }}
                 {{ fact('Job title', v.job_title) }}
-                {{ fact('Organization', v.org_name ~ (' (' ~ v.org_place ~ ')' if v.org_place else '') ~ (' - matched to an existing organization' if v.org_kind == 'matched' else ' - new organization, typed by the person')) }}
+                {{ fact('Organization', v.org_name ~ (' (' ~ v.org_place ~ ')' if v.org_place else '') ~ (', matched to an existing organization' if v.org_kind == 'matched' else ', new organization, typed by the person')) }}
                 {% if v.status == 'confirmed' %}
                 {{ fact('Email domain matches the organization', v.domain if v.facts_known else 'Unknown') }}
                 {{ fact('Membership status', v.membership if v.facts_known else 'Unknown') }}

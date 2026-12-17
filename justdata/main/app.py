@@ -648,7 +648,7 @@ def create_app():
         # app globals, so the shell footer's `ncrc_contact` (added in #217)
         # was undefined and the page returned 500 (Jay round 2 #1).
         from justdata.main.auth.services.tester_access import REASON_LABELS
-        from justdata.main.access_request.config import enabled as access_request_enabled
+        from justdata.main.access_request.config import staff_pages_on
 
         return render_template(
             'admin-users.html',
@@ -657,7 +657,7 @@ def create_app():
             valid_user_types=VALID_USER_TYPES,
             tester_reason_labels=REASON_LABELS,
             current_user=get_current_user(),
-            access_review_link=access_request_enabled(),
+            access_review_link=staff_pages_on(),
         )
 
     # Refused testing-site sign-ins (spec 08): UID, time and reason, no email
