@@ -219,6 +219,15 @@ def unified_client():
         yield c
 
 
+@pytest.fixture
+def staff_client(unified_client):
+    """unified_client signed in as staff, for routes behind the sign-in gate."""
+    with unified_client.session_transaction() as session:
+        session["firebase_user"] = {"uid": "staff-test", "email": "staff@ncrc.org", "email_verified": True}
+        session["user_type"] = "staff"
+    return unified_client
+
+
 # ---------------------------------------------------------------------------
 # Progress tracker mock
 # ---------------------------------------------------------------------------

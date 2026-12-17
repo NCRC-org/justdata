@@ -59,9 +59,9 @@ def _client(app, user_type=None, email=None, picture=""):
     return client
 
 
-def _page(client, path):
+def _page(client, path, ok=(200,)):
     resp = client.get(path)
-    assert resp.status_code == 200, (path, resp.status_code)
+    assert resp.status_code in ok, (path, resp.status_code)
     return resp.get_data(as_text=True)
 
 
@@ -71,7 +71,7 @@ def _is_hidden(tag):
 
 @pytest.mark.parametrize("path", PAGES)
 def test_signed_out_header_shows_sign_in_and_hides_account_menu(monkeypatch, path):
-    html = _page(_client(_app(monkeypatch, None)), path)
+    html = _page(_client(_app(monkeypatch, None)), path, ok=(200, 401))  # 401: the signed-out restricted page
     assert _is_hidden(USER_MENU_RE.search(html).group(0))
     assert not _is_hidden(LOGIN_BTN_RE.search(html).group(0))
     assert EMAIL_RE.search(html).group(1) == ""

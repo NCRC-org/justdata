@@ -11,9 +11,9 @@ def test_analytics_index(unified_client):
     assert resp.status_code in (200, 302, 401, 403)
 
 
-def test_analytics_health(unified_client):
-    resp = unified_client.get("/analytics/health")
-    assert resp.status_code == 200
+def test_analytics_health(staff_client):
+    resp = staff_client.get("/analytics/health")
+    assert resp.status_code == 200 and resp.is_json
 
 
 def test_analytics_summary_api(unified_client):

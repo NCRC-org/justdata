@@ -21,6 +21,8 @@ import re
 EXEMPT_PATHS = [
     '/health',
     '/favicon.ico',
+    '/robots.txt',  # Crawl rules (main/crawl_rules.py); public on every deploy
+    '/sitemap.xml',
     '/static/',
     '/shared/',
     '/api/auth/',  # Auth routes for login/logout
@@ -254,13 +256,19 @@ def create_app():
                     'user_type': get_user_type()
                 }), 403
 
-            # For regular requests, render the restricted access page
+            # For regular requests, render the restricted access page. Signed-out
+            # visitors get 401 so crawlers and monitors see a closed page, not content;
+            # signed-in people without access keep 200.
             return render_template(
                 'access_restricted.html',
                 app_description='JustData - NCRC Data Analysis Platform',
-            ), 200
+            ), (200 if is_authenticated() else 401)
 
         return None
+
+    # robots.txt, sitemap.xml and the X-Robots-Tag header
+    from justdata.main.crawl_rules import register_crawl_rules
+    register_crawl_rules(app)
 
     # Favicon route
     @app.route('/favicon.ico')
