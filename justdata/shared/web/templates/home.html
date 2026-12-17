@@ -26,7 +26,8 @@
 {% block content %}
 {% include "partials/home_hero.html" %}
 {% include "partials/home_apps.html" %}
-{% include "partials/home_about.html" %}
+{# Viewers who can open the tools already have the cards above. #}
+{% if hero_cta != "apps" %}{% include "partials/home_about.html" %}{% endif %}
 {% include "partials/home_roster.html" %}
 {% include "partials/home_audiences.html" %}
 {% include "partials/home_cited.html" %}

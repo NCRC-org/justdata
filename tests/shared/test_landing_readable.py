@@ -3,6 +3,7 @@
 People and machines read the same visible text: the statement, the tool
 sentences and the JSON-LD all come from main/landing_content.py."""
 
+import html as html_lib
 import json
 import re
 
@@ -47,23 +48,30 @@ def test_access_statement_uses_only_approved_facts():
 
 
 def test_signed_out_html_has_statement_and_tool_sentences(platform_app):
-    html = _signed_out(platform_app)
+    html = html_lib.unescape(_signed_out(platform_app))
     assert lc.ACCESS_STATEMENT in html
     tools = lc.public_tools()
     assert [t["key"] for t in tools] == ["lendsight", "bizsight", "branchsight", "dataexplorer"]
     for tool in tools:
         assert tool["sentence"] in html
-        assert tool["sources"] in html
         assert tool["question"] in html
-    assert "LendSight shows mortgage lending by lender, geography and borrower." in html
-    assert "DataExplorer lets you create detailed reports of mortgage lending data" in html
     assert lc.data_sentence() in html
 
 
 def test_tool_sentences_follow_style():
     for tool in lc.public_tools():
-        text = " ".join((tool["sentence"], tool["sources"]))
+        text = tool["sentence"]
         assert "\u2014" not in text and "small-business" not in text
+
+
+def test_people_who_can_open_the_tools_do_not_get_the_section_twice(platform_app, monkeypatch):
+    monkeypatch.setenv("JUSTDATA_ENV", "production")
+    client = platform_app.test_client()
+    with client.session_transaction() as s:
+        s["firebase_user"] = {"uid": "u1", "email": "staff@ncrc.org", "email_verified": True}
+        s["user_type"] = "staff"
+    html = client.get("/").get_data(as_text=True)
+    assert 'id="apps"' in html and 'id="about"' not in html
 
 
 def test_disabled_state_has_no_request_link_or_address(platform_app):
@@ -116,8 +124,7 @@ def test_json_ld_parses_and_matches_content_file(platform_app):
     org, site, page = graph[:3]
     assert org["name"] == "National Community Reinvestment Coalition" and org["alternateName"] == "NCRC"
     assert site["publisher"] == org and site["url"] == "https://justdata.org/"
-    assert lc.ACCESS_STATEMENT in page["description"]
-    assert lc.META_DESCRIPTION in page["description"]
+    assert page["description"] == lc.META_DESCRIPTION
     apps = [n for n in graph if n["@type"] == "SoftwareApplication"]
     assert [a["name"] for a in apps] == [t["name"] for t in lc.public_tools()]
     for app_node, tool in zip(apps, lc.public_tools()):

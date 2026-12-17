@@ -69,7 +69,7 @@ def citation_text(now=None) -> str:
 # in shared/web/registry.py.
 # ---------------------------------------------------------------------------
 
-PAGE_TITLE = "JustData: Mortgage Lending, Small Business Lending and Bank Branch Data | NCRC"
+PAGE_TITLE = "JustData: Mortgage, Small Business and Bank Branch Data | NCRC"
 
 SITE_SUMMARY = (
     "JustData turns federal mortgage, small business and branch records "
@@ -92,46 +92,38 @@ ACCESS_STATEMENT = (
 
 PUBLISHER = {"name": "National Community Reinvestment Coalition", "short": "NCRC", "url": "https://ncrc.org"}
 
-# How each tool's registry purpose reads after its name. Wording only; the facts
-# (purpose, sources, question) come from the nav registry.
-_TOOL_VERBS = {"lendsight": "shows", "bizsight": "shows", "branchsight": "shows", "dataexplorer": "lets you"}
-
-
-def _join(items):
-    """AP style list, no Oxford comma."""
-    items = list(items)
-    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+# What each tool shows, in words a newcomer would search for. Keys are registry keys;
+# a test fails if the homepage lists a tool that has no sentence here.
+TOOL_SENTENCES = {
+    "lendsight": (
+        "LendSight shows home mortgage lending in a county: which lenders make the loans, where they make them "
+        "and to which borrowers. It uses federal Home Mortgage Disclosure Act (HMDA) data and Census Bureau data."),
+    "bizsight": (
+        "BizSight shows small business lending in a county. It uses the data banks report under the "
+        "Community Reinvestment Act (CRA)."),
+    "branchsight": (
+        "BranchSight shows where banks have branches in a county, which branches opened or closed and each bank's "
+        "share of deposits. It uses the FDIC Summary of Deposits and census tract data."),
+    "dataexplorer": (
+        "DataExplorer builds detailed mortgage lending reports for a metro area or for a single lender "
+        "across the markets it serves."),
+}
 
 
 def public_tools():
     """The report tools the homepage lists, read from the nav registry
     (non-staff groups, tools with a landing question)."""
     from justdata.shared.web.registry import NAV_GROUPS
-    tools = []
-    for group in NAV_GROUPS:
-        if group.label and not group.staff_only:
-            for item in group.items:
-                if item.question:
-                    purpose = item.purpose.rstrip(".")
-                    verb = _TOOL_VERBS.get(item.key, "shows")
-                    purpose = purpose[0].lower() + purpose[1:]
-                    tools.append({
-                        "key": item.key,
-                        "name": item.name,
-                        "url": item.url,
-                        "premium": item.premium,
-                        "sentence": f"{item.name} {verb} {purpose}.",
-                        "sources": f"It uses {_join(item.sources)} data.",
-                        "question": item.question,
-                    })
-    return tuple(tools)
+    return tuple(
+        {"key": item.key, "name": item.name, "url": item.url,
+         "sentence": TOOL_SENTENCES[item.key], "question": item.question}
+        for group in NAV_GROUPS if group.label and not group.staff_only
+        for item in group.items if item.question)
 
 
 def data_sentence() -> str:
     """The data the platform holds, with the years in DATA_INVENTORY."""
-    parts = [f"{row['name']}, {row['vintage']}" if row["vintage"][:1].isdigit() else f"{row['name']} ({row['vintage']})"
-             for row in DATA_INVENTORY]
-    return "Data in JustData: " + "; ".join(parts) + "."
+    return "Data in JustData: " + "; ".join(f"{row['name']}, {row['vintage']}" for row in DATA_INVENTORY) + "."
 
 
 def _safe_json(data) -> str:
@@ -149,7 +141,7 @@ def json_ld(base_url: str, request_url: str = "") -> str:
     publisher = {"@type": "Organization", "name": PUBLISHER["name"], "alternateName": PUBLISHER["short"],
                  "url": PUBLISHER["url"]}
     page = {"@type": "WebPage", "@id": f"{base}/#webpage", "url": f"{base}/", "name": PAGE_TITLE,
-            "description": f"{META_DESCRIPTION} {ACCESS_STATEMENT}", "isPartOf": {"@id": f"{base}/#website"}}
+            "description": META_DESCRIPTION, "isPartOf": {"@id": f"{base}/#website"}}
     if request_url:
         page["significantLink"] = request_url
     graph = [
@@ -161,7 +153,7 @@ def json_ld(base_url: str, request_url: str = "") -> str:
     for tool in public_tools():
         graph.append({
             "@type": "SoftwareApplication", "name": tool["name"], "url": f"{base}{tool['url']}",
-            "description": f"{tool['sentence']} {tool['sources']} Example question: {tool['question']}",
+            "description": f"{tool['sentence']} Example question: {tool['question']}",
             "publisher": publisher,
         })
     return _safe_json({"@context": "https://schema.org", "@graph": graph})
