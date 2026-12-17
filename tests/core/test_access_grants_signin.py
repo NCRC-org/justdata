@@ -65,6 +65,18 @@ def test_neither_a_grant_nor_hubspot_is_refused(unified_client, signin, grants, 
     assert "firebase_user" not in session_of(unified_client)
 
 
+def test_on_staging_only_the_box_admits_while_the_request_form_is_off(unified_client, signin, grants, hubspot,
+                                                                      mirror, monkeypatch):
+    monkeypatch.setenv("JUSTDATA_ENV", "staging")
+    monkeypatch.setenv("EARLY_ACCESS_SITE", "true")
+    monkeypatch.setenv("ACCESS_REQUEST_ENABLED", "false")
+    put_grant(grants, PAT, level="member", env="staging")
+    hubspot.reply = _response(404)
+    assert sign_in(unified_client).status_code == 403
+    monkeypatch.setenv("ACCESS_REQUEST_ENABLED", "true")
+    assert sign_in(unified_client).status_code == 200
+
+
 def test_both_a_grant_and_the_box_the_grant_is_read_first(unified_client, signin, grants, hubspot, mirror):
     put_grant(grants, PAT, level="member")
     hubspot.reply = _response(200, {ta.TESTER_PROPERTY: "true"})

@@ -7,7 +7,7 @@
             JSON_VALUE(parameters_json, '$.target_lei') AS target_lei,
             user_id,
             user_email
-        FROM `justdata-ncrc.cache.usage_log`
+        FROM `justdata-ncrc.{dataset}.usage_log`
         WHERE app_name = 'mergermeter'
             AND error_message IS NULL
             AND (JSON_VALUE(parameters_json, '$.acquirer_lei') = @lender_id

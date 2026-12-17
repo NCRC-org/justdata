@@ -12,6 +12,7 @@ from typing import Optional
 
 from justdata.main.access_grants import rules, store as grant_store
 from justdata.main.auth.services import tester_access as ta
+from justdata.shared.core.environment import access_grants_admit
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +31,10 @@ class Admission:
 
 
 def read_grant(email: str):
-    """(grant or None, state). The state is "unreadable" when storage cannot be read: the caller fails closed."""
+    """(grant or None, state). The state is "unreadable" when storage cannot be read: the caller fails closed.
+    Where grants do not admit anyone (environment.access_grants_admit), nobody has one."""
+    if not access_grants_admit():
+        return None, rules.NONE
     try:
         grant = grant_store.get_store().get(email)
     except Exception as e:   # noqa: BLE001
