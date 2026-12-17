@@ -9,6 +9,7 @@ from typing import Dict, List, Tuple, Optional
 from justdata.shared.utils.bigquery_client import get_bigquery_client, execute_query
 from justdata.apps.mergermeter.config import PROJECT_ID
 from justdata.shared.core.sod_years import SOD_LATEST_YEAR
+from justdata.apps.mergermeter.ct_sources import hhi_groups, sod_source
 
 
 def calculate_hhi(deposits_by_bank: Dict[str, float]) -> float:
@@ -92,7 +93,7 @@ def get_county_deposit_data(
             CAST(b.rssd AS STRING) as rssd,
             b.bank_name,
             SUM(b.deposits_000s * 1000) as total_deposits  -- Convert from thousands to actual amount
-        FROM (SELECT * FROM `justdata-ncrc.branchsight.sod` UNION ALL SELECT * FROM `justdata-ncrc.branchsight.sod_legacy`) b
+        FROM {sod_source(county_geoids)} b
         LEFT JOIN `justdata-ncrc.shared.cbsa_to_county` c
             ON CAST(b.geoid5 AS STRING) = CAST(c.geoid5 AS STRING)
         WHERE CAST(b.year AS STRING) = '{year}'
@@ -221,7 +222,10 @@ def calculate_hhi_by_county(
         - Total Deposits (Post-Merger)
     """
     # Get deposit data for all counties
-    deposit_df = get_county_deposit_data(county_geoids, acquirer_rssd, target_rssd, year)
+    parts = [get_county_deposit_data(group, acquirer_rssd, target_rssd, year)
+             for group in hhi_groups(county_geoids)]
+    parts = [p for p in parts if not p.empty]
+    deposit_df = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
     
     if deposit_df.empty:
         return pd.DataFrame(columns=[

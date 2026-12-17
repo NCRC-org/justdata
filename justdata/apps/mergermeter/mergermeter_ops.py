@@ -26,7 +26,8 @@ from justdata.shared.utils.progress_tracker import get_progress, update_progress
 from justdata.shared.utils.unified_env import ensure_unified_env_loaded, get_unified_config
 
 # Use absolute imports from repo root (like other apps) - avoids issues with gunicorn
-from justdata.apps.mergermeter.config import TEMPLATES_DIR, STATIC_DIR, OUTPUT_DIR, PROJECT_ID
+from justdata.apps.mergermeter.config import TEMPLATES_DIR, STATIC_DIR, OUTPUT_DIR, PROJECT_ID, SB_DEFAULT_YEARS
+from justdata.apps.mergermeter import ct_sources
 from justdata.apps.mergermeter.version import __version__
 
 # GCS storage for persistent file storage across Cloud Run instances
@@ -255,7 +256,7 @@ def analyze():
             'use_national_data': request.form.get('use_national_data', '0'),
             'loan_purpose': request.form.get('loan_purpose', ''),
             'hmda_years': request.form.get('hmda_years', '2023,2024'),
-            'sb_years': request.form.get('sb_years', '2023,2024'),
+            'sb_years': request.form.get('sb_years', ','.join(map(str, SB_DEFAULT_YEARS))),
             'action_taken': request.form.get('action_taken', '1'),
             'occupancy_type': request.form.get('occupancy_type', '1'),
             'total_units': request.form.get('total_units', '1-4'),
@@ -546,14 +547,14 @@ def _perform_analysis(job_id, form_data):
         # Parse analysis year ranges (for analysis sheets)
         hmda_start_year = int(form_data.get('hmda_start_year') or _hmda_def_start)
         hmda_end_year = int(form_data.get('hmda_end_year') or _hmda_def_end)
-        sb_start_year = int(form_data.get('sb_start_year') or 2023)
-        sb_end_year = int(form_data.get('sb_end_year') or 2024)
+        sb_start_year = int(form_data.get('sb_start_year') or SB_DEFAULT_YEARS[0])
+        sb_end_year = int(form_data.get('sb_end_year') or SB_DEFAULT_YEARS[1])
 
         # Parse baseline year ranges (for goals sheets)
         baseline_hmda_start_year = int(form_data.get('baseline_hmda_start_year') or _hmda_def_start)
         baseline_hmda_end_year = int(form_data.get('baseline_hmda_end_year') or _hmda_def_end)
-        baseline_sb_start_year = int(form_data.get('baseline_sb_start_year') or 2023)
-        baseline_sb_end_year = int(form_data.get('baseline_sb_end_year') or 2024)
+        baseline_sb_start_year = int(form_data.get('baseline_sb_start_year') or SB_DEFAULT_YEARS[0])
+        baseline_sb_end_year = int(form_data.get('baseline_sb_end_year') or SB_DEFAULT_YEARS[1])
 
         # Generate year lists from ranges
         hmda_years = [str(y) for y in range(hmda_start_year, hmda_end_year + 1)]
@@ -564,7 +565,7 @@ def _perform_analysis(job_id, form_data):
         update_progress(job_id, {'percent': 10, 'step': 'Mapping counties to GEOIDs...', 'done': False, 'error': None})
 
         # Map counties to GEOIDs and enrich with metadata
-        map_counties_to_geoids, enrich_counties_with_metadata, expand_connecticut_geoids = _import_local_module('county_mapper', 'map_counties_to_geoids', 'enrich_counties_with_metadata', 'expand_connecticut_geoids')
+        map_counties_to_geoids, enrich_counties_with_metadata = _import_local_module('county_mapper', 'map_counties_to_geoids', 'enrich_counties_with_metadata')
 
         # If using national data, get all US counties from BigQuery
         if use_national_data:
@@ -608,13 +609,6 @@ def _perform_analysis(job_id, form_data):
         else:
             acquirer_geoids, acquirer_unmapped = map_counties_to_geoids(acquirer_counties)
             target_geoids, target_unmapped = map_counties_to_geoids(target_counties)
-
-            # Expand any Connecticut geoid to both the legacy-county and planning-region
-            # vintage, since NCRC's tables aren't all vintage-consistent for CT (e.g.
-            # bizsight.sb_county_summary is legacy-coded through 2023, planning-region-coded
-            # from 2024) -- a single-vintage filter list silently drops CT for the other years.
-            acquirer_geoids = expand_connecticut_geoids(acquirer_geoids)
-            target_geoids = expand_connecticut_geoids(target_geoids)
 
             # Enrich counties with full metadata (state_name, county_name, geoid5, cbsa_code, cbsa_name)
             acquirer_counties_enriched = enrich_counties_with_metadata(acquirer_counties, acquirer_geoids)
@@ -948,7 +942,10 @@ def _perform_analysis(job_id, form_data):
             calculate_hhi_by_county = _import_local_module('hhi_calculator', 'calculate_hhi_by_county')
             try:
                 hhi_df = calculate_hhi_by_county(
-                    county_geoids=all_geoids,
+                    # The national list holds both Connecticut sets; the old
+                    # counties would repeat the regions' deposits.
+                    county_geoids=([g for g in all_geoids if g not in ct_sources.ct.CT_OLD_COUNTIES]
+                                   if use_national_data else all_geoids),
                     acquirer_rssd=acquirer_rssd,
                     target_rssd=target_rssd,
                     year=SOD_LATEST_YEAR
@@ -1090,7 +1087,7 @@ def _perform_analysis(job_id, form_data):
                             CASE WHEN h.is_asian THEN 1 ELSE 0 END as is_asian,
                             CASE WHEN h.is_native_american THEN 1 ELSE 0 END as is_native_american,
                             CASE WHEN h.is_hopi THEN 1 ELSE 0 END as is_hopi
-                        FROM `justdata-ncrc.shared.de_hmda` h
+                        FROM {ct_sources.hmda_source(geoids)} h
                         WHERE CAST(h.activity_year AS STRING) IN ('{years_list}')
                             AND CAST(h.lei AS STRING) = '{lei}'
                             AND h.geoid5 IN ('{geoid5_list}')
@@ -1194,7 +1191,7 @@ def _perform_analysis(job_id, form_data):
             # Build county-level SB query aggregated by state
             def build_county_level_sb_query(sb_ids, geoids, years):
                 """Build SB query aggregated by county (GEOID5) then by state"""
-                geoid5_list = "', '".join([str(g).zfill(5) for g in geoids])
+                geoid5_list = "', '".join([str(g).zfill(5) for g in ct_sources.sb_geoids(geoids)])
                 years_list = "', '".join([str(y) for y in years])
 
                 # Build respondent_id IN clause from all IDs
@@ -1218,6 +1215,7 @@ def _perform_analysis(job_id, form_data):
                 filtered_sb_data AS (
                     SELECT
                         LPAD(CAST(d.geoid5 AS STRING), 5, '0') as geoid5,
+                        CAST(d.year AS STRING) as year,
                         COALESCE(d.total_loans, d.num_under_100k + d.num_100k_250k + d.num_250k_1m) as sb_loans_count,
                         -- SB amounts are stored in thousands of dollars, convert to actual dollars
                         (d.amt_under_100k + d.amt_100k_250k + d.amt_250k_1m) * 1000 as sb_loans_amount,
@@ -1244,7 +1242,7 @@ def _perform_analysis(job_id, form_data):
                     SUM(fs.lmict_loans_count) as lmict_count,
                     SUM(fs.lmict_loans_amount) as lmict_loans_amount,
                     SUM(fs.loans_rev_under_1m) as loans_rev_under_1m_count,
-                    SUM(fs.amount_rev_under_1m) as amount_rev_under_1m
+                    SUM(fs.amount_rev_under_1m) as amount_rev_under_1m{ct_sources.sb_goal_columns_sql(geoids, years)}
                 FROM filtered_sb_data fs
                 INNER JOIN county_state_map csm
                     ON fs.geoid5 = csm.geoid5
@@ -1284,6 +1282,12 @@ def _perform_analysis(job_id, form_data):
                         'loans_rev_under_1m_count': 'sum',
                         'amount_rev_under_1m': 'sum'
                     }
+                    # Goal counts differ from the loans reported only where a Connecticut
+                    # year has no data; a bank without such a gap uses its loans.
+                    for base in ('sb_loans_total', 'lmict_count', 'loans_rev_under_1m_count'):
+                        if f'{base}_goal' in df.columns:
+                            df[f'{base}_goal'] = df[f'{base}_goal'].fillna(df[base])
+                            agg_dict[f'{base}_goal'] = 'sum'
                     # Only include columns that exist
                     agg_dict = {k: 'sum' for k in agg_dict.keys() if k in df.columns}
                     if agg_dict:
@@ -1357,6 +1361,9 @@ def _perform_analysis(job_id, form_data):
             'target_name': target_name,
             'acquirer_name_short': acquirer_name_short,
             'single_bank_mode': single_bank_mode,
+            'ct_gap': '' if use_national_data else ' '.join(dict.fromkeys(filter(None, (
+                ct_sources.sb_gap_warning(g, sb_years, baseline_sb_years) for g in (acquirer_geoids, target_geoids))))),
+            'ct_note': '' if use_national_data else ct_sources.ct_note(all_geoids),
             'excel_filename': excel_file.name  # Store the actual filename for later retrieval
         }
         
@@ -1435,6 +1442,9 @@ def _perform_analysis(job_id, form_data):
         raw_data_file = OUTPUT_DIR / f'merger_raw_data_{job_id}.json'
         raw_data = {
             'years_analyzed': hmda_years,  # For goals calculator to know data period
+            # Goals calculator: Connecticut small business years with no data
+            'bank_a_ct_sb_weights': {} if use_national_data else ct_sources.sb_year_weights(acquirer_geoids, sb_years),
+            'bank_b_ct_sb_weights': {} if use_national_data else ct_sources.sb_year_weights(target_geoids, sb_years),
             'bank_a_hmda_subject': bank_a_hmda_subject.to_dict('records') if not bank_a_hmda_subject.empty else [],
             'bank_a_hmda_peer': bank_a_hmda_peer.to_dict('records') if not bank_a_hmda_peer.empty else [],
             'bank_b_hmda_subject': bank_b_hmda_subject.to_dict('records') if not bank_b_hmda_subject.empty else [],
@@ -3381,6 +3391,8 @@ def goals_calculator():
                          bank_name=bank_name,
                          bank_info=bank_info,
                          data_years=data_years,
+                         ct_sb_scaled=bool(raw_data and (raw_data.get('bank_a_ct_sb_weights')
+                                                         or raw_data.get('bank_b_ct_sb_weights'))),
                          single_bank_mode=single_bank_mode,
                          job_id=job_id,
                          version=__version__,
@@ -3663,6 +3675,18 @@ def _extract_sb_goals_data(raw_data):
     # Get SB subject data from both banks (using actual keys from raw_data)
     acquirer_subject = raw_data.get('bank_a_sb_subject', [])
     target_subject = raw_data.get('bank_b_sb_subject', [])
+
+    def weighted(records, weights):
+        """Connecticut figures scaled for years with no data (ct_sources.sb_year_weights)."""
+        if not weights:
+            return records
+        fields = ('sb_loans_total', 'sb_loans_amount', 'lmict_count', 'lmict_loans_amount',
+                  'loans_rev_under_1m_count', 'amount_rev_under_1m')
+        return [r if str(r.get('state_code')) != '09' else
+                {**r, **{f: r[f] * weights.get(str(r.get('year')), 1) for f in fields if r.get(f) is not None}}
+                for r in records]
+    acquirer_subject = weighted(acquirer_subject, raw_data.get('bank_a_ct_sb_weights'))
+    target_subject = weighted(target_subject, raw_data.get('bank_b_ct_sb_weights'))
 
     # Debug: Log what fields are available
     if acquirer_subject:
