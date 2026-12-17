@@ -236,7 +236,9 @@ def _post_to_slack(store, token_hash: str, rec: dict, retry: bool = False) -> bo
     company_id = org.get("company_id") or None
     facts = _staff_facts(rec.get("email"), company_id)
     match = _call("email_matches_company", None, rec.get("email"), company_id) if company_id else None
-    subject, body = slack_post.build(rec, facts, GROUPS, domain_match=match, ref=rid)
+    base = config.confirm_base_url()
+    review_url = f"{base}/admin/access-requests#r-{rid}" if base else ""
+    subject, body = slack_post.build(rec, facts, GROUPS, domain_match=match, ref=rid, review_url=review_url)
     posted = False
     try:
         posted = contact.deliver(subject, body)

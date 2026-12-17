@@ -218,6 +218,11 @@ def local_dev_mode() -> bool:
     return on and not (os.getenv("JUSTDATA_ENV") or "").strip() and not os.getenv("K_SERVICE")
 
 
+def staff_pages_on() -> bool:
+    """The staff review page works whenever the environment is named, even with the public flow switched off."""
+    return environment_is_known() or local_dev_mode()
+
+
 def deployed_test_mode() -> bool:
     """Cloudflare test keys are in use anywhere except explicit local dev: anyone can pass the robot check, so
     real email goes only to the test recipients (and fake domains to the testing outbox)."""

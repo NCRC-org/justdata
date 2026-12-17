@@ -40,6 +40,11 @@ POST_CLAIM_SECONDS = 120    # a post younger than this is still in flight
 MAX_POST_RETRIES = 3
 OUTBOX_COLLECTION = "access_request_outbox_testing"
 
+# Final states a confirmed request can reach, each only from "confirmed", once.
+DECIDED = ("approved", "membership", "declined", "spam")
+LIST_CAP = 300              # most records read for one staff list
+HUBSPOT_CLAIM_SECONDS = 120   # a HubSpot write younger than this is still in flight
+
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
@@ -194,7 +199,7 @@ class AccessStore:
                 n += 1
         for snap in list(self._requests().where("keep_until", "<=", now).limit(limit).stream(timeout=FS_TIMEOUT)):
             rec = snap.to_dict() or {}
-            if rec.get("status") == "confirmed" and rec.get("slack_posted_at"):
+            if (rec.get("status") == "confirmed" and rec.get("slack_posted_at")) or rec.get("status") in DECIDED:
                 snap.reference.delete(timeout=FS_TIMEOUT)
                 n += 1
         for snap in list(self.db.collection(limits_collection()).where("expires_at", "<=", now)
@@ -241,6 +246,108 @@ class AccessStore:
             update = {"slack_claimed_at": now, "slack_retries": int(rec.get("slack_retries") or 0) + 1}
             _write(ref, txn, update)
             return {**rec, **update}
+
+        return _run_in_transaction(self.db, decide)
+
+    # ---------------------------------------------------------- staff review
+
+    def _list(self, statuses, cap: int = LIST_CAP) -> List[Tuple[str, dict]]:
+        rows = []
+        for status in statuses:   # one equality filter each: no composite index
+            for snap in self._requests().where("status", "==", status).limit(cap).stream(timeout=FS_TIMEOUT):
+                rows.append((snap.id, snap.to_dict() or {}))
+        return rows
+
+    def list_confirmed(self) -> List[Tuple[str, dict]]:
+        """Every confirmed request, oldest first, whether or not its Slack post worked."""
+        floor = datetime.min.replace(tzinfo=timezone.utc)
+        rows = self._list(("confirmed",))
+        rows.sort(key=lambda r: aware(r[1].get("confirmed_at")) or floor)
+        return rows
+
+    def list_decided(self) -> List[Tuple[str, dict]]:
+        """Decided requests, newest decision first."""
+        floor = datetime.min.replace(tzinfo=timezone.utc)
+        rows = self._list(DECIDED)
+        rows.sort(key=lambda r: aware(r[1].get("decided_at")) or floor, reverse=True)
+        return rows
+
+    def get_decided_or_confirmed(self, token_hash: str) -> Optional[dict]:
+        rec = self.get(token_hash)
+        return rec if rec and rec.get("status") in ("confirmed",) + DECIDED else None
+
+    def decide(self, token_hash: str, status: str, staff: dict, note: str = "",
+               now: Optional[datetime] = None) -> Tuple[str, Optional[dict]]:
+        """One transaction from confirmed to one final state. ("ok", record) once; ("unavailable", None) for an
+        unknown record or one already decided (two windows, a double click). Spam replaces the whole record with
+        status, time, who decided and (as the document id) the reference: the person's details are gone."""
+        if status not in DECIDED:
+            raise ValueError("unknown decision")
+        now = now or utcnow()
+        ref = self._requests().document(token_hash)
+        who = {"uid": str(staff.get("uid") or ""), "email": str(staff.get("email") or "")}
+
+        def decide(txn):
+            snap = _read(ref, txn)
+            if not snap.exists:
+                return "unavailable", None
+            rec = snap.to_dict() or {}
+            if rec.get("status") != "confirmed":
+                return "unavailable", None
+            if status == "spam":
+                kept = {"status": "spam", "decided_at": now, "decided_by": who, "env": rec.get("env"),
+                        "keep_until": rec.get("keep_until")}
+                _write(ref, txn, kept, create=True)   # a full replacement, not an update
+                return "ok", kept
+            update = {"status": status, "decided_at": now, "decided_by": who, "decision_note": note}
+            if status == "approved":
+                update["hubspot"] = {"state": "writing", "claimed_at": now}
+            _write(ref, txn, update)
+            return "ok", {**rec, **update}
+
+        return _run_in_transaction(self.db, decide)
+
+    def claim_hubspot(self, token_hash: str, live: bool, now: Optional[datetime] = None) -> Optional[dict]:
+        """Take the right to write one approved record to HubSpot (the Try again button). Allowed from
+        failed, from "would_send" only when the live client is ready, and from a write that has been in flight
+        for over 2 minutes. One transaction: two windows cannot both hold it. Returns the record or None."""
+        now = now or utcnow()
+        ref = self._requests().document(token_hash)
+
+        def decide(txn):
+            snap = _read(ref, txn)
+            if not snap.exists:
+                return None
+            rec = snap.to_dict() or {}
+            hub = rec.get("hubspot") or {}
+            state = hub.get("state")
+            claimed = aware(hub.get("claimed_at"))
+            stale = state == "writing" and (not claimed or (now - claimed).total_seconds() >= HUBSPOT_CLAIM_SECONDS)
+            if rec.get("status") != "approved" or not (state == "failed" or stale or (state == "would_send" and live)):
+                return None
+            update = {"hubspot": {"state": "writing", "claimed_at": now, "tries": int(hub.get("tries") or 0) + 1}}
+            _write(ref, txn, update)
+            return {**rec, **update}
+
+        return _run_in_transaction(self.db, decide)
+
+    def record_hubspot(self, token_hash: str, claimed_at: datetime, result: dict,
+                       now: Optional[datetime] = None) -> bool:
+        """Store the outcome, only by the holder of the claim (a late writer cannot overwrite a newer one)."""
+        now = now or utcnow()
+        ref = self._requests().document(token_hash)
+
+        def decide(txn):
+            snap = _read(ref, txn)
+            if not snap.exists:
+                return False
+            rec = snap.to_dict() or {}
+            hub = rec.get("hubspot") or {}
+            if rec.get("status") != "approved" or hub.get("state") != "writing" \
+                    or aware(hub.get("claimed_at")) != aware(claimed_at):
+                return False
+            _write(ref, txn, {"hubspot": {**result, "at": now, "tries": int(hub.get("tries") or 0)}})
+            return True
 
         return _run_in_transaction(self.db, decide)
 

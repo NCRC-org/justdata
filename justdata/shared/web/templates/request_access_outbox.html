@@ -14,7 +14,7 @@
 </div>
 <section class="about-section">
     <div class="about-card" id="accessUnposted">
-        <p><a href="/admin/users">Back to user management</a></p>
+        <p><a href="/admin/users">Back to user management</a> <a href="/admin/access-requests">Review access requests</a></p>
         <h2>Not posted to Slack</h2>
         {% if unposted %}
         <p>The oldest {{ unposted|length }} shown, oldest first. The site retries each one up to 3 times on later requests. Post any left here by hand.</p>
