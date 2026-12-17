@@ -451,8 +451,8 @@ def create_lender_neighborhood_income_comparison_table(
 # minority share cutoffs of its own area (pushdown.py); the labels say so because the cutoffs differ by area.
 MINORITY_QUARTILE_ROWS = (
     ('high', 'High Minority (above the 75th percentile in its area) (%)'),
-    ('middle', 'Middle Minority (50th to 75th percentile in its area) (%)'),
-    ('moderate', 'Moderate Minority (25th to 50th percentile in its area) (%)'),
+    ('middle', 'Middle Minority (above the 50th, up to the 75th percentile in its area) (%)'),
+    ('moderate', 'Moderate Minority (above the 25th, up to the 50th percentile in its area) (%)'),
     ('low', 'Low Minority (25th percentile or below in its area) (%)'),
 )
 
