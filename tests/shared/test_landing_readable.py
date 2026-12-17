@@ -44,7 +44,7 @@ def test_access_statement_uses_only_approved_facts():
     assert lc.ACCESS_STATEMENT == (
         "JustData is available to NCRC members and select partners. "
         "Access is also available on request to journalists, regulators and financial industry professionals. "
-        "Reports require an account.")
+        "Creating reports requires an account.")
 
 
 def test_signed_out_html_has_statement_and_tool_sentences(platform_app):

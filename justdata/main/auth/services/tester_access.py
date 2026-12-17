@@ -5,8 +5,10 @@ HubSpot decides who may sign in to the testing site. A non-staff sign-in is
 admitted only when the HubSpot contact for that email has the checkbox
 property justdata_tester_authorized ticked. A missing contact, a missing
 property or an unticked box is a refusal. Contact-exists alone is not enough:
-the daily HubSpot sync adds every past production user as a contact
-(Jad, 2026-11-06, revising decision 2).
+a person must already be a HubSpot contact for the checkbox to be ticked.
+The daily HubSpot sync only copies HubSpot into BigQuery. It stopped adding
+JustData users to HubSpot in PR 471 (Jay, 2026-12-17), so staff create a
+contact first when a tester has none (revises Jad's 2026-11-06 decision 2).
 
 - check_tester_access: live HubSpot lookup by email; the BigQuery mirror
   (hubspot.contacts) is the fallback, used only when the API call fails

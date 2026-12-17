@@ -7,11 +7,19 @@ are one `User-agent: *` group, so they bind AI crawlers the same as search engin
 The exception is the bots that draw a preview card when someone posts a link. They may
 read shared reports (/s/), which stay out of search through their own noindex header.
 """
+import logging
 import os
+from urllib.parse import urlsplit
+from xml.sax.saxutils import escape
 
 from flask import Flask, Response, abort, request
 
 from justdata.main.access_request import config as access_request
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_BASE_URL = "https://justdata.org"
+_warned_base = False
 
 # Paths the homepage needs to render. Everything else under /static stays disallowed.
 ASSET_PREFIXES = ("/static/css/", "/static/js/", "/static/img/", "/static/vendor/")
@@ -31,6 +39,29 @@ def _preview_rules() -> list:
     if is_production():
         lines += [f"Allow: {p}$" for p in public_paths()]
     return lines + ["Disallow: /", ""]
+
+
+def _sitemap_base() -> str:
+    """The configured public address if it is an https origin with no path, else the default."""
+    base = access_request.public_base_url()
+    try:
+        parts = urlsplit(base)
+        ok = (
+            parts.scheme == "https"
+            and parts.hostname
+            and parts.path in ("", "/")
+            and not (parts.query or parts.fragment or parts.username or parts.password)
+            and not any(c in base for c in " <>&\"'")
+        )
+    except ValueError:
+        ok = False
+    if ok:
+        return base
+    global _warned_base
+    if not _warned_base:
+        _warned_base = True
+        logger.warning("PUBLIC_BASE_URL is not an https origin without a path; using %s", DEFAULT_BASE_URL)
+    return DEFAULT_BASE_URL
 
 
 def is_production() -> bool:
@@ -55,14 +86,14 @@ def robots_text() -> str:
         lines.append(f"Allow: {access_request.REQUEST_PATH}$")
     lines.append("Disallow: /")
     lines.append("")
-    lines.append(f"Sitemap: {access_request.public_base_url()}/sitemap.xml")
+    lines.append(f"Sitemap: {_sitemap_base()}/sitemap.xml")
     return "\n".join(lines) + "\n"
 
 
 def sitemap_xml() -> str:
-    base = access_request.public_base_url()
+    base = _sitemap_base()
     urls = "".join(
-        f"  <url><loc>{base}{'/' if p == '/' else p}</loc></url>\n" for p in public_paths()
+        f"  <url><loc>{escape(base + p)}</loc></url>\n" for p in public_paths()
     )
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + "</urlset>\n")
