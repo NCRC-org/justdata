@@ -33,6 +33,9 @@ CACHE_TTL_SECONDS = 4 * 3600
 RETRY_AFTER_SECONDS = 60
 MAX_QUERY_CHARS = 200
 
+# Seconds a BigQuery read may take inside a visitor's request (the company list load, the staff facts).
+BQ_TIMEOUT = 15
+
 # Name search score needed to return a result (0 to 1). Chosen from measurement
 # against the real table, see the build notes in the pull request.
 NAME_SCORE_THRESHOLD = 0.75
@@ -592,7 +595,7 @@ def _fetch_rows() -> list[dict]:
     FROM `{_project()}.hubspot.companies`
     WHERE name IS NOT NULL
     """
-    return [dict(r) for r in _bq_client().query(sql).result()]
+    return [dict(r) for r in _bq_client().query(sql).result(timeout=BQ_TIMEOUT)]
 
 
 MIN_REFRESH_FRACTION = 0.5
@@ -760,7 +763,7 @@ def staff_facts(email: str, company_id: Optional[str]) -> dict:
             LIMIT 1
             """
             cfg = QueryJobConfig(query_parameters=[ScalarQueryParameter("email", "STRING", email.strip().lower())])
-            result["contact_exists"] = len(list(client.query(sql, job_config=cfg).result())) > 0
+            result["contact_exists"] = len(list(client.query(sql, job_config=cfg).result(timeout=BQ_TIMEOUT))) > 0
         if company_id is not None and str(company_id).strip():
             sql = f"""
             SELECT membership_status FROM `{project}.hubspot.companies`
@@ -768,7 +771,7 @@ def staff_facts(email: str, company_id: Optional[str]) -> dict:
             LIMIT 1
             """
             cfg = QueryJobConfig(query_parameters=[ScalarQueryParameter("cid", "STRING", str(company_id).strip())])
-            rows = list(client.query(sql, job_config=cfg).result())
+            rows = list(client.query(sql, job_config=cfg).result(timeout=BQ_TIMEOUT))
             if rows:
                 status = rows[0]["membership_status"]
                 result["membership_status"] = str(status).strip() if status else None

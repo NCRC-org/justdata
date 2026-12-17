@@ -16,8 +16,11 @@ takes effect without a code change. All names are listed in env.example.
   ACCESS_REQUEST_IP_HOURLY     Requests per network address per hour. Default 5.
   ACCESS_REQUEST_SITE_HOURLY   Confirmation emails for the whole site per hour. Default 100.
   ACCESS_REQUEST_SITE_DAILY    Confirmation emails for the whole site per day. Default 300.
+  ACCESS_REQUEST_LOCAL_DEV     Set to 1 for local development only. Honored only when JUSTDATA_ENV is unset and
+                               K_SERVICE (Cloud Run) is absent. Without it, the flow is off unless JUSTDATA_ENV
+                               is exactly testing, staging or production.
   ACCESS_REQUEST_TEST_RECIPIENTS  Comma-separated sha256 digests of canonical addresses (see canonical_email).
-                               With Cloudflare test keys on testing or staging, real email goes only to
+                               Whenever a Cloudflare test key is in use (any environment but explicit local dev), real email goes only to
                                these. Print a digest with scripts/access_request_digest.py.
   ACCESS_OPT_IN_DEFAULT        Whether the updates box starts checked. Default on.
 
@@ -199,9 +202,26 @@ def using_test_keys() -> bool:
     return bool(site) and (_is_test_key(site) or _is_test_key(secret))
 
 
+KNOWN_ENVIRONMENTS = ("testing", "staging", "production")
+
+
+def environment_is_known() -> bool:
+    """JUSTDATA_ENV is exactly testing, staging or production. Anything else (unset, misspelled, wrong case)
+    is unknown, and the flow stays off: it fails closed."""
+    return os.getenv("JUSTDATA_ENV") in KNOWN_ENVIRONMENTS
+
+
+def local_dev_mode() -> bool:
+    """Explicit local development: ACCESS_REQUEST_LOCAL_DEV is on, JUSTDATA_ENV is unset and K_SERVICE (which
+    Cloud Run always sets) is absent. The only way to run the flow without a known environment."""
+    on = os.getenv("ACCESS_REQUEST_LOCAL_DEV", "").strip().lower() in ("1", "true", "yes")
+    return on and not (os.getenv("JUSTDATA_ENV") or "").strip() and not os.getenv("K_SERVICE")
+
+
 def deployed_test_mode() -> bool:
-    """Cloudflare test keys on testing or staging: anyone can pass the robot check, so real email is limited."""
-    return os.getenv("JUSTDATA_ENV") in ("testing", "staging") and using_test_keys()
+    """Cloudflare test keys are in use anywhere except explicit local dev: anyone can pass the robot check, so
+    real email goes only to the test recipients (and fake domains to the testing outbox)."""
+    return using_test_keys() and not local_dev_mode()
 
 
 def confirm_base_url() -> str:
@@ -223,6 +243,8 @@ def _missing() -> list:
     """Names of the settings the flow still needs (never their values)."""
     from justdata.main.support import config as support_config, notify
     missing = []
+    if not (environment_is_known() or local_dev_mode()):
+        missing.append("JUSTDATA_ENV (testing, staging or production) or ACCESS_REQUEST_LOCAL_DEV for local use")
     if notify.configured() is not None:
         missing.append("the Graph mail settings")
     if not support_config.channel_email():

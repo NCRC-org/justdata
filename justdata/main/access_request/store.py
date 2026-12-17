@@ -34,7 +34,8 @@ from justdata.main.support.store import KNOWN_ENVS, StoreUnavailable, aware
 logger = logging.getLogger(__name__)
 
 OUTBOX_SHOWN = 50
-UNPOSTED_SHOWN = 50
+UNPOSTED_SHOWN = 20         # a small batch asked of the server, never the whole backlog
+FS_TIMEOUT = 5              # seconds for every Firestore call made inside a visitor's request
 POST_CLAIM_SECONDS = 120    # a post younger than this is still in flight
 MAX_POST_RETRIES = 3
 OUTBOX_COLLECTION = "access_request_outbox_testing"
@@ -93,20 +94,20 @@ def _run_in_transaction(db, fn: Callable):
     def run(txn):
         return fn(txn)
 
-    return run(db.transaction())
+    return run(db.transaction(max_attempts=3))
 
 
 def _read(ref, txn):
-    return ref.get(transaction=txn) if txn is not None else ref.get()
+    return ref.get(transaction=txn, timeout=FS_TIMEOUT) if txn is not None else ref.get(timeout=FS_TIMEOUT)
 
 
 def _write(ref, txn, fields: dict, create: bool = False) -> None:
     if txn is not None:
         (txn.set if create else txn.update)(ref, fields)
     elif create:
-        ref.set(fields)
+        ref.set(fields, timeout=FS_TIMEOUT)
     else:
-        ref.update(fields)
+        ref.update(fields, timeout=FS_TIMEOUT)
 
 
 def _hmac_key() -> bytes:
@@ -146,10 +147,10 @@ class AccessStore:
                   "purge_after": expires + timedelta(days=config.PURGE_DAYS_AFTER_EXPIRY),
                   "confirmed_at": None, "slack_posted_at": None, "env": config.environment(), **fields}
         record["expires_at"] = expires
-        self._requests().document(token_hash).set(record)
+        self._requests().document(token_hash).set(record, timeout=FS_TIMEOUT)
 
     def get(self, token_hash: str) -> Optional[dict]:
-        snap = self._requests().document(token_hash).get()
+        snap = self._requests().document(token_hash).get(timeout=FS_TIMEOUT)
         return (snap.to_dict() or {}) if snap.exists else None
 
     def usable(self, token_hash: str, now: Optional[datetime] = None) -> Optional[dict]:
@@ -179,7 +180,7 @@ class AccessStore:
         return _run_in_transaction(self.db, decide)
 
     def mark_slack_posted(self, token_hash: str, now: Optional[datetime] = None) -> None:
-        self._requests().document(token_hash).update({"slack_posted_at": now or utcnow()})
+        self._requests().document(token_hash).update({"slack_posted_at": now or utcnow()}, timeout=FS_TIMEOUT)
 
     def purge_expired(self, now: Optional[datetime] = None, limit: int = 25) -> int:
         """Opportunistic cleanup, a few of each kind per call: unconfirmed records 7 days past their expiry,
@@ -187,24 +188,24 @@ class AccessStore:
         past keep_until. Returns how many were deleted."""
         now = now or utcnow()
         n = 0
-        for snap in list(self._requests().where("purge_after", "<=", now).limit(limit).stream()):
+        for snap in list(self._requests().where("purge_after", "<=", now).limit(limit).stream(timeout=FS_TIMEOUT)):
             if (snap.to_dict() or {}).get("status") == "pending":
-                snap.reference.delete()
+                snap.reference.delete(timeout=FS_TIMEOUT)
                 n += 1
-        for snap in list(self._requests().where("keep_until", "<=", now).limit(limit).stream()):
+        for snap in list(self._requests().where("keep_until", "<=", now).limit(limit).stream(timeout=FS_TIMEOUT)):
             rec = snap.to_dict() or {}
             if rec.get("status") == "confirmed" and rec.get("slack_posted_at"):
-                snap.reference.delete()
+                snap.reference.delete(timeout=FS_TIMEOUT)
                 n += 1
         for snap in list(self.db.collection(limits_collection()).where("expires_at", "<=", now)
-                         .limit(limit).stream()):
-            snap.reference.delete()
+                         .limit(limit).stream(timeout=FS_TIMEOUT)):
+            snap.reference.delete(timeout=FS_TIMEOUT)
             n += 1
         if config.is_testing():
             cutoff = now - timedelta(days=config.OUTBOX_KEEP_DAYS)
             for snap in list(self.db.collection(outbox_collection()).where("created_at", "<=", cutoff)
-                             .limit(limit).stream()):
-                snap.reference.delete()
+                             .limit(limit).stream(timeout=FS_TIMEOUT)):
+                snap.reference.delete(timeout=FS_TIMEOUT)
                 n += 1
         return n
 
@@ -213,15 +214,17 @@ class AccessStore:
     def unposted(self, limit: int = UNPOSTED_SHOWN) -> List[Tuple[str, dict]]:
         """(id, record) for confirmed requests not yet posted to Slack, oldest first."""
         rows = []
+        # Two equality filters need no composite index. The batch is small and bounded; oldest first is
+        # exact within the batch.
         for snap in self._requests().where("status", "==", "confirmed").where("slack_posted_at", "==", None) \
-                .stream():
+                .limit(limit).stream(timeout=FS_TIMEOUT):
             rows.append((snap.id, snap.to_dict() or {}))
         rows.sort(key=lambda r: aware(r[1].get("confirmed_at")) or datetime.min.replace(tzinfo=timezone.utc))
         return rows[:limit]
 
     def claim_post(self, token_hash: str, now: Optional[datetime] = None) -> Optional[dict]:
         """Take the right to retry one unposted record: not posted, not claimed in the last 2 minutes and under
-        3 retries. One transaction, so two instances never post the same record. Returns the record or None."""
+        3 retries. One transaction, so two instances do not hold the claim at once (a crash after posting but before the marker can still repeat a post). Returns the record or None."""
         now = now or utcnow()
         ref = self._requests().document(token_hash)
 
@@ -294,18 +297,18 @@ class OutboxStore:
         coll = outbox_collection()   # raises outside testing
         self.db.collection(coll).document().set({
             "to": to, "subject": subject, "body": body, "link": link,
-            "record": record_id, "created_at": utcnow(), "env": "testing"})
+            "record": record_id, "created_at": utcnow(), "env": "testing"}, timeout=FS_TIMEOUT)
 
     def recent(self, limit: int = OUTBOX_SHOWN) -> List[dict]:
         coll = outbox_collection()
         rows = [s.to_dict() or {} for s in self.db.collection(coll).order_by(
-            "created_at", direction="DESCENDING").limit(limit).stream()]
+            "created_at", direction="DESCENDING").limit(limit).stream(timeout=FS_TIMEOUT)]
         return rows
 
 
 def delete_requests_by_email(db, email: str) -> dict:
-    """Delete every access request with this address in every environment's collection (account deletion).
-    Returns {collection: deleted}. Raises on a Firestore error."""
+    """Delete every access request with this address in every environment's collection, and the testing
+    outbox rows for it (account deletion). Returns {collection: deleted}. Raises on a Firestore error."""
     counts = {}
     email = (email or "").strip().lower()
     for env in KNOWN_ENVS + ("dev",):
@@ -316,6 +319,12 @@ def delete_requests_by_email(db, email: str) -> dict:
                 snap.reference.delete()
                 n += 1
         counts[name] = n
+    n = 0
+    if email:   # the testing outbox holds the confirmation email, with its link, for this address
+        for snap in list(db.collection(OUTBOX_COLLECTION).where("to", "==", email).stream()):
+            snap.reference.delete()
+            n += 1
+    counts[OUTBOX_COLLECTION] = n
     return counts
 
 

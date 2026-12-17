@@ -21,6 +21,7 @@
         </div>
 
         <div class="shell-header-right">
+            {% if not private_page %}
             {# Replays the tour for the page (js/tour.js shows it once a tour is registered). #}
             {% if early_access_enabled is defined and early_access_enabled() and shell_header_user %}
             <button type="button" class="tour-link" data-tour-start hidden>Tour</button>
@@ -69,6 +70,7 @@
                 <i data-lucide="log-out" aria-hidden="true"></i>
                 <span>Sign out</span>
             </button>
+            {% endif %}
         </div>
     </div>
 </header>

@@ -62,8 +62,9 @@ def organization_line(org: dict) -> str:
     return f"{org.get('name', '')} (new organization, typed by the person)"
 
 
-def build(record: dict, facts: dict, groups: dict, now=None, domain_match=None):
-    """(subject, html body). domain_match is matching.email_matches_company's answer for staff."""
+def build(record: dict, facts: dict, groups: dict, now=None, domain_match=None, ref: str = ""):
+    """(subject, html body). domain_match is matching.email_matches_company's answer for staff. ref is the
+    first 8 characters of the record id: the same reference on two posts means a repeat."""
     esc = html.escape
     name = clean_line(record.get("name"), 100)
     email = support_config.valid_email(record.get("email"))
@@ -87,6 +88,8 @@ def build(record: dict, facts: dict, groups: dict, now=None, domain_match=None):
     lines.append(("Already in HubSpot", _yes_no_unknown(facts.get("contact_exists"))))
     lines.append(("Membership status", clean_line(facts.get("membership_status"), 60) or "Unknown"))
     lines.append(("Sent", _sent_at(now)))
+    if ref:
+        lines.append(("Reference", ref))
 
     parts = [f"<p><strong>{esc(STAFF_NOTE.format(reply=reply_label))}</strong></p>",
              "<p>" + "<br>".join(f"{esc(k)}: {esc(str(v))}" for k, v in lines) + "</p>"]

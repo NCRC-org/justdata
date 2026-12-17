@@ -272,6 +272,7 @@ def access_flow_on(monkeypatch):
     from justdata.main.access_request import config as access_config
     for name, value in {
         "ACCESS_REQUEST_ENABLED": "true",
+        "ACCESS_REQUEST_LOCAL_DEV": "1",    # honored only when JUSTDATA_ENV is unset; a test that sets it ignores this
         "ACCESS_REQUEST_BASE_URL": "https://flow.example.org",
         "GRAPH_TENANT_ID": "00000000-0000-4000-8000-000000000001",
         "GRAPH_CLIENT_ID": "00000000-0000-4000-8000-000000000002",
@@ -282,5 +283,6 @@ def access_flow_on(monkeypatch):
         "TURNSTILE_SECRET_KEY": "fake-secret-key-for-tests",
     }.items():
         monkeypatch.setenv(name, value)
+    monkeypatch.delenv("K_SERVICE", raising=False)
     monkeypatch.setattr(access_config, "_warned", False)
     return access_config

@@ -40,18 +40,19 @@ def goes_to_outbox(email: str) -> bool:
     return bool(domain) and domain.endswith(FAKE_DOMAIN_SUFFIXES)
 
 
-def send_confirmation(email: str, token: str, record_id: str) -> bool:
-    """Send the email, or store it in the outbox. True when it went out or was stored. Never raises."""
+def send_confirmation(email: str, token: str, record_id: str) -> str:
+    """Send the email, or store it in the outbox. Returns notify.SENT, FAILED (definitely not sent) or UNKNOWN
+    (it may have been sent: a timeout or dropped connection after the request went out). Never raises."""
     link = confirm_link(token)
     body = body_text(link)
     if goes_to_outbox(email):
         try:
             store_mod.get_outbox().add(email, SUBJECT, body, link, record_id)
             logger.info("access request %s: confirmation stored in the testing outbox", record_id)
-            return True
+            return notify.SENT
         except Exception as e:   # noqa: BLE001
             logger.warning("access request %s: outbox write failed (%s)", record_id, type(e).__name__)
-            return False
-    ok = notify.send_message([email], SUBJECT, body, content_type="Text", source="access request")
-    logger.info("access request %s: confirmation email %s", record_id, "sent" if ok else "not sent")
-    return ok
+            return notify.FAILED
+    result = notify.send_message_result([email], SUBJECT, body, content_type="Text", source="access request")
+    logger.info("access request %s: confirmation email %s", record_id, result)
+    return result

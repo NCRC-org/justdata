@@ -13,6 +13,7 @@ import pytest
 
 from justdata.main.access_request import blueprint as bp_mod
 from justdata.main.access_request import config, mailer, slack_post, store as astore, turnstile
+from justdata.main.support import notify
 from tests.core.test_support_chat import FakeResp, sign_in
 from tests.core.test_support_contact import CHANNEL, client, doors  # noqa: F401  (fixtures)
 
@@ -27,7 +28,8 @@ INJECT = '"><script>alert(1)</script><img src=x onerror=alert(2)>'
 
 class Snap:
     def __init__(self, ref, data):
-        self.reference, self.id, self._data, self.exists = ref, ref.id, data, data is not None
+        self.reference, self.id, self.exists = ref, ref.id, data is not None
+        self._data = dict(data) if data is not None else None      # a snapshot: later writes do not show in it
 
     def to_dict(self):
         return dict(self._data) if self._data is not None else None
@@ -37,16 +39,20 @@ class Ref:
     def __init__(self, db, path):
         self.db, self.path, self.id = db, path, path[-1]
 
-    def get(self, transaction=None):
+    def get(self, transaction=None, timeout=None):
+        self.db.timeouts.append(("get", timeout))
         return Snap(self, self.db.docs.get(self.path))
 
-    def set(self, value):
+    def set(self, value, timeout=None):
+        self.db.timeouts.append(("set", timeout))
         self.db.docs[self.path] = dict(value)
 
-    def update(self, value):
+    def update(self, value, timeout=None):
+        self.db.timeouts.append(("update", timeout))
         self.db.docs[self.path].update(value)
 
-    def delete(self):
+    def delete(self, timeout=None):
+        self.db.timeouts.append(("delete", timeout))
         self.db.docs.pop(self.path, None)
 
 
@@ -63,7 +69,8 @@ class Query:
     def limit(self, n):
         return Query(self.coll, self.filters, self.order, n)
 
-    def stream(self):
+    def stream(self, timeout=None):
+        self.coll.db.timeouts.append(("stream", timeout))
         rows = self.coll.all()
         for field, op, value in self.filters:
             def ok(d, field=field, op=op, value=value):
@@ -93,6 +100,7 @@ class Coll(Query):
 class Db:
     def __init__(self):
         self.docs = {}
+        self.timeouts = []        # (call, timeout) for every Firestore call the flow makes
         self.auto = 0
         self.broken = False
 
@@ -179,6 +187,9 @@ def flow(doors, client, monkeypatch):  # noqa: F811
 
     monkeypatch.setattr(turnstile, "http_post", fake_post)
     monkeypatch.setenv("ACCESS_REQUEST_ENABLED", "true")
+    monkeypatch.setenv("ACCESS_REQUEST_LOCAL_DEV", "1")        # JUSTDATA_ENV is unset in most tests below
+    monkeypatch.delenv("K_SERVICE", raising=False)
+    monkeypatch.setattr(bp_mod, "_last_purge", None)
     monkeypatch.setenv("ACCESS_REQUEST_BASE_URL", BASE)
     for k in ("ACCESS_REQUEST_EMAIL_DAILY", "ACCESS_REQUEST_IP_HOURLY", "ACCESS_REQUEST_SITE_HOURLY",
               "ACCESS_OPT_IN_DEFAULT", "TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY", "SUPPORT_SITE_URL",
@@ -482,7 +493,7 @@ def test_storage_down_gives_503_not_a_false_check_email(flow):
 
 def test_failed_send_releases_the_email_count_so_the_person_can_retry(flow):
     calls = []
-    flow.patch.setattr(mailer.notify, "send_message", lambda *a, **k: calls.append(a) or False)
+    flow.patch.setattr(mailer.notify, "send_message_result", lambda *a, **k: calls.append(a) or notify.FAILED)
     r = post_request(flow)
     assert r.status_code == 503 and r.get_json()["error"] == bp_mod.SERVER_TROUBLE   # not "Check your email"
     assert len(calls) == 1
@@ -1173,7 +1184,7 @@ def real(flow):
         def query(self, sql, job_config=None):
             seen.append(sql)
             rows = [1] if "hubspot.contacts" in sql else [{"membership_status": flow.status}]
-            return types.SimpleNamespace(result=lambda: rows)
+            return types.SimpleNamespace(result=lambda timeout=None: rows)
 
     flow.status = "CURRENT"
     flow.queries = seen
@@ -1677,3 +1688,443 @@ def test_a_failed_access_request_deletion_keeps_the_account_so_it_can_be_retried
     result = ad.delete_account("u1", "self", email="pat@example.org", bigquery_client=object(), db=db,
                                firebase_auth=auth, bigquery_steps=_steps(db.order))
     assert "access_requests" in result.failed and not result.ok and auth.deleted == []
+
+
+# ================================================================== fail closed on environment (round 4, item 1)
+
+@pytest.mark.parametrize("env", ["Testing", "prod", "dev", "local", "STAGING", " testing"])
+def test_an_unknown_environment_keeps_the_flow_off_even_with_everything_else_set(flow, env):
+    flow.patch.delenv("ACCESS_REQUEST_LOCAL_DEV")
+    flow.patch.setenv("JUSTDATA_ENV", env)
+    assert config.switched_on() and not config.enabled() and not config.gate_admits("/request-access")
+    assert flow.client.get("/request-access").status_code == 401
+    assert "JUSTDATA_ENV" in config.why_not_ready()
+
+
+def test_an_unset_environment_is_off_unless_local_dev_is_on(flow):
+    flow.patch.delenv("ACCESS_REQUEST_LOCAL_DEV")
+    assert not config.enabled() and "JUSTDATA_ENV" in config.why_not_ready()
+    flow.patch.setenv("ACCESS_REQUEST_LOCAL_DEV", "1")
+    assert config.local_dev_mode() and config.enabled()
+
+
+def test_local_dev_is_ignored_on_cloud_run_or_with_any_environment_set(flow):
+    flow.patch.setenv("K_SERVICE", "justdata-testing")                    # Cloud Run always sets this
+    assert not config.local_dev_mode() and not config.enabled()
+    flow.patch.delenv("K_SERVICE")
+    flow.patch.setenv("JUSTDATA_ENV", "dev")
+    assert not config.local_dev_mode() and not config.enabled()
+    flow.patch.setenv("JUSTDATA_ENV", "testing")
+    assert config.enabled() and not config.local_dev_mode()               # a known environment needs no flag
+
+
+def test_the_misdeployed_testing_service_cannot_send_real_mail(flow):
+    """The review's scenario: testing deployed without JUSTDATA_ENV, test keys, everything else set."""
+    flow.patch.delenv("ACCESS_REQUEST_LOCAL_DEV")
+    flow.patch.setenv("K_SERVICE", "justdata-testing")
+    r = post_request(flow, email="stranger@example.org")
+    assert r.status_code in (401, 403) and confirmations(flow) == [] and flow.db.docs == {}
+
+
+def test_test_keys_apply_the_recipient_rule_everywhere_except_explicit_local_dev(flow):
+    assert config.using_test_keys() and config.local_dev_mode() and not config.deployed_test_mode()
+    flow.patch.delenv("ACCESS_REQUEST_LOCAL_DEV")
+    flow.patch.setenv("JUSTDATA_ENV", "staging")
+    assert config.deployed_test_mode()
+    flow.patch.setenv("TURNSTILE_SITE_KEY", "real-site")             # a real site key with a test secret still counts
+    flow.patch.setenv("TURNSTILE_SECRET_KEY", config.TURNSTILE_TEST_SECRET_KEY)
+    assert config.using_test_keys() and config.deployed_test_mode()
+    flow.patch.setenv("TURNSTILE_SECRET_KEY", "real-secret")
+    assert not config.using_test_keys() and not config.deployed_test_mode()
+
+
+# ================================================================== unknown send results (item 2)
+
+def _graph_with(flow, behavior):
+    """Make the Graph sendMail call do `behavior(url)` (return a FakeResp or raise)."""
+    real = flow.graph
+
+    def post(url, headers=None, json=None, data=None, timeout=None):
+        if url.endswith("/sendMail") and json["message"]["subject"] == mailer.SUBJECT:
+            return behavior(url)
+        return real(url, headers=headers, json=json, data=data, timeout=timeout)
+
+    flow.patch.setattr("justdata.main.support.notify.http_post", post)
+
+
+@pytest.mark.parametrize("behavior,expect", [
+    (lambda u: FakeResp({}, 202), notify.SENT),
+    (lambda u: FakeResp({}, 400), notify.FAILED),
+    (lambda u: FakeResp({}, 403), notify.FAILED),
+    (lambda u: FakeResp({}, 429), notify.FAILED),
+    (lambda u: FakeResp({}, 503), notify.FAILED),
+    (lambda u: FakeResp({}, 500), notify.UNKNOWN),
+    (lambda u: FakeResp({}, 502), notify.UNKNOWN),
+    (lambda u: (_ for _ in ()).throw(__import__("requests").exceptions.ReadTimeout("slow")), notify.UNKNOWN),
+    (lambda u: (_ for _ in ()).throw(__import__("requests").exceptions.ConnectionError("Connection aborted.")), notify.UNKNOWN),
+    (lambda u: (_ for _ in ()).throw(RuntimeError("odd")), notify.UNKNOWN),
+    (lambda u: (_ for _ in ()).throw(__import__("requests").exceptions.ConnectTimeout("no connect")), notify.FAILED),
+    (lambda u: (_ for _ in ()).throw(__import__("requests").exceptions.ConnectionError(
+        "HTTPSConnectionPool: Max retries exceeded (Caused by NewConnectionError: Failed to establish)")), notify.FAILED),
+])
+def test_send_message_result_tells_sent_failed_and_unknown_apart(flow, behavior, expect):
+    _graph_with(flow, behavior)
+    result = notify.send_message_result(["a@a.example"], mailer.SUBJECT, "b", content_type="Text")
+    assert result == expect
+    assert notify.send_message(["a@a.example"], mailer.SUBJECT, "b", content_type="Text") is (expect == notify.SENT)
+
+
+def test_a_token_failure_is_definitely_not_sent(flow):
+    flow.patch.setattr("justdata.main.support.notify.http_post",
+                       lambda *a, **k: (_ for _ in ()).throw(__import__("requests").exceptions.ReadTimeout("slow")))
+    notify.clear_token_cache()
+    assert notify.send_message_result(["a@a.example"], "s", "b") == notify.FAILED
+    notify.clear_token_cache()
+
+
+def _counts(flow):
+    out = {}
+    for p, d in flow.db.docs.items():
+        if p[0].startswith("access_request_limits_") and d["kind"] in ("ip", "email", "site_hour", "site_day"):
+            out[d["kind"]] = d["count"]
+    return out
+
+
+def test_counts_after_a_sent_email(flow):
+    assert post_request(flow).status_code == 200
+    assert _counts(flow) == {"ip": 1, "email": 1, "site_hour": 1, "site_day": 1}
+
+
+def test_counts_after_a_failed_send_the_network_attempt_stays_and_the_sends_come_back(flow):
+    _graph_with(flow, lambda u: FakeResp({}, 400))
+    r = post_request(flow)
+    assert r.status_code == 503 and r.get_json()["error"] == bp_mod.SERVER_TROUBLE
+    assert _counts(flow) == {"ip": 1, "email": 0, "site_hour": 0, "site_day": 0}
+    _graph_with(flow, lambda u: FakeResp({}, 202))
+    assert post_request(flow).status_code == 200                      # the person can try again at once
+
+
+def test_counts_after_an_unknown_send_nothing_comes_back_and_the_visitor_is_told(flow):
+    _graph_with(flow, lambda u: (_ for _ in ()).throw(__import__("requests").exceptions.ReadTimeout("slow")))
+    r = post_request(flow)
+    assert r.status_code == 503
+    assert r.get_json()["error"] == ("We may not have been able to send the email. If it does not arrive in a "
+                                     "few minutes, try again tomorrow.")
+    assert _counts(flow) == {"ip": 1, "email": 1, "site_hour": 1, "site_day": 1}
+    _graph_with(flow, lambda u: FakeResp({}, 202))
+    again = post_request(flow)
+    assert again.status_code == 200 and again.get_json() == {"ok": True}    # over its email limit: no second mail
+    assert confirmations(flow) == []                                         # (the only attempt timed out)
+
+
+def test_an_outbox_write_failure_counts_as_not_sent(flow):
+    flow.patch.setenv("JUSTDATA_ENV", "testing")
+    flow.patch.delenv("ACCESS_REQUEST_LOCAL_DEV")
+    flow.patch.setattr(astore.OutboxStore, "add", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down")))
+    assert post_request(flow, email="a@tester.example").status_code == 503
+    assert _counts(flow)["email"] == 0
+
+
+# ================================================================== the finish page loads nothing it does not need (item 3)
+
+SCRIPT_SRC = re.compile(r'<script[^>]*\bsrc="([^"]+)"')
+
+
+def test_the_finish_page_loads_exactly_these_scripts(flow):
+    token = start(flow)
+    for path in (f"/request-access/finish/{token}", "/request-access/finish/unknown-token"):
+        html = flow.client.get(path).get_data(as_text=True)
+        scripts = SCRIPT_SRC.findall(html)
+        expected = ["https://cdn.jsdelivr.net/npm/lucide@1.47.0/dist/umd/lucide.min.js", "/static/js/escape-html.js",
+                    "/static/js/shell-nav.js"]
+        if "finishForm" in html:
+            expected.append("/static/js/request_access_finish.js")
+        assert scripts == expected, (path, scripts)
+        for gone in ("gstatic.com", "firebase", "loginModal", "openLoginModal", 'id="loginBtn"', ">Sign in<",
+                     "userMenuToggle"):
+            assert gone not in html, (path, gone)
+
+
+def test_other_pages_still_load_the_sign_in_scripts(flow):
+    html = flow.client.get("/request-access").get_data(as_text=True)
+    scripts = SCRIPT_SRC.findall(html)
+    for needed in ("/static/js/auth.js", "/static/js/shell-auth.js", "/static/js/analytics-events.js"):
+        assert needed in scripts
+    assert any("firebase-app-compat" in s for s in scripts) and 'id="loginBtn"' in html and 'id="loginModal"' in html
+
+
+def test_auth_js_no_longer_writes_the_path_to_the_console():
+    import pathlib
+    text = (pathlib.Path(__file__).resolve().parents[2] / "justdata/shared/web/static/js/auth.js").read_text(encoding="utf-8")
+    for line in text.splitlines():
+        if "console." in line:
+            assert "pathname" not in line and "location.href" not in line and "location.search" not in line, line
+
+
+def test_the_finish_page_nav_menu_script_has_what_it_needs(flow):
+    html = flow.client.get(f"/request-access/finish/{start(flow)}").get_data(as_text=True)
+    assert 'id="menuToggle"' in html and 'id="navSidebar"' in html           # the menu button and the drawer it opens
+
+
+# ================================================================== bounded work (item 4)
+
+def test_every_firestore_call_in_the_flow_carries_the_five_second_timeout(flow):
+    token = start(flow)
+    search(flow, token)
+    confirm(flow, token)
+    post_request(flow, email="second@second.example")
+    calls = [c for c in flow.db.timeouts if c[0] != "delete"]
+    assert calls and all(t == 5 for _c, t in calls), [c for c in calls if c[1] != 5]
+    assert astore.FS_TIMEOUT == 5
+
+
+def test_purge_and_retry_never_hold_the_visitors_answer_for_more_than_a_few_seconds(flow):
+    import time
+    flow.patch.setattr(bp_mod, "CLEANUP_WAIT_SECONDS", 0.3)
+    flow.patch.setattr(bp_mod, "_cleanup_job", lambda store: time.sleep(2))
+    started = time.time()
+    r = post_request(flow)
+    assert r.status_code == 200 and r.get_json() == {"ok": True} and time.time() - started < 1.5
+    assert bp_mod.CLEANUP_WAIT_SECONDS == 0.3 and bp_mod.PURGE_EVERY_SECONDS == 600
+
+
+def test_a_failing_cleanup_never_fails_the_visitor(flow):
+    flow.patch.setattr(bp_mod, "_cleanup_job", lambda store: (_ for _ in ()).throw(RuntimeError("down")))
+    assert post_request(flow).status_code == 200
+
+
+def test_purge_runs_at_most_once_every_ten_minutes_per_instance(flow):
+    calls = []
+    flow.patch.setattr(astore.AccessStore, "purge_expired", lambda self, *a, **k: calls.append(1) or 0)
+    post_request(flow, email="a@a.example")
+    post_request(flow, email="b@b.example")
+    post_request(flow, email="c@c.example")
+    assert len(calls) == 1
+    flow.patch.setattr(bp_mod, "_last_purge", bp_mod._last_purge - 601)
+    post_request(flow, email="d@d.example")
+    assert len(calls) == 2
+
+
+def test_unposted_asks_the_server_for_a_small_batch_only(flow):
+    s = astore.AccessStore(flow.db)
+    now = astore.utcnow()
+    for i in range(30):
+        s.create_pending(f"k{i}", {"name": "x", "email": f"{i}@x.example"})
+        s.confirm(f"k{i}", {}, now + timedelta(seconds=i))
+    got = s.unposted()
+    assert len(got) == 20 == astore.UNPOSTED_SHOWN
+    # only equality filters, so no composite index is needed
+    assert astore.AccessStore.unposted.__code__.co_names.count("order_by") == 0
+
+
+def test_bigquery_reads_carry_a_fifteen_second_timeout(real):
+    from justdata.main.access_request import matching
+    flow = real
+    seen = []
+
+    class Client:
+        def query(self, sql, job_config=None):
+            return types.SimpleNamespace(result=lambda timeout=None: seen.append(timeout) or [])
+
+    flow.patch.setattr(matching, "_bq_client", lambda: Client())
+    import importlib
+    matching = importlib.reload(matching)          # the real _fetch_rows, which the fixture had replaced
+    flow.patch.setattr(matching, "_bq_client", lambda: Client())
+    matching._fetch_rows()
+    matching.staff_facts("a@b.example", "1")
+    assert matching.BQ_TIMEOUT == 15 and seen == [15, 15, 15]
+
+
+# ================================================================== Slack reference and wording (item 5)
+
+def test_every_slack_post_carries_the_first_eight_characters_of_the_record_id(flow):
+    token = start(flow)
+    confirm(flow, token)
+    html = channel_posts(flow)[0]["body"]["content"]
+    assert f"Reference: {astore.hash_token(token)[:8]}" in html
+    assert astore.hash_token(token) not in html and token not in html
+
+
+def test_a_retried_post_carries_the_same_reference_so_staff_can_spot_a_repeat(flow):
+    real_deliver = bp_mod.contact.deliver
+    ok = {"v": False}
+    flow.patch.setattr(bp_mod.contact, "deliver", lambda s, b: real_deliver(s, b) if ok["v"] else False)
+    token = start(flow)
+    confirm(flow, token)
+    flow.db.docs[("access_requests_dev", astore.hash_token(token))]["slack_claimed_at"] = (
+        astore.utcnow() - timedelta(minutes=10))
+    ok["v"] = True
+    post_request(flow, email="other@other.example")
+    assert f"Reference: {astore.hash_token(token)[:8]}" in channel_posts(flow)[0]["body"]["content"]
+
+
+def test_comments_say_at_least_once_not_never_lost():
+    doc = bp_mod.__doc__
+    assert "at least once" in doc and "never lost" not in doc.lower() and "Not posted to Slack" in doc
+    assert "ATTEMPT count" in open(bp_mod.__file__, encoding="utf-8").read()
+
+
+# ================================================================== account deletion removes the testing outbox rows (item 6)
+
+def test_account_deletion_also_removes_testing_outbox_rows_for_the_address(flow):
+    from tests.core.test_account_deletion import FakeAuth, FakeDb, _steps
+    from justdata.main.auth.services import account_deletion as ad
+    db = FakeDb({"users": {"u1": {"email": "pat@tester.example", "userType": "tester"}},
+                 "access_request_outbox_testing": {"o1": {"to": "pat@tester.example", "link": "x"},
+                                                   "o2": {"to": "other@tester.example", "link": "y"}}})
+    result = ad.delete_account("u1", "self", email="pat@tester.example", bigquery_client=object(), db=db,
+                               firebase_auth=FakeAuth(db), bigquery_steps=_steps(db.order))
+    assert result.ok and list(db.data["access_request_outbox_testing"]) == ["o2"]
+    assert result.counts["access_request_outbox_testing"] == 1
+
+
+# ================================================================== same origin means scheme and host (item 7)
+
+def test_origin_must_match_the_scheme_as_well_as_the_host(flow):
+    assert post_request(flow, headers={"Origin": "https://localhost"}).status_code == 403     # request is http
+    assert post_request(flow, headers={"Origin": "http://LOCALHOST"}).status_code == 200
+    assert post_request(flow, headers={"Origin": "http://localhost:8080"}).status_code == 403
+
+
+def test_the_scheme_is_the_one_after_proxyfix(flow):
+    behind_proxy = {"X-Forwarded-Proto": "https"}
+    assert post_request(flow, headers={"Origin": "https://localhost", **behind_proxy},
+                        email="a@a.example").status_code == 200
+    assert post_request(flow, headers={"Origin": "http://localhost", **behind_proxy},
+                        email="b@b.example").status_code == 403
+    assert post_request(flow, headers={"Referer": "https://localhost/request-access", **behind_proxy},
+                        email="c@c.example").status_code == 200
+
+
+# ================================================================== the staff page shows the limiter's view (forwarded address)
+
+def test_the_staff_page_shows_the_address_the_limiter_sees_and_the_header_entry_count(flow):
+    admin(flow)
+    r = flow.client.get("/admin/access-request-outbox",
+                        headers={"X-Forwarded-For": "198.51.100.7, 203.0.113.9, 35.191.0.1"})
+    html = r.get_data(as_text=True)
+    assert "Network limiter check" in html and "35.191.0.1" in html and "has 3 entries" in html
+    assert "198.51.100.7" not in html                                  # the header itself is not shown
+    r = flow.client.get("/admin/access-request-outbox", headers={"X-Forwarded-For": "2001:db8:1:2:3:4:5:6"})
+    assert "2001:db8:1:2::/64" in r.get_data(as_text=True) and "has 1 entry" in r.get_data(as_text=True)
+    sign_in(flow.client, user_type="member")
+    assert "Network limiter check" not in flow.client.get("/admin/access-request-outbox").get_data(as_text=True)
+
+
+# ================================================================== real concurrency (item 9)
+
+class _Txn:
+    def __init__(self, db):
+        self.db, self.reads, self.writes = db, {}, []
+
+    def set(self, ref, fields):
+        self.writes.append(("set", ref, dict(fields)))
+
+    def update(self, ref, fields):
+        self.writes.append(("update", ref, dict(fields)))
+
+
+def _optimistic_runner(db, fn):
+    """Firestore's contract: the function runs on a snapshot, the writes commit only if nothing it read changed,
+    otherwise it runs again. No lock around the function, so two callers really do overlap."""
+    for _attempt in range(30):
+        txn = _Txn(db)
+        result = fn(txn)
+        with _txn_lock:
+            if all(db.versions.get(p, 0) == v for p, v in txn.reads.items()):
+                for kind, ref, fields in txn.writes:
+                    if kind == "set":
+                        db.docs[ref.path] = dict(fields)
+                    else:
+                        db.docs[ref.path].update(fields)
+                    db.versions[ref.path] = db.versions.get(ref.path, 0) + 1
+                return result
+    raise RuntimeError("transaction kept aborting")
+
+
+@pytest.fixture
+def optimistic(flow):
+    import time
+    flow.db.versions = {}
+    orig_get = Ref.get
+
+    def slow_get(self, transaction=None, timeout=None):
+        if transaction is not None:
+            transaction.reads[self.path] = self.db.versions.get(self.path, 0)
+        snap = orig_get(self, None, timeout)
+        time.sleep(0.03)                  # let the other thread read the same state
+        return snap
+
+    for name in ("set", "update"):      # direct writes also bump the version, as Firestore does
+        orig = getattr(Ref, name)
+
+        def wrapped(self, value, timeout=None, _orig=orig):
+            _orig(self, value, timeout)
+            self.db.versions[self.path] = self.db.versions.get(self.path, 0) + 1
+        flow.patch.setattr(Ref, name, wrapped)
+    flow.patch.setattr(Ref, "get", slow_get)
+    astore.set_transaction_runner(_optimistic_runner)
+    return flow
+
+
+def _race(n, fn):
+    barrier, out = threading.Barrier(n), []
+
+    def go(i):
+        barrier.wait()
+        out.append(fn(i))
+
+    threads = [threading.Thread(target=go, args=(i,)) for i in range(n)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    return out
+
+
+def test_only_one_of_many_parallel_claims_wins_the_slack_post(optimistic):
+    flow = optimistic
+    flow.patch.setattr(bp_mod.contact, "deliver", lambda s, b: False)
+    token = start(flow)
+    confirm(flow, token)
+    key = ("access_requests_dev", astore.hash_token(token))
+    flow.db.docs[key]["slack_claimed_at"] = astore.utcnow() - timedelta(minutes=10)
+    s = astore.AccessStore(flow.db)
+    results = _race(6, lambda i: s.claim_post(astore.hash_token(token)))
+    assert len([r for r in results if r is not None]) == 1
+    assert flow.db.docs[key]["slack_retries"] == 1
+
+
+def test_a_counter_never_goes_past_its_limit_under_parallel_use(optimistic):
+    flow = optimistic
+    s = astore.AccessStore(flow.db)
+    results = _race(10, lambda i: s.take("ip", "9.9.9.9", "w", 3))
+    assert sorted(results).count(True) == 3 and results.count(False) == 7
+
+
+def test_two_parallel_confirms_over_http_make_one_confirmation_and_one_post(optimistic):
+    flow = optimistic
+    token = start(flow)
+    codes = _race(4, lambda i: flow.client.application.test_client().post(
+        f"/request-access/finish/{token}", json=finish_body(), headers=ORIGIN).status_code)
+    assert sorted(codes) == [200, 410, 410, 410]
+    assert len(channel_posts(flow)) == 1
+
+
+def test_the_optimistic_runner_really_detects_a_lost_update(optimistic):
+    """Guards the test above: without the transaction the race would let two callers both claim."""
+    flow = optimistic
+    flow.patch.setattr(bp_mod.contact, "deliver", lambda s, b: False)
+    token = start(flow)
+    confirm(flow, token)
+    h = astore.hash_token(token)
+    flow.db.docs[("access_requests_dev", h)]["slack_claimed_at"] = astore.utcnow() - timedelta(minutes=10)
+    ref = astore.AccessStore(flow.db)._requests().document(h)
+
+    def naive(i):   # read, wait, write: what the claim would be without a transaction
+        rec = ref.get().to_dict()
+        if rec.get("slack_retries", 0) >= 1:
+            return None
+        ref.update({"slack_retries": rec.get("slack_retries", 0) + 1})
+        return rec
+
+    results = _race(4, naive)
+    assert len([r for r in results if r is not None]) > 1

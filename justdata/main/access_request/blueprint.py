@@ -18,19 +18,27 @@ own log lines holds a token, an email address or a name (records are named by th
 token's hash), and page_url values sent to the chat or the feedback form are cut at /request-access/finish/
 (support/config.strip_private_path).
 
-Posting to Slack. A confirmed request is never lost: if the post fails the record stays confirmed with
-slack_posted_at empty, and later POSTs retry such records, oldest first, up to 3 retries each, with a claim so
-that two instances never post the same record twice. Staff see unposted records on /admin/access-request-outbox.
+Posting to Slack is at least once, not exactly once. The post is an email to the channel, so a crash between
+the send and the posted marker can post twice (every post carries a short reference, the first 8 characters of
+the record id, so staff can spot a repeat), and a record whose post keeps failing is kept confirmed with
+slack_posted_at empty. Later POSTs retry such records, oldest first, up to 3 retries each, under a claim that
+makes two instances unlikely to post the same record at once. Retries stop after 3, and with no traffic they
+do not run, so staff watch the "Not posted to Slack" list on /admin/access-request-outbox.
+
+Work done inside a visitor's request is bounded: Firestore calls carry a 5 second timeout, BigQuery reads 15,
+and purge and retry run after the main work, in a helper thread the request waits for at most 3 seconds.
+Purge runs at most once every 10 minutes per instance.
 """
 import logging
 import secrets
+import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from urllib.parse import urlparse
 
 from flask import Blueprint, abort, jsonify, render_template, request
 
 from justdata.main.access_request import config, mailer, slack_post, store as store_mod, turnstile
-from justdata.main.support import config as support_config, contact
+from justdata.main.support import config as support_config, contact, notify
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +51,8 @@ PURPOSE_MAX = 600
 COMPANY_ID_MAX = 64
 FACTS_TIMEOUT_SECONDS = 5
 RETRIES_PER_REQUEST = 3          # unposted records retried on one POST
+CLEANUP_WAIT_SECONDS = 3         # the most a visitor's request waits for purge and retry
+PURGE_EVERY_SECONDS = 600        # purge runs at most this often per instance
 
 # "I am": the key is stored, the label is shown to staff.
 GROUPS = {
@@ -59,8 +69,12 @@ GROUPS = {
 CHECK_EMAIL = {"ok": True}
 UNAVAILABLE = {"ok": False, "code": "unavailable",
                "error": "This link has expired or was already used. You can request access again."}
+MAYBE_NOT_SENT = ("We may not have been able to send the email. If it does not arrive in a few minutes, "
+                  "try again tomorrow.")
 SERVER_TROUBLE = "Something went wrong on our end. Please try again in a few minutes."
 _facts_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="access-facts")
+_cleanup_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="access-cleanup")
+_last_purge = None               # time.monotonic() of the last purge started in this process
 
 
 def _matching():
@@ -143,9 +157,11 @@ def _same_origin() -> bool:
     if not source:
         return False
     try:
-        return urlparse(source).netloc == request.host
+        parsed = urlparse(source)
     except ValueError:
         return False
+    # Scheme and host must both match this request. The scheme is the one after ProxyFix (X-Forwarded-Proto).
+    return parsed.scheme == request.scheme and parsed.netloc.lower() == request.host.lower()
 
 
 def _json():
@@ -181,12 +197,17 @@ def _plain_unavailable():
         app_name="Request access", app_description="This access link is no longer valid.")), 404
 
 
-def _cleanup_and_retry(store):
-    """Best effort after a POST: purge old records, then retry unposted confirmed requests."""
-    try:
-        store.purge_expired()
-    except Exception as e:   # noqa: BLE001
-        logger.info("access request: cleanup skipped (%s)", type(e).__name__)
+def _cleanup_job(store):
+    """Purge (at most every 10 minutes per instance), then retry unposted confirmed requests. Runs in a helper
+    thread; every step is best effort."""
+    global _last_purge
+    now = time.monotonic()
+    if _last_purge is None or now - _last_purge >= PURGE_EVERY_SECONDS:
+        _last_purge = now
+        try:
+            store.purge_expired()
+        except Exception as e:   # noqa: BLE001
+            logger.info("access request: cleanup skipped (%s)", type(e).__name__)
     try:
         for token_hash, _rec in store.unposted()[:RETRIES_PER_REQUEST]:
             rec = store.claim_post(token_hash)
@@ -196,6 +217,18 @@ def _cleanup_and_retry(store):
         logger.info("access request: retry skipped (%s)", type(e).__name__)
 
 
+def _cleanup_and_retry(store):
+    """After the main work of a POST: start purge and retry and wait at most CLEANUP_WAIT_SECONDS for them.
+    A slow or failing cleanup never fails the visitor's request; it keeps running in its helper thread."""
+    future = _cleanup_pool.submit(_cleanup_job, store)
+    try:
+        future.result(timeout=CLEANUP_WAIT_SECONDS)
+    except FutureTimeout:
+        logger.info("access request: cleanup still running; not waiting")
+    except Exception as e:   # noqa: BLE001
+        logger.info("access request: cleanup failed (%s)", type(e).__name__)
+
+
 def _post_to_slack(store, token_hash: str, rec: dict, retry: bool = False) -> bool:
     """Post one confirmed request to the channel and record it. False (logged, record kept) on failure."""
     rid = store_mod.short_id(token_hash)
@@ -203,7 +236,7 @@ def _post_to_slack(store, token_hash: str, rec: dict, retry: bool = False) -> bo
     company_id = org.get("company_id") or None
     facts = _staff_facts(rec.get("email"), company_id)
     match = _call("email_matches_company", None, rec.get("email"), company_id) if company_id else None
-    subject, body = slack_post.build(rec, facts, GROUPS, domain_match=match)
+    subject, body = slack_post.build(rec, facts, GROUPS, domain_match=match, ref=rid)
     posted = False
     try:
         posted = contact.deliver(subject, body)
@@ -274,7 +307,10 @@ def submit():
     store = _store()
     if store is None:
         return _bad(SERVER_TROUBLE, "", 503)
-    taken = []   # (kind, value, window) counted so far, given back if no email goes out
+    # The network count is an ATTEMPT count: it is taken once the robot check passes and is never given back,
+    # whatever happens to the email. The email and site counts below are SEND counts: they are given back
+    # only when the email definitely did not go out.
+    taken = []   # (kind, value, window) send counts taken so far
     try:
         hour, day = store_mod.window_key(3600), store_mod.window_key(86400)
         ip_key, email_key = config.network_key(ip), config.canonical_email(email)
@@ -307,9 +343,13 @@ def submit():
         logger.warning("access request %s: could not save (%s)", rid, type(e).__name__)
         _give_back(store, taken)
         return _bad(SERVER_TROUBLE, "", 503)
-    if not mailer.send_confirmation(email, token, rid):
-        _give_back(store, taken)   # the person can try again
+    result = mailer.send_confirmation(email, token, rid)
+    if result == notify.FAILED:
+        _give_back(store, taken)   # definitely not sent: the person can try again
         return _bad(SERVER_TROUBLE, "", 503)
+    if result == notify.UNKNOWN:
+        # It may have been sent. Keep the counts so a retry cannot send a second email.
+        return _bad(MAYBE_NOT_SENT, "", 503)
     _cleanup_and_retry(store)
     return jsonify(CHECK_EMAIL)
 

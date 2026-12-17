@@ -17,7 +17,7 @@
         <p><a href="/admin/users">Back to user management</a></p>
         <h2>Not posted to Slack</h2>
         {% if unposted %}
-        <p>Oldest first. The site retries each one up to 3 times on later requests. Post any left here by hand.</p>
+        <p>The oldest {{ unposted|length }} shown, oldest first. The site retries each one up to 3 times on later requests. Post any left here by hand.</p>
         <div class="ra-table-wrap">
             <table class="ra-table">
                 <thead><tr><th>Confirmed (UTC)</th><th>Record</th><th>Name</th><th>Email</th><th>Organization</th><th>Group</th><th>Purpose</th><th>Retries</th></tr></thead>
@@ -40,6 +40,11 @@
         {% else %}
         <p>None. Every confirmed request has been posted.</p>
         {% endif %}
+    </div>
+    <div class="about-card" id="accessLimiterCheck">
+        <h2>Network limiter check</h2>
+        <p>Your address as the limiter sees it: <code class="ra-mono">{{ viewer_ip }}</code>. Counted as <code class="ra-mono">{{ viewer_key }}</code>. The X-Forwarded-For header has {{ forwarded_count }} {{ 'entry' if forwarded_count == 1 else 'entries' }}.</p>
+        <p>The limiter uses the last entry. On the deployed site, compare this with your real address.</p>
     </div>
     {% if testing %}
     <div class="about-card" id="accessOutbox">

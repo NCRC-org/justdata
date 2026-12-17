@@ -690,8 +690,16 @@ def create_app():
             unposted = access_store.get_store().unposted()
         except Exception as e:
             print(f"[WARN] Unposted access requests not read: {type(e).__name__}")
+        # For checking the network limiter on the deployed site: the address it would count for this viewer,
+        # and how many entries the X-Forwarded-For header holds. Admin only; the header itself is not shown.
+        from justdata.main.support.contact import _client_ip
+        forwarded = [p for p in (request.headers.get('X-Forwarded-For') or '').split(',') if p.strip()]
+        viewer_ip = _client_ip()
         return render_template(
             'request_access_outbox.html',
+            viewer_ip=viewer_ip,
+            viewer_key=access_config.network_key(viewer_ip),
+            forwarded_count=len(forwarded),
             rows=rows,
             testing=testing,
             unposted=unposted,

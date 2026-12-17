@@ -173,20 +173,49 @@ def notify_staff_reply(store, conv: dict, site_link: str) -> bool:
     return send_notice(conv.get("user_email") or "", site_link)
 
 
+SENT, FAILED, UNKNOWN = "sent", "failed", "unknown"
+
+
+def _failed_before_sending(exc: Exception) -> bool:
+    """True when a request exception means the message was never written to Graph: the connection could not
+    be made. A read timeout or a dropped connection after the request went out is NOT this case."""
+    import requests as _requests
+    if isinstance(exc, _requests.exceptions.ConnectTimeout):
+        return True
+    if isinstance(exc, _requests.exceptions.ConnectionError):
+        text = f"{type(exc).__name__} {exc} {repr(exc)}"
+        return any(m in text for m in ("NewConnectionError", "Failed to establish", "NameResolution",
+                                       "Name or service", "getaddrinfo", "Max retries exceeded"))
+    return False
+
+
 def send_message(to_addresses, subject: str, body: str, content_type: str = "HTML",
                  source: str = "support contact") -> bool:
     """Send one email to the given addresses through the same Graph app as the notice.
     True when Graph accepted it. Never raises. Used by the contact doors
     (main/support/contact.py), which email the support channel's Slack address, and by
     DataExplorer's "report is ready" email (apps/dataexplorer/report_email.py), as plain
-    text. `source` labels the log lines."""
+    text. `source` labels the log lines. See send_message_result for callers that must tell
+    "did not send" from "may have sent"."""
+    return send_message_result(to_addresses, subject, body, content_type, source) == SENT
+
+
+def send_message_result(to_addresses, subject: str, body: str, content_type: str = "HTML",
+                        source: str = "support contact") -> str:
+    """Like send_message, but returns one of:
+      "sent"    Graph accepted the message (HTTP 202).
+      "failed"  definitely not sent: not configured, no token, the connection could not be made, or Graph
+                refused it (4xx, 429, 503).
+      "unknown" the request may have reached Graph: a read timeout or dropped connection after it was
+                written, or another 5xx. The message may have been sent.
+    Never raises."""
     why_not = configured()
     if why_not:
         logger.info("%s: email skipped (%s)", source, why_not)
-        return False
+        return FAILED
     to_addresses = [a for a in (to_addresses or []) if a]
     if not to_addresses:
-        return False
+        return FAILED
     s = config.graph_settings()
     message = {
         "subject": subject,
@@ -197,13 +226,21 @@ def send_message(to_addresses, subject: str, body: str, content_type: str = "HTM
         message["from"] = {"emailAddress": {"address": s["from_address"]}}
     try:
         token = _access_token(s)
+    except Exception as e:
+        logger.warning("%s: email failed before sending (%s)", source, type(e).__name__)
+        return FAILED
+    try:
         resp = http_post(SEND_URL.format(mailbox=s["mailbox"]), headers={
             "Authorization": f"Bearer {token}", "Content-Type": "application/json",
         }, json={"message": message, "saveToSentItems": False}, timeout=HTTP_TIMEOUT)
-        if resp.status_code != 202:
-            logger.warning("%s: Graph sendMail returned %s", source, resp.status_code)
-            return False
-        return True
+        if resp.status_code == 202:
+            return SENT
+        logger.warning("%s: Graph sendMail returned %s", source, resp.status_code)
+        if resp.status_code < 500 or resp.status_code == 503:
+            return FAILED
+        return UNKNOWN
     except Exception as e:
-        logger.warning("%s: email failed (%s)", source, type(e).__name__)
-        return False
+        before = _failed_before_sending(e)
+        logger.warning("%s: email %s (%s)", source, "failed before sending" if before else "result unknown",
+                       type(e).__name__)
+        return FAILED if before else UNKNOWN

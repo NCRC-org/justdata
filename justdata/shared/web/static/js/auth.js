@@ -32,7 +32,7 @@ const RELOAD_GUARD_KEY = 'jdSignInReloadAt';
 const RELOAD_GUARD_MS = 15000;
 
 function initFirebase() {
-    console.log('[DEBUG] initFirebase called, alreadyInit:', !!firebaseApp, 'path:', window.location.pathname);
+    console.log('[DEBUG] initFirebase called, alreadyInit:', !!firebaseApp);
     if (firebaseApp) return;
 
     try {
@@ -70,7 +70,7 @@ function initFirebase() {
  * Handle authentication state changes
  */
 async function handleAuthStateChange(user) {
-    console.log('[DEBUG] handleAuthStateChange:', user ? user.email : 'no user', 'path:', window.location.pathname);
+    console.log('[DEBUG] handleAuthStateChange:', user ? user.email : 'no user');
     // Store user with additional info for callbacks
     let userWithType = null;
 

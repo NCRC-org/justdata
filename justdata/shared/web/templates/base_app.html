@@ -36,9 +36,11 @@
 
     {% include 'partials/_footer.html' %}
     {% if support_chat_enabled and not public_share and not private_page %}{% include 'partials/_support_chat.html' %}{% endif %}
-    {% if not public_share %}
+    {# A private page (a token in its address) loads no sign-in dialog, no Firebase and none of the auth scripts:
+       they would only write the address to the console and call Google for nothing. #}
+    {% if not public_share and not private_page %}
     {% include 'partials/_auth_modal.html' %}
-    {% if not private_page %}{% include 'partials/_early_access.html' %}{% endif %}
+    {% include 'partials/_early_access.html' %}
     {% include 'member_request_modal.html' %}
 
     <!-- Firebase SDK -->
@@ -50,18 +52,22 @@
     <!-- escapeHtml() for every page's own scripts -->
     <script src="{{ url_for('static', filename='js/escape-html.js') }}"></script>
 
-    {% if not public_share %}
+    {% if not public_share and not private_page %}
     <!-- JustData Auth -->
     <script src="{{ url_for('static', filename='js/auth.js') }}"></script>
 
     <!-- JustData Analytics Event Logging -->
     <script src="{{ url_for('static', filename='js/analytics-events.js') }}"></script>
+    {% endif %}
+    {% if not public_share %}
 
     <!-- JustData Shell (nav, header user menu, auth modal, member-request modals).
          Split into three files to stay under CI's 500-line JS limit; see
          shell-nav.js's header comment. Order matters: shell-auth.js and
          shell-member.js call functions shell-nav.js defines at module scope. -->
     <script src="{{ url_for('static', filename='js/shell-nav.js') }}"></script>
+    {% endif %}
+    {% if not public_share and not private_page %}
     <script src="{{ url_for('static', filename='js/shell-auth.js') }}"></script>
     <script src="{{ url_for('static', filename='js/shell-member.js') }}"></script>
     <!-- "Forgot password?" in the sign-in modal; separate from auth.js -->
