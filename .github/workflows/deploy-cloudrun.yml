@@ -169,6 +169,16 @@ jobs:
             # DataExplorer "Email me when it's ready": the queue that restarts a lost run
             # (scripts/setup-report-email-queue.sh). Emails still go out if it does not exist.
             OPTIONAL_ARGS+=(--set-env-vars "REPORT_TASK_QUEUE=report-follow-up")
+            # Public access requests (justdata/main/access_request), on for testing only. No Turnstile keys
+            # are set yet, so Cloudflare's test keys are used and real email goes only to the test recipients
+            # (sha256 digests from scripts/access_request_digest.py, so no address is in the repo). .example
+            # and .test addresses go to /admin/access-request-outbox. The daily email limit is raised because
+            # every alias of one mailbox counts as one person.
+            OPTIONAL_ARGS+=(--set-env-vars "ACCESS_REQUEST_ENABLED=true")
+            OPTIONAL_ARGS+=(--set-env-vars "ACCESS_REQUEST_BASE_URL=https://justdata-testing-yigo3yucva-ue.a.run.app")
+            OPTIONAL_ARGS+=(--set-env-vars "ACCESS_REQUEST_EMAIL_DAILY=25")
+            OPTIONAL_ARGS+=(--set-env-vars "ACCESS_REQUEST_IP_HOURLY=30")
+            OPTIONAL_ARGS+=(--set-env-vars "^;^ACCESS_REQUEST_TEST_RECIPIENTS=76206d8ec13d356bd555735c5c40929c02c50b2f62576bf1a417162373589349,a63e06153afe91bc83aeca64a1fe686c068ea58a1effeb2702dd7cefd9f0d94a")
             # Support chat (justdata/main/support, docs/support-chat/README.md). No on/off
             # env var: chat turns on when the Slack secrets hold real values, the notice
             # email when the Graph ones do; "unset" placeholders read as off. These are
