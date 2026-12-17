@@ -48,7 +48,7 @@ class _StepClock:
 from justdata.shared.utils.unified_env import ensure_unified_env_loaded, get_unified_config
 
 # Use absolute imports from repo root (like other apps) - avoids issues with gunicorn
-from justdata.apps.mergermeter.config import TEMPLATES_DIR, STATIC_DIR, OUTPUT_DIR, PROJECT_ID
+from justdata.apps.mergermeter.config import TEMPLATES_DIR, STATIC_DIR, OUTPUT_DIR, PROJECT_ID, SB_DEFAULT_YEARS
 from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 from justdata.apps.mergermeter import ct_sources
 from justdata.apps.mergermeter.version import __version__
@@ -258,7 +258,7 @@ def analyze():
             'use_national_data': request.form.get('use_national_data', '0'),
             'loan_purpose': request.form.get('loan_purpose', ''),
             'hmda_years': request.form.get('hmda_years', '2023,2024'),
-            'sb_years': request.form.get('sb_years', '2023,2024'),
+            'sb_years': request.form.get('sb_years', ','.join(map(str, SB_DEFAULT_YEARS))),
             'action_taken': request.form.get('action_taken', '1'),
             'occupancy_type': request.form.get('occupancy_type', '1'),
             'total_units': request.form.get('total_units', '1-4'),
@@ -552,14 +552,14 @@ def _perform_analysis(job_id, form_data):
         # Parse analysis year ranges (for analysis sheets)
         hmda_start_year = int(form_data.get('hmda_start_year') or _hmda_def_start)
         hmda_end_year = int(form_data.get('hmda_end_year') or _hmda_def_end)
-        sb_start_year = int(form_data.get('sb_start_year') or 2023)
-        sb_end_year = int(form_data.get('sb_end_year') or 2024)
+        sb_start_year = int(form_data.get('sb_start_year') or SB_DEFAULT_YEARS[0])
+        sb_end_year = int(form_data.get('sb_end_year') or SB_DEFAULT_YEARS[1])
 
         # Parse baseline year ranges (for goals sheets)
         baseline_hmda_start_year = int(form_data.get('baseline_hmda_start_year') or _hmda_def_start)
         baseline_hmda_end_year = int(form_data.get('baseline_hmda_end_year') or _hmda_def_end)
-        baseline_sb_start_year = int(form_data.get('baseline_sb_start_year') or 2023)
-        baseline_sb_end_year = int(form_data.get('baseline_sb_end_year') or 2024)
+        baseline_sb_start_year = int(form_data.get('baseline_sb_start_year') or SB_DEFAULT_YEARS[0])
+        baseline_sb_end_year = int(form_data.get('baseline_sb_end_year') or SB_DEFAULT_YEARS[1])
 
         # Generate year lists from ranges
         hmda_years = [str(y) for y in range(hmda_start_year, hmda_end_year + 1)]
@@ -1221,6 +1221,7 @@ def _perform_analysis(job_id, form_data):
                 filtered_sb_data AS (
                     SELECT
                         LPAD(CAST(d.geoid5 AS STRING), 5, '0') as geoid5,
+                        CAST(d.year AS STRING) as year,
                         COALESCE(d.total_loans, d.num_under_100k + d.num_100k_250k + d.num_250k_1m) as sb_loans_count,
                         -- SB amounts are stored in thousands of dollars, convert to actual dollars
                         (d.amt_under_100k + d.amt_100k_250k + d.amt_250k_1m) * 1000 as sb_loans_amount,
@@ -1247,7 +1248,7 @@ def _perform_analysis(job_id, form_data):
                     SUM(fs.lmict_loans_count) as lmict_count,
                     SUM(fs.lmict_loans_amount) as lmict_loans_amount,
                     SUM(fs.loans_rev_under_1m) as loans_rev_under_1m_count,
-                    SUM(fs.amount_rev_under_1m) as amount_rev_under_1m
+                    SUM(fs.amount_rev_under_1m) as amount_rev_under_1m{ct_sources.sb_goal_columns_sql(geoids, years)}
                 FROM filtered_sb_data fs
                 INNER JOIN county_state_map csm
                     ON fs.geoid5 = csm.geoid5
@@ -1287,6 +1288,12 @@ def _perform_analysis(job_id, form_data):
                         'loans_rev_under_1m_count': 'sum',
                         'amount_rev_under_1m': 'sum'
                     }
+                    # Goal counts differ from the loans reported only where a Connecticut
+                    # year has no data; a bank without such a gap uses its loans.
+                    for base in ('sb_loans_total', 'lmict_count', 'loans_rev_under_1m_count'):
+                        if f'{base}_goal' in df.columns:
+                            df[f'{base}_goal'] = df[f'{base}_goal'].fillna(df[base])
+                            agg_dict[f'{base}_goal'] = 'sum'
                     # Only include columns that exist
                     agg_dict = {k: 'sum' for k in agg_dict.keys() if k in df.columns}
                     if agg_dict:
@@ -1446,6 +1453,9 @@ def _perform_analysis(job_id, form_data):
         raw_data_file = OUTPUT_DIR / f'merger_raw_data_{job_id}.json'
         raw_data = {
             'years_analyzed': hmda_years,  # For goals calculator to know data period
+            # Goals calculator: Connecticut small business years with no data
+            'bank_a_ct_sb_weights': {} if use_national_data else ct_sources.sb_year_weights(acquirer_geoids, sb_years),
+            'bank_b_ct_sb_weights': {} if use_national_data else ct_sources.sb_year_weights(target_geoids, sb_years),
             'bank_a_hmda_subject': bank_a_hmda_subject.to_dict('records') if not bank_a_hmda_subject.empty else [],
             'bank_a_hmda_peer': bank_a_hmda_peer.to_dict('records') if not bank_a_hmda_peer.empty else [],
             'bank_b_hmda_subject': bank_b_hmda_subject.to_dict('records') if not bank_b_hmda_subject.empty else [],
@@ -3413,6 +3423,8 @@ def goals_calculator():
                          bank_name=bank_name,
                          bank_info=bank_info,
                          data_years=data_years,
+                         ct_sb_scaled=bool(raw_data and (raw_data.get('bank_a_ct_sb_weights')
+                                                         or raw_data.get('bank_b_ct_sb_weights'))),
                          single_bank_mode=single_bank_mode,
                          job_id=job_id,
                          version=__version__,
@@ -3696,6 +3708,15 @@ def _extract_sb_goals_data(raw_data):
     acquirer_subject = raw_data.get('bank_a_sb_subject', [])
     target_subject = raw_data.get('bank_b_sb_subject', [])
 
+    def with_weight(records, weights):
+        """(record, weight): how much its loan counts weigh in goals. Above 1 only for
+        Connecticut years standing in for years with no data (ct_sources.sb_year_weights).
+        Averages use the loans and dollars as reported."""
+        return [(r, (weights or {}).get(str(r.get('year')), 1) if str(r.get('state_code')) == '09' else 1)
+                for r in records]
+    records = (with_weight(acquirer_subject, raw_data.get('bank_a_ct_sb_weights'))
+               + with_weight(target_subject, raw_data.get('bank_b_ct_sb_weights')))
+
     # Debug: Log what fields are available
     if acquirer_subject:
         print(f"[Goals Calculator] SB data fields: {list(acquirer_subject[0].keys())[:20]}")
@@ -3755,10 +3776,12 @@ def _extract_sb_goals_data(raw_data):
         return {
             'SB Loans': 0,
             '#LMICT': 0,
-            'LMICT Total Amount': 0,  # Temp field for calculating average
+            'LMICT Total Amount': 0,  # Temp fields for calculating average
+            'LMICT Reported': 0,
             'Avg SB LMICT Loan Amount': 0,
             'Loans Rev Under $1m': 0,
-            'Rev Under $1m Total Amount': 0,  # Temp field for calculating average
+            'Rev Under $1m Total Amount': 0,  # Temp fields for calculating average
+            'Rev Under $1m Reported': 0,
             'Avg Loan Amt for <$1M GAR SB': 0,
         }
 
@@ -3766,7 +3789,7 @@ def _extract_sb_goals_data(raw_data):
     state_data = {}
     grand_total = empty_sb_metrics()
 
-    for record in acquirer_subject + target_subject:
+    for record, weight in records:
         state = get_state(record)
 
         if state not in state_data:
@@ -3775,12 +3798,13 @@ def _extract_sb_goals_data(raw_data):
         # Total SB Loans
         total_loans = get_value(record, 'sb_loans', 'sb_loans_total', 'SB Loans', 'total_loans', 'Total Loans', 'loan_count')
         total_amount = get_value(record, 'sb_amount', 'sb_loans_amount', 'SB Amount', 'total_amount', 'Total Amount')
-        state_data[state]['SB Loans'] += total_loans
+        state_data[state]['SB Loans'] += total_loans * weight
 
         # LMICT (Loans in LMI Census Tracts)
         lmict_loans = get_value(record, 'lmict_count', 'lmict_loans', 'sb_lmi_loans', 'LMICT Loans', 'lmi_tract_loans')
         lmict_amount = get_value(record, 'lmict_loans_amount', 'lmict_amount', 'sb_lmi_amount', 'LMICT Amount', 'lmi_tract_amount')
-        state_data[state]['#LMICT'] += lmict_loans
+        state_data[state]['#LMICT'] += lmict_loans * weight
+        state_data[state]['LMICT Reported'] += lmict_loans
         state_data[state]['LMICT Total Amount'] += lmict_amount
 
         # Loans to businesses with revenue under $1M
@@ -3793,7 +3817,8 @@ def _extract_sb_goals_data(raw_data):
             rev_under_1m_loans = int(total_loans * 0.35)
             rev_under_1m_amount = total_amount * 0.35
 
-        state_data[state]['Loans Rev Under $1m'] += rev_under_1m_loans
+        state_data[state]['Loans Rev Under $1m'] += rev_under_1m_loans * weight
+        state_data[state]['Rev Under $1m Reported'] += rev_under_1m_loans
         state_data[state]['Rev Under $1m Total Amount'] += rev_under_1m_amount
 
     # Calculate averages and grand totals
@@ -3801,23 +3826,25 @@ def _extract_sb_goals_data(raw_data):
 
     for state, metrics in state_data.items():
         # Calculate averages for this state
-        if metrics['#LMICT'] > 0:
-            metrics['Avg SB LMICT Loan Amount'] = metrics['LMICT Total Amount'] / metrics['#LMICT']
-        if metrics['Loans Rev Under $1m'] > 0:
-            metrics['Avg Loan Amt for <$1M GAR SB'] = metrics['Rev Under $1m Total Amount'] / metrics['Loans Rev Under $1m']
+        if metrics['LMICT Reported'] > 0:
+            metrics['Avg SB LMICT Loan Amount'] = metrics['LMICT Total Amount'] / metrics['LMICT Reported']
+        if metrics['Rev Under $1m Reported'] > 0:
+            metrics['Avg Loan Amt for <$1M GAR SB'] = metrics['Rev Under $1m Total Amount'] / metrics['Rev Under $1m Reported']
 
         # Aggregate to grand total
         grand_total['SB Loans'] += metrics['SB Loans']
         grand_total['#LMICT'] += metrics['#LMICT']
         grand_total['LMICT Total Amount'] += metrics['LMICT Total Amount']
+        grand_total['LMICT Reported'] += metrics['LMICT Reported']
         grand_total['Loans Rev Under $1m'] += metrics['Loans Rev Under $1m']
         grand_total['Rev Under $1m Total Amount'] += metrics['Rev Under $1m Total Amount']
+        grand_total['Rev Under $1m Reported'] += metrics['Rev Under $1m Reported']
 
     # Calculate grand total averages
-    if grand_total['#LMICT'] > 0:
-        grand_total['Avg SB LMICT Loan Amount'] = grand_total['LMICT Total Amount'] / grand_total['#LMICT']
-    if grand_total['Loans Rev Under $1m'] > 0:
-        grand_total['Avg Loan Amt for <$1M GAR SB'] = grand_total['Rev Under $1m Total Amount'] / grand_total['Loans Rev Under $1m']
+    if grand_total['LMICT Reported'] > 0:
+        grand_total['Avg SB LMICT Loan Amount'] = grand_total['LMICT Total Amount'] / grand_total['LMICT Reported']
+    if grand_total['Rev Under $1m Reported'] > 0:
+        grand_total['Avg Loan Amt for <$1M GAR SB'] = grand_total['Rev Under $1m Total Amount'] / grand_total['Rev Under $1m Reported']
 
     # Clean up temp fields
     for state in list(state_data.keys()) + ['Grand Total']:
@@ -3827,6 +3854,8 @@ def _extract_sb_goals_data(raw_data):
             data = state_data[state]
         data.pop('LMICT Total Amount', None)
         data.pop('Rev Under $1m Total Amount', None)
+        data.pop('LMICT Reported', None)
+        data.pop('Rev Under $1m Reported', None)
 
     # Build final result with Grand Total first
     sb_data['Grand Total'] = grand_total

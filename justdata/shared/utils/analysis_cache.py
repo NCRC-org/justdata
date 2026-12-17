@@ -144,7 +144,9 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # (not dollars), using the five years 2021 to 2025, so stored reports hold different peers (2026-12-16).
 # MergerMeter 6: Connecticut loans and branches placed by census tract in the area chosen, no longer
 # widened to every planning region or old county that touches it (2026-12-17).
-REPORT_REVISIONS = {'bizsight': 39, 'lendsight': 40, 'branchsight': 28, 'mergermeter': 6,
+# MergerMeter 7: Connecticut small business goals use the average of the baseline years that have
+# data (2026-12-17).
+REPORT_REVISIONS = {'bizsight': 39, 'lendsight': 40, 'branchsight': 28, 'mergermeter': 7,
                     'dataexplorer': 23}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
