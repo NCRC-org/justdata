@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 KNOWN_ENVS = ("testing", "staging", "production")
 DEV_ENV = "dev"
+CHAT_SITES = ("testing", "staging")   # the sites with the chat button; they share one Slack app and channel
 COLLECTION_PREFIX = "support_conversations_"
 ALL_COLLECTIONS = tuple(f"{COLLECTION_PREFIX}{e}" for e in KNOWN_ENVS + (DEV_ENV,))
 MESSAGES = "messages"
@@ -62,13 +63,15 @@ def _is_already_exists(e: Exception) -> bool:
 
 
 class SupportStore:
-    def __init__(self, db):
+    def __init__(self, db, env: Optional[str] = None):
+        """env: another site's name, to work in its collection; None for this site's own."""
         if db is None:
             raise StoreUnavailable("Firestore is not configured")
         self.db = db
+        self.env = env
 
     def _coll(self):
-        return self.db.collection(collection_name())
+        return self.db.collection(f"{COLLECTION_PREFIX}{self.env}" if self.env else collection_name())
 
     # ---------------------------------------------------------- conversations
 
@@ -122,6 +125,16 @@ class SupportStore:
             data["id"] = snap.id
             return data
         return None
+
+    def locate_thread(self, thread_ts: str):
+        """(store, conversation) for a Slack thread, or (None, None). Slack sends every reply to one site, the
+        testing one, so the other chat site's conversations are looked at too and the reply is saved there."""
+        others = [e for e in CHAT_SITES if f"{COLLECTION_PREFIX}{e}" != collection_name()]
+        for store in [self] + [SupportStore(self.db, e) for e in others]:
+            conv = store.find_by_thread(thread_ts)
+            if conv:
+                return store, conv
+        return None, None
 
     def touch(self, conv_id: str, **fields) -> None:
         self._coll().document(conv_id).update({"updated_at": utcnow(), **fields})

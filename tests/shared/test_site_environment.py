@@ -140,10 +140,52 @@ def test_staging_deploy_gets_the_early_access_settings(tmp_path):
     assert "--no-cpu-throttling" in args and "--session-affinity" in args
     assert {"HUBSPOT_ACCESS_TOKEN", "GRAPH_PRIVATE_KEY", "SUPPORT_CHANNEL_EMAIL"} <= set(secrets)
     assert secrets["SECRET_KEY"] == "flask-secret-key-staging:latest"
-    # The request form is off, and so is support chat: Slack replies reach one site only.
-    assert plain["ACCESS_REQUEST_ENABLED"] == "false" and "ACCESS_REQUEST_BASE_URL" not in plain
-    assert not any(k.startswith("SLACK_") for k in secrets)
-    assert set(_last(args, "--remove-secrets").split(",")) == {"SLACK_BOT_TOKEN", "SLACK_SIGNING_SECRET"}
+    assert {"SLACK_BOT_TOKEN", "SLACK_SIGNING_SECRET"} <= set(secrets) and "--remove-secrets" not in args
+
+
+def test_the_request_form_is_fully_set_up_on_staging_with_real_keys(tmp_path, monkeypatch):
+    """Cloudflare's practice keys would let only the test addresses get the confirmation email."""
+    from justdata.main.access_request import config
+    _, plain, secrets = _deploy("staging", tmp_path)
+    assert secrets["TURNSTILE_SECRET_KEY"] == "turnstile-secret-key:latest"
+    assert "ACCESS_REQUEST_TEST_RECIPIENTS" not in plain
+    assert plain["ACCESS_REQUEST_BASE_URL"] + "/" == env.SITE_URLS["staging"]
+    for key in ("JUSTDATA_ENV", "ACCESS_REQUEST_ENABLED", "ACCESS_REQUEST_BASE_URL", "TURNSTILE_SITE_KEY"):
+        monkeypatch.setenv(key, plain[key])
+    monkeypatch.setenv("TURNSTILE_SECRET_KEY", "0x4-not-the-real-one")
+    assert config.switched_on() and not config.deployed_test_mode() and env.access_grants_admit()
+    assert not any("TURNSTILE" in m or "BASE_URL" in m or "JUSTDATA_ENV" in m for m in config._missing())
+
+
+@pytest.mark.parametrize("bq, code", [
+    ("return 0", 0),
+    ('case "$*" in *usage_log*) echo "Not found: Table"; return 1;; esac', 1),
+    ('echo "Access Denied"; return 1', 1),
+])
+def test_staging_storage_check_needs_every_table(bq, code):
+    yaml = pytest.importorskip("yaml")
+    bash = shutil.which("bash")
+    if not bash or "system32" in bash.lower():
+        pytest.skip("needs bash")
+    steps = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["deploy"]["steps"]
+    script = next(s["run"] for s in steps if s.get("name") == "Check staging's storage exists")
+    script = script.replace("${{ env.PROJECT_ID }}", "p")
+    r = subprocess.run([bash, "-c", f"set -e\nbq() {{ {bq}; }}\n{script}"], capture_output=True, text=True)
+    assert r.returncode == code, r.stdout + r.stderr
+
+
+def test_the_storage_check_covers_every_table_the_setup_script_creates():
+    made = re.findall(r"CREATE TABLE IF NOT EXISTS `justdata-ncrc\.cache_staging\.(\w+)`",
+                      (ROOT / "scripts/migration/36_create_cache_staging.sql").read_text(encoding="utf-8"))
+    assert len(made) == 5 and f"for TABLE in {' '.join(made)}; do" in WORKFLOW.read_text(encoding="utf-8")
+
+
+def test_lender_analytics_reads_its_own_site(monkeypatch):
+    """Only justdata.org's pages read justdata.org's usage rows."""
+    for path in ("justdata/apps/analytics/bq/queries/lenders.py",
+                 "justdata/apps/analytics/sql_templates/lender_reports.sql",
+                 "justdata/shared/analysis/ai_provider.py"):
+        assert "justdata-ncrc.cache.usage_log" not in (ROOT / path).read_text(encoding="utf-8"), path
 
 
 def test_staging_deploy_stops_without_its_storage():
@@ -164,7 +206,7 @@ def test_only_justdata_org_writes_the_daily_summary(platform_app, monkeypatch):
     from justdata.shared.services import analytics_aggregator
     runs = []
     monkeypatch.setattr(analytics_aggregator, "check_and_trigger_aggregation", lambda: runs.append(1))
-    for name in ("testing", "staging"):
+    for name in ("testing", "staging", "stagging", ""):
         _site(monkeypatch, name, "true")
         platform_app.test_client().get("/about")
     assert runs == []

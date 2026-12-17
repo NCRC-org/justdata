@@ -138,13 +138,13 @@ class GrantStore:
     def extend(self, email: str, days: int, staff: dict, expect_ends_at: Optional[int], now: datetime):
         def change(grant):
             ends = rules.new_end(now, grant.get("ends_at"), days)
-            return ({"ends_at": ends, "status": rules.ACTIVE, "reminders": {}},
+            return ({"ends_at": ends, "status": rules.ACTIVE, "reminders": {}, "box_pending": False},
                     _entry("extended", staff, now, days=days, ends_at=ends))
         return self._change(email, {"ends_at": expect_ends_at}, change)
 
     def end_now(self, email: str, staff: dict, expect_ends_at: Optional[int], now: datetime):
         def change(grant):
-            return ({"ends_at": now, "status": rules.REVOKED},
+            return ({"ends_at": now, "status": rules.REVOKED, "box_pending": True},
                     _entry("ended_early", staff, now, ends_at=now))
         return self._change(email, {"ends_at": expect_ends_at}, change)
 
@@ -185,17 +185,37 @@ class GrantStore:
 
         run_in_transaction(self.db, run)
 
-    def mark_ended(self, email: str) -> None:
-        """Record that a grant has run out. Only an active grant whose end has passed changes."""
+    def claim_over(self, email: str) -> bool:
+        """Record that a grant has run out, and that its HubSpot box still has to be unticked (box_pending).
+        True when there is a box to untick: a grant that has just run out, or one whose box could not be
+        unticked before. An extended or renewed grant is neither, whatever the caller read earlier."""
         ref = self._ref(email)
 
         def run(txn):
             snap = read(ref, txn)
             grant = (snap.to_dict() or {}) if snap.exists else {}
             if grant.get("status") == rules.ACTIVE and rules.view(grant, rules.now_utc()).state == rules.ENDED:
-                write(ref, txn, {"status": rules.ENDED})
+                write(ref, txn, {"status": rules.ENDED, "box_pending": True})
+                return True
+            return bool(grant.get("box_pending")) and grant.get("status") in (rules.ENDED, rules.REVOKED)
+
+        return run_in_transaction(self.db, run)
+
+    def box_done(self, email: str) -> None:
+        """The HubSpot box has been dealt with, so it is never unticked again for this grant."""
+        ref = self._ref(email)
+
+        def run(txn):
+            snap = read(ref, txn)
+            if snap.exists and (snap.to_dict() or {}).get("box_pending"):
+                write(ref, txn, {"box_pending": False})
 
         run_in_transaction(self.db, run)
+
+    def list_box_pending(self, cap: int = LIST_CAP) -> List[dict]:
+        """Ended grants whose HubSpot box could not be unticked yet."""
+        return [s.to_dict() or {} for s in
+                self._coll().where("box_pending", "==", True).limit(cap).stream(timeout=FS_TIMEOUT)]
 
 
 def delete_grants_by_email(db, email: str) -> Dict[str, int]:

@@ -119,13 +119,13 @@ jobs:
         if: github.ref == 'refs/heads/staging'
         run: |
           # Staging keeps its own saved reports and usage rows. Without the dataset every report fails.
-          if ! OUT=$(bq show --format=none "${{ env.PROJECT_ID }}:cache_staging" 2>&1); then
-            if echo "$OUT" | grep -qi "not found"; then
-              echo "::error::BigQuery dataset cache_staging does not exist. Run scripts/migration/36_create_cache_staging.sql first."
+          # A check that cannot run stops the deploy too: the version already running stays up.
+          for TABLE in analysis_cache analysis_results analysis_result_sections usage_log signin_refusals; do
+            if ! OUT=$(bq show --format=none "${{ env.PROJECT_ID }}:cache_staging.$TABLE" 2>&1); then
+              echo "::error::Could not confirm cache_staging.$TABLE exists. If it is missing, run scripts/migration/36_create_cache_staging.sql. $OUT"
               exit 1
             fi
-            echo "::warning::Could not check for cache_staging: $OUT"
-          fi
+          done
 
       - name: Resolve optional secrets
         run: |
@@ -137,11 +137,6 @@ jobs:
           fi
           UPDATE=""
           REMOVE=""
-          if [ "${{ env.DEPLOY_SERVICE_NAME }}" = "justdata-test" ]; then
-            # Support chat is off on staging (see the deploy step). Secrets stay mounted from an
-            # earlier deploy unless they are removed.
-            REMOVE="SLACK_BOT_TOKEN,SLACK_SIGNING_SECRET"
-          fi
           for pair in $OPTIONAL_SECRETS; do
             env_name="${pair%%=*}"
             secret_name="${pair##*=}"
@@ -196,14 +191,24 @@ jobs:
             # The feedback form, the Contact page and report-ready emails (main/support/contact.py).
             # Required mounts: the secrets must exist (placeholders are fine) before this deploys.
             OPTIONAL_ARGS+=(--update-secrets "GRAPH_TENANT_ID=support-graph-tenant-id:latest,GRAPH_CLIENT_ID=support-graph-client-id:latest,GRAPH_CERT_THUMBPRINT=support-graph-cert-thumbprint:latest,GRAPH_PRIVATE_KEY=support-graph-private-key:latest,SUPPORT_CHANNEL_EMAIL=support-channel-email:latest,SUPPORT_FALLBACK_EMAIL=support-fallback-email:latest")
+            # Support chat (justdata/main/support, docs/support-chat/README.md). No on/off
+            # env var: chat turns on when the Slack secrets hold real values, the notice
+            # email when the Graph ones above do; "unset" placeholders read as off. These are
+            # required mounts, so both secrets must exist (placeholders are fine)
+            # before this deploys. :latest is read when each revision starts, so a new
+            # secret version takes effect on the next deploy or services update.
+            # Staff replies from Slack arrive at the testing site, which saves each one to the site its
+            # conversation is on (SupportStore.locate_thread), so testing must be up for staging replies.
+            OPTIONAL_ARGS+=(--update-secrets "SLACK_BOT_TOKEN=support-slack-bot-token:latest,SLACK_SIGNING_SECRET=support-slack-signing-secret:latest")
           fi
           if [ "${{ env.DEPLOY_SERVICE_NAME }}" = "justdata-test" ]; then
-            # The public access request form stays off on staging: early access users get in by the
-            # HubSpot box only (Jay, 2026-12-17). Turning it on also needs ACCESS_REQUEST_BASE_URL
-            # and either real Turnstile keys or ACCESS_REQUEST_TEST_RECIPIENTS.
-            OPTIONAL_ARGS+=(--set-env-vars "ACCESS_REQUEST_ENABLED=false")
-            # No SLACK_* here, so the support chat button is off: JustData Bot sends staff replies to
-            # one events URL, the testing site's, and a reply to a staging user would be lost.
+            # The public access request form (Jay, 2026-12-17). Anyone can ask; an admin approves each
+            # request, and an approved person gets in without the HubSpot box. Real Cloudflare Turnstile
+            # keys, so confirmation email goes to any address; the site key is public.
+            OPTIONAL_ARGS+=(--set-env-vars "ACCESS_REQUEST_ENABLED=true")
+            OPTIONAL_ARGS+=(--set-env-vars "ACCESS_REQUEST_BASE_URL=https://justdata-test-854699313651.us-east1.run.app")
+            OPTIONAL_ARGS+=(--set-env-vars "TURNSTILE_SITE_KEY=0x4AAAAAAG0w1a-wdOwUEQyg")
+            OPTIONAL_ARGS+=(--update-secrets "TURNSTILE_SECRET_KEY=turnstile-secret-key:latest")
           fi
           if [ "${{ env.DEPLOY_SERVICE_NAME }}" = "justdata-testing" ]; then
             # DataExplorer "Email me when it's ready": the queue that restarts a lost run
@@ -219,13 +224,6 @@ jobs:
             OPTIONAL_ARGS+=(--set-env-vars "ACCESS_REQUEST_EMAIL_DAILY=25")
             OPTIONAL_ARGS+=(--set-env-vars "ACCESS_REQUEST_IP_HOURLY=30")
             OPTIONAL_ARGS+=(--set-env-vars "^;^ACCESS_REQUEST_TEST_RECIPIENTS=76206d8ec13d356bd555735c5c40929c02c50b2f62576bf1a417162373589349,a63e06153afe91bc83aeca64a1fe686c068ea58a1effeb2702dd7cefd9f0d94a")
-            # Support chat (justdata/main/support, docs/support-chat/README.md). No on/off
-            # env var: chat turns on when the Slack secrets hold real values, the notice
-            # email when the Graph ones above do; "unset" placeholders read as off. These are
-            # required mounts, so both secrets must exist (placeholders are fine)
-            # before this deploys. :latest is read when each revision starts, so a new
-            # secret version takes effect on the next deploy or services update.
-            OPTIONAL_ARGS+=(--update-secrets "SLACK_BOT_TOKEN=support-slack-bot-token:latest,SLACK_SIGNING_SECRET=support-slack-signing-secret:latest")
           fi
 
           # SECRET_KEY signs the session cookie, which carries the user's role.

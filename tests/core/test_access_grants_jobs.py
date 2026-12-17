@@ -5,7 +5,7 @@ from datetime import timedelta
 
 import pytest
 
-from justdata.main.access_grants import reminders, rules, store as gs
+from justdata.main.access_grants import hubspot_box, reminders, rules, store as gs
 from justdata.main.access_request import mailer, store as astore
 from justdata.main.support import notify
 from tests.core.grant_helpers import put_grant, read_grant
@@ -120,12 +120,27 @@ def optimistic_jobs(optimistic):
 
 
 def test_no_reminder_for_an_ended_or_revoked_grant_and_the_job_marks_ended_ones(jobs):
+    unticked = []
+    jobs.patch.setattr(hubspot_box, "untick", lambda email: unticked.append(email) or hubspot_box.UNTICKED)
     grant_in(jobs, -2)
     grant_in(jobs, 5, email="rev@example.org", status="revoked")
     counts = reminders.run()
     assert counts["reminders_sent"] == 0 and counts["marked_ended"] == 1
     assert read_grant(jobs.db, PAT, "testing")["status"] == "ended"
     assert read_grant(jobs.db, "rev@example.org", "testing")["status"] == "revoked"
+    reminders.run()
+    assert unticked == [PAT]                              # once, however often the job runs
+
+
+def test_the_job_reports_a_box_hubspot_would_not_let_go_of_and_retries_it(jobs, caplog):
+    answer = [hubspot_box.FAILED]
+    jobs.patch.setattr(hubspot_box, "untick", lambda email: answer[0])
+    grant_in(jobs, -2)
+    assert reminders.run()["hubspot_failed"] == 1 and "still have the HubSpot box ticked" in caplog.text
+    assert PAT not in caplog.text
+    answer[0] = hubspot_box.UNTICKED
+    assert reminders.run()["hubspot_failed"] == 0
+    assert read_grant(jobs.db, PAT, "testing")["box_pending"] is False
 
 
 def test_an_extended_grant_is_reminded_again_for_its_new_end_date(jobs):
@@ -191,7 +206,7 @@ def test_the_route_runs_the_job_and_returns_counts_only(jobs):
     r = post_job(jobs, "s3cret-job-token")
     assert r.status_code == 200
     assert r.get_json() == {"reminders_sent": 1, "reminders_failed": 0, "skipped_test_site": 0, "marked_ended": 0,
-                            "purged": 0}
+                            "hubspot_failed": 0, "purged": 0}
     assert "pat" not in r.get_data(as_text=True).lower()
 
 

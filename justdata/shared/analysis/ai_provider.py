@@ -315,12 +315,13 @@ def get_ai_usage_summary(days: int = 30) -> dict:
         if not results:
             source = 'usage_log_estimates'
             try:
+                from justdata.shared.core.environment import cache_dataset
                 fallback_query = f"""
                 SELECT
                     app_name,
                     COUNT(*) as request_count,
                     SUM(ai_cost_usd) as total_cost_usd
-                FROM `justdata-ncrc.cache.usage_log`
+                FROM `justdata-ncrc.{cache_dataset()}.usage_log`
                 WHERE timestamp >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL {days} DAY)
                     AND ai_cost_usd IS NOT NULL
                     AND ai_cost_usd > 0

@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 from justdata.apps.analytics.sql_loader import load_sql
+from justdata.shared.core.environment import cache_dataset
 
 from justdata.apps.analytics.bq.client import (
     EVENTS_TABLE,
@@ -88,7 +89,7 @@ def get_lender_interest(
                 user_id,
                 user_email,
                 user_type
-            FROM `justdata-ncrc.cache.usage_log`
+            FROM `justdata-ncrc.{cache_dataset()}.usage_log`
             WHERE app_name = 'mergermeter'
                 AND error_message IS NULL
                 AND (JSON_VALUE(parameters_json, '$.acquirer_lei') IS NOT NULL
@@ -230,7 +231,7 @@ def get_lender_detail(
             COUNT(DISTINCT user_id) AS unique_researchers,
             MIN(timestamp) AS first_activity,
             MAX(timestamp) AS last_activity
-        FROM `justdata-ncrc.cache.usage_log`
+        FROM `justdata-ncrc.{cache_dataset()}.usage_log`
         WHERE app_name = 'mergermeter'
             AND error_message IS NULL
             AND (JSON_VALUE(parameters_json, '$.acquirer_lei') = @lender_id
@@ -240,7 +241,8 @@ def get_lender_detail(
     """
 
     # Get all reports for this lender with acquirer/target info from parameters
-    reports_query = load_sql("lender_reports.sql").format(date_filter=date_filter, user_filter_usage=user_filter_usage)
+    reports_query = load_sql("lender_reports.sql").format(
+        dataset=cache_dataset(), date_filter=date_filter, user_filter_usage=user_filter_usage)
 
     # Get researchers for this lender
     researchers_query = f"""
@@ -250,7 +252,7 @@ def get_lender_detail(
             COUNT(*) AS report_count,
             MAX(timestamp) AS last_activity,
             MIN(timestamp) AS first_activity
-        FROM `justdata-ncrc.cache.usage_log`
+        FROM `justdata-ncrc.{cache_dataset()}.usage_log`
         WHERE app_name = 'mergermeter'
             AND error_message IS NULL
             AND (JSON_VALUE(parameters_json, '$.acquirer_lei') = @lender_id
