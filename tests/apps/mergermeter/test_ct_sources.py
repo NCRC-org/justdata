@@ -4,6 +4,7 @@ It used to widen a choice to every old county or planning region that touched
 it, so Litchfield County counted three whole planning regions.
 """
 import re
+import sqlite3
 
 import pandas as pd
 import pytest
@@ -52,6 +53,68 @@ def test_every_query_reads_the_placed_tables():
         assert 'REPLACE(CASE' in q and "IN ('09005')" in q
 
 
+def _place(source, rows):
+    """Run the generated CASE on rows, in sqlite: the area each row lands in."""
+    case = re.search(r'REPLACE\((CASE .* END) AS geoid5\)', source, re.S).group(1).replace('AS STRING', 'AS TEXT')
+    db = sqlite3.connect(':memory:')
+    db.create_function('STARTS_WITH', 2, lambda a, b: None if a is None else a.startswith(b))
+    db.create_function('LPAD', 3, lambda a, n, c: None if a is None else str(a).rjust(n, c))
+    cols = list(rows[0])
+    db.execute(f"CREATE TABLE t ({', '.join(c + ' TEXT' for c in cols)})")
+    db.executemany(f"INSERT INTO t VALUES ({', '.join('?' * len(cols))})", [[r[c] for c in cols] for r in rows])
+    return [x[0] for x in db.execute(f'SELECT {case} FROM t ORDER BY rowid')]
+
+
+def _tract(county, region, coded):
+    """A 2020 tract in this old county and region, coded by 'county' or 'region'."""
+    return next(t for t, pair in ct._tracts()[0].items()
+                if pair == (county, region) and t[:5] == (county if coded == 'county' else region))
+
+
+def test_loans_land_in_the_chosen_area():
+    rows = [{'geoid5': '09110', 'census_tract': _tract('09003', '09110', 'county')},   # 2018-2023 coding
+            {'geoid5': '09110', 'census_tract': _tract('09003', '09110', 'region')},   # 2024-2025 coding
+            {'geoid5': '09140', 'census_tract': _tract('09003', '09140', 'region')},   # Hartford County, other region
+            {'geoid5': '09110', 'census_tract': _tract('09013', '09110', 'county')},   # Capitol, Tolland County
+            {'geoid5': '09003', 'census_tract': _tract('09003', '09110', 'county')},   # kept its old-county code
+            {'geoid5': '09003', 'census_tract': None},
+            {'geoid5': '24031', 'census_tract': '24031700101'}]
+    assert _place(src.hmda_source(['09003']), rows) == ['09003', '09003', '09003', None, '09003', None, '24031']
+    assert _place(src.hmda_source(['09110']), rows) == ['09110', '09110', None, '09110', '09110', None, '24031']
+    assert _place(src.hmda_source(['09003', '09110']), rows) == [
+        '09110', '09110', '09003', '09110', '09110', None, '24031']
+
+
+def test_branches_land_in_the_chosen_area():
+    rows = [{'geoid5': '09180', 'geoid': _tract('09015', '09180', 'region'), 'city': 'Willimantic'},
+            {'geoid5': '09180', 'geoid': _tract('09003', '09110', 'region'), 'city': 'Willimantic'},  # wrong stored code
+            {'geoid5': '09009', 'geoid': None, 'city': 'Naugatuck'},
+            {'geoid5': '09001', 'geoid': None, 'city': 'Cos Cob'},
+            {'geoid5': '09120', 'geoid': None, 'city': None},
+            {'geoid5': '24031', 'geoid': '24031700101', 'city': 'Bethesda'}]
+    assert _place(src.sod_region_source(), rows) == ['09180', '09110', '09140', '09190', '09120', '24031']
+    assert _place(src.sod_source(['09009', '09001']), rows) == [None, None, '09009', '09001', None, '24031']
+
+
+def test_the_project_setting_reaches_the_branch_tables():
+    assert '`other.branchsight.sod`' in src.sod_region_source('other')
+
+
+def test_the_gap_is_on_the_validation_sheet(tmp_path):
+    from openpyxl import load_workbook
+    from justdata.apps.mergermeter.excel import build_mergermeter_workbook
+    e, out, gap = pd.DataFrame(), tmp_path / 'w.xlsx', src.sb_gap_warning(['09110'], [2023], [2023])
+    issues = build_mergermeter_workbook(
+        output_path=out, bank_a_name='A', bank_b_name='B', bank_a_hmda_subject=e, bank_a_hmda_peer=e,
+        bank_b_hmda_subject=e, bank_b_hmda_peer=e, bank_a_sb_subject=e, bank_a_sb_peer=e, bank_b_sb_subject=e,
+        bank_b_sb_peer=e, bank_a_branch=e, bank_b_branch=e, hhi_data=e,
+        assessment_areas={'acquirer': {'counties': []}, 'target': {'counties': []}, 'assessment_areas': []},
+        metadata={'hmda_years': ['2023'], 'sb_years': ['2023'], 'ct_gap': gap}, mortgage_goals_data={},
+        sb_goals_data=None)
+    assert gap in [i['issue'] for i in issues]
+    assert gap in [c.value for c in load_workbook(out)['Validation']['D']]
+
+
 def test_branches_without_a_tract_are_placed_by_town():
     assert 'naugatuck' in src._towns_in('09140') and 'naugatuck' in src._towns_in('09009')
     assert 'cos cob' in src._towns_in('09190') and 'cos cob' in src._towns_in('09001')
@@ -75,7 +138,7 @@ def test_small_business_gap_warning():
 
 def test_hhi_runs_overlapping_areas_on_their_own_deposits(monkeypatch):
     assert src.hhi_groups(['09003', '09110', '24031']) == [['09110', '24031'], ['09003']]
-    assert src.hhi_groups(OLD + REGIONS) == [REGIONS]
+    assert src.hhi_groups(REGIONS + ['09003']) == [REGIONS, ['09003']]   # a chosen market is never dropped
     asked = []
 
     def fake(group, *_):

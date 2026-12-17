@@ -42,16 +42,23 @@ def _quoted(values: Iterable[str]) -> str:
     return ', '.join(f"'{v}'" for v in values)
 
 
+def _hmda_in(geoid5: str) -> str:
+    """SQL condition: the de_hmda row lies in this area. geoid5 is the planning
+    region in every year, except on rows whose tract could not be placed in one
+    (about 0.1% a year through 2023), which keep an old-county code."""
+    if ct.is_old_county(geoid5):
+        return ct.hmda_old_county_predicate(geoid5, '')
+    tracts = [t for t in ct.tracts_in(geoid5) if t[2] == '0']
+    return (f"(geoid5 = '{geoid5}' OR (geoid5 IN ({_quoted(ct.CT_OLD_COUNTIES)})"
+            f" AND census_tract IN ({_quoted(tracts)})))")
+
+
 def hmda_source(geoids: Iterable) -> str:
-    """de_hmda for a FROM clause. Its geoid5 is the planning region in every
-    year, so a region matches on it and an old county is found by tract."""
+    """de_hmda for a FROM clause, Connecticut loans in the chosen area."""
     chosen = ct_choice(geoids)
     if not chosen:
         return f'`{HMDA_TABLE}`'
-    whens = ' '.join(
-        f"WHEN geoid5 = '{g}' THEN '{g}'" if ct.is_planning_region(g)
-        else f"WHEN {ct.hmda_old_county_predicate(g, '')} THEN '{g}'"
-        for g in chosen)
+    whens = ' '.join(f"WHEN {_hmda_in(g)} THEN '{g}'" for g in chosen)
     return (f"(SELECT * REPLACE(CASE WHEN NOT STARTS_WITH(geoid5, '09') THEN geoid5 {whens} END AS geoid5) "
             f"FROM `{HMDA_TABLE}`)")
 
@@ -76,34 +83,32 @@ def _sod_in(geoid5: str) -> str:
             f" OR ({town} NOT IN ({known}) AND CAST(geoid5 AS STRING) = '{geoid5}'))))")
 
 
-def sod_source(geoids: Iterable) -> str:
+def sod_source(geoids: Iterable, project: str = 'justdata-ncrc') -> str:
     """Every SOD year for a FROM clause, Connecticut branches in the chosen area."""
     chosen = ct_choice(geoids)
     if not chosen:
-        return sod_all_years()
+        return sod_all_years(project)
     whens = ' '.join(f"WHEN {_sod_in(g)} THEN '{g}'" for g in chosen)
     return (f"(SELECT * REPLACE(CASE WHEN NOT STARTS_WITH(CAST(geoid5 AS STRING), '09') "
-            f"THEN CAST(geoid5 AS STRING) {whens} END AS geoid5) FROM {sod_all_years()})")
+            f"THEN CAST(geoid5 AS STRING) {whens} END AS geoid5) FROM {sod_all_years(project)})")
 
 
-def sod_region_source() -> str:
+def sod_region_source(project: str = 'justdata-ncrc') -> str:
     """SOD for building assessment areas from branches: every Connecticut branch
     under its planning region, the coding SOD itself uses from 2024."""
-    return sod_source(ct.CT_PLANNING_REGIONS)
+    return sod_source(ct.CT_PLANNING_REGIONS, project)
 
 
 def hhi_groups(geoids: Iterable) -> List[List[str]]:
     """The county lists to run market concentration on. One branch can belong to
     an old county and a region that are both listed, and each market needs all its
-    deposits, so old counties run on their own. When every region is listed the
-    old counties would repeat the state and are left out."""
+    deposits, so old counties run on their own."""
     gs = _norm(geoids)
     old = [g for g in gs if ct.is_old_county(g)]
     rest = [g for g in gs if not ct.is_old_county(g)]
-    regions = {g for g in rest if ct.is_planning_region(g)}
-    if not old or not regions:
-        return [gs] if gs else []
-    return [rest] if regions == set(ct.CT_PLANNING_REGIONS) else [rest, old]
+    if old and any(ct.is_planning_region(g) for g in rest):
+        return [rest, old]
+    return [gs] if gs else []
 
 
 def _whole_state(geoids: Iterable) -> bool:
@@ -137,7 +142,8 @@ def ct_note(geoids: Iterable) -> str:
         "Connecticut has eight old counties and nine planning regions, and a region is not a group of old "
         "counties. Mortgage loans and bank branches are placed in the area chosen by census tract, or by town "
         "for a branch with no tract. If an old county and a region that overlap are both chosen for a bank, a "
-        "loan or branch in both counts once, in the region. Small business data are reported by old county "
+        "loan or branch in both counts once, in the region. About 0.1% of mortgage loans a year through 2023 have "
+        "no tract that lies in one region and are left out of planning region figures. Small business data are reported by old county "
         "through 2023 and by planning region from 2024, with no tract, so an area has small business figures "
         "only for the years reported under its own kind of code. The whole state has figures for every year.")
 

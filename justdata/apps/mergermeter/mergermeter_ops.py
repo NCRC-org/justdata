@@ -948,7 +948,10 @@ def _perform_analysis(job_id, form_data):
             calculate_hhi_by_county = _import_local_module('hhi_calculator', 'calculate_hhi_by_county')
             try:
                 hhi_df = calculate_hhi_by_county(
-                    county_geoids=all_geoids,
+                    # The national list holds both Connecticut sets; the old
+                    # counties would repeat the regions' deposits.
+                    county_geoids=([g for g in all_geoids if g not in ct_sources.ct.CT_OLD_COUNTIES]
+                                   if use_national_data else all_geoids),
                     acquirer_rssd=acquirer_rssd,
                     target_rssd=target_rssd,
                     year=SOD_LATEST_YEAR
@@ -1429,8 +1432,6 @@ def _perform_analysis(job_id, form_data):
             mortgage_goals_data=mortgage_goals_data,
             sb_goals_data=sb_goals_data if sb_goals_data is not None and not sb_goals_data.empty else None
         ) or []
-        if metadata['ct_gap']:
-            validation_warnings = list(validation_warnings) + [{'issue': metadata['ct_gap']}]
         
         # Save metadata
         # Stage timings so far (queries and the Excel build); /report-data returns them
