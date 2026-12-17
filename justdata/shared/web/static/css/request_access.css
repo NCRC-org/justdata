@@ -1,0 +1,200 @@
+/* Request access pages: the public form, the private finish page and the testing outbox.
+   Tokens only (css/tokens.css). Built for 390px wide and up. */
+.ra-section {
+    padding: 0 var(--s-4) var(--s-9);
+}
+
+.ra-card {
+    max-width: 640px;
+    margin: 0 auto;
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: var(--r-lg);
+    padding: var(--s-6);
+}
+
+.ra-intro {
+    margin: 0 0 var(--s-5);
+    color: var(--color-fg-muted);
+}
+
+.ra-label {
+    display: block;
+    margin-bottom: var(--s-2);
+    font-weight: var(--fw-medium);
+    font-size: var(--fs-body-sm);
+}
+
+.ra-static {
+    margin: 0;
+    padding: var(--s-3);
+    background: var(--color-bg-muted);
+    border-radius: var(--r-md);
+    overflow-wrap: anywhere;
+}
+
+/* The honeypot sits off screen. It is not display:none, so simple bots still fill it. */
+.ra-hp {
+    position: absolute;
+    left: -10000px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}
+
+.ra-turnstile {
+    margin: 0 0 var(--s-4);
+    min-height: 0;
+}
+
+.ra-error[hidden],
+.ra-done[hidden],
+.ra-search[hidden],
+.ra-options[hidden] {
+    display: none;
+}
+
+.ra-privacy {
+    margin: var(--s-4) 0 0;
+    font-size: var(--fs-body-sm);
+    color: var(--color-fg-muted);
+}
+
+.ra-done:focus {
+    outline: none;
+}
+
+.ra-done h2 {
+    margin-top: 0;
+}
+
+.ra-fieldset {
+    margin: 0 0 var(--s-4);
+    padding: var(--s-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--r-md);
+}
+
+.ra-fieldset legend {
+    padding: 0 var(--s-2);
+    font-weight: var(--fw-semibold);
+}
+
+.ra-hint {
+    margin: var(--s-2) 0;
+    font-size: var(--fs-body-sm);
+    color: var(--color-fg-muted);
+}
+
+.ra-options {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-2);
+    margin: var(--s-2) 0 var(--s-3);
+}
+
+.ra-option {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--s-3);
+    padding: var(--s-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--r-md);
+    cursor: pointer;
+    font-size: var(--fs-body);
+    background: var(--color-bg);
+    text-align: left;
+    font-family: var(--font-body);
+    color: var(--color-fg);
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.ra-option:hover {
+    background: var(--color-bg-brand-soft);
+}
+
+.ra-option:focus-within,
+.ra-option:focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 1px;
+}
+
+.ra-option input {
+    margin-top: var(--s-1);
+}
+
+.ra-place {
+    color: var(--color-fg-muted);
+    font-size: var(--fs-body-sm);
+}
+
+.ra-search label {
+    display: block;
+    margin-bottom: var(--s-2);
+    font-weight: var(--fw-medium);
+    font-size: var(--fs-body-sm);
+}
+
+.ra-search input {
+    width: 100%;
+    padding: var(--s-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--r-md);
+    font-family: var(--font-body);
+    font-size: var(--fs-body);
+    box-sizing: border-box;
+}
+
+.ra-search input:focus {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 1px;
+    border-color: var(--ncrc-cyan-500);
+}
+
+.ra-check {
+    margin: 0 0 var(--s-5);
+}
+
+.ra-check label {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--s-3);
+    font-size: var(--fs-body-sm);
+}
+
+.ra-check input {
+    margin-top: var(--s-1);
+}
+
+.ra-table-wrap {
+    overflow-x: auto;
+}
+
+.ra-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--fs-body-sm);
+}
+
+.ra-table th,
+.ra-table td {
+    text-align: left;
+    padding: var(--s-3) var(--s-4);
+    border-bottom: 1px solid var(--color-border);
+}
+
+.ra-table th {
+    color: var(--color-fg-muted);
+    font-weight: var(--fw-semibold);
+}
+
+.ra-mono {
+    font-family: var(--font-mono);
+}
+
+@media (max-width: 480px) {
+    .ra-card {
+        padding: var(--s-4);
+    }
+}

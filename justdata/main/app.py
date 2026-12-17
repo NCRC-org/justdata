@@ -117,6 +117,10 @@ def create_app():
     # address while this is on.
     app.register_blueprint(contact_bp)
     app.jinja_env.globals['support_contact_enabled'] = contact_enabled
+    # Public access request flow (/request-access). Every route answers only when
+    # access_request.config.ready(); the global gate below admits its paths only when enabled().
+    from justdata.main.access_request.blueprint import access_request_bp
+    app.register_blueprint(access_request_bp)
     # Holidays and temporary closures for the chat window's hours notice (main/support/hours.py).
     from justdata.main.support.hours import closures_json
     app.jinja_env.globals['support_closures_json'] = closures_json
@@ -239,6 +243,12 @@ def create_app():
         for exempt in EXEMPT_PATHS:
             if path.startswith(exempt):
                 return None
+
+        # The request flow's public paths (exact /request-access and /request-access/...), in every
+        # environment, only while ACCESS_REQUEST_ENABLED is on. Off, this changes nothing.
+        from justdata.main.access_request.config import gate_admits
+        if gate_admits(path):
+            return None
 
         # Testing deploy only: tester roles, anyone on the exact public paths
         # (/, /about, /contact), and a signed-in public_registered user on
@@ -659,6 +669,27 @@ def create_app():
             reason_labels=REASON_LABELS,
             limit=REFUSALS_SHOWN,
             app_description='Refused sign-ins on the testing site',
+        )
+
+    # Testing deploy only: confirmation emails for .example and .test addresses are stored, not sent
+    @app.route('/admin/access-request-outbox')
+    @login_required
+    @admin_required
+    def admin_access_request_outbox():
+        from flask import abort
+        from justdata.main.access_request import config as access_config, store as access_store
+        if not access_config.is_testing():
+            abort(404)
+        try:
+            rows = access_store.get_outbox().recent()
+        except Exception as e:
+            print(f"[WARN] Access request outbox not read: {type(e).__name__}")
+            rows = []
+        return render_template(
+            'request_access_outbox.html',
+            rows=rows,
+            limit=access_store.OUTBOX_SHOWN,
+            app_description='Access request confirmation emails stored on the testing site',
         )
 
     return app

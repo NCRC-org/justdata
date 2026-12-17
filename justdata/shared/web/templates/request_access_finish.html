@@ -1,0 +1,96 @@
+{% extends "base_app.html" %}
+{# The private page an emailed link opens. Its address holds a token: noindex, no referrer, no analytics.
+   Opening it changes nothing; only Send request confirms. #}
+
+{% block title %}Finish your JustData access request | NCRC{% endblock %}
+
+{% block extra_head %}
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/request_access.css') }}">
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/request_access_finish.js') }}" defer></script>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Finish your request</h1>
+    <p class="page-subtitle">Check your details, choose your organization and send your request to NCRC.</p>
+</div>
+
+<section class="ra-section">
+    <div class="ra-card" id="requestFinish" data-search-min="{{ search_min }}" data-personal="{{ 'yes' if personal else 'no' }}"
+         data-has-suggestions="{{ 'yes' if suggestions else 'no' }}">
+        <form id="finishForm" class="ra-form" novalidate>
+            <div class="form-field">
+                <label for="fnName">Name</label>
+                <input type="text" id="fnName" name="name" autocomplete="name" maxlength="{{ name_max }}" value="{{ name }}" required>
+            </div>
+            <div class="form-field">
+                <span class="ra-label" id="fnEmailLabel">Email</span>
+                <p class="ra-static" aria-labelledby="fnEmailLabel">{{ email }}</p>
+            </div>
+            <div class="form-field">
+                <label for="fnTitle">Job title</label>
+                <input type="text" id="fnTitle" name="job_title" autocomplete="organization-title" maxlength="{{ job_title_max }}" required>
+            </div>
+
+            <fieldset class="ra-fieldset" id="fnOrgSet">
+                <legend>Your organization</legend>
+                {% if suggestions %}
+                <p class="ra-hint" id="fnSuggestHead">Is one of these your organization?</p>
+                <div class="ra-options" role="radiogroup" aria-labelledby="fnSuggestHead">
+                    {% for c in suggestions %}
+                    <label class="ra-option">
+                        <input type="radio" name="org_choice" value="{{ c.id }}">
+                        <span>{{ c.name }}{% if c.city or c.state %} <span class="ra-place">{{ [c.city, c.state]|select|join(', ') }}</span>{% endif %}</span>
+                    </label>
+                    {% endfor %}
+                    <label class="ra-option">
+                        <input type="radio" name="org_choice" value="none">
+                        <span>None of these</span>
+                    </label>
+                </div>
+                {% endif %}
+
+                <div id="fnSearchWrap" class="ra-search"{% if suggestions %} hidden{% endif %}>
+                    <label for="fnOrg">Organization name</label>
+                    <input type="text" id="fnOrg" name="org_name" maxlength="{{ org_max }}" autocomplete="off"
+                           aria-describedby="fnOrgHint" aria-controls="fnOrgList">
+                    <p class="ra-hint" id="fnOrgHint">Start typing and choose your organization if it appears. If it does not, we will use the name you typed.</p>
+                    <div id="fnOrgList" class="ra-options" role="group" aria-label="Did you mean" hidden></div>
+                    <p id="fnOrgStatus" class="ra-hint" role="status" aria-live="polite"></p>
+                </div>
+            </fieldset>
+
+            <div class="ra-check">
+                <label>
+                    <input type="checkbox" id="fnUpdates" name="opt_in"{% if opt_in_checked %} checked{% endif %}>
+                    <span>{{ opt_in_wording }}</span>
+                </label>
+            </div>
+
+            <p id="fnError" class="alert alert-danger ra-error" role="alert" hidden></p>
+            <noscript><p class="alert alert-info">Turn on JavaScript in your browser to send this form.</p></noscript>
+
+            <button type="submit" class="btn btn-primary btn-lg" id="fnSubmit">Send request</button>
+        </form>
+
+        <div id="fnDone" class="ra-done" role="status" tabindex="-1" hidden>
+            <h2>Request received</h2>
+            <p>NCRC replies within two business days.</p>
+        </div>
+
+        <div id="fnGone" class="ra-done" role="alert" tabindex="-1" hidden>
+            <h2>This link has expired or was already used</h2>
+            <p>Confirmation links work once and for 24 hours.</p>
+            <p><a href="/request-access">Request access again</a></p>
+        </div>
+    </div>
+</section>
+{% endblock %}

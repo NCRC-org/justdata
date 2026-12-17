@@ -1,0 +1,78 @@
+{% extends "base_app.html" %}
+{# Public request page (/request-access). Server-rendered: the statement, the form fields and the privacy line
+   are readable without JavaScript. Sending needs JavaScript (request_access.js posts JSON). #}
+
+{% block title %}Request access to JustData | NCRC{% endblock %}
+
+{% block extra_head %}
+<link rel="canonical" href="{{ canonical_url }}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="JustData">
+<meta property="og:title" content="Request access to JustData | NCRC">
+<meta property="og:description" content="{{ app_description }}">
+<meta property="og:url" content="{{ canonical_url }}">
+{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/request_access.css') }}">
+{% endblock %}
+
+{% block extra_js %}
+{% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" defer></script>{% endif %}
+<script src="{{ url_for('static', filename='js/request_access.js') }}" defer></script>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Request access to JustData</h1>
+    <p class="page-subtitle">{{ access_statement }}</p>
+</div>
+
+<section class="ra-section">
+    <div class="ra-card" id="requestAccess" data-sitekey="{{ turnstile_site_key }}">
+        <form id="requestForm" class="ra-form" method="post" action="/request-access" novalidate>
+            <p class="ra-intro">Tell us who you are. We will email you a link to confirm your request and choose your organization.</p>
+
+            <div class="form-field">
+                <label for="raName">Name</label>
+                <input type="text" id="raName" name="name" autocomplete="name" maxlength="{{ name_max }}" required>
+            </div>
+            <div class="form-field">
+                <label for="raEmail">Work email</label>
+                <input type="email" id="raEmail" name="email" autocomplete="email" maxlength="254" required>
+            </div>
+            <div class="form-field">
+                <label for="raGroup">I am (optional)</label>
+                <select id="raGroup" name="group">
+                    <option value="">Choose one</option>
+                    {% for key, label in groups.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="form-field">
+                <label for="raPurpose">What do you want to look up? (optional)</label>
+                <textarea id="raPurpose" name="purpose" rows="3" maxlength="{{ purpose_max }}"></textarea>
+            </div>
+
+            {# Honeypot: people never see or reach this field. #}
+            <div class="ra-hp" aria-hidden="true">
+                <label for="raWebsite">Leave this field empty</label>
+                <input type="text" id="raWebsite" name="website" tabindex="-1" autocomplete="off">
+            </div>
+
+            <div id="raTurnstile" class="ra-turnstile"></div>
+
+            <p id="raError" class="alert alert-danger ra-error" role="alert" hidden></p>
+            <noscript><p class="alert alert-info">Turn on JavaScript in your browser to send this form.</p></noscript>
+
+            <button type="submit" class="btn btn-primary btn-lg" id="raSubmit">Request access</button>
+            <p class="ra-privacy">NCRC uses these details to answer your request and may contact you about it.</p>
+        </form>
+
+        <div id="raDone" class="ra-done" role="status" tabindex="-1" hidden>
+            <h2>Check your email</h2>
+            <p>If the address is right, a link to confirm your request will arrive in a few minutes. It works for 24 hours.</p>
+            <p>If nothing comes, check your spam folder.</p>
+        </div>
+    </div>
+</section>
+{% endblock %}

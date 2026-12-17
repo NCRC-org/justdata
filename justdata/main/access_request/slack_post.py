@@ -1,0 +1,62 @@
+"""The confirmed request, posted to #justdata-support through contact.deliver (an email to the channel).
+
+Everything a visitor typed is escaped. The reply link is built only from an address that passes valid_email,
+the way support/contact.py does it.
+"""
+import html
+from urllib.parse import quote
+
+from justdata.main.support import config as support_config
+from justdata.main.support.contact import STAFF_NOTE, _sent_at, clean_line
+
+MEMBER_NOTE = ("This organization is an active member. Member organizations get access through their "
+               "staff list, so check that list before approving.")
+
+
+def _yes_no_unknown(value) -> str:
+    return "Unknown" if value is None else ("Yes" if value else "No")
+
+
+def organization_line(org: dict) -> str:
+    org = org or {}
+    if org.get("kind") == "matched":
+        place = ", ".join(p for p in (org.get("city"), org.get("state")) if p)
+        return f"{org.get('name', '')}" + (f" ({place})" if place else "") + " (matched to an existing organization)"
+    return f"{org.get('name', '')} (new organization, typed by the person)"
+
+
+def build(record: dict, facts: dict, groups: dict, now=None):
+    """(subject, html body)."""
+    esc = html.escape
+    name = clean_line(record.get("name"), 100)
+    email = support_config.valid_email(record.get("email"))
+    subject = f"JustData access request from {name or 'a visitor'}"
+    reply_label = f"Reply to {name.split(' ')[0]}" if name else "Reply to the requester"
+    opt = (record.get("opt_in") or {})
+    facts = facts or {}
+
+    lines = [
+        ("Name", name),
+        ("Email", email or "(not valid)"),
+        ("Group", groups.get(record.get("group"), "") or "Not given"),
+        ("Purpose", clean_line(record.get("purpose"), 600) or "Not given"),
+        ("Job title", clean_line(record.get("job_title"), 120)),
+        ("Organization", organization_line(record.get("organization"))),
+        ("Wants NCRC updates", "Yes" if opt.get("value") else "No"),
+    ]
+    if record.get("personal_email"):
+        lines.append(("Flag", "Personal email address"))
+    lines.append(("Already in HubSpot", _yes_no_unknown(facts.get("contact_exists"))))
+    lines.append(("Membership status", clean_line(facts.get("membership_status"), 60) or "Unknown"))
+    lines.append(("Sent", _sent_at(now)))
+
+    parts = [f"<p><strong>{esc(STAFF_NOTE.format(reply=reply_label))}</strong></p>",
+             "<p>" + "<br>".join(f"{esc(k)}: {esc(str(v))}" for k, v in lines) + "</p>"]
+    if str(facts.get("membership_status") or "").strip().lower() == "active":
+        parts.append(f"<p><strong>{esc(MEMBER_NOTE)}</strong></p>")
+    channel = support_config.channel_email()
+    if email and channel:
+        href = (f"mailto:{email}?bcc={quote(channel, safe='@')}"
+                f"&subject={quote('Re: ' + subject, safe='')}")
+        parts.append(f'<p><a href="{esc(href, quote=True)}">{esc(reply_label)}</a></p>')
+    return subject, "".join(parts)

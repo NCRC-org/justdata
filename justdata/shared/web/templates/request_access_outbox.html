@@ -1,0 +1,39 @@
+{% extends "base_app.html" %}
+{# Testing deploy only. Confirmation emails to .example and .test addresses are stored here, not sent. #}
+{% set app_name = "Access request outbox" %}
+{% block title %}Access request outbox - JustData{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/request_access.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Access request outbox</h1>
+    <p class="page-subtitle">Confirmation emails to .example and .test addresses on the testing site. They are stored here and never sent. Newest first, up to {{ limit }}.</p>
+</div>
+<section class="about-section">
+    <div class="about-card" id="accessOutbox">
+        <p><a href="/admin/users">Back to user management</a></p>
+        {% if rows %}
+        <div class="ra-table-wrap">
+            <table class="ra-table">
+                <thead><tr><th>Time (UTC)</th><th>To</th><th>Record</th><th>Link</th></tr></thead>
+                <tbody>
+                {% for row in rows %}
+                    <tr>
+                        <td>{{ row.created_at.strftime('%Y-%m-%d %H:%M') if row.created_at else '' }}</td>
+                        <td>{{ row.to }}</td>
+                        <td class="ra-mono">{{ row.record }}</td>
+                        <td><a href="{{ row.link }}">Open confirmation link</a></td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p>No confirmation emails are stored.</p>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}
