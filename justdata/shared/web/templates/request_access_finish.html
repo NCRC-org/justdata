@@ -25,7 +25,7 @@
 
 <section class="ra-section">
     <div class="ra-card" id="requestFinish" data-search-min="{{ search_min }}" data-personal="{{ 'yes' if personal else 'no' }}"
-         data-has-suggestions="{{ 'yes' if suggestions else 'no' }}">
+         data-has-suggestions="{{ 'yes' if suggestions else 'no' }}" data-wording-version="{{ wording_version }}">
         <form id="finishForm" class="ra-form" novalidate>
             <div class="form-field">
                 <label for="fnName">Name</label>
@@ -35,6 +35,17 @@
                 <span class="ra-label" id="fnEmailLabel">Email</span>
                 <p class="ra-static" aria-labelledby="fnEmailLabel">{{ email }}</p>
                 <p class="ra-confirmed" id="fnConfirmed">Your email address is confirmed.</p>
+            </div>
+            <div class="form-field">
+                <label for="fnGroup">I am (optional)</label>
+                <select id="fnGroup" name="group">
+                    <option value="">Choose one</option>
+                    {% for key, label in groups.items() %}<option value="{{ key }}"{% if key == group %} selected{% endif %}>{{ label }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="form-field">
+                <label for="fnPurpose">What do you want to look up? (optional)</label>
+                <textarea id="fnPurpose" name="purpose" rows="3" maxlength="{{ purpose_max }}">{{ purpose }}</textarea>
             </div>
             <div class="form-field">
                 <label for="fnTitle">Job title (optional)</label>

@@ -14,12 +14,18 @@ takes effect without a code change. All names are listed in env.example.
                                mean the flow is off.
   ACCESS_REQUEST_EMAIL_DAILY   Confirmation emails per address per day. Default 1.
   ACCESS_REQUEST_IP_HOURLY     Requests per network address per hour. Default 5.
-  ACCESS_REQUEST_SITE_HOURLY   Requests for the whole site per hour. Default 100.
+  ACCESS_REQUEST_SITE_HOURLY   Confirmation emails for the whole site per hour. Default 100.
+  ACCESS_REQUEST_SITE_DAILY    Confirmation emails for the whole site per day. Default 300.
+  ACCESS_REQUEST_TEST_RECIPIENTS  Comma-separated sha256 digests of canonical addresses (see canonical_email).
+                               With Cloudflare test keys on testing or staging, real email goes only to
+                               these. Print a digest with scripts/access_request_digest.py.
   ACCESS_OPT_IN_DEFAULT        Whether the updates box starts checked. Default on.
 
 The flow also needs the support settings that already exist: the Graph mail values and
 SUPPORT_CHANNEL_EMAIL (main/support/config.py).
 """
+import hashlib
+import ipaddress
 import logging
 import os
 from typing import Optional
@@ -38,10 +44,24 @@ COMPANY_RESULTS = 5
 DEFAULT_EMAIL_DAILY = 1
 DEFAULT_IP_HOURLY = 5
 DEFAULT_SITE_HOURLY = 100
+DEFAULT_SITE_DAILY = 300
+COMPANY_SEARCHES_PER_IP_HOURLY = 60
+COMPANY_SEARCHES_SITE_DAILY = 2000
+FINISH_SUBMITS_PER_TOKEN = 20
+
+# Retention. The owner has not decided how long confirmed requests are kept; one constant, in months.
+CONFIRMED_KEEP_MONTHS = 24
+OUTBOX_KEEP_DAYS = 7
+TEST_SITE_MESSAGE = "This is a test site. It can only email test addresses."
 
 # The one place the updates wording lives. The owner's choice is "default on"; a legal check is pending.
 OPT_IN_WORDING = ("Send me updates from NCRC about JustData and housing and lending research. "
                   "You can unsubscribe from any email.")
+
+# The wording is versioned by its own hash: change the text and every open finish page is refused on submit.
+def wording_version() -> str:
+    return hashlib.sha256(OPT_IN_WORDING.encode("utf-8")).hexdigest()[:8]
+
 
 # Cloudflare's published test keys (always pass). Any key that starts like these is a test key.
 TURNSTILE_TEST_SITE_KEY = "1x00000000000000000000AA"
@@ -113,6 +133,10 @@ def site_hourly() -> int:
     return _int_setting("ACCESS_REQUEST_SITE_HOURLY", DEFAULT_SITE_HOURLY)
 
 
+def site_daily() -> int:
+    return _int_setting("ACCESS_REQUEST_SITE_DAILY", DEFAULT_SITE_DAILY)
+
+
 def opt_in_default() -> bool:
     raw = (os.getenv("ACCESS_OPT_IN_DEFAULT") or "").strip().lower()
     return raw not in ("0", "false", "no", "off")
@@ -137,6 +161,47 @@ def turnstile_keys() -> tuple:
             return "", ""
         return site, secret
     return site or TURNSTILE_TEST_SITE_KEY, secret or TURNSTILE_TEST_SECRET_KEY
+
+
+def canonical_email(email: str) -> str:
+    """The key an address is counted under: lowercase, "+tag" dropped for every domain, and for Gmail dots
+    dropped and googlemail.com read as gmail.com. Mail still goes to the address exactly as typed."""
+    email = (email or "").strip().lower()
+    local, _, domain = email.rpartition("@")
+    local = local.split("+", 1)[0]
+    if domain in ("gmail.com", "googlemail.com"):
+        local, domain = local.replace(".", ""), "gmail.com"
+    return f"{local}@{domain}"
+
+
+def recipient_digest(email: str) -> str:
+    return hashlib.sha256(canonical_email(email).encode("utf-8")).hexdigest()
+
+
+def allowed_test_recipients() -> frozenset:
+    raw = os.getenv("ACCESS_REQUEST_TEST_RECIPIENTS") or ""
+    return frozenset(p.strip().lower() for p in raw.split(",") if p.strip())
+
+
+def network_key(ip: str) -> str:
+    """The address a network limit counts: an IPv6 address by its /64, an IPv4 address as is."""
+    try:
+        addr = ipaddress.ip_address((ip or "").strip())
+    except ValueError:
+        return ip or "unknown"
+    if addr.version == 6:
+        return str(ipaddress.ip_network(f"{addr}/64", strict=False))
+    return str(addr)
+
+
+def using_test_keys() -> bool:
+    site, secret = turnstile_keys()
+    return bool(site) and (_is_test_key(site) or _is_test_key(secret))
+
+
+def deployed_test_mode() -> bool:
+    """Cloudflare test keys on testing or staging: anyone can pass the robot check, so real email is limited."""
+    return os.getenv("JUSTDATA_ENV") in ("testing", "staging") and using_test_keys()
 
 
 def confirm_base_url() -> str:

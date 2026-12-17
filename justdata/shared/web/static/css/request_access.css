@@ -13,6 +13,10 @@
     padding: var(--s-6);
 }
 
+.ra-card > p {
+    margin: 0 0 var(--s-4);
+}
+
 .ra-intro {
     margin: 0 0 var(--s-5);
     color: var(--color-fg-muted);
@@ -125,6 +129,13 @@
 .ra-option:focus-visible {
     outline: 2px solid var(--color-focus-ring);
     outline-offset: 1px;
+}
+
+/* The live suggestions are buttons: name above place, so a long name does not squeeze the place. */
+button.ra-option {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s-1);
 }
 
 .ra-option input {

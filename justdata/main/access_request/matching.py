@@ -307,6 +307,7 @@ class _Index:
         self.city_tokens: list[frozenset] = []
         self.by_id: dict[str, int] = {}
         self.by_domain: dict[str, list[int]] = defaultdict(list)
+        self.domains_of: dict[int, set[str]] = defaultdict(set)
         self.postings: dict[str, list[int]] = defaultdict(list)
         self.place_tokens: set[str] = set()
         self.compact: dict[str, list[int]] = defaultdict(list)
@@ -348,6 +349,7 @@ class _Index:
             dom = clean_domain(row.get("domain"))
             if dom and not is_public_suffix(dom):
                 self.by_domain[dom].append(idx)
+                self.domains_of[idx].add(dom)
 
         n = max(len(self.companies), 1)
         self.idf = {t: math.log((n + 1) / (len(p) + 1)) + 1.0 for t, p in self.postings.items()}
@@ -656,6 +658,27 @@ def get_company(company_id: str) -> Optional[Company]:
         return index.companies[i] if i is not None else None
     except Exception as exc:
         logger.warning("access matching: get_company failed (%s)", type(exc).__name__)
+        return None
+
+
+def email_matches_company(email: str, company_id: str) -> Optional[bool]:
+    """Staff only, never shown to the visitor: does the email's domain (or a parent of it) match the company's
+    own website domain? True or False, or None when it cannot be said (personal address, no company, no
+    domain on file, data not readable)."""
+    try:
+        if not email or not company_id or is_personal_email(email):
+            return None
+        domain = _email_domain(email)
+        index = _get_index()
+        if not domain or index is None:
+            return None
+        i = index.by_id.get(str(company_id).strip())
+        domains = index.domains_of.get(i) if i is not None else None
+        if not domains:
+            return None
+        return any(c in domains for c in _domain_candidates(domain))
+    except Exception as exc:
+        logger.warning("access matching: domain check failed (%s)", type(exc).__name__)
         return None
 
 

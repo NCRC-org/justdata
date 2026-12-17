@@ -9,6 +9,9 @@ Deletion is immediate (no grace period; Jay, 2026-12-04). Rows are deleted, not
 anonymized. The sign-in account goes last, so a failure partway leaves the
 person able to sign in and the routine can be run again.
 
+Access requests (Firestore access_requests_<env>) whose email matches the account's are deleted in every
+environment's collection, the same way. Their Slack posts follow Slack's retention.
+
 Support chat conversations (Firestore support_conversations_<env>, with their
 messages) are deleted too, in every environment's collection. Their copies in
 NCRC's Slack workspace are not; they follow Slack's retention.
@@ -210,6 +213,16 @@ def delete_account(uid: str, requested_by: str, *, email: Optional[str] = None,
         except Exception as e:
             logger.warning("Account deletion: support chat failed for %s: %s", uid, e)
             result.failed["support_conversations"] = type(e).__name__
+
+        # Access requests made with this account's address, in every environment's collection.
+        if email:
+            try:
+                from justdata.main.access_request.store import delete_requests_by_email
+                for collection, n in delete_requests_by_email(db, email).items():
+                    result.counts[collection] = n
+            except Exception as e:
+                logger.warning("Account deletion: access requests failed for %s: %s", uid, type(e).__name__)
+                result.failed["access_requests"] = type(e).__name__
 
         # DataExplorer reports: every job record and its stored result, in both collections.
         from justdata.apps.dataexplorer.job_store import ALL_COLLECTIONS, delete_owner_jobs

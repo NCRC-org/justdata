@@ -10,11 +10,41 @@
 {% block content %}
 <div class="page-header">
     <h1>Access request outbox</h1>
-    <p class="page-subtitle">Confirmation emails to .example and .test addresses on the testing site. They are stored here and never sent. Newest first, up to {{ limit }}.</p>
+    <p class="page-subtitle">Confirmed requests that did not reach Slack{% if testing %}, and confirmation emails to .example and .test addresses on the testing site{% endif %}.</p>
 </div>
 <section class="about-section">
-    <div class="about-card" id="accessOutbox">
+    <div class="about-card" id="accessUnposted">
         <p><a href="/admin/users">Back to user management</a></p>
+        <h2>Not posted to Slack</h2>
+        {% if unposted %}
+        <p>Oldest first. The site retries each one up to 3 times on later requests. Post any left here by hand.</p>
+        <div class="ra-table-wrap">
+            <table class="ra-table">
+                <thead><tr><th>Confirmed (UTC)</th><th>Record</th><th>Name</th><th>Email</th><th>Organization</th><th>Group</th><th>Purpose</th><th>Retries</th></tr></thead>
+                <tbody>
+                {% for rid, rec in unposted %}
+                    <tr>
+                        <td>{{ rec.confirmed_at.strftime('%Y-%m-%d %H:%M') if rec.confirmed_at else '' }}</td>
+                        <td class="ra-mono">{{ rid[:8] }}</td>
+                        <td>{{ rec.name }}</td>
+                        <td>{{ rec.email }}</td>
+                        <td>{{ rec.organization.name if rec.organization else '' }}</td>
+                        <td>{{ rec.group }}</td>
+                        <td>{{ rec.purpose }}</td>
+                        <td>{{ rec.slack_retries or 0 }}</td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p>None. Every confirmed request has been posted.</p>
+        {% endif %}
+    </div>
+    {% if testing %}
+    <div class="about-card" id="accessOutbox">
+        <h2>Stored confirmation emails</h2>
+        <p>Newest first, up to {{ limit }}. They are never sent.</p>
         {% if rows %}
         <div class="ra-table-wrap">
             <table class="ra-table">
@@ -35,5 +65,6 @@
         <p>No confirmation emails are stored.</p>
         {% endif %}
     </div>
+    {% endif %}
 </section>
 {% endblock %}

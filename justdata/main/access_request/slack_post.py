@@ -44,6 +44,16 @@ def _yes_no_unknown(value) -> str:
     return "Unknown" if value is None else ("Yes" if value else "No")
 
 
+def domain_line(record: dict, match) -> str:
+    """The staff line saying whether the email's domain fits the organization. match is
+    matching.email_matches_company's answer (True, False or None)."""
+    if record.get("personal_email"):
+        return "Personal address"
+    if (record.get("organization") or {}).get("kind") != "matched":
+        return "Not checked (new organization)"
+    return "Unknown" if match is None else ("Yes" if match else "No")
+
+
 def organization_line(org: dict) -> str:
     org = org or {}
     if org.get("kind") == "matched":
@@ -52,8 +62,8 @@ def organization_line(org: dict) -> str:
     return f"{org.get('name', '')} (new organization, typed by the person)"
 
 
-def build(record: dict, facts: dict, groups: dict, now=None):
-    """(subject, html body)."""
+def build(record: dict, facts: dict, groups: dict, now=None, domain_match=None):
+    """(subject, html body). domain_match is matching.email_matches_company's answer for staff."""
     esc = html.escape
     name = clean_line(record.get("name"), 100)
     email = support_config.valid_email(record.get("email"))
@@ -70,6 +80,7 @@ def build(record: dict, facts: dict, groups: dict, now=None):
         ("Job title", clean_line(record.get("job_title"), 120) or "Not given"),
         ("Organization", organization_line(record.get("organization"))),
         ("Wants NCRC updates", "Yes" if opt.get("value") else "No"),
+        ("Email domain matches this organization", domain_line(record, domain_match)),
     ]
     if record.get("personal_email"):
         lines.append(("Flag", "Personal email address"))
@@ -84,7 +95,7 @@ def build(record: dict, facts: dict, groups: dict, now=None):
         parts.append(f"<p><strong>{esc(note)}</strong></p>")
     channel = support_config.channel_email()
     if email and channel:
-        href = (f"mailto:{email}?bcc={quote(channel, safe='@')}"
+        href = (f"mailto:{quote(email, safe='@')}?bcc={quote(channel, safe='@')}"
                 f"&subject={quote('Re: ' + subject, safe='')}")
         parts.append(f'<p><a href="{esc(href, quote=True)}">{esc(reply_label)}</a></p>')
     return subject, "".join(parts)

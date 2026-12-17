@@ -156,6 +156,9 @@
       body: JSON.stringify({
         name: name,
         job_title: title,
+        group: el('fnGroup').value,
+        purpose: el('fnPurpose').value.trim(),
+        wording_version: card.getAttribute('data-wording-version'),
         organization: organization,
         opt_in: el('fnUpdates').checked
       })

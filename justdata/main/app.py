@@ -671,23 +671,30 @@ def create_app():
             app_description='Refused sign-ins on the testing site',
         )
 
-    # Testing deploy only: confirmation emails for .example and .test addresses are stored, not sent
+    # Staff: confirmed access requests not yet posted to Slack (every environment), and, on the testing
+    # deploy only, confirmation emails for .example and .test addresses, which are stored, not sent
     @app.route('/admin/access-request-outbox')
     @login_required
     @admin_required
     def admin_access_request_outbox():
-        from flask import abort
         from justdata.main.access_request import config as access_config, store as access_store
-        if not access_config.is_testing():
-            abort(404)
+        # Unposted confirmed requests show in every environment. The stored emails exist on testing only.
+        testing = access_config.is_testing()
+        rows, unposted = [], []
+        if testing:
+            try:
+                rows = access_store.get_outbox().recent()
+            except Exception as e:
+                print(f"[WARN] Access request outbox not read: {type(e).__name__}")
         try:
-            rows = access_store.get_outbox().recent()
+            unposted = access_store.get_store().unposted()
         except Exception as e:
-            print(f"[WARN] Access request outbox not read: {type(e).__name__}")
-            rows = []
+            print(f"[WARN] Unposted access requests not read: {type(e).__name__}")
         return render_template(
             'request_access_outbox.html',
             rows=rows,
+            testing=testing,
+            unposted=unposted,
             limit=access_store.OUTBOX_SHOWN,
             app_description='Access request confirmation emails stored on the testing site',
         )

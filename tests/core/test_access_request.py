@@ -68,7 +68,9 @@ class Query:
         for field, op, value in self.filters:
             def ok(d, field=field, op=op, value=value):
                 v = d.get(field)
-                return v is not None and (v == value if op == "==" else v <= value if op == "<=" else False)
+                if op == "==":
+                    return v == value
+                return v is not None and op == "<=" and v <= value
             rows = [s for s in rows if ok(s.to_dict())]
         if self.order:
             rows.sort(key=lambda s: s.to_dict().get(self.order[0]), reverse=self.order[1] == "DESCENDING")
@@ -150,6 +152,9 @@ class FakeMatching(types.ModuleType):
     def get_company(self, company_id):
         return self.directory.get(company_id)
 
+    def email_matches_company(self, email, company_id):
+        return True
+
     def staff_facts(self, email, company_id):
         self.fact_calls.append((email, company_id))
         return dict(self.facts)
@@ -217,7 +222,8 @@ def start(env, **over):
 
 def finish_body(**over):
     body = {"name": "Pat Doe", "job_title": "Policy analyst",
-            "organization": {"kind": "matched", "company_id": "c1"}, "opt_in": True}
+            "organization": {"kind": "matched", "company_id": "c1"}, "opt_in": True,
+            "group": "regulator", "purpose": "Tract lending", "wording_version": config.wording_version()}
     body.update(over)
     return body
 
@@ -477,7 +483,8 @@ def test_storage_down_gives_503_not_a_false_check_email(flow):
 def test_failed_send_releases_the_email_count_so_the_person_can_retry(flow):
     calls = []
     flow.patch.setattr(mailer.notify, "send_message", lambda *a, **k: calls.append(a) or False)
-    assert post_request(flow).get_json() == {"ok": True}          # the same answer
+    r = post_request(flow)
+    assert r.status_code == 503 and r.get_json()["error"] == bp_mod.SERVER_TROUBLE   # not "Check your email"
     assert len(calls) == 1
     ref = astore.AccessStore(flow.db)._counter_ref("email", "pat.doe@example.org", astore.window_key(86400))
     assert flow.db.docs[ref.path]["count"] == 0
@@ -920,7 +927,8 @@ def test_testing_deploy_stores_fake_domain_mail_and_does_not_send(flow):
     assert flow.db.rows("access_requests_testing")                # the request itself is stored as usual
 
 
-def test_testing_deploy_still_sends_to_real_domains(flow):
+def test_testing_deploy_with_real_keys_sends_to_real_domains(flow):
+    set_production_keys(flow)
     flow.patch.setenv("JUSTDATA_ENV", "testing")
     for addr in ("a@example.org", "b@example.com", "c@notexample.test.org"):
         post_request(flow, email=addr)
@@ -942,7 +950,9 @@ def test_outbox_is_impossible_outside_testing(flow, env):
     with pytest.raises(RuntimeError):
         astore.OutboxStore(flow.db).recent()
     admin(flow)
-    assert flow.client.get("/admin/access-request-outbox").status_code == 404
+    page = flow.client.get("/admin/access-request-outbox")      # the unposted section works everywhere
+    html = page.get_data(as_text=True)
+    assert page.status_code == 200 and "Not posted to Slack" in html and "Stored confirmation emails" not in html
     assert flow.db.count("access_request_outbox") == 0
 
 
@@ -1099,6 +1109,7 @@ def _signed_in_tester(env):
 
 
 def test_finish_page_has_no_chat_feedback_tour_or_early_access_note(flow):
+    set_production_keys(flow)
     flow.patch.setenv("JUSTDATA_ENV", "testing")
     flow.patch.setenv("SLACK_BOT_TOKEN", "xoxb-test-not-real")
     flow.patch.setenv("SLACK_SIGNING_SECRET", "test-signing-secret-not-real")
@@ -1206,3 +1217,463 @@ def test_real_matching_new_organization_looks_up_the_contact_only(real):
     assert confirm(real, token, organization={"kind": "new", "name": "Invented Co-op"}).status_code == 200
     assert not any("hubspot.companies" in q for q in real.queries)
     assert "Membership status: Unknown" in channel_posts(real)[0]["body"]["content"]
+
+
+# ================================================================== test keys: allowlist (item 1)
+
+def digest_env(env, *addresses):
+    env.patch.setenv("ACCESS_REQUEST_TEST_RECIPIENTS", ",".join(config.recipient_digest(a) for a in addresses))
+
+
+@pytest.mark.parametrize("deployed", ["testing", "staging"])
+def test_test_keys_on_a_deployed_site_refuse_real_addresses_and_store_nothing(flow, deployed):
+    flow.patch.setenv("JUSTDATA_ENV", deployed)
+    assert config.deployed_test_mode() and config.using_test_keys()
+    r = post_request(flow, email="stranger@example.org")
+    assert r.status_code == 403 and r.get_json()["error"] == "This is a test site. It can only email test addresses."
+    assert confirmations(flow) == [] and flow.db.docs == {} and flow.ts.calls == []
+
+
+def test_test_keys_on_testing_still_store_example_and_test_addresses_in_the_outbox(flow):
+    flow.patch.setenv("JUSTDATA_ENV", "testing")
+    assert post_request(flow, email="a@tester.example").status_code == 200
+    assert post_request(flow, email="b@tester.test").status_code == 200
+    assert confirmations(flow) == [] and flow.db.count("access_request_outbox_testing") == 2
+
+
+def test_staging_has_no_outbox_so_example_addresses_are_refused_there(flow):
+    flow.patch.setenv("JUSTDATA_ENV", "staging")
+    assert post_request(flow, email="a@tester.example").status_code == 403
+
+
+@pytest.mark.parametrize("deployed", ["testing", "staging"])
+def test_allowlisted_digest_gets_real_mail_in_any_typed_form(flow, deployed):
+    flow.patch.setenv("JUSTDATA_ENV", deployed)
+    digest_env(flow, "owner@example.org", "someone@gmail.com")
+    assert post_request(flow, email="Owner+test@Example.org").status_code == 200
+    assert post_request(flow, email="some.one+x@googlemail.com").status_code == 200
+    assert post_request(flow, email="notlisted@example.org").status_code == 403
+    sent_to = [_to({"message": m})[0] for m in confirmations(flow)]
+    assert sent_to == ["owner+test@example.org", "some.one+x@googlemail.com"]       # as typed (lowercased)
+
+
+def test_real_keys_do_not_use_the_allowlist(flow):
+    set_production_keys(flow)
+    flow.patch.setenv("JUSTDATA_ENV", "testing")
+    digest_env(flow, "owner@example.org")
+    assert not config.deployed_test_mode()
+    assert post_request(flow, email="anyone@example.org").status_code == 200
+    flow.patch.setenv("JUSTDATA_ENV", "staging")
+    assert post_request(flow, email="another@example.org").status_code == 200
+
+
+def test_local_dev_and_production_are_unchanged(flow):
+    assert not config.deployed_test_mode()
+    assert post_request(flow, email="anyone@example.org").status_code == 200       # JUSTDATA_ENV unset
+    flow.patch.setenv("JUSTDATA_ENV", "production")
+    assert not config.ready() and flow.client.get("/request-access").status_code == 401   # no real keys, no flow
+
+
+def test_digest_is_of_the_canonical_address_and_the_script_prints_only_it(flow, monkeypatch, capsys):
+    assert config.recipient_digest("Pat.Doe+x@Gmail.com") == config.recipient_digest("patdoe@googlemail.com")
+    import getpass, importlib.util, pathlib
+    path = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "access_request_digest.py"
+    spec = importlib.util.spec_from_file_location("digest_script", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    monkeypatch.setattr(getpass, "getpass", lambda prompt="": "Owner+x@Example.org")
+    assert mod.main() == 0
+    out = capsys.readouterr().out
+    assert out.strip() == config.recipient_digest("owner@example.org")
+    assert "owner" not in out.lower() and "example.org" not in out
+
+
+# ================================================================== canonical limits (item 2)
+
+@pytest.mark.parametrize("a,b", [("pat@x.example", "PAT+news@x.example"), ("p.a.t@gmail.com", "pat+z@googlemail.com"),
+                                 ("pat@gmail.com", "Pat.@gmail.com")])
+def test_variants_of_one_address_share_one_daily_count(flow, a, b):
+    assert post_request(flow, email=a).status_code == 200
+    assert post_request(flow, email=b).status_code == 200
+    assert len(confirmations(flow)) == 1
+
+
+def test_dots_only_matter_outside_gmail_and_mail_goes_as_typed(flow):
+    assert config.canonical_email("a.b+c@Corp.example") == "a.b@corp.example"
+    assert config.canonical_email("a.b+c@GoogleMail.com") == "ab@gmail.com"
+    post_request(flow, email="a.b@corp.example")
+    post_request(flow, email="ab@corp.example")
+    assert len(confirmations(flow)) == 2
+    post_request(flow, email="c.d@gmail.com")
+    assert _to({"message": confirmations(flow)[-1]}) == ["c.d@gmail.com"]
+
+
+def test_email_daily_can_be_raised(flow):
+    flow.patch.setenv("ACCESS_REQUEST_EMAIL_DAILY", "2")
+    for _ in range(3):
+        post_request(flow)
+    assert len(confirmations(flow)) == 2
+
+
+def test_ipv6_is_counted_by_its_64(flow):
+    assert config.network_key("2001:db8:1:2:aaaa:bbbb:cccc:dddd") == config.network_key("2001:db8:1:2::1")
+    assert config.network_key("2001:db8:1:2::1") != config.network_key("2001:db8:1:3::1")
+    assert config.network_key("203.0.113.9") == "203.0.113.9"
+    flow.patch.setenv("ACCESS_REQUEST_IP_HOURLY", "1")
+    h1 = {**ORIGIN, "X-Forwarded-For": "2001:db8:1:2:aaaa::1"}
+    h2 = {**ORIGIN, "X-Forwarded-For": "2001:db8:1:2:bbbb::2"}
+    assert post_request(flow, headers=h1, email="a@a.example").status_code == 200
+    assert post_request(flow, headers=h2, email="b@b.example").status_code == 429
+
+
+def test_site_count_is_taken_last_and_only_for_an_email_that_goes_out(flow):
+    def site_counts():
+        return sum(d["count"] for p, d in flow.db.docs.items()
+                   if p[0].startswith("access_request_limits_") and d["kind"].startswith("site"))
+    post_request(flow)
+    assert site_counts() == 2                                    # one hour count, one day count
+    post_request(flow)                                           # same address: over its daily limit
+    post_request(flow, turnstile="")                             # robot check fails
+    post_request(flow, email="bad")                              # invalid
+    assert site_counts() == 2
+
+
+def test_a_daily_site_cap_exists_and_defaults_to_300(flow):
+    assert config.site_daily() == 300
+    flow.patch.setenv("ACCESS_REQUEST_SITE_DAILY", "1")
+    assert post_request(flow, email="a@a.example").status_code == 200
+    r = post_request(flow, email="b@b.example")
+    assert r.status_code == 429 and "today" in r.get_json()["error"]
+    assert len(confirmations(flow)) == 1
+    # the refused one gave its email count back
+    flow.patch.setenv("ACCESS_REQUEST_SITE_DAILY", "5")
+    assert post_request(flow, email="b@b.example").status_code == 200
+
+
+# ================================================================== the finish page asks again (items 3, 4, 5)
+
+def test_finish_page_shows_group_and_purpose_prefilled_and_editable(flow):
+    token = start(flow, group="journalist", purpose="County lending")
+    html = flow.client.get(f"/request-access/finish/{token}").get_data(as_text=True)
+    assert 'id="fnGroup"' in html and re.search(r'<option value="journalist" selected>', html)
+    assert re.search(r'<textarea id="fnPurpose"[^>]*>County lending</textarea>', html)
+    assert "I am (optional)" in html and "What do you want to look up? (optional)" in html
+
+
+def test_what_is_submitted_on_the_finish_page_is_stored_and_posted(flow):
+    token = start(flow, group="journalist", purpose="Stranger's purpose")
+    confirm(flow, token, group="regulator", purpose="My own purpose", job_title="Examiner")
+    rec = flow.db.rows("access_requests_")[0]
+    assert rec["group"] == "regulator" and rec["purpose"] == "My own purpose"
+    html = channel_posts(flow)[0]["body"]["content"]
+    assert "Group: Regulator or government staff" in html and "Purpose: My own purpose" in html
+    assert "Stranger" not in html
+
+
+def test_finish_group_must_be_a_known_key(flow):
+    token = start(flow)
+    confirm(flow, token, group=["x"], purpose={"a": 1})
+    rec = flow.db.rows("access_requests_")[0]
+    assert rec["group"] == "" and rec["purpose"] == ""
+
+
+def test_the_form_says_one_link_a_day(flow):
+    assert "We send one link a day to each address." in flow.client.get("/request-access").get_data(as_text=True)
+
+
+@pytest.mark.parametrize("email,org,expect", [
+    ("pat@brookdalecdc.example", {"kind": "matched", "company_id": "2"}, "Email domain matches this organization: Yes"),
+    ("pat@elsewhere.example", {"kind": "matched", "company_id": "2"}, "Email domain matches this organization: No"),
+    ("pat@gmail.com", {"kind": "matched", "company_id": "2"}, "Email domain matches this organization: Personal address"),
+    ("pat@elsewhere.example", {"kind": "new", "name": "Typed"}, "Email domain matches this organization: Not checked"),
+    ("pat@sub.brookdalecdc.example", {"kind": "matched", "company_id": "2"}, "Email domain matches this organization: Yes"),
+    ("pat@nodomain.example", {"kind": "matched", "company_id": "9"}, "Email domain matches this organization: Unknown"),
+])
+def test_slack_says_whether_the_email_domain_fits_the_organization(real, email, org, expect):
+    token = start(real, email=email)
+    assert confirm(real, token, organization=org).status_code == 200
+    html = channel_posts(real)[0]["body"]["content"]
+    assert expect in html
+    page = real.client.get(f"/request-access/finish/{token}")
+    assert "domain matches" not in page.get_data(as_text=True)        # never shown to the visitor
+
+
+def test_email_matches_company_is_staff_only_and_never_raises(real):
+    from justdata.main.access_request import matching
+    assert matching.email_matches_company("x@plainfieldcdc.example", "1") is True
+    assert matching.email_matches_company("x@other.example", "1") is False
+    assert matching.email_matches_company("x@gmail.com", "1") is None
+    assert matching.email_matches_company("x@plainfieldcdc.example", "nope") is None
+    assert matching.email_matches_company("", "1") is None and matching.email_matches_company("x@y.example", "") is None
+    real.patch.setattr(matching, "_get_index", lambda: (_ for _ in ()).throw(RuntimeError("down")))
+    assert matching.email_matches_company("x@plainfieldcdc.example", "1") is None
+
+
+# ================================================================== never lose a confirmed request (item 6)
+
+def test_an_unposted_confirmed_request_is_retried_on_a_later_post_oldest_first(flow):
+    ok = {"v": False}
+    real_deliver = bp_mod.contact.deliver
+    flow.patch.setattr(bp_mod.contact, "deliver", lambda s, b: real_deliver(s, b) if ok["v"] else False)
+    t1 = start(flow, email="one@one.example", name="First Person")
+    confirm(flow, t1, name="First Person")
+    t2 = start(flow, email="two@two.example", name="Second Person")
+    confirm(flow, t2, name="Second Person")
+    assert channel_posts(flow) == []
+    for rec in flow.db.rows("access_requests_"):       # their first claims are old
+        rec["slack_claimed_at"] = astore.utcnow() - timedelta(minutes=10)
+    flow.db.docs[("access_requests_dev", astore.hash_token(t1))]["confirmed_at"] -= timedelta(hours=2)
+    ok["v"] = True
+    post_request(flow, email="three@three.example", name="Third Person")
+    posts = [p["subject"] for p in channel_posts(flow)]
+    assert posts == ["JustData access request from First Person", "JustData access request from Second Person"]
+    assert all(r["slack_posted_at"] for r in flow.db.rows("access_requests_") if r["status"] == "confirmed")
+    post_request(flow, email="four@four.example")
+    assert len(channel_posts(flow)) == 2                                  # nothing is posted twice
+
+
+def test_retries_stop_after_three_and_keep_the_record(flow):
+    flow.patch.setattr(bp_mod.contact, "deliver", lambda s, b: False)
+    token = start(flow)
+    confirm(flow, token)
+    key = ("access_requests_dev", astore.hash_token(token))
+    for i in range(6):
+        flow.db.docs[key]["slack_claimed_at"] = astore.utcnow() - timedelta(minutes=10)
+        post_request(flow, email=f"n{i}@n{i}.example")
+    rec = flow.db.docs[key]
+    assert rec["status"] == "confirmed" and rec["slack_posted_at"] is None and rec["slack_retries"] == 3
+
+
+def test_a_claimed_record_is_not_posted_by_a_second_instance(flow):
+    flow.patch.setattr(bp_mod.contact, "deliver", lambda s, b: False)
+    token = start(flow)
+    confirm(flow, token)
+    s = astore.AccessStore(flow.db)
+    key = ("access_requests_dev", astore.hash_token(token))
+    assert s.claim_post(astore.hash_token(token)) is None            # just claimed by the first post
+    flow.db.docs[key]["slack_claimed_at"] = astore.utcnow() - timedelta(minutes=10)
+    first = s.claim_post(astore.hash_token(token))
+    second = s.claim_post(astore.hash_token(token))
+    assert first is not None and second is None
+
+
+def test_staff_facts_get_five_seconds_and_then_the_post_goes_without_them(flow):
+    import time
+    flow.patch.setattr(bp_mod, "FACTS_TIMEOUT_SECONDS", 0.2)
+    flow.patch.setattr(flow.matching, "staff_facts", lambda e, c: time.sleep(1.5) or {"membership_status": "CURRENT"})
+    token = start(flow)
+    started = time.time()
+    assert confirm(flow, token).status_code == 200
+    assert time.time() - started < 1.3
+    assert "Membership status: Unknown" in channel_posts(flow)[0]["body"]["content"]
+
+
+def test_the_timeout_constant_is_five_seconds():
+    import inspect
+    assert inspect.signature(bp_mod._staff_facts) and bp_mod.FACTS_TIMEOUT_SECONDS == 5
+
+
+def test_unposted_records_are_listed_for_staff_in_every_environment(flow):
+    flow.patch.setattr(bp_mod.contact, "deliver", lambda s, b: False)
+    token = start(flow, name="Waiting Person")
+    confirm(flow, token, name="Waiting Person", organization={"kind": "new", "name": "Waiting Org"})
+    admin(flow)
+    html = flow.client.get("/admin/access-request-outbox").get_data(as_text=True)
+    assert "Waiting Person" in html and "Waiting Org" in html and "pat.doe@example.org" in html
+    assert astore.hash_token(token)[:8] in html and astore.hash_token(token) not in html
+    assert token not in html          # JUSTDATA_ENV is unset here, so this is not the testing deploy
+
+
+def test_posted_records_are_not_in_the_unposted_list(flow):
+    token = start(flow, name="Posted Person")
+    confirm(flow, token)
+    admin(flow)
+    html = flow.client.get("/admin/access-request-outbox").get_data(as_text=True)
+    assert "Posted Person" not in html and "Every confirmed request has been posted" in html
+
+
+# ================================================================== the token in the path (item 7)
+
+def test_the_module_says_the_finish_address_is_in_request_logs():
+    doc = bp_mod.__doc__
+    assert "DOES appear in Cloud Run's request logs" in doc and "token-free" not in doc
+    assert "none of its\nown log lines holds a token" in doc
+
+
+# ================================================================== company search limits (item 8)
+
+def test_company_search_has_network_and_site_limits_beside_the_per_link_one(flow):
+    flow.patch.setattr(config, "COMPANY_SEARCHES_PER_IP_HOURLY", 3)
+    t1 = start(flow, email="a@a.example")
+    t2 = start(flow, email="b@b.example")
+    assert [search(flow, t1).status_code for _ in range(3)] == [200, 200, 200]
+    assert search(flow, t2).status_code == 429                    # another link, same network address
+    flow.patch.setattr(config, "COMPANY_SEARCHES_PER_IP_HOURLY", 60)
+    flow.patch.setattr(config, "COMPANY_SEARCHES_SITE_DAILY", 4)
+    assert search(flow, t2).status_code == 200                    # the 4th for the site today
+    assert search(flow, t2).status_code == 429
+    assert config.COMPANY_SEARCHES_PER_IP_HOURLY == 60
+
+
+def test_company_search_defaults(flow):
+    assert (config.COMPANY_SEARCHES_PER_TOKEN, config.COMPANY_SEARCHES_PER_IP_HOURLY,
+            config.COMPANY_SEARCHES_SITE_DAILY) == (20, 60, 2000)
+
+
+# ================================================================== minor hardening (item 9)
+
+WEIRD = [["x"], {"a": 1}, 7, 3.5, True, None, [[["deep"]]], {"a": {"b": [1, 2]}}, "", " "]
+
+
+@pytest.mark.parametrize("value", WEIRD)
+def test_non_string_input_never_gives_a_500(flow, value):
+    flow.patch.setenv("ACCESS_REQUEST_IP_HOURLY", "100000")
+    flow.patch.setenv("ACCESS_REQUEST_EMAIL_DAILY", "100000")
+    for field in ("name", "email", "group", "purpose", "website", "turnstile"):
+        r = post_request(flow, **{field: value})
+        assert r.status_code < 500, (field, value, r.status_code)
+    token = start(flow, email=f"w{abs(hash(repr(value))) % 9999}@w.example")
+    for field in ("name", "job_title", "group", "purpose", "organization", "opt_in", "wording_version"):
+        r = confirm(flow, token, **{field: value})
+        assert r.status_code < 500, (field, value, r.status_code)
+        if r.status_code == 200:
+            break
+    for q in WEIRD:
+        assert search(flow, start(flow, email=f"s{abs(hash(repr(q) + repr(value))) % 99999}@s.example"), q).status_code < 500
+
+
+def test_a_json_list_or_scalar_body_is_a_400_not_a_500(flow):
+    for body in ([1, 2], "str", 5):
+        assert flow.client.post("/request-access", json=body, headers=ORIGIN).status_code == 400
+    token = start(flow)
+    for body in ([1, 2], "str", 5):
+        assert flow.client.post(f"/request-access/finish/{token}", json=body, headers=ORIGIN).status_code in (400, 409)
+    assert flow.client.post("/request-access", data=b"{not json", content_type="application/json",
+                            headers=ORIGIN).status_code == 400
+
+
+def test_the_mailto_email_is_quoted(flow):
+    _s, body = slack_post.build({"name": "X", "email": "o'brien+x@x.example", "organization": {}}, {}, bp_mod.GROUPS)
+    assert "mailto:o%27brien%2Bx@x.example?bcc=" in body
+
+
+def test_frame_ancestors_none_on_every_flow_route(flow):
+    token = start(flow)
+    responses = [flow.client.get("/request-access"), flow.client.get(f"/request-access/finish/{token}"),
+                 flow.client.get("/request-access/finish/unknown"), post_request(flow, email="q@q.example"),
+                 search(flow, token), confirm(flow, token), flow.client.post("/request-access", data="x")]
+    for r in responses:
+        assert r.headers["Content-Security-Policy"] == "frame-ancestors 'none'", r.status_code
+
+
+def test_counter_ids_are_hmac_under_the_secret_key(flow):
+    import hashlib, hmac
+    post_request(flow)
+    ids = {p[1] for p in flow.db.docs if p[0].startswith("access_request_limits_")}
+    key = flow.client.application.secret_key.encode()
+    day = astore.window_key(86400)
+    assert hmac.new(key, f"email|pat.doe@example.org|{day}".encode(), hashlib.sha256).hexdigest() in ids
+    assert hashlib.sha256(f"email|pat.doe@example.org|{day}".encode()).hexdigest() not in ids
+    flow.client.application.secret_key = "another-secret"
+    other = astore.AccessStore(flow.db)
+    with flow.client.application.app_context():
+        assert other._counter_ref("email", "pat.doe@example.org", day).id not in ids
+
+
+def test_finish_submits_are_limited_to_twenty_per_link(flow):
+    token = start(flow)
+    codes = [confirm(flow, token, organization={}).status_code for _ in range(22)]
+    assert codes[:20] == [400] * 20 and codes[20:] == [429, 429]
+    assert flow.db.rows("access_requests_")[0]["status"] == "pending"
+
+
+def test_a_changed_wording_is_refused_and_the_shown_version_is_stored(flow):
+    token = start(flow)
+    html = flow.client.get(f"/request-access/finish/{token}").get_data(as_text=True)
+    assert f'data-wording-version="{config.wording_version()}"' in html
+    r = confirm(flow, token, wording_version="deadbeef")
+    assert r.status_code == 409 and "Reload" in r.get_json()["error"]
+    assert confirm(flow, token, wording_version=None).status_code == 409
+    assert flow.db.rows("access_requests_")[0]["status"] == "pending"
+    assert confirm(flow, token).status_code == 200
+    assert flow.db.rows("access_requests_")[0]["opt_in"]["wording_version"] == config.wording_version()
+    flow.patch.setattr(config, "OPT_IN_WORDING", config.OPT_IN_WORDING + " More.")
+    assert config.wording_version() != html.split('data-wording-version="')[1][:8]
+
+
+# ================================================================== retention (item 10)
+
+def test_purge_removes_expired_counters_old_outbox_rows_and_unconfirmed_records(flow):
+    flow.patch.setenv("JUSTDATA_ENV", "testing")
+    s = astore.AccessStore(flow.db)
+    now = astore.utcnow()
+    s.take("ip", "1.2.3.4", astore.window_key(3600), 5, keep_days=2)
+    for p, d in flow.db.docs.items():
+        if p[0].startswith("access_request_limits_"):
+            d["expires_at"] = now - timedelta(minutes=1)
+    s.take("ip", "5.6.7.8", astore.window_key(3600), 5, keep_days=2)         # still live
+    out = astore.OutboxStore(flow.db)
+    out.add("old@a.example", "s", "b", "l", "r1")
+    out.add("new@a.example", "s", "b", "l", "r2")
+    oldest = [d for p, d in flow.db.docs.items() if p[0] == "access_request_outbox_testing"][0]
+    oldest["created_at"] = now - timedelta(days=8)
+    s.create_pending("gone", {"name": "x", "email": "g@g.example", "created_at": now - timedelta(days=12),
+                              "expires_at": now - timedelta(days=9)})
+    assert s.purge_expired(now) == 3
+    assert flow.db.count("access_request_limits_") == 1
+    assert [d["record"] for p, d in flow.db.docs.items() if p[0] == "access_request_outbox_testing"] == ["r2"]
+    assert ("access_requests_testing", "gone") not in flow.db.docs
+
+
+def test_confirmed_records_get_a_keep_until_from_one_constant(flow):
+    assert config.CONFIRMED_KEEP_MONTHS == 24
+    token = start(flow)
+    confirm(flow, token)
+    rec = flow.db.rows("access_requests_")[0]
+    gap = rec["keep_until"] - rec["confirmed_at"]
+    assert timedelta(days=729) <= gap <= timedelta(days=731)
+    flow.patch.setattr(config, "CONFIRMED_KEEP_MONTHS", 12)
+    t2 = start(flow, email="b@b.example")
+    confirm(flow, t2, name="Second Person")
+    rec2 = [r for r in flow.db.rows("access_requests_") if r["email"] == "b@b.example"][0]
+    assert timedelta(days=364) <= rec2["keep_until"] - rec2["confirmed_at"] <= timedelta(days=367)
+
+
+def test_purge_deletes_confirmed_posted_records_past_keep_until_and_never_unposted_ones(flow):
+    s = astore.AccessStore(flow.db)
+    now = astore.utcnow()
+    for key, posted in (("posted", now), ("unposted", None)):
+        s.create_pending(key, {"name": "x", "email": f"{key}@x.example"})
+        s.confirm(key, {}, now)
+        flow.db.docs[("access_requests_dev", key)].update(keep_until=now - timedelta(days=1), slack_posted_at=posted)
+    s.purge_expired(now)
+    assert ("access_requests_dev", "posted") not in flow.db.docs and ("access_requests_dev", "unposted") in flow.db.docs
+
+
+# ================================================================== account deletion (item 11)
+
+def test_account_deletion_removes_access_requests_in_every_environment_by_email(flow):
+    from tests.core.test_account_deletion import FakeAuth, FakeDb, _steps
+    from justdata.main.auth.services import account_deletion as ad
+    data = {"users": {"u1": {"email": "pat@example.org", "userType": "tester"}}}
+    for env in ("testing", "staging", "production", "dev"):
+        data[f"access_requests_{env}"] = {"mine": {"email": "pat@example.org", "name": "Pat"},
+                                          "other": {"email": "someone@example.org", "name": "Else"}}
+    db = FakeDb(data)
+    result = ad.delete_account("u1", "self", email="Pat@Example.org", bigquery_client=object(), db=db,
+                               firebase_auth=FakeAuth(db), bigquery_steps=_steps(db.order))
+    assert result.ok and result.account_deleted
+    for env in ("testing", "staging", "production", "dev"):
+        assert list(db.data[f"access_requests_{env}"]) == ["other"]
+        assert result.counts[f"access_requests_{env}"] == 1
+
+
+def test_a_failed_access_request_deletion_keeps_the_account_so_it_can_be_retried(flow, monkeypatch):
+    from tests.core.test_account_deletion import FakeAuth, FakeDb, _steps
+    from justdata.main.auth.services import account_deletion as ad
+    db = FakeDb({"users": {"u1": {"email": "pat@example.org", "userType": "tester"}}})
+    monkeypatch.setattr(astore, "delete_requests_by_email", lambda d, e: (_ for _ in ()).throw(RuntimeError("down")))
+    auth = FakeAuth(db)
+    result = ad.delete_account("u1", "self", email="pat@example.org", bigquery_client=object(), db=db,
+                               firebase_auth=auth, bigquery_steps=_steps(db.order))
+    assert "access_requests" in result.failed and not result.ok and auth.deleted == []

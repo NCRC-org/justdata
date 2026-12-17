@@ -9,15 +9,21 @@ production, or dev when JUSTDATA_ENV is unset):
   access_request_outbox_testing  Confirmation emails to .example and .test addresses on the testing deploy.
                                There is no collection name for any other environment.
 
+Counter ids are HMAC-SHA256 of the same text under the app's SECRET_KEY, so a leaked collection cannot be
+checked against a guessed address.
+
 Request fields: status (pending, confirmed, approved, spam), name, email (lowercase), group, purpose,
 personal_email, created_at, expires_at, purge_after (set while pending, cleared on confirm), confirmed_at,
 job_title, organization {kind, company_id, name, city, state}, opt_in {value, default_checked, wording, at},
-slack_posted_at, env.
+slack_posted_at, env, slack_claimed_at and slack_retries (the Slack post claim and its retries), keep_until
+(confirmed records only).
 
 Confirming is a transaction: only an unexpired pending record can become confirmed, once.
 """
 import hashlib
+import hmac
 import logging
+import os
 import threading
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Dict, List, Optional, Tuple
@@ -28,6 +34,9 @@ from justdata.main.support.store import KNOWN_ENVS, StoreUnavailable, aware
 logger = logging.getLogger(__name__)
 
 OUTBOX_SHOWN = 50
+UNPOSTED_SHOWN = 50
+POST_CLAIM_SECONDS = 120    # a post younger than this is still in flight
+MAX_POST_RETRIES = 3
 OUTBOX_COLLECTION = "access_request_outbox_testing"
 
 
@@ -45,7 +54,6 @@ def short_id(token_hash: str) -> str:
 
 
 def _suffix() -> str:
-    import os
     env = os.getenv("JUSTDATA_ENV")
     return env if env in KNOWN_ENVS else "dev"
 
@@ -101,6 +109,19 @@ def _write(ref, txn, fields: dict, create: bool = False) -> None:
         ref.update(fields)
 
 
+def _hmac_key() -> bytes:
+    """The app's SECRET_KEY (the running app's own, else the environment's)."""
+    key = None
+    try:
+        from flask import current_app
+        key = current_app.secret_key
+    except RuntimeError:
+        key = os.getenv("SECRET_KEY")
+    if isinstance(key, str):
+        key = key.encode("utf-8")
+    return key or b"access-request-no-key"
+
+
 def window_key(seconds: int, now: Optional[datetime] = None) -> str:
     """Fixed window label such as "h:490123" for a one-hour window."""
     now = now or utcnow()
@@ -149,7 +170,9 @@ class AccessStore:
             rec = snap.to_dict() or {}
             if not _is_usable(rec, now):
                 return "unavailable", None
-            update = {**fields, "status": "confirmed", "confirmed_at": now, "purge_after": None}
+            update = {**fields, "status": "confirmed", "confirmed_at": now, "purge_after": None,
+                      "keep_until": now + timedelta(days=round(config.CONFIRMED_KEEP_MONTHS * 30.4375)),
+                      "slack_claimed_at": now, "slack_retries": 0}
             _write(ref, txn, update)
             return "ok", {**rec, **update}
 
@@ -159,19 +182,69 @@ class AccessStore:
         self._requests().document(token_hash).update({"slack_posted_at": now or utcnow()})
 
     def purge_expired(self, now: Optional[datetime] = None, limit: int = 25) -> int:
-        """Delete pending records 7 days past their expiry. Confirmed records have no purge_after."""
+        """Opportunistic cleanup, a few of each kind per call: unconfirmed records 7 days past their expiry,
+        expired limit counters, outbox rows older than 7 days (testing only) and confirmed, posted records
+        past keep_until. Returns how many were deleted."""
         now = now or utcnow()
         n = 0
         for snap in list(self._requests().where("purge_after", "<=", now).limit(limit).stream()):
             if (snap.to_dict() or {}).get("status") == "pending":
                 snap.reference.delete()
                 n += 1
+        for snap in list(self._requests().where("keep_until", "<=", now).limit(limit).stream()):
+            rec = snap.to_dict() or {}
+            if rec.get("status") == "confirmed" and rec.get("slack_posted_at"):
+                snap.reference.delete()
+                n += 1
+        for snap in list(self.db.collection(limits_collection()).where("expires_at", "<=", now)
+                         .limit(limit).stream()):
+            snap.reference.delete()
+            n += 1
+        if config.is_testing():
+            cutoff = now - timedelta(days=config.OUTBOX_KEEP_DAYS)
+            for snap in list(self.db.collection(outbox_collection()).where("created_at", "<=", cutoff)
+                             .limit(limit).stream()):
+                snap.reference.delete()
+                n += 1
         return n
+
+    # ---------------------------------------------------------- Slack post retries
+
+    def unposted(self, limit: int = UNPOSTED_SHOWN) -> List[Tuple[str, dict]]:
+        """(id, record) for confirmed requests not yet posted to Slack, oldest first."""
+        rows = []
+        for snap in self._requests().where("status", "==", "confirmed").where("slack_posted_at", "==", None) \
+                .stream():
+            rows.append((snap.id, snap.to_dict() or {}))
+        rows.sort(key=lambda r: aware(r[1].get("confirmed_at")) or datetime.min.replace(tzinfo=timezone.utc))
+        return rows[:limit]
+
+    def claim_post(self, token_hash: str, now: Optional[datetime] = None) -> Optional[dict]:
+        """Take the right to retry one unposted record: not posted, not claimed in the last 2 minutes and under
+        3 retries. One transaction, so two instances never post the same record. Returns the record or None."""
+        now = now or utcnow()
+        ref = self._requests().document(token_hash)
+
+        def decide(txn):
+            snap = _read(ref, txn)
+            if not snap.exists:
+                return None
+            rec = snap.to_dict() or {}
+            claimed = aware(rec.get("slack_claimed_at"))
+            if rec.get("status") != "confirmed" or rec.get("slack_posted_at") \
+                    or int(rec.get("slack_retries") or 0) >= MAX_POST_RETRIES \
+                    or (claimed and (now - claimed).total_seconds() < POST_CLAIM_SECONDS):
+                return None
+            update = {"slack_claimed_at": now, "slack_retries": int(rec.get("slack_retries") or 0) + 1}
+            _write(ref, txn, update)
+            return {**rec, **update}
+
+        return _run_in_transaction(self.db, decide)
 
     # ---------------------------------------------------------- limits
 
     def _counter_ref(self, kind: str, value: str, window: str):
-        doc_id = hashlib.sha256(f"{kind}|{value}|{window}".encode("utf-8")).hexdigest()
+        doc_id = hmac.new(_hmac_key(), f"{kind}|{value}|{window}".encode("utf-8"), hashlib.sha256).hexdigest()
         return self.db.collection(limits_collection()).document(doc_id)
 
     def take(self, kind: str, value: str, window: str, limit: int, keep_days: int = 2) -> bool:
@@ -228,6 +301,22 @@ class OutboxStore:
         rows = [s.to_dict() or {} for s in self.db.collection(coll).order_by(
             "created_at", direction="DESCENDING").limit(limit).stream()]
         return rows
+
+
+def delete_requests_by_email(db, email: str) -> dict:
+    """Delete every access request with this address in every environment's collection (account deletion).
+    Returns {collection: deleted}. Raises on a Firestore error."""
+    counts = {}
+    email = (email or "").strip().lower()
+    for env in KNOWN_ENVS + ("dev",):
+        name = f"access_requests_{env}"
+        n = 0
+        if email:
+            for snap in list(db.collection(name).where("email", "==", email).stream()):
+                snap.reference.delete()
+                n += 1
+        counts[name] = n
+    return counts
 
 
 _store_factory = None
