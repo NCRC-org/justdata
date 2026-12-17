@@ -90,7 +90,7 @@ def test_disabled_state_has_no_request_link_or_address(platform_app):
 
 def test_enabled_state_shows_link_and_full_address(platform_app, access_flow_on):
     html = _signed_out(platform_app)
-    assert 'href="https://justdata.org/request-access"' in html
+    assert 'href="https://justdata.org/request-access"' not in html   # links stay on this site (testing, staging)
     assert ">Request access<" in html
     assert 'class="home-access-url">https://justdata.org/request-access<' in html
     assert _ld(html)["@graph"][2]["significantLink"] == "https://justdata.org/request-access"

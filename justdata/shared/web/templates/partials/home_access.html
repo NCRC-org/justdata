@@ -5,7 +5,7 @@
         <h2 id="home-access-h" class="home-h2">Who can use JustData</h2>
         <p class="home-panel-text">{{ access_statement }}</p>
         {% if request_url %}
-        <p class="home-panel-text home-access-request"><a class="btn btn-accent" href="{{ request_url }}">Request access</a>
+        <p class="home-panel-text home-access-request"><a class="btn btn-accent" href="{{ access_request_path }}">Request access</a>
             <span>Request access at <span class="home-access-url">{{ request_url }}</span></span></p>
         {% endif %}
     </div>
