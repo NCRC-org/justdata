@@ -18,7 +18,7 @@
 {% endblock %}
 
 {% block content %}
-<div class="page-header">
+<div class="page-header" id="fnHeader">
     <h1>Finish your request</h1>
     <p class="page-subtitle">Check your details, choose your organization and send your request to NCRC.</p>
 </div>
@@ -75,8 +75,8 @@
                     <input type="text" id="fnOrg" name="org_name" maxlength="{{ org_max }}" autocomplete="off"
                            aria-describedby="fnOrgHint" aria-controls="fnOrgList">
                     <p class="ra-hint" id="fnOrgHint">Start typing and choose your organization if it appears. If it does not, we will use the name you typed.</p>
-                    <div id="fnOrgList" class="ra-options" role="group" aria-label="Did you mean" hidden></div>
                     <p id="fnOrgStatus" class="ra-hint" role="status" aria-live="polite"></p>
+                    <div id="fnOrgList" class="ra-options" role="group" aria-label="Did you mean" hidden></div>
                 </div>
             </fieldset>
 
@@ -101,6 +101,7 @@
         <div id="fnGone" class="ra-done" role="alert" tabindex="-1" hidden>
             <h2>This link has expired or was already used</h2>
             <p>Confirmation links work once and for 24 hours.</p>
+            <p>If you already sent your request, NCRC has it and you do not need to do anything.</p>
             <p><a href="/request-access">Request access again</a></p>
         </div>
     </div>

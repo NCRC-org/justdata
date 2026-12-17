@@ -122,8 +122,14 @@
     });
   });
 
-  function gone() {
+  // "Finish your request" no longer applies once it is sent or the link is dead.
+  function closeForm() {
     form.hidden = true;
+    el('fnHeader').hidden = true;
+  }
+
+  function gone() {
+    closeForm();
     el('fnGone').hidden = false;
     el('fnGone').focus();
   }
@@ -168,7 +174,7 @@
       });
     }).then(function (result) {
       if (result.status === 200 && result.data.ok) {
-        form.hidden = true;
+        closeForm();
         el('fnDone').hidden = false;
         el('fnDone').focus();
         return;

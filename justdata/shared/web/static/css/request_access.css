@@ -58,6 +58,7 @@
     min-height: 0;
 }
 
+#fnHeader[hidden],
 .ra-error[hidden],
 .ra-done[hidden],
 .ra-search[hidden],
