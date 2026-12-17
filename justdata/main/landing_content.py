@@ -87,7 +87,7 @@ META_DESCRIPTION = (
 ACCESS_STATEMENT = (
     "JustData is available to NCRC members and select partners. "
     "Access is also available on request to journalists, regulators and financial industry professionals. "
-    "Reports require an account."
+    "Creating reports requires an account."
 )
 
 PUBLISHER = {"name": "National Community Reinvestment Coalition", "short": "NCRC", "url": "https://ncrc.org"}

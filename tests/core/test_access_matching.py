@@ -264,12 +264,131 @@ def test_shared_domain_best_fit_first():
     assert ids(m.suggest_by_email("x@nhan.example")) == ["25", "24"]
 
 
-def test_query_alias_for_big_bank_short_names():
-    rows = ROWS + [
-        {"id": "40", "name": "Bank of Sample Nation", "domain": None, "city": "", "state": ""},
-        {"id": "41", "name": "Sample Nation Chase Bank", "domain": None, "city": "", "state": ""},
+def test_reserved_alias_returns_only_the_intended_company_or_nothing():
+    other = {"id": "41", "name": "Sample Nation Chase Bank", "domain": None, "city": "", "state": ""}
+    idx = m._Index(ROWS + [{"id": "40", "name": "Bank of Sample Nation", "domain": None, "city": "", "state": ""}, other])
+    assert idx.search_name("BofA", 5) == []
+    assert idx.search_name("Chase", 5) == []  # the look-alike must not come back
+    assert idx.search_name("Citi", 5) == []
+    big = [
+        {"id": "50", "name": "JPMorgan Chase & Co.", "domain": None, "city": "", "state": ""},
+        {"id": "51", "name": "JPMorgan Chase Bank, N.A.", "domain": None, "city": "", "state": ""},
+        {"id": "52", "name": "Bank of America, N.A.", "domain": None, "city": "", "state": ""},
+        {"id": "53", "name": "Bank of America Foundation Partners", "domain": None, "city": "", "state": ""},
+        {"id": "54", "name": "Citigroup Inc.", "domain": None, "city": "", "state": ""},
+    ]
+    idx = m._Index(ROWS + [other] + big)
+    assert [c.id for c in idx.search_name("chase", 5)] == ["50", "51"]
+    assert [c.id for c in idx.search_name("BofA", 5)] == ["52"]
+    assert [c.id for c in idx.search_name("Citi", 5)] == ["54"]
+
+
+def test_shared_hosts_never_match_by_parent_domain():
+    rows = [
+        {"id": "60", "name": "Sharepoint Tenant Co", "domain": "sharepoint.com", "city": "", "state": ""},
+        {"id": "61", "name": "Own Site Org", "domain": "ownsite.sharepoint.com", "city": "", "state": ""},
+        {"id": "62", "name": "Google Sites Org", "domain": "sites.google.com", "city": "", "state": ""},
+        {"id": "63", "name": "Tenant Org", "domain": "contoso.onmicrosoft.com", "city": "", "state": ""},
     ]
     idx = m._Index(rows)
-    # no big bank in this table, so the aliases find nothing
-    assert idx.search_name("BofA", 5) == []
-    assert [c.id for c in idx.search_name("Chase", 5)][:1] == ["41"]
+    assert idx.by_email_domain("other.sharepoint.com", 5) == []
+    assert idx.by_email_domain("x.y.sharepoint.com", 5) == []
+    assert idx.by_email_domain("sharepoint.com", 5) == []
+    assert idx.by_email_domain("sites.google.com", 5) == []
+    assert idx.by_email_domain("fabrikam.onmicrosoft.com", 5) == []
+    # an organization's own domain still matches, exactly or from a subdomain of it
+    assert [c.id for c in idx.by_email_domain("ownsite.sharepoint.com", 5)] == ["61"]
+    assert [c.id for c in idx.by_email_domain("mail.ownsite.sharepoint.com", 5)] == ["61"]
+    assert [c.id for c in idx.by_email_domain("contoso.onmicrosoft.com", 5)] == ["63"]
+    for host in ("sharepoint.com", "onmicrosoft.com", "sites.google.com"):
+        assert m.is_public_suffix(host)
+
+
+def test_query_is_capped_at_twelve_words(monkeypatch):
+    idx = m._Index(ROWS)
+    seen = []
+    orig = m.normalize_name
+    monkeypatch.setattr(m, "normalize_name", lambda text: (seen.append(text), orig(text))[1])
+    idx.search_name(" ".join(f"w{i}" for i in range(50)), 5)
+    assert len(seen[0].split()) == m.MAX_QUERY_WORDS
+    seen.clear()
+    assert ids(idx.search_name("Fairmont Housing Authority", 5)) == ["5"]
+
+
+def _invented_companies(n):
+    syll = ["ar", "bel", "cor", "den", "el", "fan", "gor", "hal", "ist", "jun", "kel", "lor", "mar", "nor", "ov", "pel", "qui", "ros", "sel", "tan", "ul", "var", "wen", "xan", "yor", "zel"]
+    vocab = []
+    for a in syll:
+        for b in syll:
+            for c in ("ton", "ville", "field", "dale"):
+                vocab.append(a + b + c)
+    rows = []
+    for i in range(n):
+        w = [vocab[(i * 7 + k * 131) % len(vocab)] for k in range(3)]
+        rows.append({"id": str(i), "name": " ".join(w).title() + " Services", "domain": f"d{i}.example", "city": f"Town{i % 300}", "state": "ZZ"})
+    return rows, vocab
+
+
+def test_worst_200_char_query_stays_under_100_ms_on_13000_companies():
+    rows, vocab = _invented_companies(13000)
+    idx = m._Index(rows)
+    # Distinct near-miss words (one letter changed) packed to 200 characters: every word
+    # takes the fuzzy path. Take the slowest of several such queries.
+    worst = 0.0
+    for shift in range(0, 60, 7):
+        words, k = [], 0
+        while len(" ".join(words)) < 190:
+            w = vocab[(shift * 53 + k * 211) % len(vocab)]
+            words.append(w[:-1] + ("x" if w[-1] != "x" else "z"))
+            k += 1
+        query = " ".join(words)[:200]
+        start = time.perf_counter()
+        idx.search_name(query, 5)
+        worst = max(worst, time.perf_counter() - start)
+    assert worst < 0.1, f"{worst * 1000:.0f} ms"
+
+
+def test_refresh_serves_stale_copy_to_others_and_never_blocks_them(monkeypatch):
+    import threading
+
+    assert m.get_company("5")
+    monkeypatch.setattr(m, "_loaded_at", time.monotonic() - m.CACHE_TTL_SECONDS - 1)
+    started, release = threading.Event(), threading.Event()
+
+    def slow():
+        started.set()
+        release.wait(5)
+        return list(ROWS)
+
+    monkeypatch.setattr(m, "_fetch_rows", slow)
+    t = threading.Thread(target=m.get_company, args=("5",))
+    t.start()
+    assert started.wait(5)
+    t0 = time.perf_counter()
+    assert m.get_company("5") is not None  # served from the old copy while the refresh runs
+    assert time.perf_counter() - t0 < 0.5
+    release.set()
+    t.join(5)
+
+
+@pytest.mark.parametrize("fresh_rows", [[], ROWS[:5]])
+def test_empty_or_sharply_smaller_refresh_keeps_old_copy_and_retries(monkeypatch, fresh_rows):
+    assert m.get_company("5")
+    held = m._index
+    monkeypatch.setattr(m, "_loaded_at", time.monotonic() - m.CACHE_TTL_SECONDS - 1)
+    monkeypatch.setattr(m, "_fetch_rows", lambda: list(fresh_rows))
+    assert m.get_company("25") is not None
+    assert m._index is held and m._failed_at  # retry later, not in four hours
+    monkeypatch.setattr(m, "_failed_at", time.monotonic() - m.RETRY_AFTER_SECONDS - 1)
+    monkeypatch.setattr(m, "_fetch_rows", lambda: list(ROWS))
+    assert m.get_company("25") is not None
+    assert m._index is not held  # a healthy refresh is accepted
+
+
+def test_first_load_with_zero_rows_is_not_cached(monkeypatch):
+    m.reset_cache()
+    monkeypatch.setattr(m, "_fetch_rows", lambda: [])
+    assert m.get_company("5") is None
+    monkeypatch.setattr(m, "_failed_at", 0.0)
+    monkeypatch.setattr(m, "_fetch_rows", lambda: list(ROWS))
+    assert m.get_company("5") is not None
