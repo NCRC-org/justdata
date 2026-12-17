@@ -775,7 +775,8 @@ def test_title_and_extra_css_blocks_apply_through_included_head():
         sess["user_type"] = "admin"
 
     home_body = client.get("/").data.decode()
-    assert "<title>JustData - NCRC Data Analysis Platform</title>" in home_body
+    from justdata.main.landing_content import PAGE_TITLE
+    assert f"<title>{PAGE_TITLE}</title>" in home_body
     assert "css/home.css" in home_body
 
     apps_body = client.get("/apps").data.decode()

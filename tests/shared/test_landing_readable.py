@@ -1,0 +1,140 @@
+"""Homepage text for search engines and AI assistants (2026-12-17).
+
+People and machines read the same visible text: the statement, the tool
+sentences and the JSON-LD all come from main/landing_content.py."""
+
+import json
+import re
+
+import pytest
+
+from justdata.main import landing_content as lc
+
+
+@pytest.fixture
+def platform_app():
+    from justdata.main.app import create_app
+    app = create_app()
+    app.config["TESTING"] = True
+    return app
+
+
+@pytest.fixture(autouse=True)
+def _clean_env(monkeypatch):
+    monkeypatch.delenv("ACCESS_REQUEST_ENABLED", raising=False)
+    monkeypatch.delenv("PUBLIC_BASE_URL", raising=False)
+    monkeypatch.setenv("JUSTDATA_ENV", "testing")
+
+
+def _signed_out(app):
+    resp = app.test_client().get("/")
+    assert resp.status_code == 200
+    return resp.get_data(as_text=True)
+
+
+def _ld(html):
+    m = re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
+    assert m, "no JSON-LD block"
+    assert html.count('application/ld+json') == 1
+    return json.loads(m.group(1))
+
+
+def test_access_statement_uses_only_approved_facts():
+    assert lc.ACCESS_STATEMENT == (
+        "JustData is available to NCRC members and select partners. "
+        "Access is also available on request to journalists, regulators and financial industry professionals. "
+        "Reports require an account.")
+
+
+def test_signed_out_html_has_statement_and_tool_sentences(platform_app):
+    html = _signed_out(platform_app)
+    assert lc.ACCESS_STATEMENT in html
+    tools = lc.public_tools()
+    assert [t["key"] for t in tools] == ["lendsight", "bizsight", "branchsight", "dataexplorer"]
+    for tool in tools:
+        assert tool["sentence"] in html
+        assert tool["sources"] in html
+        assert tool["question"] in html
+    assert "LendSight shows mortgage lending by lender, geography and borrower." in html
+    assert "DataExplorer lets you create detailed reports of mortgage lending data" in html
+    assert lc.data_sentence() in html
+
+
+def test_tool_sentences_follow_style():
+    for tool in lc.public_tools():
+        text = " ".join((tool["sentence"], tool["sources"]))
+        assert "\u2014" not in text and "small-business" not in text
+
+
+def test_disabled_state_has_no_request_link_or_address(platform_app):
+    html = _signed_out(platform_app)
+    assert "/request-access" not in html
+    assert "Request access at" not in html
+    assert "significantLink" not in html
+    assert "Create an account" in html  # today's call to action stays
+
+
+def test_enabled_state_shows_link_and_full_address(platform_app, monkeypatch):
+    monkeypatch.setenv("ACCESS_REQUEST_ENABLED", "true")
+    html = _signed_out(platform_app)
+    assert 'href="https://justdata.org/request-access"' in html
+    assert ">Request access<" in html
+    assert 'class="home-access-url">https://justdata.org/request-access<' in html
+    assert _ld(html)["@graph"][2]["significantLink"] == "https://justdata.org/request-access"
+    assert "Create an account" in html
+
+
+def test_public_base_url_is_used(platform_app, monkeypatch):
+    monkeypatch.setenv("ACCESS_REQUEST_ENABLED", "1")
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://example.test/")
+    html = _signed_out(platform_app)
+    assert 'rel="canonical" href="https://example.test/"' in html
+    assert "https://example.test/request-access" in html
+
+
+def test_title_description_canonical_and_open_graph(platform_app):
+    html = _signed_out(platform_app)
+    assert f"<title>{lc.PAGE_TITLE}</title>" in html
+    assert "NCRC Data Analysis Platform" not in html
+    assert html.count('name="description"') == 1
+    assert f'name="description" content="{lc.META_DESCRIPTION}"' in html
+    assert '<link rel="canonical" href="https://justdata.org/">' in html
+    assert f'property="og:title" content="{lc.PAGE_TITLE}"' in html
+    assert f'property="og:description" content="{lc.META_DESCRIPTION}"' in html
+    assert 'property="og:url" content="https://justdata.org/"' in html
+
+
+def test_other_pages_keep_their_titles(platform_app):
+    resp = platform_app.test_client().get("/apps")
+    assert lc.PAGE_TITLE not in resp.get_data(as_text=True)
+
+
+def test_json_ld_parses_and_matches_content_file(platform_app):
+    data = _ld(_signed_out(platform_app))
+    graph = data["@graph"]
+    assert data["@context"] == "https://schema.org"
+    org, site, page = graph[:3]
+    assert org["name"] == "National Community Reinvestment Coalition" and org["alternateName"] == "NCRC"
+    assert site["publisher"] == org and site["url"] == "https://justdata.org/"
+    assert lc.ACCESS_STATEMENT in page["description"]
+    assert lc.META_DESCRIPTION in page["description"]
+    apps = [n for n in graph if n["@type"] == "SoftwareApplication"]
+    assert [a["name"] for a in apps] == [t["name"] for t in lc.public_tools()]
+    for app_node, tool in zip(apps, lc.public_tools()):
+        assert tool["sentence"] in app_node["description"]
+        assert app_node["url"] == "https://justdata.org" + tool["url"]
+    assert "request-access" not in json.dumps(data)
+
+
+def test_json_ld_is_safe_inside_a_script_tag():
+    out = lc.json_ld("https://justdata.org</script><b>&", "")
+    assert "</script" not in out and "<" not in out and ">" not in out and "&" not in out
+    assert json.loads(out)["@graph"][1]["url"] == "https://justdata.org</script><b>&/"
+
+
+def test_no_hidden_text(platform_app):
+    html = _signed_out(platform_app)
+    start = html.index('id="about"')
+    about = html[start:html.index("</section>", html.index('id="access"'))]
+    assert "display:none" not in about.replace(" ", "") and "hidden" not in about
+    assert "visually-hidden" not in about

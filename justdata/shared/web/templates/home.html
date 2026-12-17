@@ -1,6 +1,16 @@
 {% extends "base_app.html" %}
 
-{% block title %}JustData - NCRC Data Analysis Platform{% endblock %}
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block extra_head %}
+<link rel="canonical" href="{{ canonical_url }}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="JustData">
+<meta property="og:title" content="{{ page_title }}">
+<meta property="og:description" content="{{ app_description }}">
+<meta property="og:url" content="{{ canonical_url }}">
+<script type="application/ld+json">{{ json_ld|safe }}</script>
+{% endblock %}
 
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/home.css') }}">
@@ -16,6 +26,7 @@
 {% block content %}
 {% include "partials/home_hero.html" %}
 {% include "partials/home_apps.html" %}
+{% include "partials/home_about.html" %}
 {% include "partials/home_roster.html" %}
 {% include "partials/home_audiences.html" %}
 {% include "partials/home_cited.html" %}
