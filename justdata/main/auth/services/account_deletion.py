@@ -9,8 +9,9 @@ Deletion is immediate (no grace period; Jay, 2026-12-04). Rows are deleted, not
 anonymized. The sign-in account goes last, so a failure partway leaves the
 person able to sign in and the routine can be run again.
 
-Access requests (Firestore access_requests_<env>) whose email matches the account's are deleted in every
-environment's collection, the same way. Their Slack posts follow Slack's retention.
+Access requests (Firestore access_requests_<env>, renewal requests included) and access grants
+(access_grants_<env>) whose email matches the account's are deleted in every environment's collection, the same
+way. Their Slack posts follow Slack's retention.
 
 Support chat conversations (Firestore support_conversations_<env>, with their
 messages) are deleted too, in every environment's collection. Their copies in
@@ -20,6 +21,9 @@ DataExplorer stored reports (Firestore report_jobs and report_jobs_testing, with
 their result chunks) are deleted too, in both collections. So are share links
 (report_shares_<env>): every share the person made and every share of their
 DataExplorer reports, with the stored copies and preview images.
+
+Open sessions on other browsers end within about a minute: a marker with the UID
+and the time only is written to deleted_accounts and kept.
 
 Kept on purpose: the shared report cache (no person is attached to a cached
 report once their usage rows are gone), Cloud request logs (they expire on
@@ -214,14 +218,18 @@ def delete_account(uid: str, requested_by: str, *, email: Optional[str] = None,
             logger.warning("Account deletion: support chat failed for %s: %s", uid, e)
             result.failed["support_conversations"] = type(e).__name__
 
-        # Access requests made with this account's address, in every environment's collection.
+        # Access requests (renewals too) and access grants for this account's address, in every environment's
+        # collection. With the grant gone, the same address is not let straight back in.
         if email:
             try:
+                from justdata.main.access_grants.store import delete_grants_by_email
                 from justdata.main.access_request.store import delete_requests_by_email
-                for collection, n in delete_requests_by_email(db, email).items():
-                    result.counts[collection] = n
+                for deleter in (delete_requests_by_email, delete_grants_by_email):
+                    for collection, n in deleter(db, email).items():
+                        result.counts[collection] = n
             except Exception as e:
-                logger.warning("Account deletion: access requests failed for %s: %s", uid, type(e).__name__)
+                logger.warning("Account deletion: access requests and grants failed for %s: %s", uid,
+                               type(e).__name__)
                 result.failed["access_requests"] = type(e).__name__
 
         # DataExplorer reports: every job record and its stored result, in both collections.
@@ -241,6 +249,9 @@ def delete_account(uid: str, requested_by: str, *, email: Optional[str] = None,
         return result
 
     if user_ref is not None:
+        # First, so a browser still signed in to this account is signed out (within about a minute).
+        from justdata.main.auth.session_revocation import mark_deleted
+        mark_deleted(db, uid)
         user_ref.delete()
         result.counts["user record"] = 1 if user_doc else 0
 

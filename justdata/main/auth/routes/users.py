@@ -32,6 +32,8 @@ from justdata.main.auth import (
     VALID_USER_TYPES,
 )
 
+from justdata.main.access_grants import present, rules, store as grant_store
+
 users_bp = Blueprint("auth_users", __name__)
 
 
@@ -108,6 +110,13 @@ def list_users():
             except Exception as e:
                 print(f"Error fetching Firebase Auth users: {e}")
 
+        # Access grants for this deploy's environment, by address (None when they cannot be read).
+        try:
+            grants = grant_store.get_store().list_all()
+        except Exception as e:
+            print(f"Error reading access grants: {type(e).__name__}")
+            grants = None
+
         # Get users
         users = []
         for doc in users_ref.stream():
@@ -137,6 +146,7 @@ def list_users():
             if checked_at and hasattr(checked_at, 'isoformat'):
                 checked_at = checked_at.isoformat()
 
+            grant = present.summary((grants or {}).get(rules.clean_email(user_data.get('email'))))
             users.append({
                 'uid': uid,
                 'email': user_data.get('email'),
@@ -158,11 +168,14 @@ def list_users():
                     'reason': tester_access.get('reason'),
                     'checkedAt': checked_at,
                 } if tester_access else None,
+                'grant': grant,
+                'accessSource': present.source_label(grant['state'] if grant else None, tester_access),
             })
 
         return jsonify({
             'users': users,
-            'count': len(users)
+            'count': len(users),
+            'grantsReadable': grants is not None
         })
     except Exception as e:
         return jsonify({'error': str(e)}), 500

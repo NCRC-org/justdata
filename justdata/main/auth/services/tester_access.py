@@ -1,7 +1,8 @@
 """
 Testing-site admission (spec 08, JUSTDATA_ENV=testing only).
 
-HubSpot decides who may sign in to the testing site. A non-staff sign-in is
+HubSpot is one of two ways in to the testing site (the other is an access
+grant, access_grants/rules.py). A sign-in HubSpot decides is
 admitted only when the HubSpot contact for that email has the checkbox
 property justdata_tester_authorized ticked. A missing contact, a missing
 property or an unticked box is a refusal. Contact-exists alone is not enough:
@@ -12,9 +13,8 @@ contact first when a tester has none (revises Jad's 2026-11-06 decision 2).
 
 - check_tester_access: live HubSpot lookup by email; the BigQuery mirror
   (hubspot.contacts) is the fallback, used only when the API call fails
-- admit_or_refuse: the login route's entry point; reuses a recent
-  authorization, records the result on the Firestore user record, and logs
-  refusals
+- recent_authorization, record_result, log_refusal: the pieces the sign-in
+  admission (access_grants/admission.py) uses around the HubSpot check
 - log_refusal: UID and reason only, never the email, to a BigQuery table whose
   day partitions expire after 90 days
 """
@@ -28,6 +28,8 @@ from urllib.parse import quote
 
 import httpx
 
+from justdata.main.access_grants.check_reasons import (  # noqa: F401  (re-exported: callers read ta.AUTHORIZED)
+    AUTHORIZED, HUBSPOT_UNAVAILABLE, NO_CONTACT, NOT_AUTHORIZED, TOKEN_MISSING, UNAVAILABLE_REASONS)
 from justdata.main.auth.services.firebase_client import get_firestore_client
 
 logger = logging.getLogger(__name__)
@@ -45,12 +47,6 @@ RECHECK_AFTER = timedelta(minutes=15)
 REFUSAL_RETENTION_DAYS = 90
 
 # Refusal reasons, as logged. The page groups them into two messages.
-AUTHORIZED = "authorized"
-NO_CONTACT = "no_contact"
-NOT_AUTHORIZED = "not_authorized"
-TOKEN_MISSING = "token_missing"
-HUBSPOT_UNAVAILABLE = "hubspot_unavailable"
-UNAVAILABLE_REASONS = (TOKEN_MISSING, HUBSPOT_UNAVAILABLE)
 # One of the two named admin accounts admitted because the check itself failed
 # (spec 08 addendum, 2026-12-01). Never for a missing contact or an unticked box.
 ADMIN_FALLBACK = "admin_fallback"
@@ -252,38 +248,3 @@ def recent_refusals(limit: int = REFUSALS_SHOWN) -> list:
     except Exception as e:
         logger.warning("Tester check: could not read refusals: %s", e)
         return []
-
-
-def admit_or_refuse(uid: str, email: str, user_doc: dict, user_type: str,
-                    admin_fallback: bool = False) -> tuple:
-    """Admission for every sign-in on the testing deploy, staff included
-    (spec 08 addendum, 2026-12-01).
-
-    Returns (result, user_type). An admitted public user becomes 'tester'; every
-    other role keeps its type (staff roles come from the verified domain and
-    the lists, never from HubSpot), since the Firestore users collection is
-    shared with production. admin_fallback is True only for a verified address
-    on ADMIN_EMAILS: such a sign-in is admitted when the check itself fails,
-    and is not recorded as an authorization, so it is never reused.
-    """
-    if recent_authorization(user_doc):
-        result = AdmissionResult(True, AUTHORIZED, "recent_check")
-    else:
-        result = check_tester_access(email)
-
-    if not result.authorized:
-        record_result(uid, result)
-        if admin_fallback and result.reason in UNAVAILABLE_REASONS:
-            print(f"[tester_access] admitted uid={uid} reason={ADMIN_FALLBACK} "
-                  f"check={result.reason} source={result.source}")
-            return AdmissionResult(True, ADMIN_FALLBACK, result.source), user_type
-        log_refusal(uid, result)
-        return result, user_type
-
-    new_type = "tester" if user_type in ("public_anonymous", "public_registered") else user_type
-    changed_type = new_type if new_type != user_type else None
-    if result.source != "recent_check":
-        record_result(uid, result, changed_type)
-    elif changed_type:
-        record_result(uid, None, changed_type)
-    return result, new_type

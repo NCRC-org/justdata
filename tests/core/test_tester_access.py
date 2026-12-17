@@ -14,10 +14,12 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+from justdata.main.access_grants import store as grant_store
 from justdata.main.auth import ACCESS_MATRIX, determine_user_type, get_access_row
 from justdata.main.auth.access_overlay import TESTER_APPS
 from justdata.main.auth.routes import login
 from justdata.main.auth.services import tester_access as ta
+from tests.core.firestore_fakes import Db
 
 EMAIL = "fake.tester@example.org"
 UID = "test-tester-uid"
@@ -185,6 +187,9 @@ def signin(monkeypatch):
     monkeypatch.setattr(ta, "get_firestore_client", lambda: state.db)
     monkeypatch.setattr(ta, "log_refusal", lambda uid, result: state.refusals.append((uid, result)))
     monkeypatch.setenv("JUSTDATA_ENV", "testing")
+    grants_db = Db()      # no access grants: the sign-in falls through to HubSpot
+    monkeypatch.setattr(grant_store, "_store_factory", lambda: grant_store.GrantStore(grants_db))
+    state.grants_db = grants_db
     return state
 
 
@@ -316,7 +321,7 @@ def test_other_staff_get_no_fallback_when_the_check_errors(unified_client, signi
 def test_staff_refusal_page_wording(unified_client, monkeypatch):
     monkeypatch.setenv("JUSTDATA_ENV", "testing")
     page = unified_client.get("/access-refused?reason=not_listed&who=staff").get_data(as_text=True)
-    assert "Your NCRC account isn" in page and "on the tester list yet" in page
+    assert "Your NCRC account isn" in page and "on the early access list yet" in page
     assert "Ask the JustData" in page and "justdata.org" in page
     plain = unified_client.get("/access-refused?reason=not_listed").get_data(as_text=True)
     assert "NCRC account" not in plain
@@ -388,9 +393,9 @@ def test_tester_type_is_kept_at_signin():
 # The refusal page
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("reason, heading", [("not_listed", "not on the tester list"),
-                                             ("unavailable", "couldn't check the tester list"),
-                                             ("anything-else", "not on the tester list")])
+@pytest.mark.parametrize("reason, heading", [("not_listed", "not on the early access list"),
+                                             ("unavailable", "couldn't check the early access list"),
+                                             ("anything-else", "not on the early access list")])
 def test_refusal_page_renders_signed_out_on_testing(unified_client, monkeypatch, reason, heading):
     monkeypatch.setenv("JUSTDATA_ENV", "testing")
     resp = unified_client.get(f"/access-refused?reason={reason}")

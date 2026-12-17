@@ -10,6 +10,7 @@ deploy) on every page type that includes partials/_header.html, plus the auth.js
 rules that stop the header flashing the wrong state.
 """
 
+import time
 import json
 import re
 import shutil
@@ -34,7 +35,7 @@ PAGES = ["/", "/apps", "/about", "/contact", "/account",
 # name, user_type, email, picture, JUSTDATA_ENV, expected role text
 SIGNED_IN = [
     ("admin", "admin", "admin@ncrc.org", "", None, "Administrator"),
-    ("tester", "tester", "tester@example.org", "https://example.org/p.png", "testing", "Tester"),
+    ("tester", "tester", "tester@example.org", "https://example.org/p.png", "testing", "Early access user"),
 ]
 
 
@@ -55,7 +56,7 @@ def _client(app, user_type=None, email=None, picture=""):
         with client.session_transaction() as s:
             s["user_type"] = user_type
             s["firebase_user"] = {"uid": "u1", "email": email, "email_verified": True,
-                                  "picture": picture, "tester_checked_at": 1}
+                                  "picture": picture, "tester_checked_at": int(time.time())}
     return client
 
 

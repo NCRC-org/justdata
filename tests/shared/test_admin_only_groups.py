@@ -8,6 +8,7 @@ landing roster for anyone else, and their routes refuse every other role.
 Checked on every deploy the matrix serves, with and without the testing overlay.
 """
 
+import time
 import os
 
 import pytest
@@ -41,7 +42,7 @@ def _client(app, user_type):
     client = app.test_client()
     with client.session_transaction() as s:
         s["user_type"] = user_type
-        s["firebase_user"] = {"tester_checked_at": 1, "uid": f"t-{user_type}", "email": "t@example.org", "email_verified": True}
+        s["firebase_user"] = {"tester_checked_at": int(time.time()), "uid": f"t-{user_type}", "email": "t@example.org", "email_verified": True}
     return client
 
 

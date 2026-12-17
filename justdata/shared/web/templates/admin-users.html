@@ -7,6 +7,7 @@
 {% block title %}User Management | JustData Admin{% endblock %}
 
 {% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin_grants.css') }}">
 <style>
     /* Admin User Management Styles */
 
@@ -783,6 +784,7 @@
                             Sign-in <i class="fas fa-sort sort-icon"></i>
                         </th>
                         <th>HubSpot</th>
+                        <th>Access</th>
                         <th onclick="sortTable('organization')">
                             Organization <i class="fas fa-sort sort-icon"></i>
                         </th>
@@ -797,7 +799,7 @@
                 </thead>
                 <tbody id="usersTableBody">
                     <tr>
-                        <td colspan="10" style="text-align: center; padding: 40px;">
+                        <td colspan="11" style="text-align: center; padding: 40px;">
                             <div class="loading-spinner"></div>
                             <p style="margin-top: 10px; color: var(--ncrc-gray);">Loading users...</p>
                         </td>
@@ -958,13 +960,15 @@
     // Role choices: the server's VALID_USER_TYPES, shared with the access matrix
     const VALID_USER_TYPES = {{ valid_user_types|tojson }};
     const TESTER_REASON_LABELS = {{ tester_reason_labels|tojson }};
+    const GRANT_LEVELS = {{ grant_levels|tojson }};
+    const GRANT_LENGTHS = {{ grant_lengths|tojson }};
     const USER_TYPE_LABELS = {
         'public_anonymous': 'Anonymous',
         'public_registered': 'Registered',
         'member': 'Member',
         'member_premium': 'Member Plus',
         'non_member_org': 'Institutional',
-        'tester': 'Tester',
+        'tester': 'Early access user',
         'staff': 'Staff',
         'senior_executive': 'Senior Executive',
         'admin': 'Administrator'
@@ -1014,7 +1018,7 @@
             showToast('Failed to load users: ' + error.message, 'error');
             document.getElementById('usersTableBody').innerHTML = `
                 <tr>
-                    <td colspan="10" style="text-align: center; padding: 40px; color: #dc3545;">
+                    <td colspan="11" style="text-align: center; padding: 40px; color: #dc3545;">
                         <i class="fas fa-exclamation-triangle" style="font-size: 2rem; margin-bottom: 10px;"></i>
                         <p>Failed to load users. Please try again.</p>
                         <button class="btn-secondary" onclick="fetchUsers()" style="margin-top: 10px;">
@@ -1081,7 +1085,7 @@
         if (users.length === 0) {
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="10" style="text-align: center; padding: 40px; color: var(--ncrc-gray);">
+                    <td colspan="11" style="text-align: center; padding: 40px; color: var(--ncrc-gray);">
                         <i class="fas fa-users" style="font-size: 2rem; margin-bottom: 10px;"></i>
                         <p>No users found</p>
                     </td>
@@ -1114,6 +1118,7 @@
                 </td>
                 <td>${signInCell(user)}</td>
                 <td>${hubspotCell(user)}</td>
+                <td>${accessCell(user)}</td>
                 <td>${escapeHtml(user.organization) || '—'}</td>
                 <td>${formatDate(user.lastLoginAt) || '<span style="color: var(--ncrc-gray);">Never</span>'}</td>
                 <td style="text-align: center;">${user.loginCount || 0}</td>
@@ -1635,4 +1640,5 @@
     });
 </script>
 <script src="{{ url_for('static', filename='js/admin-users-access.js') }}"></script>
+<script src="{{ url_for('static', filename='js/admin-users-grants.js') }}"></script>
 {% endblock %}

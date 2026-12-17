@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 
 from flask import Blueprint, current_app, jsonify, render_template, request, session
 
+from justdata.main.access_grants.session_keys import STAMP_ENDS
+from justdata.main.access_request import config as access_config
 from justdata.main.auth import (
     get_access_row,
     get_current_user,
@@ -100,6 +102,10 @@ def account_page():
     tester_access = user_doc.get("testerAccess") or {}
     confirmed = content.ap_date(tester_access.get("checkedAt")) if tester_access.get("authorized") else None
 
+    # A session opened by an access grant carries the grant's end date (access_grants/session_check.py).
+    grant_ends = (session.get("firebase_user") or {}).get(STAMP_ENDS)
+    access_until = content.ap_date(datetime.fromtimestamp(grant_ends, timezone.utc)) if grant_ends else None
+
     sections = [("profile", "Profile"), ("access", "Access"), ("security", "Sign-in and security"),
                 ("reports", "Your reports"), ("data", "Your data")]
     agreements = _agreements(user_doc)
@@ -123,6 +129,8 @@ def account_page():
         role_sentence=content.role_sentence(user_type, apps),
         has_apps=bool(apps),
         access_confirmed=confirmed,
+        access_until=access_until,
+        renew_url=access_config.RENEW_PATH if access_until and access_config.enabled() else "",
         is_admin=(user_type == "admin"),
         providers=content.provider_names(providers),
         has_password=("password" in providers),

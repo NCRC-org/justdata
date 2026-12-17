@@ -58,6 +58,7 @@ TESTER_ROLES = ("member", "member_premium", "non_member_org", "tester")
 TESTING_PUBLIC_PATHS = frozenset({
     "/", "/about", "/contact", "/access-refused", "/email-verified",
     "/account-deleted",   # shown signed out, right after Delete account
+    "/access-ended",      # shown signed out, when an access grant has ended
 })
 
 # Extra exact paths for a signed-in public_registered user on the testing

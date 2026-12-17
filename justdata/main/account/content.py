@@ -11,7 +11,7 @@ ET = ZoneInfo("America/New_York")
 # The role in plain words, with its article: "You have <this> account."
 ROLE_NAMES = {
     "public_registered": "a registered",
-    "tester": "a JustData tester",
+    "tester": "a JustData early access",
     "member": "an NCRC member",
     "member_premium": "an NCRC premium member",
     "non_member_org": "a partner organization",
@@ -22,7 +22,7 @@ ROLE_NAMES = {
 
 ROLE_TITLES = {
     "public_registered": "Registered account",
-    "tester": "Tester",
+    "tester": "Early access user",
     "member": "NCRC member",
     "member_premium": "NCRC premium member",
     "non_member_org": "Partner organization",
@@ -72,8 +72,12 @@ def ap_date(value) -> Optional[str]:
         return None
     if value.tzinfo is None:
         value = value.replace(tzinfo=timezone.utc)
-    local = value.astimezone(ET)
-    return f"{_AP_MONTHS[local.month]} {local.day}, {local.year}"
+    return ap_day(value.astimezone(ET).date())
+
+
+def ap_day(day) -> str:
+    """A calendar date, AP style: "Nov. 20, 2026"."""
+    return f"{_AP_MONTHS[day.month]} {day.day}, {day.year}"
 
 
 def provider_names(provider_ids: Iterable[str]) -> List[str]:

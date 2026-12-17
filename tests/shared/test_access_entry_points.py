@@ -4,6 +4,7 @@ With the request flow on, a signed-out visitor is offered "Request access" first
 and account creation only inside the sign-in dialog, for people already approved.
 With it off, every page renders as it did before."""
 
+import time
 import re
 
 import pytest
@@ -29,7 +30,7 @@ def _get(app, path, user_type=None):
     if user_type:
         with client.session_transaction() as s:
             s["user_type"] = user_type
-            s["firebase_user"] = {"tester_checked_at": 1, "uid": "t", "email": "t@example.org", "email_verified": True}
+            s["firebase_user"] = {"tester_checked_at": int(time.time()), "uid": "t", "email": "t@example.org", "email_verified": True}
     resp = client.get(path)
     assert resp.status_code == 200, path
     return resp.get_data(as_text=True)
@@ -56,7 +57,7 @@ def test_off_hero_keeps_create_an_account_and_links_nothing_new(platform_app):
 
 def test_off_refusal_page_keeps_the_invitation_wording(platform_app):
     html = _get(platform_app, "/access-refused")
-    assert "You're not on the tester list yet" in html.replace("&#39;", "'")
+    assert "You're not on the early access list yet" in html.replace("&#39;", "'")
     assert "/request-access" not in html
 
 
@@ -117,8 +118,8 @@ def test_on_refusal_page_has_one_way_to_ask_and_a_line_for_approved_people(on):
 
 def test_on_refusal_page_keeps_staff_and_unavailable_messages(on):
     staff = _get(on, "/access-refused?reason=not_listed&who=staff")
-    assert "Your NCRC account isn't on the tester list yet" in staff.replace("&#39;", "'")
+    assert "Your NCRC account isn't on the early access list yet" in staff.replace("&#39;", "'")
     assert "/request-access" not in staff.split('id="accessRefused"', 1)[1].split("</section>", 1)[0]
     down = _get(on, "/access-refused?reason=unavailable")
-    assert "couldn't check the tester list" in down.replace("&#39;", "'")
+    assert "couldn't check the early access list" in down.replace("&#39;", "'")
     assert "/request-access" not in down.split('id="accessRefused"', 1)[1].split("</section>", 1)[0]

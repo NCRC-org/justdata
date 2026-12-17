@@ -13,10 +13,10 @@
   var live = document.getElementById('arStatus');
 
   var ASK = {
-    approve: 'Approve this request? NCRC records the approval and adds the person to HubSpot only when HubSpot writing is live. Then you tick JustData Authorized in HubSpot and reply.',
-    membership: 'Send to membership? Use this when the organization is a member. Its staff get access through the list the organization sends to NCRC. Nothing is added to HubSpot.',
-    decline: 'Decline this request? Nothing is added to HubSpot. The person is not told automatically.',
-    spam: 'Mark as spam? This deletes the name, email and everything the person typed right now. It cannot be undone. Nothing is added to HubSpot.'
+    approve: 'Approve this request? Choose the level, how long access lasts and why. Access starts right away, tied to the exact email address. Then you send the reply.',
+    membership: 'Send to membership? Use this when the organization is a member. Its staff get access through the list the organization sends to NCRC, so this grants nothing.',
+    decline: 'Decline this request? No access is granted. The person is not told automatically.',
+    spam: 'Mark as spam? This deletes the name, email and everything the person typed right now. It cannot be undone.'
   };
   var DONE = {
     approved: 'Approved.',
@@ -50,8 +50,21 @@
     var noteBox = q(panel, '[data-note]'), noteLabel = q(panel, '[data-note-label]');
     noteBox.hidden = noteLabel.hidden = (action === 'spam');
     q(panel, '[data-error]').hidden = true;
+    var fields = q(panel, '[data-grant-fields]');
+    if (fields) {
+      fields.hidden = (action !== 'approve');
+      showLevelText(fields);
+    }
     panel._opener = button;
     q(panel, '[data-confirm-text]').focus();
+  }
+
+  function showLevelText(scope) {
+    var select = q(scope, '[data-level]');
+    var out = q(scope, '[data-level-description]');
+    if (!select || !out) return;
+    var option = select.options[select.selectedIndex];
+    out.textContent = option ? option.getAttribute('data-description') : '';
   }
 
   function closeConfirm(card) {
@@ -67,17 +80,15 @@
     out.classList.toggle('ar-result-bad', !!bad);
   }
 
-  function nextSteps(card, reply, hubText) {
+  function nextSteps(card, reply, hubText, grant) {
     var ref = card.id.replace(/^r-/, '');
     var box = document.createElement('div');
     box.className = 'ar-next';
-    var h = document.createElement('h3'); h.textContent = 'Next steps'; box.appendChild(h);
-    var ol = document.createElement('ol');
-    ['In HubSpot, tick JustData Authorized for this person.',
-     'Send this reply from your own email. Nothing is sent automatically.'].forEach(function (t) {
-      var li = document.createElement('li'); li.textContent = t; ol.appendChild(li);
-    });
-    box.appendChild(ol);
+    var h = document.createElement('h3'); h.textContent = 'Next step'; box.appendChild(h);
+    var p = document.createElement('p');
+    p.textContent = 'Access is already on: ' + (grant.level || '') + ', until ' + (grant.ends || '') +
+      '. Send this reply from your own email. Nothing is sent automatically.';
+    box.appendChild(p);
     var label = document.createElement('label'); label.setAttribute('for', 'reply-' + ref); label.textContent = 'Reply to copy'; box.appendChild(label);
     var ta = document.createElement('textarea');
     ta.id = 'reply-' + ref; ta.className = 'ar-reply'; ta.rows = 8; ta.readOnly = true; ta.value = reply;
@@ -85,10 +96,12 @@
     var btn = document.createElement('button');
     btn.type = 'button'; btn.className = 'btn btn-secondary'; btn.setAttribute('data-copy', ta.id); btn.textContent = 'Copy reply';
     box.appendChild(btn);
-    var hub = document.createElement('div'); hub.className = 'ar-hubspot';
-    var p = document.createElement('p'); p.className = 'ar-hubstate'; var s = document.createElement('strong'); s.textContent = hubText; p.appendChild(s);
-    hub.appendChild(p);
-    card.insertBefore(hub, q(card, '[data-result]'));
+    if (hubText) {
+      var hub = document.createElement('div'); hub.className = 'ar-hubspot';
+      var hp = document.createElement('p'); hp.className = 'ar-hubstate'; var s = document.createElement('strong'); s.textContent = hubText; hp.appendChild(s);
+      hub.appendChild(hp);
+      card.insertBefore(hub, q(card, '[data-result]'));
+    }
     card.insertBefore(box, q(card, '[data-result]'));
   }
 
@@ -97,9 +110,21 @@
     var go = q(panel, '[data-do]');
     var err = q(panel, '[data-error]');
     var note = action === 'spam' ? '' : q(panel, '[data-note]').value;
+    var body = { note: note };
+    if (action === 'approve') {
+      body.level = q(panel, '[data-level]').value;
+      body.days = parseInt(q(panel, '[data-days]').value, 10);
+      body.reason = q(panel, '[data-reason]').value.trim();
+      if (!body.reason) {
+        err.textContent = 'Say why this person is getting access.';
+        err.hidden = false;
+        q(panel, '[data-reason]').focus();
+        return;
+      }
+    }
     go.disabled = true;
     err.hidden = true;
-    post(card, action, { note: note }).then(function (res) {
+    post(card, action, body).then(function (res) {
       go.disabled = false;
       if (res.data && res.data.ok) {
         panel.hidden = true;
@@ -107,7 +132,7 @@
         var name = card.getAttribute('data-name') || 'This request';
         var text = DONE[res.data.status] || 'Done.';
         if (res.data.status === 'approved') {
-          nextSteps(card, res.data.reply || '', res.data.hubspot || '');
+          nextSteps(card, res.data.reply || '', res.data.hubspot || '', res.data.grant || {});
         }
         showResult(card, text, false);
         announce(name + ': ' + text + (res.data.hubspot ? ' ' + res.data.hubspot : ''));
@@ -173,6 +198,11 @@
     if (r) { retry(card, r); return; }
     var c = t.closest('[data-copy]');
     if (c) copy(c.getAttribute('data-copy'), c);
+  });
+
+  root.addEventListener('change', function (e) {
+    var t = e.target;
+    if (t instanceof Element && t.matches('[data-level]')) showLevelText(t.closest('[data-grant-fields]'));
   });
 
   root.addEventListener('keydown', function (e) {

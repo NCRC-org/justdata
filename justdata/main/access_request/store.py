@@ -23,19 +23,18 @@ Confirming is a transaction: only an unexpired pending record can become confirm
 import hashlib
 import hmac
 import logging
-import os
 import threading
 from datetime import datetime, timedelta, timezone
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 from justdata.main.access_request import config
+from justdata.main.firestore_txn import FS_TIMEOUT, collection_suffix, hmac_key, read, run_in_transaction, write
 from justdata.main.support.store import KNOWN_ENVS, StoreUnavailable, aware
 
 logger = logging.getLogger(__name__)
 
 OUTBOX_SHOWN = 50
 UNPOSTED_SHOWN = 20         # a small batch asked of the server, never the whole backlog
-FS_TIMEOUT = 5              # seconds for every Firestore call made inside a visitor's request
 POST_CLAIM_SECONDS = 120    # a post younger than this is still in flight
 MAX_POST_RETRIES = 3
 OUTBOX_COLLECTION = "access_request_outbox_testing"
@@ -59,17 +58,12 @@ def short_id(token_hash: str) -> str:
     return (token_hash or "")[:8]
 
 
-def _suffix() -> str:
-    env = os.getenv("JUSTDATA_ENV")
-    return env if env in KNOWN_ENVS else "dev"
-
-
 def requests_collection() -> str:
-    return f"access_requests_{_suffix()}"
+    return f"access_requests_{collection_suffix()}"
 
 
 def limits_collection() -> str:
-    return f"access_request_limits_{_suffix()}"
+    return f"access_request_limits_{collection_suffix()}"
 
 
 def outbox_collection() -> str:
@@ -77,55 +71,6 @@ def outbox_collection() -> str:
     if not config.is_testing():
         raise RuntimeError("The access request outbox exists only when JUSTDATA_ENV is testing")
     return OUTBOX_COLLECTION
-
-
-# ---------------------------------------------------------------- transactions
-
-_FakeRunner: Optional[Callable] = None   # tests replace the transaction runner; see set_transaction_runner
-
-
-def set_transaction_runner(runner: Optional[Callable]) -> None:
-    global _FakeRunner
-    _FakeRunner = runner
-
-
-def _run_in_transaction(db, fn: Callable):
-    """Run fn(txn) in a Firestore transaction (retried on contention, so fn must be safe to repeat)."""
-    if _FakeRunner is not None:
-        return _FakeRunner(db, fn)
-    from firebase_admin import firestore
-
-    @firestore.transactional
-    def run(txn):
-        return fn(txn)
-
-    return run(db.transaction(max_attempts=3))
-
-
-def _read(ref, txn):
-    return ref.get(transaction=txn, timeout=FS_TIMEOUT) if txn is not None else ref.get(timeout=FS_TIMEOUT)
-
-
-def _write(ref, txn, fields: dict, create: bool = False) -> None:
-    if txn is not None:
-        (txn.set if create else txn.update)(ref, fields)
-    elif create:
-        ref.set(fields, timeout=FS_TIMEOUT)
-    else:
-        ref.update(fields, timeout=FS_TIMEOUT)
-
-
-def _hmac_key() -> bytes:
-    """The app's SECRET_KEY (the running app's own, else the environment's)."""
-    key = None
-    try:
-        from flask import current_app
-        key = current_app.secret_key
-    except RuntimeError:
-        key = os.getenv("SECRET_KEY")
-    if isinstance(key, str):
-        key = key.encode("utf-8")
-    return key or b"access-request-no-key"
 
 
 def window_key(seconds: int, now: Optional[datetime] = None) -> str:
@@ -170,7 +115,7 @@ class AccessStore:
         ref = self._requests().document(token_hash)
 
         def decide(txn):
-            snap = _read(ref, txn)
+            snap = read(ref, txn)
             if not snap.exists:
                 return "unavailable", None
             rec = snap.to_dict() or {}
@@ -179,10 +124,10 @@ class AccessStore:
             update = {**fields, "status": "confirmed", "confirmed_at": now, "purge_after": None,
                       "keep_until": now + timedelta(days=round(config.CONFIRMED_KEEP_MONTHS * 30.4375)),
                       "slack_claimed_at": now, "slack_retries": 0}
-            _write(ref, txn, update)
+            write(ref, txn, update)
             return "ok", {**rec, **update}
 
-        return _run_in_transaction(self.db, decide)
+        return run_in_transaction(self.db, decide)
 
     def mark_slack_posted(self, token_hash: str, now: Optional[datetime] = None) -> None:
         self._requests().document(token_hash).update({"slack_posted_at": now or utcnow()}, timeout=FS_TIMEOUT)
@@ -234,7 +179,7 @@ class AccessStore:
         ref = self._requests().document(token_hash)
 
         def decide(txn):
-            snap = _read(ref, txn)
+            snap = read(ref, txn)
             if not snap.exists:
                 return None
             rec = snap.to_dict() or {}
@@ -244,10 +189,10 @@ class AccessStore:
                     or (claimed and (now - claimed).total_seconds() < POST_CLAIM_SECONDS):
                 return None
             update = {"slack_claimed_at": now, "slack_retries": int(rec.get("slack_retries") or 0) + 1}
-            _write(ref, txn, update)
+            write(ref, txn, update)
             return {**rec, **update}
 
-        return _run_in_transaction(self.db, decide)
+        return run_in_transaction(self.db, decide)
 
     # ---------------------------------------------------------- staff review
 
@@ -277,10 +222,12 @@ class AccessStore:
         return rec if rec and rec.get("status") in ("confirmed",) + DECIDED else None
 
     def decide(self, token_hash: str, status: str, staff: dict, note: str = "",
-               now: Optional[datetime] = None) -> Tuple[str, Optional[dict]]:
+               now: Optional[datetime] = None, also: Optional[Callable] = None) -> Tuple[str, Optional[dict]]:
         """One transaction from confirmed to one final state. ("ok", record) once; ("unavailable", None) for an
         unknown record or one already decided (two windows, a double click). Spam replaces the whole record with
-        status, time, who decided and (as the document id) the reference: the person's details are gone."""
+        status, time, who decided and (as the document id) the reference: the person's details are gone.
+        `also(txn, record)` runs inside the same transaction for an approval (it writes the access grant) and
+        returns fields to add to the record, so the decision and the grant are never one without the other."""
         if status not in DECIDED:
             raise ValueError("unknown decision")
         now = now or utcnow()
@@ -288,7 +235,7 @@ class AccessStore:
         who = {"uid": str(staff.get("uid") or ""), "email": str(staff.get("email") or "")}
 
         def decide(txn):
-            snap = _read(ref, txn)
+            snap = read(ref, txn)
             if not snap.exists:
                 return "unavailable", None
             rec = snap.to_dict() or {}
@@ -297,15 +244,18 @@ class AccessStore:
             if status == "spam":
                 kept = {"status": "spam", "decided_at": now, "decided_by": who, "env": rec.get("env"),
                         "keep_until": rec.get("keep_until")}
-                _write(ref, txn, kept, create=True)   # a full replacement, not an update
+                write(ref, txn, kept, create=True)   # a full replacement, not an update
                 return "ok", kept
             update = {"status": status, "decided_at": now, "decided_by": who, "decision_note": note}
             if status == "approved":
-                update["hubspot"] = {"state": "writing", "claimed_at": now}
-            _write(ref, txn, update)
+                if rec.get("kind") != "renewal":   # a renewal adds no contact or note to HubSpot
+                    update["hubspot"] = {"state": "writing", "claimed_at": now}
+                if also is not None:
+                    update.update(also(txn, rec))
+            write(ref, txn, update)
             return "ok", {**rec, **update}
 
-        return _run_in_transaction(self.db, decide)
+        return run_in_transaction(self.db, decide)
 
     def claim_hubspot(self, token_hash: str, live: bool, now: Optional[datetime] = None) -> Optional[dict]:
         """Take the right to write one approved record to HubSpot (the Try again button). Allowed from
@@ -315,7 +265,7 @@ class AccessStore:
         ref = self._requests().document(token_hash)
 
         def decide(txn):
-            snap = _read(ref, txn)
+            snap = read(ref, txn)
             if not snap.exists:
                 return None
             rec = snap.to_dict() or {}
@@ -326,10 +276,10 @@ class AccessStore:
             if rec.get("status") != "approved" or not (state == "failed" or stale or (state == "would_send" and live)):
                 return None
             update = {"hubspot": {"state": "writing", "claimed_at": now, "tries": int(hub.get("tries") or 0) + 1}}
-            _write(ref, txn, update)
+            write(ref, txn, update)
             return {**rec, **update}
 
-        return _run_in_transaction(self.db, decide)
+        return run_in_transaction(self.db, decide)
 
     def record_hubspot(self, token_hash: str, claimed_at: datetime, result: dict,
                        now: Optional[datetime] = None) -> bool:
@@ -338,7 +288,7 @@ class AccessStore:
         ref = self._requests().document(token_hash)
 
         def decide(txn):
-            snap = _read(ref, txn)
+            snap = read(ref, txn)
             if not snap.exists:
                 return False
             rec = snap.to_dict() or {}
@@ -346,15 +296,15 @@ class AccessStore:
             if rec.get("status") != "approved" or hub.get("state") != "writing" \
                     or aware(hub.get("claimed_at")) != aware(claimed_at):
                 return False
-            _write(ref, txn, {"hubspot": {**result, "at": now, "tries": int(hub.get("tries") or 0)}})
+            write(ref, txn, {"hubspot": {**result, "at": now, "tries": int(hub.get("tries") or 0)}})
             return True
 
-        return _run_in_transaction(self.db, decide)
+        return run_in_transaction(self.db, decide)
 
     # ---------------------------------------------------------- limits
 
     def _counter_ref(self, kind: str, value: str, window: str):
-        doc_id = hmac.new(_hmac_key(), f"{kind}|{value}|{window}".encode("utf-8"), hashlib.sha256).hexdigest()
+        doc_id = hmac.new(hmac_key(), f"{kind}|{value}|{window}".encode("utf-8"), hashlib.sha256).hexdigest()
         return self.db.collection(limits_collection()).document(doc_id)
 
     def take(self, kind: str, value: str, window: str, limit: int, keep_days: int = 2) -> bool:
@@ -364,27 +314,27 @@ class AccessStore:
         now = utcnow()
 
         def decide(txn):
-            snap = _read(ref, txn)
+            snap = read(ref, txn)
             count = int((snap.to_dict() or {}).get("count", 0)) if snap.exists else 0
             if count >= limit:
                 return False
-            _write(ref, txn, {"kind": kind, "count": count + 1, "updated_at": now,
+            write(ref, txn, {"kind": kind, "count": count + 1, "updated_at": now,
                               "expires_at": now + timedelta(days=keep_days)}, create=not snap.exists)
             return True
 
-        return _run_in_transaction(self.db, decide)
+        return run_in_transaction(self.db, decide)
 
     def release(self, kind: str, value: str, window: str) -> None:
         """Give one use back (a send that failed, so the person can try again)."""
         ref = self._counter_ref(kind, value, window)
 
         def decide(txn):
-            snap = _read(ref, txn)
+            snap = read(ref, txn)
             if snap.exists:
                 count = int((snap.to_dict() or {}).get("count", 0))
-                _write(ref, txn, {"count": max(0, count - 1)})
+                write(ref, txn, {"count": max(0, count - 1)})
 
-        _run_in_transaction(self.db, decide)
+        run_in_transaction(self.db, decide)
 
 
 def _is_usable(rec: dict, now: datetime) -> bool:

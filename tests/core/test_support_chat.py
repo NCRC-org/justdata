@@ -207,7 +207,7 @@ def client(env):
 
 def sign_in(client, uid="u1", user_type="member"):
     with client.session_transaction() as sess:
-        sess["firebase_user"] = {"tester_checked_at": 1, "uid": uid, "email": f"{uid}@example.org",
+        sess["firebase_user"] = {"tester_checked_at": int(time.time()), "uid": uid, "email": f"{uid}@example.org",
                                  "name": "Pat Doe", "email_verified": True, "provider": "google.com",
                                  "signed_in_at": int(time.time())}
         sess["user_type"] = user_type

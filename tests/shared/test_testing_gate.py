@@ -8,6 +8,7 @@ deploy nothing changes: non-staff roles get the restricted page everywhere,
 including "/".
 """
 
+import time
 import pytest
 
 from justdata.main.app import EXEMPT_PATHS
@@ -33,7 +34,7 @@ def _get(app, path, user_type):
     with client.session_transaction() as s:
         s["user_type"] = user_type
         if user_type != "public_anonymous":
-            s["firebase_user"] = {"tester_checked_at": 1, "uid": "t", "email": "t@example.org", "email_verified": True}
+            s["firebase_user"] = {"tester_checked_at": int(time.time()), "uid": "t", "email": "t@example.org", "email_verified": True}
     return client.get(path)
 
 

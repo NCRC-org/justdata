@@ -10,6 +10,7 @@ any format the role's export_formats doesn't list; before export_gate,
 BranchSight checked app access only and served CSV and JSON to testers and
 members. A ZIP is the workbook plus the PDF, so it needs both.
 """
+import time
 import io
 
 import pytest
@@ -106,7 +107,7 @@ def branchsight(monkeypatch):
         c = app.test_client()
         with c.session_transaction() as s:
             s["user_type"] = role
-            s["firebase_user"] = {"tester_checked_at": 1, "uid": "t", "email": "t@example.org", "email_verified": True}
+            s["firebase_user"] = {"tester_checked_at": int(time.time()), "uid": "t", "email": "t@example.org", "email_verified": True}
         return c
     return client_as
 

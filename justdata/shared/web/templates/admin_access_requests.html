@@ -25,7 +25,7 @@
 {% block content %}
 <div class="page-header">
     <h1>Access requests</h1>
-    <p class="page-subtitle">NCRC replies within {{ reply_days }} business days. Member organizations get access through the staff list their organization sends to NCRC, so check that list first. Bankers, regulators, reporters and non-member agencies are exceptions with 90-day access.</p>
+    <p class="page-subtitle">NCRC replies within {{ reply_days }} business days. Member organizations get access through the staff list their organization sends to NCRC, so check that list first. Everyone else gets access for a set time, 90 days unless you choose another, and must ask NCRC to renew it.</p>
 </div>
 <section class="ra-section">
     <div class="ar-wrap" id="accessReview" data-base="/admin/access-requests" data-note-max="{{ note_max }}">
@@ -51,7 +51,7 @@
         {% for v in views %}
         <article class="ar-card{% if v.overdue %} ar-overdue{% endif %}" id="r-{{ v.ref }}" data-id="{{ v.id }}" data-name="{{ v.name }}" tabindex="-1">
             <header class="ar-head">
-                <h2>{{ v.name or 'No name' }}</h2>
+                <h2>{{ v.name or 'No name' }}{% if v.renewal %} <span class="ar-badge">Renewal</span>{% endif %}</h2>
                 {% if v.status == 'confirmed' %}
                 <p class="ar-age{% if v.overdue %} ar-age-late{% endif %}">{{ v.age }}{% if v.overdue %}. Past the {{ reply_days }} business day goal.{% endif %}</p>
                 {% else %}
@@ -70,18 +70,32 @@
             <dl class="ar-facts">
                 {{ fact('Email', v.email) }}
                 {% if v.personal %}{{ fact('Flag', 'Personal email address') }}{% endif %}
+                {% if v.renewal %}
+                {{ fact('Organization on file', v.org_name) }}
+                {{ fact('Still at that organization', v.renewal_info.still_there) }}
+                {% if v.renewal_info.still_there == 'No' %}{{ fact('Works now at', v.renewal_info.now_at) }}{% endif %}
+                {{ fact('Has used JustData for', v.renewal_info.used_for) }}
+                {{ fact('Needs next', v.renewal_info.needs_next) }}
+                {{ fact('Reports run', v.renewal_info.reports_run) }}
+                {{ fact('Times renewed before', v.renewal_info.renewals) }}
+                {{ fact('Current level', v.renewal_info.level) }}
+                {% if v.renewal_info.ended_early %}{{ fact('Flag', 'Staff ended this access early, on ' ~ v.renewal_info.ends) }}{% else %}{{ fact('Current access ends', v.renewal_info.ends) }}{% endif %}
+                {% else %}
                 {{ fact('Group', v.group) }}
                 {{ fact('Purpose', v.purpose) }}
                 {{ fact('Job title', v.job_title) }}
                 {{ fact('Organization', v.org_name ~ (' (' ~ v.org_place ~ ')' if v.org_place else '') ~ (', matched to an existing organization' if v.org_kind == 'matched' else ', new organization, typed by the person')) }}
-                {% if v.status == 'confirmed' %}
+                {% endif %}
+                {% if v.status == 'confirmed' and not v.renewal %}
                 {{ fact('Email domain matches the organization', v.domain if v.facts_known else 'Unknown') }}
                 {{ fact('Membership status', v.membership if v.facts_known else 'Unknown') }}
                 {{ fact('Already in HubSpot (nightly copy, second addresses are missed)', v.in_hubspot if v.facts_known else 'Unknown') }}
                 {% endif %}
+                {% if not v.renewal %}
                 {{ fact('Wants NCRC updates', v.opt_in) }}
                 {{ fact('Updates wording shown', v.opt_wording) }}
                 {{ fact('Updates choice made', v.opt_at) }}
+                {% endif %}
                 {{ fact('Confirmed', v.confirmed) }}
                 {% if v.status == 'confirmed' %}
                 {{ fact('Slack post', 'Posted' if v.slack_posted else 'Not posted (' ~ v.slack_retries ~ ' of 3 retries used)') }}
@@ -91,6 +105,7 @@
                 {{ fact('Decision', v.status_label) }}
                 {{ fact('Decided', v.decided) }}
                 {{ fact('Decided by', v.decided_by) }}
+                {% if v.grant %}{{ fact('Access granted', v.grant.level ~ ', until ' ~ v.grant.ends) }}{% endif %}
                 {% if v.decision_note %}{{ fact('Staff note', v.decision_note) }}{% endif %}
                 {% endif %}
             </dl>
@@ -98,18 +113,17 @@
             {% endif %}
 
             {% if v.status == 'approved' %}
+            {% if v.hubspot.label %}
             <div class="ar-hubspot" data-hub-state>
                 <p class="ar-hubstate"><strong>{{ v.hubspot.label }}</strong></p>
                 {% if v.hubspot.retry %}
                 <button type="button" class="btn btn-secondary ar-retry" data-retry>Try again</button>
                 {% endif %}
             </div>
+            {% endif %}
             <div class="ar-next">
-                <h3>Next steps</h3>
-                <ol>
-                    <li>In HubSpot, tick JustData Authorized for this person.</li>
-                    <li>Send this reply from your own email. Nothing is sent automatically.</li>
-                </ol>
+                <h3>Next step</h3>
+                <p>Access is already on: {{ v.grant.level }}, until {{ v.grant.ends }}. Send this reply from your own email. Nothing is sent automatically.</p>
                 <label for="reply-{{ v.ref }}">Reply to copy</label>
                 <textarea id="reply-{{ v.ref }}" class="ar-reply" rows="8" readonly>{{ v.reply }}</textarea>
                 <button type="button" class="btn btn-secondary" data-copy="reply-{{ v.ref }}">Copy reply</button>
@@ -125,6 +139,25 @@
             </div>
             <div class="ar-confirm" data-confirm hidden>
                 <p class="ar-confirm-text" data-confirm-text tabindex="-1"></p>
+                <div class="ar-grant" data-grant-fields hidden>
+                    <div class="form-field">
+                        <label for="level-{{ v.ref }}">Level</label>
+                        <select id="level-{{ v.ref }}" data-level aria-describedby="leveldesc-{{ v.ref }}">
+                            {% for l in levels %}<option value="{{ l.key }}" data-description="{{ l.description }}"{% if l.key == v.suggested_level %} selected{% endif %}>{{ l.label }}</option>{% endfor %}
+                        </select>
+                        <p class="ra-hint" id="leveldesc-{{ v.ref }}" data-level-description></p>
+                    </div>
+                    <div class="form-field">
+                        <label for="days-{{ v.ref }}">How long</label>
+                        <select id="days-{{ v.ref }}" data-days>
+                            {% for d in lengths %}<option value="{{ d }}"{% if d == default_days %} selected{% endif %}>{{ d }} days{% if v.renewal %} from today or from the current end date{% endif %}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-field">
+                        <label for="reason-{{ v.ref }}">Why this person gets access (required, up to {{ reason_max }} characters)</label>
+                        <textarea id="reason-{{ v.ref }}" rows="2" maxlength="{{ reason_max }}" data-reason></textarea>
+                    </div>
+                </div>
                 <label for="note-{{ v.ref }}" data-note-label>Staff note (optional, up to {{ note_max }} characters)</label>
                 <textarea id="note-{{ v.ref }}" rows="2" maxlength="{{ note_max }}" data-note></textarea>
                 <p class="alert alert-danger ra-error" role="alert" data-error hidden></p>

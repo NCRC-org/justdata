@@ -43,7 +43,7 @@ def fakes(monkeypatch):
 
 def _sign_in(client, user_type, uid="acct-uid", signed_in_at=None):
     with client.session_transaction() as sess:
-        sess["firebase_user"] = {"tester_checked_at": 1, "uid": uid, "email": "pat@example.org", "name": "Pat Doe",
+        sess["firebase_user"] = {"tester_checked_at": int(time.time()), "uid": uid, "email": "pat@example.org", "name": "Pat Doe",
                                  "email_verified": True, "provider": "password",
                                  "signed_in_at": signed_in_at or int(time.time())}
         sess["user_type"] = user_type
@@ -62,7 +62,7 @@ def _page(client, user_type, env="testing", monkeypatch=None):
 # ---------------------------------------------------------------- every role
 
 @pytest.mark.parametrize("user_type,sentence", [
-    ("tester", f"You have a JustData tester account. It opens {SIGHT}."),
+    ("tester", f"You have a JustData early access account. It opens {SIGHT}."),
     ("member", f"You have an NCRC member account. It opens {SIGHT}."),
     ("member_premium", f"You have an NCRC premium member account. It opens {SIGHT}."),
     ("non_member_org", f"You have a partner organization account. It opens {SIGHT}."),
@@ -147,7 +147,7 @@ def test_agreements_render_once_the_field_exists(unified_client, monkeypatch, fa
     fakes.doc = {"agreements_accepted": {"tester_agreement": {
         "acceptedAt": datetime(2026, 9, 3, 14, tzinfo=timezone.utc)}}}
     body = _page(unified_client, "tester", monkeypatch=monkeypatch).get_data(as_text=True)
-    assert "You accepted the tester agreement on Sept. 3, 2026." in body
+    assert "You accepted the early access agreement on Sept. 3, 2026." in body
     assert 'href="#agreements"' in body
 
 

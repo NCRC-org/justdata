@@ -4,6 +4,7 @@ The page reads the deploy's own logs; these tests feed plain rows, so no
 BigQuery is needed. Rows below use the parameter shapes each Sight app logs on
 the testing site (checked against cache_testing.usage_log, 2026-12-01).
 """
+import time
 from datetime import date, datetime, timezone
 
 import pytest
@@ -77,7 +78,7 @@ def test_summary_counts_people_counties_cache_and_costs():
     assert s["feed"][3]["note"] == "Reference a3f9c2e1" and s["feed"][3]["load"] == "—"
 
     people = {p["email"]: p for p in s["people"]}
-    assert people["a@example.org"]["n"] == 2 and people["a@example.org"]["role"] == "Tester"
+    assert people["a@example.org"]["n"] == 2 and people["a@example.org"]["role"] == "Early access user"
     assert people["a@example.org"]["lendsight"] == "Richmond city, VA"
     assert people["s@ncrc.org"]["role"] == "Staff"
 
@@ -124,7 +125,7 @@ def _client(app, role):
     c = app.test_client()
     with c.session_transaction() as s:
         s["user_type"] = role
-        s["firebase_user"] = {"tester_checked_at": 1, "uid": f"t-{role}", "email": "t@example.org", "email_verified": True}
+        s["firebase_user"] = {"tester_checked_at": int(time.time()), "uid": f"t-{role}", "email": "t@example.org", "email_verified": True}
     return c
 
 

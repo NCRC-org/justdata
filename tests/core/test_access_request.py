@@ -1,6 +1,7 @@
 """The public access request flow (main/access_request): the page, the confirmation email, the private finish
 page, limits, the gate, the testing outbox and logging. Mail, Turnstile, Firestore and matching are all faked;
 nothing here reaches the network. Every address ends in .example, .test or example.org."""
+import time
 import logging
 import re
 import sys
@@ -11,9 +12,12 @@ from datetime import timedelta
 
 import pytest
 
-from justdata.main.access_request import blueprint as bp_mod
+from justdata.main.access_request import blueprint as bp_mod, web
+from justdata.main import firestore_txn
+from justdata.main.access_grants import store as grant_store
 from justdata.main.access_request import config, mailer, slack_post, store as astore, turnstile
 from justdata.main.support import notify
+from tests.core.firestore_fakes import Db, Ref, optimistic_runner, race, runner, txn_lock  # noqa: F401
 from tests.core.test_support_chat import FakeResp, sign_in
 from tests.core.test_support_contact import CHANNEL, client, doors  # noqa: F401  (fixtures)
 
@@ -22,106 +26,6 @@ BASE = "https://flow.example.org"
 EMAIL = "Pat.Doe@Example.Org"
 FINISH_RE = re.compile(r"/request-access/finish/([A-Za-z0-9_-]+)")
 INJECT = '"><script>alert(1)</script><img src=x onerror=alert(2)>'
-
-
-# ------------------------------------------------------------------ fake Firestore with transactions
-
-class Snap:
-    def __init__(self, ref, data):
-        self.reference, self.id, self.exists = ref, ref.id, data is not None
-        self._data = dict(data) if data is not None else None      # a snapshot: later writes do not show in it
-
-    def to_dict(self):
-        return dict(self._data) if self._data is not None else None
-
-
-class Ref:
-    def __init__(self, db, path):
-        self.db, self.path, self.id = db, path, path[-1]
-
-    def get(self, transaction=None, timeout=None):
-        self.db.timeouts.append(("get", timeout))
-        return Snap(self, self.db.docs.get(self.path))
-
-    def set(self, value, timeout=None):
-        self.db.timeouts.append(("set", timeout))
-        self.db.docs[self.path] = dict(value)
-
-    def update(self, value, timeout=None):
-        self.db.timeouts.append(("update", timeout))
-        self.db.docs[self.path].update(value)
-
-    def delete(self, timeout=None):
-        self.db.timeouts.append(("delete", timeout))
-        self.db.docs.pop(self.path, None)
-
-
-class Query:
-    def __init__(self, coll, filters=(), order=None, n=None):
-        self.coll, self.filters, self.order, self.n = coll, filters, order, n
-
-    def where(self, field, op, value):
-        return Query(self.coll, self.filters + ((field, op, value),), self.order, self.n)
-
-    def order_by(self, field, direction="ASCENDING"):
-        return Query(self.coll, self.filters, (field, direction), self.n)
-
-    def limit(self, n):
-        return Query(self.coll, self.filters, self.order, n)
-
-    def stream(self, timeout=None):
-        self.coll.db.timeouts.append(("stream", timeout))
-        rows = self.coll.all()
-        for field, op, value in self.filters:
-            def ok(d, field=field, op=op, value=value):
-                v = d.get(field)
-                if op == "==":
-                    return v == value
-                return v is not None and op == "<=" and v <= value
-            rows = [s for s in rows if ok(s.to_dict())]
-        if self.order:
-            rows.sort(key=lambda s: s.to_dict().get(self.order[0]), reverse=self.order[1] == "DESCENDING")
-        return rows[:self.n] if self.n else rows
-
-
-class Coll(Query):
-    def __init__(self, db, name):
-        self.db, self.name = db, name
-        super().__init__(self)
-
-    def document(self, key=None):
-        self.db.auto += 1
-        return Ref(self.db, (self.name, key or f"auto{self.db.auto}"))
-
-    def all(self):
-        return [Snap(Ref(self.db, p), d) for p, d in list(self.db.docs.items()) if p[0] == self.name]
-
-
-class Db:
-    def __init__(self):
-        self.docs = {}
-        self.timeouts = []        # (call, timeout) for every Firestore call the flow makes
-        self.auto = 0
-        self.broken = False
-
-    def collection(self, name):
-        return Coll(self, name)
-
-    def count(self, prefix):
-        return sum(1 for p in self.docs if p[0].startswith(prefix))
-
-    def rows(self, prefix):
-        return [d for p, d in self.docs.items() if p[0].startswith(prefix)]
-
-
-_txn_lock = threading.RLock()
-
-
-def _runner(db, fn):
-    if db.broken:
-        raise RuntimeError("firestore down")
-    with _txn_lock:
-        return fn(None)
 
 
 # ------------------------------------------------------------------ fake matching
@@ -173,7 +77,8 @@ def flow(doors, client, monkeypatch):  # noqa: F811
     """The flow on, fakes in place. doors supplies Graph (mail) and the channel address."""
     db = Db()
     astore.set_store_factory(lambda: astore.AccessStore(db))
-    astore.set_transaction_runner(_runner)
+    grant_store.set_store_factory(lambda: grant_store.GrantStore(db))
+    firestore_txn.set_transaction_runner(runner)
     matching = FakeMatching()
     monkeypatch.setitem(sys.modules, "justdata.main.access_request.matching", matching)
     monkeypatch.setattr("justdata.main.access_request.matching", matching, raising=False)
@@ -199,7 +104,8 @@ def flow(doors, client, monkeypatch):  # noqa: F811
                                 client=client, doors=doors)
     yield env
     astore.set_store_factory(None)
-    astore.set_transaction_runner(None)
+    grant_store.set_store_factory(None)
+    firestore_txn.set_transaction_runner(None)
 
 
 def post_request(env, headers=ORIGIN, **over):
@@ -922,7 +828,7 @@ def test_control_characters_are_flattened(flow):
 
 def admin(env):
     with env.client.session_transaction() as sess:
-        sess["firebase_user"] = {"tester_checked_at": 1, "uid": "admin1", "email": "admin1@ncrc.org",
+        sess["firebase_user"] = {"tester_checked_at": int(time.time()), "uid": "admin1", "email": "admin1@ncrc.org",
                                  "email_verified": True, "name": "Admin"}
         sess["user_type"] = "admin"
 
@@ -1114,7 +1020,7 @@ def test_off_logs_nothing_and_enabled_makes_no_network_call(flow, caplog):
 
 def _signed_in_tester(env):
     with env.client.session_transaction() as sess:
-        sess["firebase_user"] = {"tester_checked_at": 1, "uid": "t1", "email": "t1@example.org",
+        sess["firebase_user"] = {"tester_checked_at": int(time.time()), "uid": "t1", "email": "t1@example.org",
                                  "name": "Pat", "email_verified": True}
         sess["user_type"] = "tester"
 
@@ -1470,7 +1376,7 @@ def test_a_claimed_record_is_not_posted_by_a_second_instance(flow):
 
 def test_staff_facts_get_five_seconds_and_then_the_post_goes_without_them(flow):
     import time
-    flow.patch.setattr(bp_mod, "FACTS_TIMEOUT_SECONDS", 0.2)
+    flow.patch.setattr(web, "FACTS_TIMEOUT_SECONDS", 0.2)
     flow.patch.setattr(flow.matching, "staff_facts", lambda e, c: time.sleep(1.5) or {"membership_status": "CURRENT"})
     token = start(flow)
     started = time.time()
@@ -1481,7 +1387,7 @@ def test_staff_facts_get_five_seconds_and_then_the_post_goes_without_them(flow):
 
 def test_the_timeout_constant_is_five_seconds():
     import inspect
-    assert inspect.signature(bp_mod._staff_facts) and bp_mod.FACTS_TIMEOUT_SECONDS == 5
+    assert inspect.signature(web.staff_facts) and web.FACTS_TIMEOUT_SECONDS == 5
 
 
 def test_unposted_records_are_listed_for_staff_in_every_environment(flow):
@@ -2013,35 +1919,6 @@ def test_the_staff_page_shows_the_address_the_limiter_sees_and_the_header_entry_
 
 # ================================================================== real concurrency (item 9)
 
-class _Txn:
-    def __init__(self, db):
-        self.db, self.reads, self.writes = db, {}, []
-
-    def set(self, ref, fields):
-        self.writes.append(("set", ref, dict(fields)))
-
-    def update(self, ref, fields):
-        self.writes.append(("update", ref, dict(fields)))
-
-
-def _optimistic_runner(db, fn):
-    """Firestore's contract: the function runs on a snapshot, the writes commit only if nothing it read changed,
-    otherwise it runs again. No lock around the function, so two callers really do overlap."""
-    for _attempt in range(30):
-        txn = _Txn(db)
-        result = fn(txn)
-        with _txn_lock:
-            if all(db.versions.get(p, 0) == v for p, v in txn.reads.items()):
-                for kind, ref, fields in txn.writes:
-                    if kind == "set":
-                        db.docs[ref.path] = dict(fields)
-                    else:
-                        db.docs[ref.path].update(fields)
-                    db.versions[ref.path] = db.versions.get(ref.path, 0) + 1
-                return result
-    raise RuntimeError("transaction kept aborting")
-
-
 @pytest.fixture
 def optimistic(flow):
     import time
@@ -2063,21 +1940,8 @@ def optimistic(flow):
             self.db.versions[self.path] = self.db.versions.get(self.path, 0) + 1
         flow.patch.setattr(Ref, name, wrapped)
     flow.patch.setattr(Ref, "get", slow_get)
-    astore.set_transaction_runner(_optimistic_runner)
+    firestore_txn.set_transaction_runner(optimistic_runner)
     return flow
-
-
-def _race(n, fn):
-    barrier, out = threading.Barrier(n), []
-
-    def go(i):
-        barrier.wait()
-        out.append(fn(i))
-
-    threads = [threading.Thread(target=go, args=(i,)) for i in range(n)]
-    [t.start() for t in threads]
-    [t.join() for t in threads]
-    return out
 
 
 def test_only_one_of_many_parallel_claims_wins_the_slack_post(optimistic):
@@ -2088,7 +1952,7 @@ def test_only_one_of_many_parallel_claims_wins_the_slack_post(optimistic):
     key = ("access_requests_dev", astore.hash_token(token))
     flow.db.docs[key]["slack_claimed_at"] = astore.utcnow() - timedelta(minutes=10)
     s = astore.AccessStore(flow.db)
-    results = _race(6, lambda i: s.claim_post(astore.hash_token(token)))
+    results = race(6, lambda i: s.claim_post(astore.hash_token(token)))
     assert len([r for r in results if r is not None]) == 1
     assert flow.db.docs[key]["slack_retries"] == 1
 
@@ -2096,14 +1960,14 @@ def test_only_one_of_many_parallel_claims_wins_the_slack_post(optimistic):
 def test_a_counter_never_goes_past_its_limit_under_parallel_use(optimistic):
     flow = optimistic
     s = astore.AccessStore(flow.db)
-    results = _race(10, lambda i: s.take("ip", "9.9.9.9", "w", 3))
+    results = race(10, lambda i: s.take("ip", "9.9.9.9", "w", 3))
     assert sorted(results).count(True) == 3 and results.count(False) == 7
 
 
 def test_two_parallel_confirms_over_http_make_one_confirmation_and_one_post(optimistic):
     flow = optimistic
     token = start(flow)
-    codes = _race(4, lambda i: flow.client.application.test_client().post(
+    codes = race(4, lambda i: flow.client.application.test_client().post(
         f"/request-access/finish/{token}", json=finish_body(), headers=ORIGIN).status_code)
     assert sorted(codes) == [200, 410, 410, 410]
     assert len(channel_posts(flow)) == 1
@@ -2126,5 +1990,5 @@ def test_the_optimistic_runner_really_detects_a_lost_update(optimistic):
         ref.update({"slack_retries": rec.get("slack_retries", 0) + 1})
         return rec
 
-    results = _race(4, naive)
+    results = race(4, naive)
     assert len([r for r in results if r is not None]) > 1
