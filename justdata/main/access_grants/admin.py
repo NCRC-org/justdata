@@ -3,13 +3,14 @@
 POST /admin/access-grants/<action>   JSON from this site, admin only. action is extend, end or level. The
 address travels in the body, not the path, so it never lands in a request log. Each change carries what the page
 showed (the end date or the level), and a change made by someone else in the meantime is refused with 409.
+End now also unticks JustData Authorized in HubSpot (hubspot_box.py).
 Every change is stored in the grant's history with who made it and when.
 """
 import logging
 
 from flask import Blueprint, abort, jsonify
 
-from justdata.main.access_grants import present, rules, store as grant_store
+from justdata.main.access_grants import hubspot_box, present, rules, store as grant_store
 from justdata.main.access_request import config
 from justdata.main.access_request.web import SERVER_TROUBLE, bad, clean_text, json_request
 from justdata.main.auth import VALID_USER_TYPES, admin_required, get_current_user, login_required
@@ -73,4 +74,8 @@ def change(action):
     if outcome == grant_store.CHANGED:
         return jsonify({"ok": False, "code": "changed", "error": CHANGED_MESSAGE}), 409
     logger.info("access grants: %s", action)
-    return jsonify({"ok": True, "grant": present.summary(grant, now)})
+    out = {"ok": True, "grant": present.summary(grant, now)}
+    if action == "end":   # both ways in close together
+        result = hubspot_box.untick(email)
+        out.update(hubspot=hubspot_box.MESSAGES[result], hubspot_failed=result == hubspot_box.FAILED)
+    return jsonify(out)

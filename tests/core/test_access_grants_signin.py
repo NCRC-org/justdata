@@ -6,7 +6,8 @@ import time
 import httpx
 import pytest
 
-from justdata.main.access_grants import rules, session_check, session_keys, store as grant_store
+from justdata.main.access_grants import hubspot_box, rules, session_check, session_keys, store as grant_store
+from justdata.main import firestore_txn
 from justdata.main.auth import session_revocation
 from justdata.main.auth.access_overlay import TESTER_STAMP
 from justdata.main.auth.routes import login
@@ -63,6 +64,58 @@ def test_neither_a_grant_nor_hubspot_is_refused(unified_client, signin, grants, 
     resp = sign_in(unified_client)
     assert resp.status_code == 403 and resp.get_json()["redirect"] == "/access-refused?reason=not_listed"
     assert "firebase_user" not in session_of(unified_client)
+
+
+@pytest.fixture
+def box(hubspot, monkeypatch):
+    """HubSpot with the box ticked; unticking it changes what the next lookup answers."""
+    hubspot.reply = _response(200, {ta.TESTER_PROPERTY: "true"})
+    state = {"patches": [], "fail": False}
+
+    def fake_patch(url, params, headers, body):
+        if state["fail"]:
+            raise httpx.ConnectError("down")
+        state["patches"].append((url, params, body))
+        hubspot.reply = _response(200, {ta.TESTER_PROPERTY: body["properties"][ta.TESTER_PROPERTY]})
+        return _response(200)
+
+    monkeypatch.setattr(hubspot_box, "_patch", fake_patch)
+    monkeypatch.setattr(firestore_txn, "_runner", lambda db, fn: fn(None))
+    return state
+
+
+def test_unticking_only_ever_sets_the_box_to_false(signin, hubspot, box):
+    assert hubspot_box.untick(PAT) == hubspot_box.UNTICKED
+    url, params, body = box["patches"][0]
+    assert body == {"properties": {ta.TESTER_PROPERTY: "false"}} and params == {"idProperty": "email"}
+    assert hubspot_box.untick(PAT) == hubspot_box.NOT_TICKED and len(box["patches"]) == 1
+    hubspot.reply = _response(404)
+    assert hubspot_box.untick("nobody@example.org") == hubspot_box.NOT_TICKED
+
+
+def test_the_named_admins_and_production_are_never_unticked(signin, hubspot, box, monkeypatch):
+    from justdata.main.auth import ADMIN_EMAILS
+    assert hubspot_box.untick(ADMIN_EMAILS[0].upper()) == hubspot_box.KEPT
+    monkeypatch.setenv("JUSTDATA_ENV", "production")
+    assert hubspot_box.untick(PAT) == hubspot_box.KEPT
+    assert box["patches"] == [] and hubspot.calls == []
+
+
+def test_a_grant_that_runs_out_closes_the_box_too_and_only_once(unified_client, signin, grants, hubspot, mirror, box):
+    put_grant(grants, PAT, ends_in_days=-1)
+    assert sign_in(unified_client).status_code == 403
+    assert len(box["patches"]) == 1 and read_grant(grants, PAT)["status"] == "ended"
+    hubspot.reply = _response(200, {ta.TESTER_PROPERTY: "true"})     # staff tick it again by hand
+    assert sign_in(unified_client).status_code == 200 and len(box["patches"]) == 1
+
+
+def test_if_hubspot_cannot_be_updated_the_next_check_tries_again(unified_client, signin, grants, hubspot, mirror, box):
+    put_grant(grants, PAT, ends_in_days=-1)
+    box["fail"] = True
+    sign_in(unified_client)
+    assert read_grant(grants, PAT)["status"] == "active"
+    box["fail"] = False
+    assert sign_in(unified_client).status_code == 403 and read_grant(grants, PAT)["status"] == "ended"
 
 
 def test_on_staging_only_the_box_admits_while_the_request_form_is_off(unified_client, signin, grants, hubspot,

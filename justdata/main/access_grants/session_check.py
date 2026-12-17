@@ -108,7 +108,8 @@ def check(session_user: dict, now: Optional[int] = None) -> Verdict:
     if state == rules.ACTIVE:
         return _on_grant(session_user, grant, now)
 
-    # The grant is over. A person HubSpot still authorizes keeps the session, as a HubSpot session.
+    # The grant is over, which unticks the HubSpot box too. Only a box ticked again since then keeps the session.
+    admission.close_if_over(email, grant, state)
     if ta.check_tester_access(email).authorized:
         plain = {k: v for k, v in session_user.items() if k not in (STAMP_ENDS, STAMP_CHECKED)}
         return Verdict(session_user={**plain, TESTER_STAMP: now},

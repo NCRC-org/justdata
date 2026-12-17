@@ -6,7 +6,7 @@ from datetime import timedelta
 
 import pytest
 
-from justdata.main.access_grants import rules, store as gs, usage
+from justdata.main.access_grants import hubspot_box, rules, store as gs, usage
 from justdata.main.access_request import mailer, store as astore
 from tests.core.grant_helpers import put_grant, read_grant
 from tests.core.test_access_request import (  # noqa: F401  (fixtures and helpers)
@@ -314,6 +314,19 @@ def test_extend_end_now_and_change_level_are_each_recorded_with_who_and_when(flo
     assert [h["action"] for h in g["history"]] == ["extended", "level_changed", "ended_early"]
     assert all(h["by"]["uid"] == "admin1" and h["at"] for h in g["history"])
     assert g["status"] == "revoked" and g["level"] == "member" and rules.view(g, rules.now_utc()).state == rules.REVOKED
+
+
+@pytest.mark.parametrize("result", [hubspot_box.UNTICKED, hubspot_box.FAILED])
+def test_end_now_unticks_hubspot_and_says_what_happened(flow, monkeypatch, result):
+    asked = []
+    monkeypatch.setattr(hubspot_box, "untick", lambda email: asked.append(email) or result)
+    put_grant(flow.db, PAT, env="dev", ends_in_days=10)
+    admin(flow)
+    assert "hubspot" not in change(flow, "extend", {"email": PAT, "days": 30, "expect_ends_at": ends_of(flow)}).get_json()
+    assert change(flow, "end", {"email": PAT, "expect_ends_at": 1}).status_code == 409 and asked == []
+    data = change(flow, "end", {"email": PAT, "expect_ends_at": ends_of(flow)}).get_json()
+    assert asked == [PAT] and data["hubspot"] == hubspot_box.MESSAGES[result]
+    assert data["hubspot_failed"] is (result == hubspot_box.FAILED) and grant_of(flow)["status"] == "revoked"
 
 
 def test_a_change_made_from_a_stale_page_is_refused(flow):

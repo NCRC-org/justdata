@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Optional
 
-from justdata.main.access_grants import rules, store as grant_store
+from justdata.main.access_grants import hubspot_box, rules, store as grant_store
 from justdata.main.auth.services import tester_access as ta
 from justdata.shared.core.environment import access_grants_admit
 
@@ -43,6 +43,22 @@ def read_grant(email: str):
     return grant, rules.view(grant, rules.now_utc()).state
 
 
+def close_if_over(email: str, grant: Optional[dict], state: str) -> bool:
+    """True when a grant was closed. A grant that has just run out: untick the HubSpot box, then mark the grant ended, so this happens once and
+    a box ticked by hand later still works. If HubSpot cannot be updated the grant stays unmarked and the next
+    check tries again."""
+    if state != rules.ENDED or (grant or {}).get("status") != rules.ACTIVE:
+        return False
+    if hubspot_box.untick(email) == hubspot_box.FAILED:
+        return False
+    try:
+        grant_store.get_store().mark_ended(email)
+        return True
+    except Exception as e:   # noqa: BLE001
+        logger.warning("access grants: ended grant not marked (%s)", type(e).__name__)
+        return False
+
+
 def _refusal_page(reason: str) -> str:
     if reason in ta.UNAVAILABLE_REASONS or reason == rules.REFUSE_GRANT_UNREADABLE:
         return PAGE_UNAVAILABLE
@@ -58,7 +74,9 @@ def hubspot_role(user_type: str) -> str:
 def admit(uid: str, email: str, email_verified: bool, user_doc: dict, user_type: str,
           admin_fallback: bool = False) -> Admission:
     grant, state = read_grant(email)
-    recent = ta.recent_authorization(user_doc)
+    close_if_over(email, grant, state)
+    # After access ended, a HubSpot answer from a few minutes ago may predate the unticking: ask again.
+    recent = ta.recent_authorization(user_doc) and state not in (rules.ENDED, rules.REVOKED)
     hubspot = ta.check_tester_access(email) if rules.hubspot_needed(state, email_verified, recent) else None
     decision = rules.decide(rules.Facts(
         email_verified=bool(email_verified), grant=state, recent_hubspot_ok=recent,

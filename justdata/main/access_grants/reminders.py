@@ -7,7 +7,7 @@ runs late, only the most urgent reminder that is due is sent. The test-site reci
 outbox apply to these emails exactly as they do to the confirmation email.
 """
 import logging
-from justdata.main.access_grants import rules, store as grant_store
+from justdata.main.access_grants import admission, rules, store as grant_store
 from justdata.main.access_request import config, mailer, store as request_store
 from justdata.main.account.content import ap_date
 from justdata.main.support import notify
@@ -57,8 +57,7 @@ def run() -> dict:
                 else:
                     counts["reminders_sent"] += 1
         if view.state == rules.ENDED:
-            grants.mark_ended(email)
-            counts["marked_ended"] += 1
+            counts["marked_ended"] += admission.close_if_over(email, grant, view.state)
 
     counts["purged"] = request_store.get_store().purge_expired(now)
     logger.info("access grants: daily job %s", counts)

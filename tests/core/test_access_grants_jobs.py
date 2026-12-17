@@ -5,7 +5,7 @@ from datetime import timedelta
 
 import pytest
 
-from justdata.main.access_grants import reminders, rules, store as gs
+from justdata.main.access_grants import hubspot_box, reminders, rules, store as gs
 from justdata.main.access_request import mailer, store as astore
 from justdata.main.support import notify
 from tests.core.grant_helpers import put_grant, read_grant
@@ -120,12 +120,16 @@ def optimistic_jobs(optimistic):
 
 
 def test_no_reminder_for_an_ended_or_revoked_grant_and_the_job_marks_ended_ones(jobs):
+    unticked = []
+    jobs.patch.setattr(hubspot_box, "untick", lambda email: unticked.append(email) or hubspot_box.UNTICKED)
     grant_in(jobs, -2)
     grant_in(jobs, 5, email="rev@example.org", status="revoked")
     counts = reminders.run()
     assert counts["reminders_sent"] == 0 and counts["marked_ended"] == 1
     assert read_grant(jobs.db, PAT, "testing")["status"] == "ended"
     assert read_grant(jobs.db, "rev@example.org", "testing")["status"] == "revoked"
+    reminders.run()
+    assert unticked == [PAT]                              # once, however often the job runs
 
 
 def test_an_extended_grant_is_reminded_again_for_its_new_end_date(jobs):

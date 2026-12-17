@@ -77,6 +77,13 @@ function grantRequestBody(action, box) {
     return body;
 }
 
+// The table is redrawn after a change, so the message goes on the person's new row.
+function showGrantMessage(email, text) {
+    const box = Array.from(document.querySelectorAll('.grant-controls')).find(b => b.getAttribute('data-email') === email);
+    const status = box && box.querySelector('[data-grant-status]');
+    if (status) { status.textContent = text; }
+}
+
 async function changeGrant(button) {
     const box = button.closest('.grant-controls');
     const status = box.querySelector('[data-grant-status]');
@@ -84,7 +91,7 @@ async function changeGrant(button) {
     if (action === 'end' && button.getAttribute('data-confirming') !== 'yes') {
         button.setAttribute('data-confirming', 'yes');
         button.textContent = 'Confirm end now';
-        status.textContent = 'This ends their access within about five minutes. Select Confirm end now to continue.';
+        status.textContent = 'This ends their access within about five minutes and unchecks JustData Authorized in HubSpot. Select Confirm end now to continue.';
         return;
     }
     button.disabled = true;
@@ -99,6 +106,7 @@ async function changeGrant(button) {
             const user = allUsers.find(u => u.email === box.getAttribute('data-email'));
             if (user) { user.grant = data.grant; }
             filterAndRenderUsers();
+            if (data.hubspot) { showGrantMessage(box.getAttribute('data-email'), data.hubspot); }
             return;
         }
         status.textContent = data.error || 'Something went wrong. Try again in a moment.';
