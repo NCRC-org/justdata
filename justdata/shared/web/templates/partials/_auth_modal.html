@@ -10,7 +10,9 @@
             <button type="button" id="registerTab" class="auth-tab" onclick="switchAuthTab('register')">Create Account</button>
         </div>
 
-        <div id="signInView">
+        {% if access_request_enabled %}<p class="auth-help auth-help--new">New to JustData? <a href="{{ access_request_path }}">Request access first.</a></p>
+
+        {% endif %}<div id="signInView">
             <form id="emailLoginForm" onsubmit="handleEmailLogin(event)">
                 <div class="form-field">
                     <label for="loginEmail">Email</label>

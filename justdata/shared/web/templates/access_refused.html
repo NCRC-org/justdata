@@ -13,6 +13,9 @@
     {% elif staff %}
     <h1>Your NCRC account isn't on the tester list yet</h1>
     <p class="page-subtitle">The testing site admits NCRC staff the same way as outside testers.</p>
+    {% elif access_request_enabled %}
+    <h1>This address does not have access yet</h1>
+    <p class="page-subtitle">Request access first. You can sign in once it is approved.</p>
     {% else %}
     <h1>You're not on the tester list yet</h1>
     <p class="page-subtitle">JustData testing is open to invited testers.</p>
@@ -29,6 +32,11 @@
         <p>The testing site admits NCRC staff through the tester list. Ask the JustData
             team to add you, then sign in again the same way. Your access on justdata.org
             doesn't change.</p>
+        {% elif access_request_enabled %}
+        <p>This address does not have access to JustData yet. Request access with your work email address.</p>
+        <p><a class="btn btn-accent" href="{{ access_request_path }}">Request access</a></p>
+        <p>Already approved? Sign in with the address NCRC approved.</p>
+        <p><button type="button" class="btn btn-secondary" onclick="openLoginModal()">Sign in</button></p>
         {% else %}
         <p>If you were invited to test JustData,
             {% if support_contact_enabled is defined and support_contact_enabled() %}<a href="/contact">contact JustData</a> and give the address you signed in with{% else %}email
