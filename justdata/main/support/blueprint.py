@@ -25,6 +25,7 @@ from flask import Blueprint, abort, jsonify, request
 
 from justdata.main.support import config, notify, slack
 from justdata.main.support.store import StoreUnavailable, aware, get_store, utcnow
+from justdata.shared.core.environment import SITE_URLS
 
 logger = logging.getLogger(__name__)
 
@@ -162,8 +163,9 @@ def chat_post():
 
 # ------------------------------------------------------------------ Slack
 
-def _site_link():
-    return config.site_url() or request.host_url
+def _site_link(store):
+    """The site the conversation is on, which is not always the one Slack sent the reply to."""
+    return SITE_URLS.get(store.env) or config.site_url() or request.host_url
 
 
 @support_bp.route("/slack/events", methods=["POST"])
@@ -196,7 +198,7 @@ def slack_events():
         store = get_store()
     except StoreUnavailable:
         return jsonify({"error": "storage unavailable"}), 503   # Slack retries
-    conv = store.find_by_thread(event["thread_ts"])
+    store, conv = store.locate_thread(event["thread_ts"])
     if not conv:
         return "", 200   # a thread the site didn't start
 
@@ -208,5 +210,5 @@ def slack_events():
         logger.info("support chat: repeated delivery ignored")
         return "", 200
 
-    run_in_background(notify.notify_staff_reply, store, conv, _site_link())
+    run_in_background(notify.notify_staff_reply, store, conv, _site_link(store))
     return "", 200

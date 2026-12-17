@@ -398,6 +398,22 @@ def test_human_reply_forwarded_as_ncrc_staff(client, env):
     assert env.slack.lookups == ["U123"]   # asked Slack who this is; missing_scope fell back to the generic label
 
 
+def test_a_staging_conversation_gets_its_reply_through_the_testing_site(client, env, monkeypatch):
+    """Slack sends every reply to the testing site; a staging user must still see it, and the email links to staging."""
+    from justdata.shared.core.environment import SITE_URLS
+    _graph_env(monkeypatch)
+    monkeypatch.setenv("JUSTDATA_ENV", "staging")
+    thread = _thread(client, env)
+    _away(env)
+    monkeypatch.setenv("JUSTDATA_ENV", "testing")
+    assert slack_post(client, reply_event(thread, text="Answer for staging.")).status_code == 200
+    assert slack_post(client, reply_event(thread, text="Answer for staging.")).status_code == 200   # redelivery
+    assert not any(path[0] == "support_conversations_testing" for path in env.db.docs)
+    assert len(env.graph.sends) == 1 and SITE_URLS["staging"] in env.graph.sends[0]["message"]["body"]["content"]
+    monkeypatch.setenv("JUSTDATA_ENV", "staging")
+    assert [m["text"] for m in messages(client) if m["sender"] == "staff"] == ["Answer for staging."]
+
+
 def test_bot_reply_not_forwarded(client, env):
     thread = _thread(client, env)
     slack_post(client, reply_event(thread, bot_id="B1", text="I'm the on-call bot."))
