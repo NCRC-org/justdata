@@ -10,7 +10,6 @@ import re
 import pytest
 
 from justdata.main.access_request import config as access_config
-
 from justdata.main import landing_content as lc
 
 
@@ -101,6 +100,7 @@ def test_enabled_state_shows_link_and_full_address(platform_app, access_flow_on)
 
 def test_staging_names_its_own_form_not_the_one_on_justdata_org(platform_app, access_flow_on, monkeypatch):
     monkeypatch.setenv("JUSTDATA_ENV", "staging")
+    monkeypatch.setenv("EARLY_ACCESS_SITE", "true")
     monkeypatch.setenv("ACCESS_REQUEST_BASE_URL", "https://staging.example")
     html = _signed_out(platform_app)
     assert 'class="home-access-url">https://staging.example/request-access<' in html
