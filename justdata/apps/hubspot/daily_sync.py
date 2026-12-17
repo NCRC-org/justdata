@@ -1,6 +1,9 @@
 """
 Daily HubSpot → BigQuery sync for CRM cache (companies, contacts).
-Optional: create HubSpot contacts for JustData users not yet in HubSpot.
+
+Read-only on the HubSpot side: it never creates or changes a HubSpot record. A step that added
+JustData users to HubSpot was removed 2026-12-17 (Jay): a person is in HubSpot before they can
+become a user, so it had nothing to do, and it would bypass staff review of access requests.
 
 Cloud Run Job entrypoint: HubSpotDailySync().run()
 """
@@ -48,42 +51,6 @@ CONTACT_PROPERTIES = [
     "phone",
 ]
 
-# Disposable / personal domains to exclude when pushing new contacts (see migration 28)
-_DISPOSABLE_DOMAINS = (
-    "gmail.com",
-    "yahoo.com",
-    "hotmail.com",
-    "outlook.com",
-    "aol.com",
-    "icloud.com",
-    "me.com",
-    "mac.com",
-    "protonmail.com",
-    "proton.me",
-    "live.com",
-    "msn.com",
-    "comcast.net",
-    "verizon.net",
-    "att.net",
-    "sbcglobal.net",
-    "ymail.com",
-    "rocketmail.com",
-    "mail.com",
-    "zoho.com",
-    "fastmail.com",
-    "tutanota.com",
-    "hey.com",
-    "pm.me",
-    "googlemail.com",
-    "earthlink.net",
-    "cox.net",
-    "charter.net",
-    "optonline.net",
-    "frontier.com",
-    "windstream.net",
-)
-
-
 def _configure_logging() -> None:
     if not logging.root.handlers:
         logging.basicConfig(
@@ -119,7 +86,6 @@ class HubSpotDailySync:
         self.errors: List[str] = []
         self._companies_synced = 0
         self._contacts_synced = 0
-        self._pushed = 0
 
     def run(self) -> None:
         started = time.perf_counter()
@@ -175,16 +141,12 @@ class HubSpotDailySync:
             )
             self._contacts_synced = len(contact_rows)
 
-            logger.info("Phase 2: Finding JustData users not in HubSpot...")
-            self._phase2_push_new_users(client, headers, bq)
-
         elapsed = time.perf_counter() - started
         logger.info("=" * 60)
         logger.info("HubSpot Daily Sync - Complete")
         logger.info("Duration: %.1fs", elapsed)
         logger.info("Companies synced: %s", self._companies_synced)
         logger.info("Contacts synced: %s", self._contacts_synced)
-        logger.info("New users pushed to HubSpot: %s", self._pushed)
         if self.errors:
             logger.warning("Errors: %s", len(self.errors))
             for e in self.errors:
@@ -346,56 +308,3 @@ class HubSpotDailySync:
                 len(chunk),
             )
         logger.info("  Wrote %s %s to BigQuery", len(rows), label)
-
-    def _phase2_push_new_users(
-        self, client: httpx.Client, headers: Dict[str, str], bq: Any
-    ) -> None:
-        """Emails from usage_log that are not in hubspot.contacts (work emails only)."""
-        domain_list = ", ".join(f"'{d}'" for d in _DISPOSABLE_DOMAINS)
-        sql = f"""
-        SELECT DISTINCT user_email
-        FROM `{self.project_id}.cache.usage_log` u
-        LEFT JOIN `{self.project_id}.hubspot.contacts` h
-          ON LOWER(TRIM(u.user_email)) = LOWER(TRIM(h.email))
-        WHERE h.email IS NULL
-          AND u.user_email IS NOT NULL
-          AND u.error_message IS NULL
-          AND LOWER(SPLIT(u.user_email, '@')[OFFSET(1)]) NOT IN ({domain_list})
-        """
-        try:
-            emails = []
-            for r in bq.query(sql).result():
-                v = r["user_email"]
-                if v:
-                    emails.append(str(v))
-        except Exception as e:
-            msg = f"Phase 2 query failed: {e}"
-            logger.warning(msg)
-            self.errors.append(msg)
-            return
-
-        logger.info("  Found %s new users to push to HubSpot", len(emails))
-        if not emails:
-            return
-
-        url = f"{HUBSPOT_API}/crm/v3/objects/contacts/batch/create"
-        batch_size = 100
-        for i in range(0, len(emails), batch_size):
-            chunk = emails[i : i + batch_size]
-            payload = {
-                "inputs": [{"properties": {"email": em}} for em in chunk],
-            }
-            r = client.post(url, headers=headers, json=payload)
-            if r.status_code == 409:
-                err = f"Batch create failed (HTTP 409): {r.text[:500]}"
-                logger.error("  %s", err)
-                self.errors.append(err)
-                continue
-            if r.status_code >= 400:
-                err = f"Batch create failed (HTTP {r.status_code}): {r.text[:500]}"
-                logger.error("  %s", err)
-                self.errors.append(err)
-                continue
-            self._pushed += len(chunk)
-
-        logger.info("  Total new contacts created in HubSpot: %s", self._pushed)
