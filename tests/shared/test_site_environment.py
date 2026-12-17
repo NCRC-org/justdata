@@ -140,10 +140,21 @@ def test_staging_deploy_gets_the_early_access_settings(tmp_path):
     assert "--no-cpu-throttling" in args and "--session-affinity" in args
     assert {"HUBSPOT_ACCESS_TOKEN", "GRAPH_PRIVATE_KEY", "SUPPORT_CHANNEL_EMAIL"} <= set(secrets)
     assert secrets["SECRET_KEY"] == "flask-secret-key-staging:latest"
-    # The request form is off, and so is support chat: Slack replies reach one site only.
-    assert plain["ACCESS_REQUEST_ENABLED"] == "false" and "ACCESS_REQUEST_BASE_URL" not in plain
-    assert not any(k.startswith("SLACK_") for k in secrets)
-    assert set(_last(args, "--remove-secrets").split(",")) == {"SLACK_BOT_TOKEN", "SLACK_SIGNING_SECRET"}
+    assert {"SLACK_BOT_TOKEN", "SLACK_SIGNING_SECRET"} <= set(secrets) and "--remove-secrets" not in args
+
+
+def test_the_request_form_is_fully_set_up_on_staging_with_real_keys(tmp_path, monkeypatch):
+    """Cloudflare's practice keys would let only the test addresses get the confirmation email."""
+    from justdata.main.access_request import config
+    _, plain, secrets = _deploy("staging", tmp_path)
+    assert secrets["TURNSTILE_SECRET_KEY"] == "turnstile-secret-key:latest"
+    assert "ACCESS_REQUEST_TEST_RECIPIENTS" not in plain
+    assert plain["ACCESS_REQUEST_BASE_URL"] + "/" == env.SITE_URLS["staging"]
+    for key in ("JUSTDATA_ENV", "ACCESS_REQUEST_ENABLED", "ACCESS_REQUEST_BASE_URL", "TURNSTILE_SITE_KEY"):
+        monkeypatch.setenv(key, plain[key])
+    monkeypatch.setenv("TURNSTILE_SECRET_KEY", "0x4-not-the-real-one")
+    assert config.switched_on() and not config.deployed_test_mode() and env.access_grants_admit()
+    assert not any("TURNSTILE" in m or "BASE_URL" in m or "JUSTDATA_ENV" in m for m in config._missing())
 
 
 @pytest.mark.parametrize("bq, code", [

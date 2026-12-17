@@ -11,6 +11,10 @@ import os
 # justdata.org reads. Account deletion clears every dataset listed here.
 CACHE_DATASETS = {"testing": "cache_testing", "staging": "cache_staging", "production": "cache"}
 
+# Where the two early access sites are, for a link from one to the other.
+SITE_URLS = {"testing": "https://justdata-testing-854699313651.us-east1.run.app/",
+             "staging": "https://justdata-test-854699313651.us-east1.run.app/"}
+
 # Sites that can admit early access users. Production is left out on purpose: no
 # setting turns this on for justdata.org (Jay, 2026-12-17).
 _EARLY_ACCESS_SITES = ("testing", "staging")

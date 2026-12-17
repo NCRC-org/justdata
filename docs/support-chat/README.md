@@ -28,7 +28,7 @@ While a part is off, its routes return 404 and the button is not drawn.
 | Notice email (Microsoft Graph) | `justdata/main/support/notify.py` |
 | Settings and the real-or-placeholder checks | `justdata/main/support/config.py` |
 | Widget | `shared/web/templates/partials/_support_chat.html`, `static/js/support-chat.js`, `static/css/support-chat.css` |
-| Secret mounts (justdata-testing only) | `.github/workflows/deploy-cloudrun.yml` |
+| Secret mounts (justdata-testing and justdata-test) | `.github/workflows/deploy-cloudrun.yml` |
 | Tests | `tests/core/test_support_chat.py` |
 
 - The first message of a conversation starts a thread with a header: name, organization, email, user type, the page the user was on and the environment. Later messages are thread replies. After seven days with no activity, the next message starts a new thread.
@@ -43,7 +43,7 @@ While a part is off, its routes return 404 and the button is not drawn.
 
 ## Settings
 
-The six secrets are mounted from Secret Manager as env vars with `:latest` by the deploy workflow, on justdata-testing only. Cloud Run reads `:latest` when a revision starts, so a new secret version takes effect on the next deploy or `gcloud run services update`.
+The six secrets are mounted from Secret Manager as env vars with `:latest` by the deploy workflow, on justdata-testing and justdata-test (staging). Cloud Run reads `:latest` when a revision starts, so a new secret version takes effect on the next deploy or `gcloud run services update`.
 
 | Env var | Secret Manager name | Value |
 |---|---|---|
@@ -163,7 +163,7 @@ Both secrets must exist before the next deploy of justdata-testing, because the 
 
 ## Other environments
 
-The Slack secrets are mounted on `justdata-testing` only. Staging gets the Graph and support address secrets, so the feedback form, the Contact page and report-ready emails work there, and chat stays off. Production gets neither. Two things to settle before turning it on elsewhere:
+Testing and staging both have chat. Slack sends every staff reply to one address, the testing site's, and that site saves the reply to whichever site the conversation is on (`SupportStore.locate_thread`), so staging replies need the testing site to be up. Production has no Slack, Graph or support address secrets. Two things to settle before turning it on elsewhere:
 - **Events URL:** JustData Bot can send events to only one URL.
 - **CPU throttling:** The notice email is sent on a background thread after Slack gets its acknowledgment. justdata-testing runs with `--no-cpu-throttling`. On a service with CPU throttling, the email can be delayed until the next request.
 
