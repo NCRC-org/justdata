@@ -99,12 +99,18 @@
             font-size: 12px;
             color: rgba(255,255,255,0.6);
         }
+        .gc-ct-note { max-width: 1100px; margin: 16px auto 0; padding: 0 16px; font-size: 14px; }
     </style>
 </head>
 <body class="gc-page">
     {% include "shared_header.html" %}
     {% include "shared_header_js.html" %}
 
+    {% if ct_sb_scaled %}
+    <p class="gc-ct-note" role="note">Connecticut small business data are missing for some years of this run. The
+    Connecticut loan counts below are scaled up to cover every year, so each goal rests on the average of the years that
+    have data.</p>
+    {% endif %}
     <div id="goals-calculator">
         {% if error %}
         <div class="error-message">

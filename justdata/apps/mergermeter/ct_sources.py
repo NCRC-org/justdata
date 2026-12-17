@@ -16,7 +16,7 @@ in both counts in the region.
 CRA small business data has no tract, so it cannot be placed: see sb_geoids.
 """
 
-from typing import Iterable, List
+from typing import Dict, Iterable, List
 
 from justdata.shared.core.sod_years import sod_all_years
 from justdata.shared.utils import ct_geography as ct
@@ -134,6 +134,35 @@ def sb_missing_years(geoids: Iterable, years: Iterable) -> List[int]:
     return sorted({y for g in ct_choice(geoids) for y in ys - set(ct.sb_years(g, ys))})
 
 
+def sb_year_weights(geoids: Iterable, years: Iterable) -> Dict[str, float]:
+    """How much each year's Connecticut small business loans count toward goals.
+
+    Goals divide by every year of the run, but a chosen area has no data for the
+    years reported under the other kind of code. Each kind's loans are scaled by
+    run years over reported years, so its goal rests on the average of the years
+    that have data. A year's loans are all of one kind, so the year decides. Empty
+    when nothing is missing."""
+    ys = sorted({int(y) for y in years})
+    if not sb_missing_years(geoids, ys):
+        return {}
+    first = ct.SB_PLANNING_REGION_FIRST_YEAR
+    weights = {str(y): len(ys) / sum((z < first) == (y < first) for z in ys) for y in ys}
+    return weights if any(w != 1 for w in weights.values()) else {}
+
+
+def sb_goal_columns_sql(geoids: Iterable, years: Iterable) -> str:
+    """Extra columns for the goals query: the counts goals are set on. Empty when
+    no Connecticut year is missing, which leaves the query as it was."""
+    weights = sb_year_weights(geoids, years)
+    if not weights:
+        return ''
+    whens = ' '.join(f"WHEN fs.year = '{y}' THEN {w!r}" for y, w in weights.items())
+    weight = f"IF(STARTS_WITH(fs.geoid5, '09'), CASE {whens} ELSE 1 END, 1)"
+    return ''.join(f',\n                    SUM(fs.{src} * {weight}) as {out}' for src, out in (
+        ('sb_loans_count', 'sb_loans_total_goal'), ('lmict_loans_count', 'lmict_count_goal'),
+        ('loans_rev_under_1m', 'loans_rev_under_1m_count_goal')))
+
+
 def ct_note(geoids: Iterable) -> str:
     """Notes sheet text for a run with Connecticut areas; '' without any."""
     if not ct_choice(geoids):
@@ -157,6 +186,6 @@ def sb_gap_warning(geoids: Iterable, years: Iterable, baseline_years: Iterable) 
     text = (f"Connecticut small business data are missing for {', '.join(map(str, missing))} in at least one chosen "
             "area: the data use old counties through 2023 and planning regions from 2024.")
     if sb_missing_years(geoids, baseline_years):
-        text += (" Small business goals still divide by every baseline year, so the Connecticut goals are too low, "
-                 "or missing if no baseline year has data. Choose baseline years reported for the area.")
+        text += (" Connecticut goals for small business loan counts use the average of the baseline years that have "
+                 "data. An area with no data in any baseline year has no goal.")
     return text

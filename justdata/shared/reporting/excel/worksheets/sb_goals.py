@@ -39,6 +39,17 @@ from justdata.shared.reporting.excel.helpers import (
 logger = logging.getLogger(__name__)
 
 
+# The count each metric's goal is set on. The _goal columns are present only when a
+# Connecticut year has no data (mergermeter/ct_sources.py); Base Value stays as reported.
+_GOAL_COLUMNS = {'SB Loans': 'sb_loans_total_goal', '#LMICT': 'lmict_count_goal',
+                 'Loans Rev Under $1m': 'loans_rev_under_1m_count_goal'}
+
+
+def _goal_base(data: pd.DataFrame, metric: str, val):
+    col = _GOAL_COLUMNS.get(metric)
+    return data[col].sum() if col in data.columns else val
+
+
 def _create_sb_goals_sheet(wb: Workbook, sb_goals_data: pd.DataFrame, years_sb: Optional[List[int]]):
     """Create SB Goals sheet with state breakdowns and formulas."""
     ws = wb.create_sheet("SB Goals")
@@ -93,7 +104,7 @@ def _create_sb_goals_sheet(wb: Workbook, sb_goals_data: pd.DataFrame, years_sb: 
 
                 ws.cell(row, 3, val)  # Base Value
                 # NCRC Proposal (computed) - multipliers: C2=1.2, D2=5, E2=5
-                ncrc_proposal = ((val / num_years) * 1.2 * 5) if val else 0
+                ncrc_proposal = ((_goal_base(sb_goals_data, metric, val) / num_years) * 1.2 * 5) if val else 0
                 ws.cell(row, 4, ncrc_proposal)  # NCRC Proposal
 
                 # Baseline and Total Increase only for avg loan amount metrics
@@ -139,7 +150,7 @@ def _create_sb_goals_sheet(wb: Workbook, sb_goals_data: pd.DataFrame, years_sb: 
 
                     ws.cell(row, 3, val)
                     # NCRC Proposal (computed)
-                    ncrc_proposal = ((val / num_years) * 1.2 * 5) if val else 0
+                    ncrc_proposal = ((_goal_base(state_data, metric, val) / num_years) * 1.2 * 5) if val else 0
                     ws.cell(row, 4, ncrc_proposal)
 
                     if 'Avg' in metric:

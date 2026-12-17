@@ -133,7 +133,40 @@ def test_small_business_gap_warning():
     assert src.sb_missing_years(['09003'], ['2023', '2024']) == [2024]
     assert src.sb_gap_warning(['09110'], [2024, 2025], [2024, 2025]) == ''
     assert 'goals' not in src.sb_gap_warning(['09110'], [2023, 2024], [2024, 2025])
-    assert 'too low' in src.sb_gap_warning(['09110'], [2024, 2025], [2023, 2024])
+    assert 'average of the baseline years' in src.sb_gap_warning(['09110'], [2024, 2025], [2023, 2024])
+
+
+def test_goals_average_the_years_that_have_data():
+    assert src.sb_year_weights(['24031'], [2023, 2024]) == {} == src.sb_year_weights(['09110'], [2024, 2025])
+    assert src.sb_year_weights(REGIONS, [2023, 2024]) == {}
+    assert src.sb_year_weights(['09110'], ['2023', '2024']) == {'2023': 2.0, '2024': 2.0}
+    assert src.sb_year_weights(['09110'], [2022, 2023, 2024])['2024'] == 3.0
+    assert src.sb_year_weights(['09003', '09110'], [2022, 2023, 2024]) == {'2022': 1.5, '2023': 1.5, '2024': 3.0}
+    assert src.sb_year_weights(['09003', '09110'], [2024, 2025]) == {}   # only regions report; nothing to scale
+    assert src.sb_goal_columns_sql(['24031'], [2023, 2024]) == ''
+
+
+def test_the_goals_sheet_keeps_the_base_and_uses_the_goal_count():
+    from justdata.shared.reporting.excel.worksheets.sb_goals import _create_sb_goals_sheet
+    row = {'state_name': 'Connecticut', 'sb_loans_total': 613, 'lmict_count': 179, 'lmict_loans_amount': 1.0,
+           'loans_rev_under_1m_count': 227, 'amount_rev_under_1m': 1.0, 'sb_loans_total_goal': 1226.0,
+           'lmict_count_goal': 358.0, 'loans_rev_under_1m_count_goal': 454.0}
+    wb = Workbook()
+    _create_sb_goals_sheet(wb, pd.DataFrame([row]), ['2023', '2024'])
+    got = {(r[0], r[1]): r[2:4] for r in wb['SB Goals'].iter_rows(min_row=3, values_only=True)}
+    for who in ('Grand Total', 'Connecticut'):
+        assert got[(who, 'SB Loans')] == (613, pytest.approx(613 * 1.2 * 5))
+
+
+def test_the_goals_calculator_scales_only_connecticut():
+    from justdata.apps.mergermeter.mergermeter_ops import _extract_sb_goals_data
+    rec = {'year': '2024', 'sb_loans_total': 100, 'sb_loans_amount': 1.0, 'lmict_count': 10, 'lmict_loans_amount': 500.0,
+           'loans_rev_under_1m_count': 20, 'amount_rev_under_1m': 400.0}
+    raw = {'bank_a_sb_subject': [{**rec, 'state_code': '09'}, {**rec, 'state_code': '24'}], 'bank_b_sb_subject': [],
+           'bank_a_ct_sb_weights': {'2023': 2.0, '2024': 2.0}}
+    out = _extract_sb_goals_data(raw)
+    assert out['Connecticut']['SB Loans'] == 200 and out['Maryland']['SB Loans'] == 100
+    assert out['Connecticut']['Avg SB LMICT Loan Amount'] == 50.0
 
 
 def test_hhi_runs_overlapping_areas_on_their_own_deposits(monkeypatch):
