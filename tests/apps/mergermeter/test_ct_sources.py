@@ -167,6 +167,20 @@ def test_the_goals_calculator_scales_only_connecticut():
     out = _extract_sb_goals_data(raw)
     assert out['Connecticut']['SB Loans'] == 200 and out['Maryland']['SB Loans'] == 100
     assert out['Connecticut']['Avg SB LMICT Loan Amount'] == 50.0
+    assert 'LMICT Reported' not in out['Connecticut'] and 'Rev Under $1m Reported' not in out['Grand Total']
+
+
+def test_the_goals_calculator_averages_are_of_reported_loans():
+    from justdata.apps.mergermeter.mergermeter_ops import _extract_sb_goals_data
+    def rec(year, n, dollars, state='09'):
+        return {'year': year, 'state_code': state, 'sb_loans_total': n, 'lmict_count': n, 'lmict_loans_amount': dollars,
+                'loans_rev_under_1m_count': n, 'amount_rev_under_1m': dollars}
+    out = _extract_sb_goals_data({
+        'bank_a_sb_subject': [rec('2022', 10, 1000.0), rec('2023', 10, 1000.0), rec('2024', 10, 10000.0),
+                              rec('2024', 10, 3000.0, '24')],
+        'bank_b_sb_subject': [], 'bank_a_ct_sb_weights': {'2022': 1.5, '2023': 1.5, '2024': 3.0}})
+    assert out['Connecticut']['#LMICT'] == 60 and out['Connecticut']['Avg SB LMICT Loan Amount'] == 400.0
+    assert out['Grand Total']['#LMICT'] == 70 and out['Grand Total']['Avg SB LMICT Loan Amount'] == 375.0
 
 
 def test_hhi_runs_overlapping_areas_on_their_own_deposits(monkeypatch):
