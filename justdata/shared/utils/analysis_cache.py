@@ -137,7 +137,9 @@ def normalize_parameters(app_name: str, params: Dict[str, Any]) -> Dict[str, Any
         # built before the fix are not served. 2: goals ~MINB definition. 3: SOD 2026.
         # 4: borrower income over loans that reported an income above zero, and two
         # lenders' monthly 2025 incomes made annual (2026-12-07).
-        normalized['revision'] = 4
+        # 5: Connecticut loans and branches placed by census tract in the area chosen, and Connecticut
+        # small business goals average the years that have data (2026-12-17).
+        normalized['revision'] = 5
     
     elif app_name.lower() == 'lendsight':
         counties = params.get('counties', '')

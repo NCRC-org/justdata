@@ -14,6 +14,8 @@ import os
 from justdata.apps.mergermeter.sql_loader import load_sql
 from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 from justdata.shared.core.hmda_years import LATEST_HMDA_YEAR
+from justdata.shared.core.sod_years import SOD_LATEST_YEAR
+from justdata.apps.mergermeter.ct_sources import sod_region_source
 
 # Get PROJECT_ID - handle both relative and absolute imports
 # PROJECT_ID is also available via environment variable
@@ -53,7 +55,8 @@ def get_all_branches_for_bank(
     if not rssd or not rssd.strip():
         return pd.DataFrame()
     
-    query = load_sql("mergermeter_all_branches_for_bank.sql").format(PROJECT_ID=PROJECT_ID, rssd=rssd, year=year)
+    query = load_sql("mergermeter_all_branches_for_bank.sql").format(
+        PROJECT_ID=PROJECT_ID, SOD_ALL_YEARS=sod_region_source(PROJECT_ID), rssd=rssd, year=year)
     
     try:
         client = get_bigquery_client(PROJECT_ID, app_name='MERGERMETER')
@@ -91,7 +94,8 @@ def get_cbsa_deposit_shares(
     if not rssd or not rssd.strip():
         return pd.DataFrame(), 0.0
     
-    query = load_sql("mergermeter_cbsa_deposit_shares.sql").format(PROJECT_ID=PROJECT_ID, rssd=rssd, year=year)
+    query = load_sql("mergermeter_cbsa_deposit_shares.sql").format(
+        PROJECT_ID=PROJECT_ID, SOD_ALL_YEARS=sod_region_source(PROJECT_ID), rssd=rssd, year=year)
     
     try:
         client = get_bigquery_client(PROJECT_ID, app_name='MERGERMETER')

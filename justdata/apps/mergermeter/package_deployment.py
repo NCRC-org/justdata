@@ -41,6 +41,7 @@ def create_deployment_package():
         'apps/mergermeter/hhi_calculator.py': 'apps/mergermeter/',
         'apps/mergermeter/branch_assessment_area_generator.py': 'apps/mergermeter/',
         'apps/mergermeter/county_mapper.py': 'apps/mergermeter/',
+        'apps/mergermeter/ct_sources.py': 'apps/mergermeter/',
         'apps/mergermeter/statistical_analysis.py': 'apps/mergermeter/',
         'apps/mergermeter/version.py': 'apps/mergermeter/',
         'apps/mergermeter/setup_config.py': 'apps/mergermeter/',

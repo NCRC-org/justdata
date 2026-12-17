@@ -60,3 +60,6 @@ SUMMARY_PROJECT_ID = os.getenv('JUSTDATA_PROJECT_ID', 'justdata-ncrc')
 # Enable summary tables for default filters (hybrid routing)
 USE_SUMMARY_TABLES = os.getenv('USE_SUMMARY_TABLES', 'false').lower() == 'true'
 
+# Default CRA small business years: the latest two loaded (Jay, 2026-12-17). The page,
+# the API-key endpoint and the fallbacks in a run all read this.
+SB_DEFAULT_YEARS = (2024, 2025)
