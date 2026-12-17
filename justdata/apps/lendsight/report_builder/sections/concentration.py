@@ -5,6 +5,22 @@ from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 import numpy as np
 
+from justdata.apps.lendsight.report_builder.formatting import lender_key
+from justdata.shared.utils.hhi import hhi_concentration_label
+
+def _amounts_by_lender(df: pd.DataFrame) -> pd.DataFrame:
+    """total_loan_amount summed per lender (LEI), with the name to show."""
+    key = lender_key(df)
+    frame = df.copy()
+    frame['total_loan_amount'] = pd.to_numeric(frame['total_loan_amount'], errors='coerce').fillna(0)
+    out = frame.groupby(key, as_index=False)['total_loan_amount'].sum()
+    if key != 'lender_name':
+        names = (frame.drop_duplicates(key).set_index(key)['lender_name']
+                 if 'lender_name' in frame.columns else pd.Series(dtype=str))
+        out['lender_name'] = out[key].map(names).fillna(out[key].astype(str))
+    return out
+
+
 def calculate_mortgage_hhi(df: pd.DataFrame) -> Dict[str, Any]:
     """
     Calculate Herfindahl-Hirschman Index (HHI) for mortgage loan amounts in the latest year.
@@ -27,8 +43,8 @@ def calculate_mortgage_hhi(df: pd.DataFrame) -> Dict[str, Any]:
     latest_year = df['year'].max()
     latest_year_df = df[df['year'] == latest_year].copy()
     
-    # Aggregate loan amounts by lender (across all counties)
-    lender_loans = latest_year_df.groupby('lender_name')['total_loan_amount'].sum().reset_index()
+    # Aggregate loan amounts by lender (LEI) across all counties
+    lender_loans = _amounts_by_lender(latest_year_df)
     lender_loans = lender_loans[lender_loans['total_loan_amount'] > 0]  # Remove lenders with zero loans
     
     if lender_loans.empty:
@@ -49,12 +65,7 @@ def calculate_mortgage_hhi(df: pd.DataFrame) -> Dict[str, Any]:
     hhi = (lender_loans['market_share'] ** 2).sum()
     
     # Determine concentration level
-    if hhi < 1500:
-        concentration_level = 'Low concentration (competitive market)'
-    elif hhi < 2500:
-        concentration_level = 'Moderate concentration'
-    else:
-        concentration_level = 'High concentration'
+    concentration_level = hhi_concentration_label(hhi)
     
     # Get top lenders by loan amount
     top_lenders = lender_loans.nlargest(10, 'total_loan_amount').copy()
@@ -151,7 +162,7 @@ def calculate_mortgage_hhi_for_year(df: pd.DataFrame, year: int) -> Dict[str, An
     Returns:
         Dictionary with HHI value, concentration level, year, and metadata
     """
-    if 'total_loan_amount' not in df.columns or 'lender_name' not in df.columns:
+    if 'total_loan_amount' not in df.columns or ('lender_name' not in df.columns and 'lei' not in df.columns):
         return {
             'hhi': None,
             'concentration_level': 'Not Available',
@@ -160,8 +171,8 @@ def calculate_mortgage_hhi_for_year(df: pd.DataFrame, year: int) -> Dict[str, An
             'top_lenders': []
         }
     
-    # Aggregate loan amounts by lender (across all counties)
-    lender_loans = df.groupby('lender_name')['total_loan_amount'].sum().reset_index()
+    # Aggregate loan amounts by lender (LEI) across all counties
+    lender_loans = _amounts_by_lender(df)
     lender_loans = lender_loans[lender_loans['total_loan_amount'] > 0]  # Remove lenders with zero loans
     
     if lender_loans.empty:
@@ -182,12 +193,7 @@ def calculate_mortgage_hhi_for_year(df: pd.DataFrame, year: int) -> Dict[str, An
     hhi = (lender_loans['market_share'] ** 2).sum()
     
     # Determine concentration level
-    if hhi < 1500:
-        concentration_level = 'Low concentration (competitive market)'
-    elif hhi < 2500:
-        concentration_level = 'Moderate concentration'
-    else:
-        concentration_level = 'High concentration'
+    concentration_level = hhi_concentration_label(hhi)
     
     return {
         'hhi': float(hhi),
@@ -198,3 +204,69 @@ def calculate_mortgage_hhi_for_year(df: pd.DataFrame, year: int) -> Dict[str, An
     }
 
 
+
+
+def statewide_market_concentration(rows: List[Dict[str, Any]], years: List[int], loan_purpose=None,
+                                   fetch=None) -> List[Dict[str, Any]]:
+    """Statewide HHI beside the county figure (Workflow 13277160986).
+
+    For each state the report's counties are in, lender loan amounts across
+    the whole state come from the same table and filters as the county data
+    (data_utils.statewide_lender_amounts), and create_market_concentration_table
+    computes the HHI, so both figures use one method. A failed state query
+    leaves that state out; it never fails the report.
+    """
+    if fetch is None:
+        from justdata.apps.lendsight.data_utils import statewide_lender_amounts as fetch
+    states = {}
+    for row in rows or []:
+        geoid5 = str(row.get('geoid5') or '').zfill(5)
+        county_state = str(row.get('county_state') or '')
+        if geoid5 != '00000' and ',' in county_state:
+            states.setdefault(geoid5[:2], county_state.rsplit(',', 1)[1].strip())
+    out = []
+    for fips, name in sorted(states.items()):
+        try:
+            df = pd.DataFrame(fetch(fips, years, loan_purpose))
+        except Exception as e:
+            print(f"[WARNING] Statewide HHI for state {fips} failed: {type(e).__name__}")
+            continue
+        if df.empty:
+            continue
+        df['year'] = df['year'].astype(int)
+        rows_ = create_market_concentration_table(df, [int(y) for y in years])
+        # String year keys, as the cached county table has them; mixed int
+        # and str keys break Flask's sorted JSON.
+        out.append({'state': name, 'state_fips': fips,
+                    'rows': [{str(k): v for k, v in r.items()} for r in rows_]})
+    return out
+
+
+HHI_METHOD_SENTENCE = (
+    "HHI is the sum of the squared market shares (0 to 10,000) of every lender's total "
+    "loan amount, with lenders identified by LEI, computed for the selected counties and, separately, for all counties "
+    "in the state, from the same HMDA loans (same filters, loan purposes and years)."
+)
+
+
+def hhi_comparison_rows(county_rows, states, years, area_label: str) -> List[Dict[str, Any]]:
+    """County HHI rows followed by the matching statewide rows, for the
+    exports: Market, Loan Purpose, then one column per year. Loan purposes
+    with no county value in any year are left out."""
+    out = []
+    for c in county_rows or []:
+        purpose = c.get('Loan Purpose')
+        if all(c.get(y, c.get(str(y))) is None for y in years):
+            continue
+        markets = [(area_label, c)]
+        for s in states or []:
+            match = next((r for r in s.get('rows', []) if r.get('Loan Purpose') == purpose), None)
+            if match:
+                markets.append((f"{s.get('state')} (statewide)", match))
+        for market, row in markets:
+            entry = {'Market': market, 'Loan Purpose': purpose}
+            for y in years:
+                value = row.get(y, row.get(str(y)))
+                entry[str(y)] = round(float(value)) if value is not None else None
+            out.append(entry)
+    return out

@@ -6,6 +6,8 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import pandas as pd
 
+from justdata.apps.dataexplorer.report_builder.sections._coverage import period_rows
+
 logger = logging.getLogger(__name__)
 
 
@@ -66,23 +68,22 @@ def create_owner_occupancy_table(housing_data: Dict[str, Dict[str, Any]], geoids
         period_data = {
             'time_period': period_key,
             'year': None,
-            'owner_occupied_pct_overall': 0.0,
+            'owner_occupied_pct_overall': None,  # None: no Census figure, shown as a dash
             'owner_occupied_by_race': {}
         }
         
+        rows = period_rows(housing_data, geoids, period_key)
+        if not rows:
+            period_data['population_shares'] = {}
+            result.append(period_data)
+            continue
+
         total_occupied = 0
         total_owner_occupied = 0
         race_totals = {}
         race_owner_occupied = {}
         
-        for geoid in geoids:
-            if geoid not in housing_data:
-                continue
-            county_periods = housing_data[geoid].get('time_periods', {})
-            if period_key not in county_periods:
-                continue
-            
-            county_data = county_periods[period_key]
+        for county_data in rows:
             if not period_data['year']:
                 period_data['year'] = county_data.get('year', period_key)
             

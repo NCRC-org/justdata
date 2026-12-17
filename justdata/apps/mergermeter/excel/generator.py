@@ -600,6 +600,7 @@ def build_mergermeter_workbook(
         construction_method=construction_method,
         not_reverse=not_reverse,
         single_bank_mode=single_bank_mode,
+        peer_group=(metadata or {}).get('peer_group', 'volume_50_200'),
         ct_note=' '.join(filter(None, ((metadata or {}).get('ct_note'), (metadata or {}).get('ct_gap'))))
     )
     

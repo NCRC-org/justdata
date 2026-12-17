@@ -36,9 +36,31 @@ class ProgressTracker:
             'finalizing': {'name': 'Finalizing...', 'percent': 95},
             'completed': {'name': 'Analysis completed!', 'percent': 100}
         }
-    
+
+        # Record the job now, while /analyze still holds the request: the
+        # progress stream treats a job with no record as one that does not
+        # exist, and the worker's first update can land after the client has
+        # already opened the stream.
+        if self.progress_callback:
+            self.progress_callback(self.job_id, {
+                'step': self.current_step,
+                'percent': 0,
+                'done': False,
+                'error': None
+            })
+
     def update_progress(self, step: str, percent: Optional[int] = None, message: Optional[str] = None):
-        """Update progress for a specific step."""
+        """Update progress for a specific step.
+
+        'error' is terminal: the job ends (done) with the message plus a
+        reference id, so the client leaves the loading state instead of
+        waiting forever. The message must be safe to show.
+        """
+        if step == 'error':
+            # Older callers pass the message positionally (in `percent`).
+            text = message or (percent if isinstance(percent, str) else None)
+            self.fail(text)
+            return
         if step in self.steps:
             step_info = self.steps[step]
             self.current_step = message or step_info['name']
@@ -80,6 +102,37 @@ class ProgressTracker:
         message = f"{section_name} ({current_section}/{total_sections})"
         self.update_progress('building_report', int(section_percent), message)
     
+    def fail(self, message: Optional[str] = None, exc: Optional[BaseException] = None):
+        """End the job in the spec 04 error state: a safe message plus a
+        reference id, with the real error and traceback in the server log."""
+        from justdata.shared.utils.error_ref import user_error
+        text, _ref = user_error(message, exc=exc, context=f"job={self.job_id}")
+        self.complete(success=False, error=text)
+
+    def tables_ready(self):
+        """The tables are stored; the narratives are still being written
+        (staged_results.py). The run counts as done, so the page opens the
+        report, and `narratives` says the text is to follow."""
+        if self.progress_callback:
+            self.progress_callback(self.job_id, {
+                'step': 'Writing the summaries',
+                'percent': 100,
+                'done': True,
+                'error': None,
+                'narratives': 'writing',
+            })
+
+    def narratives_finished(self, stored: bool = True):
+        """The narratives are stored ('done'), or could not be ('failed')."""
+        if self.progress_callback:
+            self.progress_callback(self.job_id, {
+                'step': 'Analysis completed!',
+                'percent': 100,
+                'done': True,
+                'error': None,
+                'narratives': 'done' if stored else 'failed',
+            })
+
     def complete(self, success: bool = True, error: Optional[str] = None):
         """Mark the analysis as completed."""
         if success:
@@ -284,10 +337,28 @@ def _cleanup_old_jobs():
 
 def get_progress(job_id: str) -> Dict[str, Any]:
     """Get current progress for a job."""
+    progress = find_progress(job_id)
+    if progress is None:
+        # Job not found - return a "processing" state instead of "initializing"
+        # This indicates the job might be running but progress was lost
+        return {
+            'step': 'Processing...',
+            'percent': 0,
+            'done': False,
+            'error': None
+        }
+    return progress
+
+def find_progress(job_id: str) -> Optional[Dict[str, Any]]:
+    """A job's progress, or None when this instance has no record of it.
+
+    get_progress reports an unknown job as still processing; the progress
+    stream (backend/jobs.py) needs to tell the two apart.
+    """
     # Periodically clean up old jobs (every 10th call)
     if len(progress_store) > 0 and hash(job_id) % 10 == 0:
         _cleanup_old_jobs()
-    
+
     # First check in-memory store
     job_data = progress_store.get(job_id)
     
@@ -298,17 +369,10 @@ def get_progress(job_id: str) -> Dict[str, Any]:
             # Restore to memory store
             progress_store[job_id] = file_data
             job_data = file_data
-    
+
     if job_data is None:
-        # Job not found - return a "processing" state instead of "initializing"
-        # This indicates the job might be running but progress was lost
-        return {
-            'step': 'Processing...',
-            'percent': 0,
-            'done': False,
-            'error': None
-        }
-    
+        return None
+
     # Handle both old format (direct dict) and new format (with timestamp)
     if isinstance(job_data, dict) and 'data' in job_data:
         return job_data['data']

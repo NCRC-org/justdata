@@ -1,0 +1,20 @@
+{# Built to be cited and the funding ask, side by side (Jay, 2026-12-13). The citation names JustData as a whole,
+   not an app. main/landing_content.py builds the text with today's date; home_cite.js copies it. #}
+<section id="cited" class="home-band home-band--tight" aria-labelledby="home-cited-h">
+    <div class="home-container home-panels">
+        <div class="home-panel home-panel--cite">
+            <h2 id="home-cited-h" class="home-h2">Built to be cited</h2>
+            <p class="home-panel-text">Every report lists its sources, filters and definitions. Cite JustData:</p>
+            <p id="homeCitation" class="home-citation">{{ citation }}</p>
+            <div class="home-ctas">
+                <button type="button" class="btn btn-primary" data-copy-citation>Copy citation</button>
+                <span class="home-copy-status" role="status" aria-live="polite"></span>
+            </div>
+        </div>
+        <div id="funding" class="home-panel home-panel--fund">
+            <h2 class="home-h2">Help us expand JustData</h2>
+            <p class="home-panel-text">NCRC is looking for funding to expand JustData. Contact NCRC for more information.</p>
+            <a class="btn btn-accent" href="https://ncrc.org/contact/" target="_blank" rel="noopener noreferrer">Contact NCRC</a>
+        </div>
+    </div>
+</section>

@@ -1,0 +1,190 @@
+{#
+  DataExplorer report setup on the analysis-app standard (app_page.html), the
+  same page frame as LendSight. Replaces the former card wizard. Context: report_panel_context() in
+  blueprint.py. Script: static/js/de_panel.js, which posts the report
+  payload (static/js/de_panel_payload.js) and opens the report page.
+  Scripts load in this order: de_picker.js, de_panel_util.js (helpers and the
+  dependency loader), de_panel_payload.js, de_panel.js.
+#}
+{% extends "app_page.html" %}
+
+{% block title %}DataExplorer - JustData{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('dataexplorer.static', filename='css/de_panel.css') }}">
+{% endblock %}
+
+{% block controls %}
+<form id="{{ form_id }}" novalidate>
+  <p class="app-field-error" id="dePLoadError" role="alert" hidden>Part of this page did not load. Please reload.</p>
+  <fieldset class="app-step de-p-type">
+    <legend class="visually-hidden">Report type</legend>
+    <div class="de-seg" role="radiogroup" aria-label="Report type">
+      <label class="de-seg-opt"><input type="radio" name="type" value="lender" checked><span>Lender report</span></label>
+      <label class="de-seg-opt"><input type="radio" name="type" value="area"><span>Area report</span></label>
+    </div>
+  </fieldset>
+
+  {# ---- Lender report ---- #}
+  <div id="dePLender">
+    <fieldset class="app-step">
+      <legend><span class="app-step-n">1</span>Lender</legend>
+      <div class="app-field de-p-search" id="dePLenderField">
+        <label for="dePLenderSearch" class="visually-hidden">Search lenders</label>
+        <input type="text" id="dePLenderSearch" autocomplete="off" placeholder="Search by name or LEI"
+               role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="dePLenderResults">
+        <ul class="de-p-results" id="dePLenderResults" role="listbox" hidden></ul>
+      </div>
+      <div class="de-p-card" id="dePLenderCard" hidden>
+        <div class="de-p-card-main">
+          <p class="de-p-card-name" id="dePCardName"></p>
+          <p class="de-p-card-meta" id="dePCardMeta"></p>
+          <p class="de-p-card-meta" id="dePCardLoans"></p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="dePLenderChange">Change</button>
+      </div>
+    </fieldset>
+
+    <fieldset class="app-step" id="dePGeoStep">
+      <legend><span class="app-step-n">2</span>Geography</legend>
+      <label class="app-check"><input type="radio" name="geo" value="loan_cbsas" checked><span>Metros with at least 1% of the lender’s loans</span></label>
+      <label class="app-check" id="dePBranchOpt"><input type="radio" name="geo" value="branch_cbsas" id="dePBranchInput"><span>Metros with more than 1% of the lender’s branches<span class="app-check-hint" id="dePBranchReason" aria-live="polite"></span></span></label>
+      <label class="app-check"><input type="radio" name="geo" value="custom"><span>One metro</span></label>
+      <label class="app-check"><input type="radio" name="geo" value="all_cbsas"><span>Nationwide</span></label>
+      <div id="dePLenderMetro" hidden>
+        <div class="app-field">
+          <label for="dePLMetro">Metro</label>
+          <select id="dePLMetro"><option value="">Choose a lender first</option></select>
+          <p class="app-field-hint" id="dePLMetroHint"></p>
+        </div>
+        <details class="app-choices" data-noun="counties" id="dePLCountiesBox" hidden>
+          <summary><span class="app-choices-text"></span><span class="app-choices-change"></span></summary>
+          <div class="app-choices-body">
+            <p class="de-p-bulk"><button type="button" class="btn btn-ghost btn-sm" data-bulk="all">Select all</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-bulk="none">Clear</button></p>
+            <div id="dePLCounties"></div>
+          </div>
+        </details>
+      </div>
+    </fieldset>
+  </div>
+
+  {# ---- Area report ---- #}
+  <div id="dePArea" hidden>
+    <fieldset class="app-step">
+      <legend><span class="app-step-n">1</span>Metro</legend>
+      <div class="app-field">
+        <label for="dePAMetro" class="visually-hidden">Metro</label>
+        <select id="dePAMetro"><option value="">Loading metros…</option></select>
+      </div>
+      <details class="app-choices" data-noun="counties" id="dePACountiesBox" hidden>
+        <summary><span class="app-choices-text"></span><span class="app-choices-change"></span></summary>
+        <div class="app-choices-body">
+          <p class="de-p-bulk"><button type="button" class="btn btn-ghost btn-sm" data-bulk="all">Select all</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-bulk="none">Clear</button></p>
+          <div id="dePACounties"></div>
+        </div>
+      </details>
+    </fieldset>
+  </div>
+
+  {# ---- Shared options, collapsed ---- #}
+  <fieldset class="app-step">
+    <legend class="visually-hidden">More options</legend>
+    <details class="app-details de-p-more" id="dePMore">
+      <summary>More options <span class="de-p-years-inline">HMDA {{ analysis_years[0] }} to {{ analysis_years[-1] }}, the three most recent years</span></summary>
+      <div class="de-p-more-body">
+        <fieldset class="de-p-group" id="dePCmpGroup">
+          <legend class="app-field-label">Compare the lender with</legend>
+          <label class="app-check"><input type="radio" name="cmp" value="peers" checked><span>Peer lenders<span class="app-check-hint">50% to 200% of the lender’s volume in the same geography</span></span></label>
+          <label class="app-check"><input type="radio" name="cmp" value="all"><span>All lenders</span></label>
+          <label class="app-check"><input type="radio" name="cmp" value="banks"><span>Banks</span></label>
+          <label class="app-check"><input type="radio" name="cmp" value="mortgage"><span>Mortgage companies</span></label>
+          <label class="app-check"><input type="radio" name="cmp" value="credit_unions"><span>Credit unions</span></label>
+        </fieldset>
+        <fieldset class="de-p-group" id="dePPeers">
+          <legend class="app-field-label">Peers</legend>
+          <label class="app-check"><input type="checkbox" id="dePPeersOn" name="peerson" value="1"><span>Choose your own peers<span class="app-check-hint">Pick 1 to 50 lenders. The report then compares the lender with exactly these peers, in the same markets and with the same filters.</span></span></label>
+          <div id="dePPeersBody" class="de-peers-body" hidden>
+            <div class="app-field de-p-search">
+              <label for="dePPeersSearch" class="visually-hidden">Search lenders to add as peers</label>
+              <input type="text" id="dePPeersSearch" autocomplete="off" placeholder="Search by name or LEI"
+                     role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="dePPeersResults">
+              <ul class="de-p-results" id="dePPeersResults" role="listbox" hidden></ul>
+            </div>
+            <p class="app-check-hint" id="dePPeersCount">0 of 50 peers chosen. Choose at least 1.</p>
+            <p class="app-check-hint" id="dePPeersMessage" role="status" aria-live="polite"></p>
+            <ul class="de-chips" id="dePPeersChips" aria-label="Chosen peers"></ul>
+          </div>
+        </fieldset>
+        <fieldset class="de-p-group">
+          <legend class="app-field-label">Loans counted</legend>
+          <label class="app-check"><input type="radio" name="act" value="origination" checked><span>Originations</span></label>
+          <label class="app-check"><input type="radio" name="act" value="application"><span>Applications</span></label>
+        </fieldset>
+        <fieldset class="de-p-group">
+          <legend class="app-field-label">Loan purpose</legend>
+          <label class="app-check"><input type="checkbox" name="purp" value="home-purchase" checked><span>Home purchase</span></label>
+          <label class="app-check"><input type="checkbox" name="purp" value="refinance" checked><span>Refinance</span></label>
+          <label class="app-check"><input type="checkbox" name="purp" value="home-equity" checked><span>Home equity<span class="app-check-hint">HMDA purposes 2 and 4</span></span></label>
+          <p class="app-field-error" data-empty-for="purp" role="alert" hidden>Tick at least one loan purpose.</p>
+        </fieldset>
+        <fieldset class="de-p-group">
+          <legend class="app-field-label">Occupancy</legend>
+          <label class="app-check"><input type="checkbox" name="occ" value="owner-occupied" checked><span>Owner occupied</span></label>
+          <label class="app-check"><input type="checkbox" name="occ" value="second-home"><span>Second home</span></label>
+          <label class="app-check"><input type="checkbox" name="occ" value="investor"><span>Investment property</span></label>
+          <p class="app-field-error" data-empty-for="occ" role="alert" hidden>Tick at least one occupancy.</p>
+        </fieldset>
+        <fieldset class="de-p-group">
+          <legend class="app-field-label">Units</legend>
+          <label class="app-check"><input type="radio" name="units" value="1-4" checked><span>1 to 4 units</span></label>
+          <label class="app-check"><input type="radio" name="units" value="5+"><span>5 or more units</span></label>
+        </fieldset>
+        <fieldset class="de-p-group">
+          <legend class="app-field-label">Construction</legend>
+          <label class="app-check"><input type="checkbox" name="cons" value="site-built" checked><span>Site built</span></label>
+          <label class="app-check"><input type="checkbox" name="cons" value="manufactured" checked><span>Manufactured</span></label>
+          <p class="app-field-error" data-empty-for="cons" role="alert" hidden>Tick at least one construction type.</p>
+        </fieldset>
+        <fieldset class="de-p-group">
+          <legend class="app-field-label">Loan type</legend>
+          <label class="app-check"><input type="checkbox" name="ltype" value="conventional" checked><span>Conventional</span></label>
+          <label class="app-check"><input type="checkbox" name="ltype" value="fha" checked><span>FHA</span></label>
+          <label class="app-check"><input type="checkbox" name="ltype" value="va" checked><span>VA</span></label>
+          <label class="app-check"><input type="checkbox" name="ltype" value="rhs" checked><span>USDA</span></label>
+          <p class="app-field-error" data-empty-for="ltype" role="alert" hidden>Tick at least one loan type.</p>
+        </fieldset>
+        <fieldset class="de-p-group">
+          <legend class="app-field-label">Lien status</legend>
+          <label class="app-check"><input type="radio" name="lien" value="first" checked><span>First lien<span class="app-check-hint">Home purchase and refinance. Home equity loans are never filtered by lien.</span></span></label>
+          <label class="app-check"><input type="radio" name="lien" value="all"><span>All liens</span></label>
+        </fieldset>
+        <label class="app-check"><input type="checkbox" name="rev" value="1" checked><span>Leave out reverse mortgages</span></label>
+      </div>
+    </details>
+  </fieldset>
+</form>
+{% endblock %}
+
+{% block app_js %}
+<script>
+  window.DE_PANEL = {
+    baseUrl: '/dataexplorer',
+    latestYear: {{ latest_hmda_year|tojson }},
+    // de_panel.js (through de_panel_util.js) loads these again once if a request for them failed (heavy load).
+    // de_panel_util.js is not listed: it is the loader, so it cannot retry itself. If it is missing, the panel shows the load error.
+    scripts: {
+      picker: {{ url_for('dataexplorer.static', filename='js/de_picker.js')|tojson }},
+      payload: {{ url_for('dataexplorer.static', filename='js/de_panel_payload.js')|tojson }},
+      peers: {{ url_for('dataexplorer.static', filename='js/de_peers.js')|tojson }}
+    }
+  };
+</script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_picker.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_panel_util.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_panel_payload.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_peers.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_panel.js') }}"></script>
+{% with tour_name='dataexplorer' %}{% include "partials/tour_script.html" %}{% endwith %}
+{% endblock %}

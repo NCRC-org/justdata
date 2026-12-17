@@ -1,15 +1,27 @@
 """Income tracts section tables (and tract population helper)."""
+import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
+from justdata.shared.reporting import loan_counts as LC
 import numpy as np
 import requests
 
 from justdata.apps.lendsight.report_builder.sections.income_indicators import (
     calculate_minority_quartiles,
     classify_tract_minority_quartile,
+    full_tract_geoid,
+    loan_tract_key,
+    tract_universe_entries,
 )
+from justdata.apps.lendsight.report_builder.sections.tract_universe import (  # noqa: F401 (re-exported)
+    _county_codes,
+    get_tract_population_data_for_counties,
+)
+from justdata.shared.utils.no_data import NO_DATA, fmt_pp_change, fmt_share
+
+logger = logging.getLogger(__name__)
 
 def create_income_neighborhood_tracts_table(df: pd.DataFrame, years: List[int], 
                                             hud_data: Dict[str, Dict[str, float]] = None,
@@ -57,6 +69,10 @@ def create_income_neighborhood_tracts_table(df: pd.DataFrame, years: List[int],
     yearly_data = []
     for year in sorted(years):
         year_df = df[df['year'] == year].copy()
+        if year_df.empty:
+            # No rows at all: the whole year is no data, an em dash, never 0
+            # (no-data decision, 2026-11-17).
+            continue
         
         # Income tract categories
         total = int(year_df['total_originations'].sum())
@@ -131,28 +147,22 @@ def create_income_neighborhood_tracts_table(df: pd.DataFrame, years: List[int],
                 count = year_data[metric_key]
                 total = year_data['total']
                 # Show percentage of loans
-                pct = (count / total * 100) if total > 0 else 0.0
-                result_data[str(year)].append(f"{pct:.1f}%")
+                pct = (count / total * 100) if total > 0 else None
+                result_data[str(year)].append(fmt_share(pct))
                 metric_changes.append((count, pct))
             else:
-                result_data[str(year)].append("0.0%")
-                metric_changes.append((0, 0.0))
+                result_data[str(year)].append(NO_DATA)
+                metric_changes.append((None, None))
         
         # Calculate percentage change
         if len(years) >= 2 and len(metric_changes) >= 2:
             first_count, first_pct = metric_changes[0]
             last_count, last_pct = metric_changes[-1]
-            pct_change = last_pct - first_pct
-            if pct_change > 0:
-                change_str = f"+{pct_change:.1f}pp"
-            elif pct_change < 0:
-                change_str = f"{pct_change:.1f}pp"
-            else:
-                change_str = "0.0pp"
+            change_str = fmt_pp_change(first_pct, last_pct)
             result_data['Change'].append(change_str)
         else:
             if len(years) >= 2:
-                result_data['Change'].append("N/A")
+                result_data['Change'].append(NO_DATA)
     
     # Add "Total Loans" row as the first row (before all other metrics)
     total_loans_row = {'Metric': 'Total Loans'}
@@ -161,7 +171,7 @@ def create_income_neighborhood_tracts_table(df: pd.DataFrame, years: List[int],
         if year_data:
             total_loans_row[str(year)] = f"{year_data['total']:,}"
         else:
-            total_loans_row[str(year)] = "0"
+            total_loans_row[str(year)] = NO_DATA
     
     # Add Change column for Total Loans (percentage change from first to last year)
     if len(years) >= 2:
@@ -179,9 +189,9 @@ def create_income_neighborhood_tracts_table(df: pd.DataFrame, years: List[int],
                 else:
                     total_loans_row['Change'] = "0.0%"
             else:
-                total_loans_row['Change'] = "N/A"
+                total_loans_row['Change'] = NO_DATA
         else:
-            total_loans_row['Change'] = "N/A"
+            total_loans_row['Change'] = NO_DATA
     
     # Insert Total Loans row at the beginning
     result = pd.DataFrame(result_data)
@@ -204,7 +214,8 @@ def create_income_tracts_table(df: pd.DataFrame, years: List[int],
     - Middle Income Census Tracts
     - Upper Income Census Tracts
 
-    Population Share column uses ACS tract-level data (percentage of census tracts in each income category).
+    Population Share column is the share of the area's population living in tracts of each income band
+    (FFIEC tract populations; tracts without a population figure are left out).
 
     Args:
         df: DataFrame with loan data (must include tract_code and tract_to_msa_income_percentage columns)
@@ -225,6 +236,10 @@ def create_income_tracts_table(df: pd.DataFrame, years: List[int],
     yearly_data = []
     for year in sorted(years):
         year_df = df[df['year'] == year].copy()
+        if year_df.empty:
+            # No rows at all: the whole year is no data, an em dash, never 0
+            # (no-data decision, 2026-11-17).
+            continue
         
         # Income tract categories
         total = int(year_df['total_originations'].sum())
@@ -251,48 +266,14 @@ def create_income_tracts_table(df: pd.DataFrame, years: List[int],
     for year in sorted(years):
         result_data[str(year)] = []
     
-    # Calculate tract income shares from ACS tract-level data
-    # For Table 2 (Neighborhood Income), Population Share represents the percentage of census tracts
-    # (not population) in each income category, calculated from the tract data in the DataFrame
-    tract_income_shares = {}
-    if 'tract_code' in df.columns:
-        if 'tract_to_msa_income_percentage' in df.columns:
-            # Get unique tracts and their income classifications
-            unique_tracts = df[['tract_code', 'tract_to_msa_income_percentage']].drop_duplicates()
-            total_tracts = len(unique_tracts)
+    # Population Share: the share of the area's PEOPLE living in tracts of each
+    # income band, from FFIEC tract populations (shared.census). A tract without a
+    # population figure is not counted; there is no fallback to counting tracts
+    # (Jay, 2026-12-04). Before this, the column was the share of tracts.
+    tract_income_shares = tract_income_population_shares(df, get_tract_population_data_for_counties(df))
 
-            if total_tracts > 0:
-                # Classify tracts by income category based on tract_to_msa_income_percentage
-                # Low: <= 50%, Moderate: >50% and <=80%, Middle: >80% and <=120%, Upper: >120%
-                # Handle NaN/null values
-                unique_tracts_clean = unique_tracts.dropna(subset=['tract_to_msa_income_percentage'])
-                if len(unique_tracts_clean) > 0:
-                    low_tracts = len(unique_tracts_clean[unique_tracts_clean['tract_to_msa_income_percentage'] <= 50])
-                    moderate_tracts = len(unique_tracts_clean[(unique_tracts_clean['tract_to_msa_income_percentage'] > 50) &
-                                                           (unique_tracts_clean['tract_to_msa_income_percentage'] <= 80)])
-                    middle_tracts = len(unique_tracts_clean[(unique_tracts_clean['tract_to_msa_income_percentage'] > 80) &
-                                                          (unique_tracts_clean['tract_to_msa_income_percentage'] <= 120)])
-                    upper_tracts = len(unique_tracts_clean[unique_tracts_clean['tract_to_msa_income_percentage'] > 120])
-
-                    total_valid_tracts = len(unique_tracts_clean)
-
-                    # Calculate percentages of tracts in each category
-                    tract_income_shares['low'] = (low_tracts / total_valid_tracts * 100) if total_valid_tracts > 0 else 0
-                    tract_income_shares['moderate'] = (moderate_tracts / total_valid_tracts * 100) if total_valid_tracts > 0 else 0
-                    tract_income_shares['lmict'] = tract_income_shares['low'] + tract_income_shares['moderate']
-                    tract_income_shares['middle'] = (middle_tracts / total_valid_tracts * 100) if total_valid_tracts > 0 else 0
-                    tract_income_shares['upper'] = (upper_tracts / total_valid_tracts * 100) if total_valid_tracts > 0 else 0
-                    print(f"  [DEBUG] Calculated tract income shares from ACS data: {tract_income_shares}")
-        else:
-            print(f"  [WARNING] tract_to_msa_income_percentage column not found in DataFrame. Available columns: {list(df.columns)}")
-            print(f"  [WARNING] Population Share column will not be added to Table 2")
-
-    # Always add Population Share column if we have tract_income_shares data
-    if tract_income_shares:
-        result_data['Population Share (%)'] = []
-        print(f"  [DEBUG] Added Population Share (%) column to Table 2")
-    else:
-        print(f"  [WARNING] No tract_income_shares calculated - Population Share column will not be added")
+    # Population Share column, always shown: a dash when no tract has a population figure.
+    result_data['Population Share (%)'] = []
     
     # Add change column
     if len(years) >= 2:
@@ -331,6 +312,7 @@ def create_income_tracts_table(df: pd.DataFrame, years: List[int],
         ('upper_tract', 'Upper Income Census Tracts', tract_income_shares.get('upper'), False, False),
     ]
     
+    _cnt = {}
     # Calculate for each metric
     for metric_key, metric_label, pop_share, needs_asterisk, is_calculated in metrics:
         # Add asterisk if this category doesn't exist
@@ -349,35 +331,26 @@ def create_income_tracts_table(df: pd.DataFrame, years: List[int],
                     count = year_data[metric_key]
                 total = year_data['total']
                 # Show percentage of loans
-                pct = (count / total * 100) if total > 0 else 0.0
-                result_data[str(year)].append(f"{pct:.1f}%")
+                pct = (count / total * 100) if total > 0 else None
+                result_data[str(year)].append(fmt_share(pct))
                 metric_changes.append((count, pct))
+                _cnt.setdefault(display_label, {})[year] = count
             else:
-                result_data[str(year)].append("0.0%")
-                metric_changes.append((0, 0.0))
+                result_data[str(year)].append(NO_DATA)
+                metric_changes.append((None, None))
         
         # Add Population Share column
-        if tract_income_shares:
-            if pop_share is not None:
-                result_data['Population Share (%)'].append(f"{pop_share:.1f}%")
-            else:
-                result_data['Population Share (%)'].append("")
+        result_data['Population Share (%)'].append(f"{pop_share:.1f}%" if pop_share is not None else NO_DATA)
         
         # Calculate percentage change
         if len(years) >= 2 and len(metric_changes) >= 2:
             first_count, first_pct = metric_changes[0]
             last_count, last_pct = metric_changes[-1]
-            pct_change = last_pct - first_pct
-            if pct_change > 0:
-                change_str = f"+{pct_change:.1f}pp"
-            elif pct_change < 0:
-                change_str = f"{pct_change:.1f}pp"
-            else:
-                change_str = "0.0pp"
+            change_str = fmt_pp_change(first_pct, last_pct)
             result_data['Change'].append(change_str)
         else:
             if len(years) >= 2:
-                result_data['Change'].append("N/A")
+                result_data['Change'].append(NO_DATA)
     
     # Add "Total Loans" row as the first row (before all other metrics)
     total_loans_row = {'Metric': 'Total Loans'}
@@ -386,11 +359,10 @@ def create_income_tracts_table(df: pd.DataFrame, years: List[int],
         if year_data:
             total_loans_row[str(year)] = f"{year_data['total']:,}"
         else:
-            total_loans_row[str(year)] = "0"
+            total_loans_row[str(year)] = NO_DATA
     
     # Add Population Share column for Total Loans (empty)
-    if tract_income_shares:
-        total_loans_row['Population Share (%)'] = ""
+    total_loans_row['Population Share (%)'] = ""
     
     # Add Change column for Total Loans (percentage change from first to last year)
     if len(years) >= 2:
@@ -408,94 +380,124 @@ def create_income_tracts_table(df: pd.DataFrame, years: List[int],
                 else:
                     total_loans_row['Change'] = "0.0%"
             else:
-                total_loans_row['Change'] = "N/A"
+                total_loans_row['Change'] = NO_DATA
         else:
-            total_loans_row['Change'] = "N/A"
+            total_loans_row['Change'] = NO_DATA
     
     # Insert Total Loans row at the beginning
     result = pd.DataFrame(result_data)
     total_loans_df = pd.DataFrame([total_loans_row])
     result = pd.concat([total_loans_df, result], ignore_index=True)
+    LC.attach(result, LC.rows(years, {y: next((d['total'] for d in yearly_data if d['year'] == y), None) for y in years}, list(_cnt.items())))
     
     return result
 
 
-def get_tract_population_data_for_counties(df: pd.DataFrame) -> Dict[str, Dict[str, Any]]:
+def income_band(pct) -> Optional[str]:
+    """FFIEC tract income band from tract income as a percent of area median."""
+    try:
+        p = float(pct)
+    except (TypeError, ValueError):
+        return None
+    if p != p:  # NaN
+        return None
+    if p <= 0:  # HMDA reports 0 for a tract with no income data; that is not 'low'
+        return None
+    if p <= 50:
+        return 'low'
+    if p <= 80:
+        return 'moderate'
+    if p <= 120:
+        return 'middle'
+    return 'upper'
+
+
+_LEVEL_BAND = {1: 'low', 2: 'moderate', 3: 'middle', 4: 'upper'}
+
+
+def population_shares(tract_pop_data: Dict[str, Dict[str, Any]], categories_of, categories: List[str]) -> Dict[str, float]:
+    """Share of the area's population living in tracts of each category.
+
+    Every populated tract of the area counts (tract_pop_data is the whole area, from
+    get_tract_population_data_for_counties), whether or not it has loans.
+    `categories_of(geoid, entry)` returns the categories a tract belongs to, or None
+    to leave the tract out. A tract without a population figure is not counted at
+    all: there is no fallback to counting tracts (Jay, 2026-12-04). Returns {}
+    when no tract has a population figure, so the column shows a dash.
     """
-    Fetch tract-level population data from Census API for all counties in the dataframe.
-    
-    Returns:
-        Dictionary mapping tract_code to {total_population, minority_percentage}
-    """
-    import os
-    
-    api_key = os.getenv('CENSUS_API_KEY')
-    if not api_key:
-        print("Warning: CENSUS_API_KEY not set. Cannot fetch tract-level population data.")
-        return {}
-    
-    # Get unique state/county combinations from dataframe
-    if 'state_fips' not in df.columns or 'county_fips' not in df.columns:
-        print("Warning: state_fips or county_fips not in dataframe. Cannot fetch tract data.")
-        return {}
-    
-    # Get unique state/county pairs
-    state_county_pairs = df[['state_fips', 'county_fips']].drop_duplicates()
-    
-    tract_data = {}
-    
-    for _, row in state_county_pairs.iterrows():
-        state_fips = str(int(row['state_fips'])).zfill(2)
-        county_fips = str(int(row['county_fips'])).zfill(3)
-        
-        try:
-            # Use 2022 ACS 5-year estimates (most recent available)
-            acs_year = "2022"
-            url = f"https://api.census.gov/data/{acs_year}/acs/acs5"
-            params = {
-                'get': 'NAME,B01003_001E,B03002_003E,tract',
-                'for': f'tract:*',
-                'in': f'state:{state_fips} county:{county_fips}',
-                'key': api_key
-            }
-            
-            response = requests.get(url, params=params, timeout=30)
-            response.raise_for_status()
-            data = response.json()
-            
-            if len(data) < 2:
-                continue
-            
-            headers = data[0]
-            name_idx = headers.index('NAME')
-            total_pop_idx = headers.index('B01003_001E')
-            white_non_hisp_idx = headers.index('B03002_003E')
-            tract_idx = headers.index('tract')
-            
-            for row_data in data[1:]:
-                tract_code_str = row_data[tract_idx].zfill(6)
-                # Create full tract code: state (2) + county (3) + tract (6) = 11 digits
-                full_tract_code = f"{state_fips}{county_fips}{tract_code_str}"
-                
-                try:
-                    total_pop = float(row_data[total_pop_idx]) if row_data[total_pop_idx] not in ['-888888888', '-666666666', '-999999999', 'null', 'None', ''] else 0
-                    white_non_hisp = float(row_data[white_non_hisp_idx]) if row_data[white_non_hisp_idx] not in ['-888888888', '-666666666', '-999999999', 'null', 'None', ''] else 0
-                    
-                    if total_pop > 0:
-                        minority_pop = total_pop - white_non_hisp
-                        minority_pct = (minority_pop / total_pop) * 100 if total_pop > 0 else 0
-                        
-                        tract_data[full_tract_code] = {
-                            'total_population': total_pop,
-                            'minority_percentage': minority_pct
-                        }
-                except (ValueError, IndexError):
-                    continue
-                    
-        except Exception as e:
-            print(f"Warning: Error fetching tract data for {state_fips}/{county_fips}: {e}")
+    totals = {c: 0.0 for c in categories}
+    total = 0.0
+    for geoid, entry in tract_universe_entries(tract_pop_data):
+        pop = entry.get('total_population')
+        if not pop or pop <= 0:
             continue
-    
-    return tract_data
+        cats = categories_of(geoid, entry)
+        if cats is None:
+            continue
+        total += pop
+        for c in cats:
+            if c in totals:
+                totals[c] += pop
+    if total <= 0:
+        return {}
+    return {c: v / total * 100 for c, v in totals.items()}
 
 
+def _loan_values(df: pd.DataFrame, column: str) -> Dict[str, Any]:
+    """{full tract GEOID: value} from the loan rows, a fallback for tracts whose
+    FFIEC record lacks the value."""
+    cols = [c for c in ('tract_code', 'geoid5', 'state_fips', 'county_fips', column) if c in df.columns]
+    if 'tract_code' not in cols or column not in cols:
+        return {}
+    # Loan rows of the latest year share the census vintage of the FFIEC tract
+    # file the universe reads; older years can use other tract boundaries.
+    if 'year' in df.columns and df['year'].notna().any():
+        df = df[df['year'] == df['year'].max()]
+    out = {}
+    for row in df[cols].drop_duplicates().itertuples(index=False):
+        key = loan_tract_key(row)
+        if key:
+            out.setdefault(key, getattr(row, column))
+    return out
+
+
+def tract_income_population_shares(df: pd.DataFrame, tract_pop_data: Dict[str, Dict[str, Any]]) -> Dict[str, float]:
+    """Population share by tract income band (low, moderate, lmict, middle, upper),
+    over every populated tract of the area. The band is the FFIEC income level on
+    the tract's own record; the loan rows' tract income percentage is used only for
+    a tract whose record has no level."""
+    from_loans = _loan_values(df, 'tract_to_msa_income_percentage')
+
+    def cats(geoid, entry):
+        band = _LEVEL_BAND.get(entry.get('income_level')) or income_band(from_loans.get(geoid))
+        if band is None:
+            return None
+        return [band, 'lmict'] if band in ('low', 'moderate') else [band]
+
+    return population_shares(tract_pop_data, cats, ['low', 'moderate', 'lmict', 'middle', 'upper'])
+
+
+def minority_population_shares(df: pd.DataFrame, tract_pop_data: Dict[str, Dict[str, Any]],
+                               quartiles: Dict[str, float]) -> Dict[str, float]:
+    """Population share by minority quartile, plus majority-minority tracts (mmct),
+    over every populated tract of the area. A tract's minority share is the one on
+    its FFIEC record (the loan rows' value only when the record has none); the
+    quartile comes from the area's cutoffs."""
+    from_loans = _loan_values(df, 'tract_minority_population_percent')
+
+    def cats(geoid, entry):
+        pct = entry.get('minority_percentage')
+        if pct is None or pct != pct:
+            pct = from_loans.get(geoid)
+        try:
+            pct = float(pct)
+        except (TypeError, ValueError):
+            return None
+        if pct != pct:
+            return None
+        out = [classify_tract_minority_quartile(pct, quartiles)]
+        if pct >= 50:
+            out.append('mmct')
+        return out
+
+    return population_shares(tract_pop_data, cats, ['mmct', 'low', 'moderate', 'middle', 'high'])

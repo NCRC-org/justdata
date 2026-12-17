@@ -1,0 +1,3 @@
+{# Loads js/tours/<tour_name>.js (guided tours, js/tour.js) for a signed-in user on the testing deploy.
+   Include with {% with tour_name='home' %}. Kept in a partial so pages that pin their script lists stay valid. #}
+{% if shell_header_user and early_access_enabled is defined and early_access_enabled() %}<script src="{{ url_for('static', filename='js/tours/' ~ tour_name ~ '.js') }}"></script>{% endif %}

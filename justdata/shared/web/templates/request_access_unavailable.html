@@ -1,0 +1,35 @@
+{% extends "base_app.html" %}
+{# One plain page for an expired, used or unknown link. It says nothing about which. #}
+
+{% block title %}This link is not available | JustData{% endblock %}
+
+{% block extra_head %}
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/request_access.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    {% if trouble %}
+    <h1>We could not open this page</h1>
+    <p class="page-subtitle">Something went wrong on our end.</p>
+    {% else %}
+    <h1>This link has expired or was already used</h1>
+    <p class="page-subtitle">Confirmation links work once and for 24 hours.</p>
+    {% endif %}
+</div>
+<section class="ra-section">
+    <div class="ra-card">
+        {% if trouble %}
+        <p>Please try the link again in a few minutes.</p>
+        {% else %}
+        <p>If you already sent your request, NCRC has it and you do not need to do anything. If not, you can request access again and we will send a new link.</p>
+        {% endif %}
+        <p><a class="btn btn-primary" href="/request-access">Request access</a></p>
+    </div>
+</section>
+{% endblock %}

@@ -1,0 +1,79 @@
+/* ==========================================================================
+   LendSight report body (spec 04 Part B). Only what the shared standard
+   (app.css) does not cover: the year-by-year tables, share bars, sparklines,
+   the lender table and the report's two-column blocks. Tokens only; every
+   selector is prefixed .ls-.
+
+   Colours (spec 04 Part B item 5): lending and the first series use
+   --ncrc-blue-500; population or comparison values --ncrc-neutral-400;
+   decreases --color-danger-text. Methods says "positive changes are
+   displayed in blue; negative changes in red", which these follow.
+   ========================================================================== */
+
+/* Text then chart. The former report put them side by side; in the results
+   column (about 780px at 1440) that left the prose a 230px strip. */
+.ls-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
+
+.ls-overview { margin-top: var(--s-4); }
+.ls-overview { border-left: 3px solid var(--color-bg-accent); background: var(--color-bg-muted); padding: var(--s-4); }
+.ls-overview .app-table-title { margin-top: 0; }
+.ls-findings ul { padding-left: var(--s-5); }
+.ls-findings li { margin-bottom: var(--s-3); }
+
+/* Year-by-year tables: compact so five years, trend and change fit the results column at 1440 */
+.ls-table { font-size: 13px; }
+.ls-table th, .ls-table td { padding: 6px 6px; white-space: nowrap; }
+/* The first column and the bars heading may wrap, so a table with the population bars fits its box with no
+   sideways scroll (Jay, 2026-12-13); numbers and years stay on one line. */
+.ls-table th[scope="row"], .ls-table thead th:first-child, .ls-table thead th.ls-bars-col { white-space: normal; }
+.ls-table th[scope="row"] { text-align: left; font-family: var(--font-body); font-size: 13px; letter-spacing: 0; text-transform: none; font-weight: var(--fw-regular); background: transparent; border-bottom: 1px solid var(--color-divider); white-space: normal; min-width: 7em; max-width: 11em; line-height: 1.3; }
+.ls-table .ls-total th, .ls-table .ls-total td { font-weight: var(--fw-semibold); background: var(--color-bg-muted); }
+.ls-table .ls-aggregate th, .ls-table .ls-aggregate td { font-weight: var(--fw-semibold); border-top: 2px solid var(--color-border); }
+.ls-table .ls-detail th { padding-left: var(--s-6); position: relative; }
+.ls-table .ls-detail th::before { content: ""; position: absolute; left: var(--s-3); top: 0; bottom: 0; width: 2px; background: var(--ncrc-cyan-100); }
+.ls-table .ls-boundary { border-left: 2px solid var(--color-border-strong); }
+.ls-table .ls-boundary-row th { background: transparent; border-bottom: 0; font-family: var(--font-body); font-size: 11px; letter-spacing: 0; text-transform: none; color: var(--color-fg-muted); padding: 2px var(--s-2); white-space: normal; line-height: 1.2; height: 18px; }
+/* The label sits left of the boundary line, out of the flow, so it widens
+   neither the 2021 nor the 2022 column (Jay, 2026-12-07). */
+.ls-table .ls-boundary-row th.ls-boundary { position: relative; }
+.ls-boundary-label { position: absolute; right: 100%; bottom: 2px; white-space: nowrap; padding-right: 6px; }
+.ls-table td.ls-heat { background: color-mix(in srgb, var(--ncrc-blue-500) calc(6% + var(--heat, 0) * 22%), transparent); }
+.ls-change { white-space: nowrap; font-weight: var(--fw-semibold); color: var(--color-fg-muted); }
+.ls-change.is-up { color: var(--ncrc-blue-500); }
+.ls-change.is-down { color: var(--color-danger-text); }
+.ls-spark { vertical-align: middle; }
+.ls-spark polyline { fill: none; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.ls-spark.is-up polyline { stroke: var(--ncrc-blue-500); }
+.ls-spark.is-up circle { fill: var(--ncrc-blue-500); }
+.ls-spark.is-down polyline { stroke: var(--ncrc-red); }
+.ls-spark.is-down circle { fill: var(--ncrc-red); }
+
+/* Population vs lending share bars (Section 1) */
+.ls-bars-col { min-width: 120px; }
+.ls-bars { display: flex; flex-direction: column; gap: 3px; width: 120px; }
+.ls-bar-row { display: flex; align-items: center; gap: var(--s-1); min-height: 14px; }
+.ls-bar { display: block; height: 12px; width: var(--w, 0); min-width: 2px; border-radius: var(--r-sm); }
+/* The PDF's colors: orange = population, blue = lending (2026-12-07). Header
+   words use darker shades of the same colors to stay readable on light gray. */
+.ls-bar--population, .ls-swatch--population { background: #E8883C; }
+.ls-bar--lending, .ls-swatch--lending { background: #1a8fc9; }
+.ls-head-pop { color: #B5601C; }
+.ls-head-lend { color: #136F9E; }
+.ls-bar-label { font-size: 11px; font-weight: var(--fw-semibold); color: var(--color-fg-muted); }
+.ls-legend { font-size: var(--fs-caption); color: var(--color-fg-muted); margin: var(--s-2) 0 0; display: flex; gap: var(--s-2); align-items: center; }
+.ls-swatch { display: inline-block; width: 10px; height: 10px; border-radius: var(--r-sm); }
+.ls-swatch--lending { margin-left: var(--s-3); }
+
+/* Narrow screens: latest year only, as on the former report page */
+@media (max-width: 1024px) {
+  .ls-table .ls-year:not(.is-latest), .ls-table .ls-pop, .ls-table .ls-bars-col, .ls-table .ls-boundary-row { display: none; }
+}
+
+/* Top lenders */
+.ls-lenders th[scope="row"] { font-weight: var(--fw-semibold); white-space: normal; min-width: 12rem; }  /* full names wrap */
+
+/* Methods */
+.ls-quartiles { background: var(--color-bg-muted); padding: var(--s-2) var(--s-3); }
+.ls-version { text-align: right; color: var(--color-fg-muted); font-size: var(--fs-caption); }
+
+.ls-years { margin: 0; }

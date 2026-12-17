@@ -25,6 +25,8 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+          # Test-only: the LendSight PDF layout test reads page geometry.
+          pip install pymupdf
 
       - name: Run tests
         run: |
@@ -52,7 +54,6 @@ jobs:
             "justdata/apps/lendsight/pdf_report.py"
             "justdata/apps/dataexplorer/lender_analysis/core.py"
             "justdata/apps/memberview/utils/website_enricher.py"
-            "justdata/apps/mergermeter/template_populator.py"
             "justdata/apps/dataexplorer/data_utils.py"
             "justdata/apps/dataexplorer/lender_report_builder.py"
             "justdata/apps/bizsight/core.py"
@@ -98,18 +99,14 @@ jobs:
           # Several are listed in ARCHITECTURE.md under refactor/split-shared-templates.
           ALLOWLIST=(
             "justdata/apps/branchmapper/templates/partials/_branchmapper_scripts.html"
-            "justdata/apps/dataexplorer/templates/partials/_dataexplorer_scripts.html"
             "justdata/shared/web/templates/justdata_landing_page.html"
             "justdata/apps/electwatch/templates/partials/_electwatch_scripts.html"
             "justdata/apps/electwatch/templates/partials/_electwatch_head.html"
             "justdata/apps/bizsight/templates/partials/_bizsight_report_scripts.html"
             "justdata/apps/lendsight/templates/partials/_lendsight_report_scripts.html"
-            "justdata/apps/dataexplorer/templates/partials/_lender_report_scripts.html"
             "justdata/apps/mergermeter/templates/partials/_analysis_scripts.html"
-            "justdata/apps/dataexplorer/templates/partials/_wizard_head.html"
             "justdata/shared/web/templates/admin-users.html"
             "justdata/apps/mergermeter/templates/partials/_analysis_template_scripts.html"
-            "justdata/shared/web/templates/report_template.html"
             "justdata/apps/branchsight/templates/partials/_branchsight_report_scripts.html"
             "justdata/shared/web/templates/shared_header.html"
             "justdata/apps/mergermeter/templates/mergermeter_analysis.html"
@@ -145,14 +142,9 @@ jobs:
       - name: Check JavaScript file sizes (limit 500 lines)
         run: |
           # Allowlist: JS files that legitimately exceed 500 lines as of Phase 6.
-          # The shared/lendsight/bizsight app.js trio and analytics-*.js files are
-          # tracked under refactor/split-shared-app-js and
+          # The analytics-*.js files are tracked under
           # refactor/modularize-analytics-pages.
           ALLOWLIST=(
-            "justdata/shared/web/static/js/app.js"
-            "justdata/apps/lendsight/static/js/app.js"
-            "justdata/apps/bizsight/static/js/app.js"
-            "justdata/apps/dataexplorer/static/js/wizard/dataexplorer_wizard_step_lender.js"
             "justdata/apps/analytics/static/js/analytics-lender.js"
             "justdata/apps/analytics/static/js/analytics-dashboard.js"
             "justdata/apps/analytics/static/js/analytics-coalitions.js"
@@ -160,10 +152,6 @@ jobs:
             "justdata/apps/analytics/static/js/analytics-maps.js"
             "justdata/shared/web/static/js/components/GoalsCalculator.js"
             "justdata/shared/web/static/js/auth.js"
-            "justdata/apps/dataexplorer/static/js/wizard/dataexplorer_wizard_step_geography.js"
-            "justdata/apps/dataexplorer/static/js/wizard.js"
-            "justdata/apps/dataexplorer/static/js/wizard/dataexplorer_wizard_step_filters.js"
-            "justdata/apps/dataexplorer/static/js/wizard/dataexplorer_wizard_step_geography_custom.js"
             "justdata/apps/analytics/static/js/analytics-user-map.js"
           )
           FAILED=0

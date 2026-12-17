@@ -1,0 +1,68 @@
+/* Share links (shared/sharing): the admin Share menu and the public share page.
+   Tokens only (tokens.css). Loaded by base_app.html when share_admin or public_share. */
+
+/* [hidden] must win over the .btn and menu display rules */
+.share-menu [hidden],
+.is-public-share .app-results-actions [hidden] { display: none !important; }
+
+/* ---- Admin Share menu ---- */
+.share-menu { position: relative; display: inline-flex; }
+.share-menu-panel {
+    position: absolute;
+    right: 0;
+    top: calc(100% + var(--s-1));
+    z-index: 50;
+    min-width: 16rem;
+    padding: var(--s-2);
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: var(--r-sm);
+    box-shadow: var(--sh-2);
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-1);
+}
+.share-menu-note {
+    margin: 0 0 var(--s-1);
+    padding: var(--s-1) var(--s-2);
+    font-size: var(--fs-caption);
+    color: var(--color-fg-muted);
+}
+.share-menu-item {
+    display: block;
+    width: 100%;
+    padding: var(--s-2);
+    border: 0;
+    background: none;
+    color: var(--color-fg);
+    font: inherit;
+    font-size: var(--fs-body-sm);
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+}
+.share-menu-item:hover,
+.share-menu-item:focus-visible { background: var(--color-bg-muted); }
+.share-menu-item:disabled,
+.share-menu-item[aria-disabled="true"] { color: var(--color-fg-subtle); cursor: default; pointer-events: none; }
+.share-menu-stop { border-top: 1px solid var(--color-divider); color: var(--color-danger-text); }
+.share-menu-status { margin: 0; padding: 0 var(--s-2); min-height: 1.2em; font-size: var(--fs-caption); color: var(--color-fg-muted); }
+.share-menu-status.is-ok { color: var(--color-success-text); }
+.share-menu-status.is-error { color: var(--color-danger-text); }
+
+/* ---- Public share page ---- */
+.share-public-banner {
+    background: var(--color-info-bg);
+    color: var(--color-info-text);
+    border-bottom: 1px solid var(--color-border);
+}
+.share-public-banner-text {
+    max-width: var(--container-max);
+    margin: 0 auto;
+    padding: var(--s-3) var(--container-pad);
+    font-size: var(--fs-body-sm);
+}
+.share-public-banner-text a { color: inherit; font-weight: var(--fw-semibold); }
+.app-workbench.is-public { grid-template-columns: 1fr; }
+.share-unavailable { padding-top: var(--s-9); padding-bottom: var(--s-9); }
+.share-unavailable-title { font-family: var(--font-display); font-size: var(--fs-h2); margin: 0 0 var(--s-4); }

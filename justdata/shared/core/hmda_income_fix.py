@@ -16,9 +16,9 @@ note in the reports.
 corrected_hmda(table) returns a subquery to use in place of the de_hmda table:
 every column is kept, and for these lender years income and the borrower
 income flags are recomputed the way de_hmda computes them (borrower income
-over the FFIEC MSA/MD median family income: low under 50 percent, moderate 50
-to under 80, middle 80 to under 120, upper 120 or more; LMIB is low or
-moderate). Rows of other lenders and years are unchanged.
+over the FFIEC MSA/MD median family income, with the published edges: low is
+50 percent or less, moderate is over 50 up to 80, middle is over 80 up to 120,
+upper is over 120; LMIB is low or moderate, so 80 or less). Rows of other lenders and years are unchanged.
 """
 
 # (LEI, year): (multiply by, divide by) to reach annual income in thousands.
@@ -46,11 +46,11 @@ def corrected_hmda(table: str = "justdata-ncrc.shared.de_hmda") -> str:
     fixed = _fixed_rows()
     pct = f"SAFE_DIVIDE(({_income()}) * 1000, ffiec_msa_md_median_family_income) * 100"
     bands = {
-        "is_low_income_borrower": f"{pct} < 50",
-        "is_moderate_income_borrower": f"{pct} >= 50 AND {pct} < 80",
-        "is_middle_income_borrower": f"{pct} >= 80 AND {pct} < 120",
-        "is_upper_income_borrower": f"{pct} >= 120",
-        "is_lmib": f"{pct} < 80",
+        "is_low_income_borrower": f"{pct} <= 50",
+        "is_moderate_income_borrower": f"{pct} > 50 AND {pct} <= 80",
+        "is_middle_income_borrower": f"{pct} > 80 AND {pct} <= 120",
+        "is_upper_income_borrower": f"{pct} > 120",
+        "is_lmib": f"{pct} <= 80",
     }
     flags = ",\n        ".join(
         f"IF({fixed}, COALESCE({rule}, FALSE), {col}) AS {col}" for col, rule in bands.items())

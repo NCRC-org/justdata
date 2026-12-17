@@ -32,6 +32,8 @@ from justdata.main.auth import (
     VALID_USER_TYPES,
 )
 
+from justdata.main.access_grants import present, rules, store as grant_store
+
 users_bp = Blueprint("auth_users", __name__)
 
 
@@ -101,11 +103,19 @@ def list_users():
                         auth_method = 'google' if 'google.com' in providers else 'email'
                         auth_users[auth_user.uid] = {
                             'authMethod': auth_method,
-                            'providers': providers
+                            'providers': providers,
+                            'emailVerified': bool(auth_user.email_verified),
                         }
                     page = page.get_next_page()
             except Exception as e:
                 print(f"Error fetching Firebase Auth users: {e}")
+
+        # Access grants for this deploy's environment, by address (None when they cannot be read).
+        try:
+            grants = grant_store.get_store().list_all()
+        except Exception as e:
+            print(f"Error reading access grants: {type(e).__name__}")
+            grants = None
 
         # Get users
         users = []
@@ -130,6 +140,13 @@ def list_users():
             # Get auth method from Firebase Auth info
             auth_info = auth_users.get(uid, {})
 
+            # The testing site's HubSpot tester check (spec 08), if one has run
+            tester_access = user_data.get('testerAccess') or {}
+            checked_at = tester_access.get('checkedAt')
+            if checked_at and hasattr(checked_at, 'isoformat'):
+                checked_at = checked_at.isoformat()
+
+            grant = present.summary((grants or {}).get(rules.clean_email(user_data.get('email'))))
             users.append({
                 'uid': uid,
                 'email': user_data.get('email'),
@@ -141,15 +158,24 @@ def list_users():
                 'lastLoginAt': last_login,
                 'createdAt': created_at,
                 'loginCount': user_data.get('loginCount', 0),
-                'emailVerified': user_data.get('emailVerified', False),
+                # Firebase's flag is the authority; the Firestore copy can lag
+                'emailVerified': auth_info.get('emailVerified', user_data.get('emailVerified', False)),
                 'pendingActivation': user_data.get('pendingActivation', False),
                 'authMethod': auth_info.get('authMethod', 'email'),
-                'providerData': auth_info.get('providers', [])
+                'providerData': auth_info.get('providers', []),
+                'testerAccess': {
+                    'authorized': tester_access.get('authorized'),
+                    'reason': tester_access.get('reason'),
+                    'checkedAt': checked_at,
+                } if tester_access else None,
+                'grant': grant,
+                'accessSource': present.source_label(grant['state'] if grant else None, tester_access),
             })
 
         return jsonify({
             'users': users,
-            'count': len(users)
+            'count': len(users),
+            'grantsReadable': grants is not None
         })
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -255,6 +281,12 @@ def update_user(uid: str):
         if not update_data:
             return jsonify({'error': 'No valid fields to update'}), 400
 
+        if 'userType' in update_data and update_data['userType'] not in VALID_USER_TYPES:
+            return jsonify({
+                'error': f"Invalid user type: {update_data['userType']}",
+                'valid_types': VALID_USER_TYPES
+            }), 400
+
         update_data['updatedAt'] = datetime.utcnow()
 
         # Log what we're updating for debugging
@@ -327,18 +359,22 @@ def delete_users():
                 # Store email for logging
                 result['email'] = user_data.get('email')
 
-            # Delete from Firebase Auth (if exists)
+            # One routine deletes the account and every record of it: usage
+            # history (every app, testing and live), refusals, analytics copies,
+            # activity, the user record, then the sign-in account (Jay, 2026-12-04).
+            from justdata.main.auth.services.account_deletion import AdminAccountError, delete_account
             try:
-                firebase_auth.delete_user(uid)
-            except firebase_auth.UserNotFoundError:
-                # User doesn't exist in Auth, continue with Firestore deletion
-                pass
-            except Exception as auth_error:
-                # Log but continue - Firestore deletion is also important
-                print(f"Firebase Auth deletion failed for {uid}: {auth_error}")
-
-            # Delete from Firestore
-            db.collection('users').document(uid).delete()
+                outcome = delete_account(uid, requested_by=current_uid or 'admin', email=result.get('email'))
+            except AdminAccountError:
+                result['error'] = 'Cannot delete admin users'
+                results.append(result)
+                continue
+            result['counts'] = outcome.counts
+            result['skipped'] = outcome.skipped
+            if not outcome.ok:
+                result['error'] = 'Some records could not be deleted: ' + ', '.join(outcome.failed) + '. Try again.'
+                results.append(result)
+                continue
 
             # Log the deletion
             admin_user = get_current_user()
@@ -348,7 +384,7 @@ def delete_users():
                 action='user_deleted',
                 metadata={
                     'deleted_uid': uid,
-                    'deleted_email': result.get('email'),
+                    # No email: the deleted person's address is not kept anywhere.
                     'timestamp': datetime.utcnow().isoformat()
                 }
             )

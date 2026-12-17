@@ -43,17 +43,19 @@ def sanitize_sheet_name(name: str, max_length: int = 31) -> str:
 
 def abbreviate_long_lender_name(name: str, max_length: int = 30) -> str:
     """
-    Abbreviate lender names that exceed max_length characters.
-
-    Applies common word abbreviations first, then truncates if still too long.
-    Preserves important parts of the name (usually the beginning).
+    Shorten lender names that exceed max_length characters with standard
+    word abbreviations (COMPANY -> CO, MORTGAGE -> MTG). Never drops or cuts
+    words: dropping the middle of a name changes its meaning (QA 2026-12-04,
+    "MANUFACTURERS AND TRADERS TRUST CO" came out as "MANUFACTURERS CO"), so a
+    name can stay longer than max_length. Only for tight layouts such as chart
+    labels; report tables show the full name and let it wrap.
 
     Args:
         name: Lender name to abbreviate
         max_length: Maximum allowed length (default 30)
 
     Returns:
-        Abbreviated name if original was too long, otherwise original name
+        Name with word abbreviations if it was too long, otherwise the name
     """
     if not name or pd.isna(name):
         return name
@@ -99,37 +101,6 @@ def abbreviate_long_lender_name(name: str, max_length: int = 30) -> str:
         # Use word boundaries to avoid partial matches
         pattern = re.compile(r'\b' + re.escape(full_word) + r'\b', re.IGNORECASE)
         abbreviated = pattern.sub(abbrev, abbreviated)
-
-    # If abbreviations helped, check length again
-    if len(abbreviated) <= max_length:
-        return abbreviated
-
-    # Still too long - intelligently truncate
-    # Strategy: Keep the beginning, remove middle words if needed, keep important ending words
-    words = abbreviated.split()
-
-    # If we have words, try to keep first part and last word
-    if len(words) > 1:
-        # Keep first word(s) and last word, remove middle words
-        first_word = words[0]
-        last_word = words[-1]
-
-        # Try: First word + Last word
-        candidate = f"{first_word} {last_word}"
-        if len(candidate) <= max_length:
-            return candidate
-
-        # Try: First word only (if it's not too long)
-        if len(first_word) <= max_length:
-            return first_word
-
-        # Last resort: Truncate first word
-        if len(first_word) > max_length - 4:
-            return first_word[:max_length - 3] + "..."
-
-    # Fallback: Simple truncation with ellipsis
-    if len(abbreviated) > max_length:
-        return abbreviated[:max_length - 3] + "..."
 
     return abbreviated
 
@@ -211,16 +182,38 @@ def clean_mortgage_data(df: pd.DataFrame) -> pd.DataFrame:
     if 'year' in df.columns:
         df['year'] = pd.to_numeric(df['year'], errors='coerce').astype('Int64')
 
-    # Fill missing lender names, convert to uppercase, and abbreviate long names
+    # Fill missing lender names and show them in proper case (HMDA names arrive
+    # in capitals, 2026-12-06). Names are not shortened: tables wrap them.
     if 'lender_name' in df.columns:
         df['lender_name'] = df['lender_name'].fillna('Unknown Lender')
-        # Convert all lender names to uppercase for display
-        df['lender_name'] = df['lender_name'].apply(lambda x: str(x).upper() if x else x)
+        from justdata.shared.utils.lender_names import proper_case
+        df['lender_name'] = df['lender_name'].apply(lambda x: proper_case(str(x), force=True) if x else x)
         # Strip trailing commas/periods from FFIEC source data
         df['lender_name'] = df['lender_name'].apply(strip_trailing_punctuation)
-        # Abbreviate names longer than 30 characters
-        df['lender_name'] = df['lender_name'].apply(lambda x: abbreviate_long_lender_name(x, max_length=30) if x else x)
 
+    return df
+
+
+def lender_key(df: pd.DataFrame) -> str:
+    """The column lenders are aggregated on: the LEI, never the name
+    (Workflow ticket, lender identity). Frames without an LEI column, such
+    as old cached rows, fall back to the name."""
+    return 'lei' if 'lei' in df.columns else 'lender_name'
+
+
+def apply_lender_names(df: pd.DataFrame, headquarters=None) -> pd.DataFrame:
+    """Give every row its lender's display name, keyed by LEI: the name from
+    the latest year, with the headquarters (or the LEI) added where two LEIs
+    in the report share a name."""
+    if 'lei' not in df.columns or 'lender_name' not in df.columns or df.empty:
+        return df
+    from justdata.shared.reporting.lender_identity import display_names
+    if headquarters is None:
+        from justdata.apps.lendsight.data_utils import lender_headquarters as headquarters
+    df = df.copy()
+    df['lei'] = df['lei'].astype(str)
+    names = display_names(df, 'lei', headquarters=headquarters, id_label=None)
+    df['lender_name'] = df['lei'].map(names).fillna(df['lender_name'])
     return df
 
 
@@ -247,3 +240,21 @@ def map_lender_type(lender_type: str) -> str:
         return 'Credit Union'
     else:
         return lender_type  # Return original if no match
+
+
+# Display labels for the lender types, per the 2026-11-09 lender-type rule.
+# map_lender_type() returns the short internal keys ('Bank', 'Mortgage',
+# 'Credit Union') that DataExplorer still groups on; report tables, filter
+# buttons, Excel and PDF show these labels.
+LENDER_TYPE_LABELS = {
+    'Bank': 'Bank or Affiliate',
+    'Mortgage': 'Mortgage Company',
+    'Credit Union': 'Credit Union',
+}
+
+
+def lender_type_label(lender_type: str) -> str:
+    """Display label for a lenders18 type_name: 'Bank or Affiliate',
+    'Mortgage Company' or 'Credit Union' (other values pass through)."""
+    key = map_lender_type(lender_type)
+    return LENDER_TYPE_LABELS.get(key, key)

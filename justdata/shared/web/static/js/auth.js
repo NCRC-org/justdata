@@ -20,9 +20,19 @@ let firebaseAuth = null;
 let signInInProgress = false;  // Prevent multiple sign-in attempts
 let authStateCallbacks = [];   // Callbacks for auth state changes
 let lastKnownUser = null;      // Track last known user for new callback registrations
+let signUpInProgress = false;  // Sign-up still sending its verification email
+let verifyRedirectPending = false;  // Backend asked for /verify-email during sign-up
+// Whether the server drew this page with a session, from /api/auth/status at
+// load (null when that check failed). Page bodies are rendered server-side, so
+// a page drawn signed out stays signed out after sign-in until it reloads.
+let serverRenderedSignedIn = null;
+// Pages that handle a sign-in themselves and must not be reloaded under it.
+const NO_RELOAD_PATHS = ['/verify-email', '/email-verified', '/access-refused'];
+const RELOAD_GUARD_KEY = 'jdSignInReloadAt';
+const RELOAD_GUARD_MS = 15000;
 
 function initFirebase() {
-    console.log('[DEBUG] initFirebase called, alreadyInit:', !!firebaseApp, 'path:', window.location.pathname);
+    console.log('[DEBUG] initFirebase called, alreadyInit:', !!firebaseApp);
     if (firebaseApp) return;
 
     try {
@@ -60,23 +70,13 @@ function initFirebase() {
  * Handle authentication state changes
  */
 async function handleAuthStateChange(user) {
-    console.log('[DEBUG] handleAuthStateChange:', user ? user.email : 'no user', 'path:', window.location.pathname);
+    console.log('[DEBUG] handleAuthStateChange:', user ? user.email : 'no user');
     // Store user with additional info for callbacks
     let userWithType = null;
 
     if (user) {
         // User is signed in
         console.log('User signed in:', user.email);
-
-        // Set Firebase Analytics user ID for event tracking
-        try {
-            if (typeof firebase !== 'undefined' && firebase.analytics) {
-                firebase.analytics().setUserId(user.uid);
-                console.log('[Auth] Analytics user ID set:', user.uid);
-            }
-        } catch (e) {
-            console.warn('[Auth] Could not set analytics user ID:', e);
-        }
 
         // Get ID token and notify backend
         const idToken = await user.getIdToken();
@@ -98,7 +98,11 @@ async function handleAuthStateChange(user) {
     } else {
         // User is signed out
         console.log('User signed out');
-        updateAuthUI(null);
+        // The server drew the header from its session. Firebase reporting no user
+        // (slow restore, or no Firebase user on this device) does not end that
+        // session, so only redraw signed out when the status check confirmed there
+        // is no session. If the check failed (null), leave the header as drawn.
+        if (serverRenderedSignedIn === false) updateAuthUI(null);
     }
 
     // Store for new callback registrations
@@ -243,6 +247,10 @@ async function signUpWithEmail(email, password, firstName = null, lastName = nul
         return;
     }
 
+    // The auth state change below can bring the backend's /verify-email answer
+    // before the verification email is sent; leaving the page then could cut
+    // the send off, so the redirect waits for the finally block.
+    signUpInProgress = true;
     try {
         // Store registration data in session storage BEFORE creating user
         // (Firebase triggers auth state change immediately on user creation)
@@ -279,6 +287,12 @@ async function signUpWithEmail(email, password, firstName = null, lastName = nul
         sessionStorage.removeItem('pendingUserFirstName');
         sessionStorage.removeItem('pendingUserLastName');
         throw error;
+    } finally {
+        signUpInProgress = false;
+        if (verifyRedirectPending) {
+            verifyRedirectPending = false;
+            window.location.href = '/verify-email';
+        }
     }
 }
 
@@ -326,6 +340,26 @@ async function checkVerificationNeeded() {
         console.error('Error checking verification status:', error);
         return { needs_verification: false };
     }
+}
+
+/**
+ * Testing site (spec 08): sign in to the backend again once the email is
+ * verified. Reloads the Firebase user and forces a fresh ID token, since the
+ * old token still says unverified. A tester-list refusal redirects from
+ * notifyBackendLogin as usual.
+ */
+async function continueAfterVerification() {
+    if (!firebaseAuth || !firebaseAuth.currentUser) {
+        return { signedIn: false };
+    }
+    await firebaseAuth.currentUser.reload();
+    const user = firebaseAuth.currentUser;
+    if (!user.emailVerified) {
+        return { signedIn: true, verified: false };
+    }
+    const idToken = await user.getIdToken(true);
+    const data = await notifyBackendLogin(idToken, user);
+    return { signedIn: true, verified: true, admitted: !!(data && data.success) };
 }
 
 /**
@@ -469,6 +503,13 @@ async function notifyBackendLogin(idToken, user) {
             window.justDataUserType = data.user_type;
             window.justDataPermissions = data.permissions;
 
+            // The session now exists but this page was drawn without one:
+            // reload so the body matches the header. The reloaded page shows
+            // the organization prompt itself if it is still needed.
+            if (reloadForNewSession()) {
+                return data;
+            }
+
             // Update app visibility if switchUserType function exists (on landing page)
             if (typeof switchUserType === 'function') {
                 switchUserType(data.user_type);
@@ -480,6 +521,28 @@ async function notifyBackendLogin(idToken, user) {
                 console.log('User needs to provide organization');
                 showOrganizationPrompt();
             }
+        } else if (data.code === 'tester_not_authorized') {
+            // Testing site (spec 08): not on the tester list, or the list
+            // couldn't be checked. Sign out of Firebase so the next page load
+            // doesn't retry, and keep the account for a later admission.
+            await firebaseAuth.signOut();
+            window.location.href = data.redirect || '/access-refused';
+        } else if (data.code === 'session_revoked') {
+            // The user signed out of all devices (spec 14): this browser's
+            // Firebase sign-in predates that, so end it and start over.
+            await firebaseAuth.signOut();
+            window.location.href = '/';
+        } else if (data.code === 'email_not_verified') {
+            // Testing site (spec 08): a password account verifies its email
+            // first. Stay signed in to Firebase so the verify page can resend
+            // the link and continue; that page and the link's landing page
+            // are where this answer is expected, so neither redirects.
+            const onVerifyPage = ['/verify-email', '/email-verified'].includes(window.location.pathname);
+            if (signUpInProgress) {
+                verifyRedirectPending = true;
+            } else if (!onVerifyPage) {
+                window.location.href = data.redirect || '/verify-email';
+            }
         } else if (data.code === 'firebase_not_configured') {
             console.error('[Auth] Backend: Firebase credentials not set.', data.hint || data.error);
             alert('Sign-in could not complete: server is missing Firebase credentials.\n\n' + (data.hint || data.error));
@@ -488,6 +551,31 @@ async function notifyBackendLogin(idToken, user) {
     } catch (error) {
         console.error('Backend login notification failed:', error);
     }
+}
+
+/**
+ * Reload once after a successful backend sign-in when the server drew this
+ * page signed out: after the sign-in modal, or when Firebase restored a user
+ * whose session cookie had lapsed. Returns true when a reload was started.
+ * Skipped while a sign-up is still sending its verification email, on pages
+ * that handle sign-in themselves, and when a reload just happened (so a
+ * cookie the browser refuses cannot cause a loop).
+ */
+function reloadForNewSession() {
+    if (serverRenderedSignedIn !== false) return false;
+    if (signUpInProgress) return false;
+    if (NO_RELOAD_PATHS.includes(window.location.pathname)) return false;
+    try {
+        const last = Number(sessionStorage.getItem(RELOAD_GUARD_KEY) || 0);
+        if (Date.now() - last < RELOAD_GUARD_MS) return false;
+        sessionStorage.setItem(RELOAD_GUARD_KEY, String(Date.now()));
+    } catch (e) {
+        // No sessionStorage means no loop guard, so don't reload.
+        return false;
+    }
+    serverRenderedSignedIn = true;
+    window.location.reload();
+    return true;
 }
 
 /**
@@ -606,6 +694,17 @@ async function authFetch(url, options = {}) {
 }
 
 /**
+ * Show or hide a header element. The server draws the header with the `hidden`
+ * attribute on the side that is off, so keep that attribute in step with the
+ * inline display this file has always set.
+ */
+function setHeaderShown(el, show, display) {
+    if (!el) return;
+    el.hidden = !show;
+    el.style.display = show ? display : 'none';
+}
+
+/**
  * Update UI based on auth state
  */
 function updateAuthUI(user) {
@@ -619,11 +718,11 @@ function updateAuthUI(user) {
 
     if (user) {
         // User is signed in
-        if (loginBtn) loginBtn.style.display = 'none';
+        setHeaderShown(loginBtn, false);
 
         // Show user menu dropdown (new) or legacy logout button
         if (userMenuContainer) {
-            userMenuContainer.style.display = 'flex';
+            setHeaderShown(userMenuContainer, true, 'flex');
             if (logoutBtn) logoutBtn.style.display = 'none';  // Hide legacy button
         } else if (logoutBtn) {
             logoutBtn.style.display = 'inline-flex';
@@ -636,9 +735,9 @@ function updateAuthUI(user) {
         if (userAvatar) {
             if (user.photoURL) {
                 userAvatar.src = user.photoURL;
-                userAvatar.style.display = 'block';
+                setHeaderShown(userAvatar, true, 'block');
             } else {
-                userAvatar.style.display = 'none';
+                setHeaderShown(userAvatar, false);
             }
         }
         // Show user type badge
@@ -650,6 +749,7 @@ function updateAuthUI(user) {
                 'member': 'Member',
                 'member_premium': 'Premium Member',
                 'non_member_org': 'Institutional',
+                'tester': 'Early access user',
                 'public_registered': 'Registered',
                 'public_anonymous': 'Guest'
             };
@@ -662,12 +762,12 @@ function updateAuthUI(user) {
         }
     } else {
         // User is signed out
-        if (loginBtn) loginBtn.style.display = 'inline-flex';
+        setHeaderShown(loginBtn, true, 'inline-flex');
         if (logoutBtn) logoutBtn.style.display = 'none';
         if (userInfo) userInfo.style.display = 'none';
-        if (userMenuContainer) userMenuContainer.style.display = 'none';
+        setHeaderShown(userMenuContainer, false);
         if (userEmail) userEmail.textContent = '';
-        if (userAvatar) userAvatar.style.display = 'none';
+        setHeaderShown(userAvatar, false);
         if (userTypeBadge) userTypeBadge.textContent = '';
     }
 }
@@ -679,17 +779,18 @@ document.addEventListener('DOMContentLoaded', async function() {
     try {
         const response = await fetch('/api/auth/status');
         const data = await response.json();
+        serverRenderedSignedIn = !!(data.authenticated && data.user);
         if (data.authenticated && data.user) {
             console.log('Backend session found:', data.user.email, '| User type:', data.user_type);
+            // Store user type first so updateAuthUI can fill the role text
+            window.justDataUserType = data.user_type;
+            window.justDataPermissions = data.permissions;
             // Update UI immediately from backend session
             updateAuthUI({
                 email: data.user.email,
                 displayName: data.user.name,
                 photoURL: data.user.picture
             });
-            // Store user type for UI updates
-            window.justDataUserType = data.user_type;
-            window.justDataPermissions = data.permissions;
 
             // Set lastKnownUser for callbacks registered later
             lastKnownUser = {
@@ -709,8 +810,13 @@ document.addEventListener('DOMContentLoaded', async function() {
                     console.error('Auth state callback error:', err);
                 }
             });
+        } else {
+            // The server drew this page signed in but the session is gone
+            // (expired between render and load): show signed out.
+            updateAuthUI(null);
         }
     } catch (error) {
+        // Status unknown: leave the header as the server drew it.
         console.log('Backend session check skipped:', error.message);
     }
 
@@ -736,5 +842,6 @@ window.JustDataAuth = {
     onAuthStateChanged,
     sendVerificationEmail,
     checkVerificationNeeded,
-    refreshEmailVerification
+    refreshEmailVerification,
+    continueAfterVerification
 };

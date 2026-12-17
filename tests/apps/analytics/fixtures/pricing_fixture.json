@@ -1,0 +1,632 @@
+{
+ "generated_at": "2026-12-12T15:00:00Z",
+ "env": "all",
+ "windows": [
+  30,
+  60,
+  90
+ ],
+ "apps": [
+  "lendsight",
+  "bizsight",
+  "branchsight",
+  "dataexplorer",
+  "mergermeter",
+  "branchmapper"
+ ],
+ "labels": {
+  "lendsight": "LendSight",
+  "bizsight": "BizSight",
+  "branchsight": "BranchSight",
+  "dataexplorer": "DataExplorer",
+  "mergermeter": "MergerMeter",
+  "branchmapper": "BranchMapper",
+  "combined": "Combined"
+ },
+ "summary": {
+  "lendsight": {
+   "30": {
+    "runs": 4,
+    "bq_usd": 0.2,
+    "ai_usd": 0.8,
+    "total_usd": 1.0,
+    "avg_bq_usd": 0.05,
+    "avg_ai_usd": 0.2,
+    "avg_total_usd": 0.25,
+    "estimated_runs": 1,
+    "measured_runs": 3
+   },
+   "60": {
+    "runs": 6,
+    "bq_usd": 0.3,
+    "ai_usd": 1.2,
+    "total_usd": 1.5,
+    "avg_bq_usd": 0.049999999999999996,
+    "avg_ai_usd": 0.19999999999999998,
+    "avg_total_usd": 0.25,
+    "estimated_runs": 1,
+    "measured_runs": 5
+   },
+   "90": {
+    "runs": 8,
+    "bq_usd": 0.4,
+    "ai_usd": 1.6,
+    "total_usd": 2.0,
+    "avg_bq_usd": 0.05,
+    "avg_ai_usd": 0.2,
+    "avg_total_usd": 0.25,
+    "estimated_runs": 1,
+    "measured_runs": 7
+   }
+  },
+  "bizsight": {
+   "30": {
+    "runs": 2,
+    "bq_usd": 0,
+    "ai_usd": 0.0618,
+    "total_usd": 0.0618,
+    "avg_bq_usd": 0.0,
+    "avg_ai_usd": 0.0309,
+    "avg_total_usd": 0.0309,
+    "estimated_runs": 0,
+    "measured_runs": 2
+   },
+   "60": {
+    "runs": 3,
+    "bq_usd": 0,
+    "ai_usd": 0.0927,
+    "total_usd": 0.0927,
+    "avg_bq_usd": 0.0,
+    "avg_ai_usd": 0.0309,
+    "avg_total_usd": 0.0309,
+    "estimated_runs": 0,
+    "measured_runs": 3
+   },
+   "90": {
+    "runs": 4,
+    "bq_usd": 0,
+    "ai_usd": 0.1236,
+    "total_usd": 0.1236,
+    "avg_bq_usd": 0.0,
+    "avg_ai_usd": 0.0309,
+    "avg_total_usd": 0.0309,
+    "estimated_runs": 0,
+    "measured_runs": 4
+   }
+  },
+  "branchsight": {
+   "30": {
+    "runs": 0,
+    "bq_usd": 0,
+    "ai_usd": 0,
+    "total_usd": 0,
+    "avg_bq_usd": 0,
+    "avg_ai_usd": 0,
+    "avg_total_usd": 0,
+    "estimated_runs": 0,
+    "measured_runs": 0
+   },
+   "60": {
+    "runs": 0,
+    "bq_usd": 0,
+    "ai_usd": 0,
+    "total_usd": 0,
+    "avg_bq_usd": 0,
+    "avg_ai_usd": 0,
+    "avg_total_usd": 0,
+    "estimated_runs": 0,
+    "measured_runs": 0
+   },
+   "90": {
+    "runs": 0,
+    "bq_usd": 0,
+    "ai_usd": 0,
+    "total_usd": 0,
+    "avg_bq_usd": 0,
+    "avg_ai_usd": 0,
+    "avg_total_usd": 0,
+    "estimated_runs": 0,
+    "measured_runs": 0
+   }
+  },
+  "dataexplorer": {
+   "30": {
+    "runs": 1,
+    "bq_usd": 12.5,
+    "ai_usd": 0,
+    "total_usd": 12.5,
+    "avg_bq_usd": 12.5,
+    "avg_ai_usd": 0.0,
+    "avg_total_usd": 12.5,
+    "estimated_runs": 0,
+    "measured_runs": 1
+   },
+   "60": {
+    "runs": 1,
+    "bq_usd": 12.5,
+    "ai_usd": 0,
+    "total_usd": 12.5,
+    "avg_bq_usd": 12.5,
+    "avg_ai_usd": 0.0,
+    "avg_total_usd": 12.5,
+    "estimated_runs": 0,
+    "measured_runs": 1
+   },
+   "90": {
+    "runs": 2,
+    "bq_usd": 25.0,
+    "ai_usd": 0,
+    "total_usd": 25.0,
+    "avg_bq_usd": 12.5,
+    "avg_ai_usd": 0.0,
+    "avg_total_usd": 12.5,
+    "estimated_runs": 1,
+    "measured_runs": 1
+   }
+  },
+  "mergermeter": {
+   "30": {
+    "runs": 0,
+    "bq_usd": 0,
+    "ai_usd": 0,
+    "total_usd": 0,
+    "avg_bq_usd": 0,
+    "avg_ai_usd": 0,
+    "avg_total_usd": 0,
+    "estimated_runs": 0,
+    "measured_runs": 0
+   },
+   "60": {
+    "runs": 0,
+    "bq_usd": 0,
+    "ai_usd": 0,
+    "total_usd": 0,
+    "avg_bq_usd": 0,
+    "avg_ai_usd": 0,
+    "avg_total_usd": 0,
+    "estimated_runs": 0,
+    "measured_runs": 0
+   },
+   "90": {
+    "runs": 0,
+    "bq_usd": 0,
+    "ai_usd": 0,
+    "total_usd": 0,
+    "avg_bq_usd": 0,
+    "avg_ai_usd": 0,
+    "avg_total_usd": 0,
+    "estimated_runs": 0,
+    "measured_runs": 0
+   }
+  },
+  "branchmapper": {
+   "30": {
+    "runs": 0,
+    "bq_usd": 0,
+    "ai_usd": 0,
+    "total_usd": 0,
+    "avg_bq_usd": 0,
+    "avg_ai_usd": 0,
+    "avg_total_usd": 0,
+    "estimated_runs": 0,
+    "measured_runs": 0
+   },
+   "60": {
+    "runs": 0,
+    "bq_usd": 0,
+    "ai_usd": 0,
+    "total_usd": 0,
+    "avg_bq_usd": 0,
+    "avg_ai_usd": 0,
+    "avg_total_usd": 0,
+    "estimated_runs": 0,
+    "measured_runs": 0
+   },
+   "90": {
+    "runs": 0,
+    "bq_usd": 0,
+    "ai_usd": 0,
+    "total_usd": 0,
+    "avg_bq_usd": 0,
+    "avg_ai_usd": 0,
+    "avg_total_usd": 0,
+    "estimated_runs": 0,
+    "measured_runs": 0
+   }
+  },
+  "combined": {
+   "30": {
+    "runs": 7,
+    "bq_usd": 12.7,
+    "ai_usd": 0.8618,
+    "total_usd": 13.5618,
+    "avg_bq_usd": 1.8142857142857143,
+    "avg_ai_usd": 0.12311428571428572,
+    "avg_total_usd": 1.9374,
+    "estimated_runs": 0,
+    "measured_runs": 7
+   },
+   "60": {
+    "runs": 10,
+    "bq_usd": 12.8,
+    "ai_usd": 1.2927,
+    "total_usd": 14.0927,
+    "avg_bq_usd": 1.28,
+    "avg_ai_usd": 0.12927,
+    "avg_total_usd": 1.40927,
+    "estimated_runs": 0,
+    "measured_runs": 10
+   },
+   "90": {
+    "runs": 14,
+    "bq_usd": 25.4,
+    "ai_usd": 1.7236,
+    "total_usd": 27.1236,
+    "avg_bq_usd": 1.8142857142857143,
+    "avg_ai_usd": 0.12311428571428572,
+    "avg_total_usd": 1.9374,
+    "estimated_runs": 2,
+    "measured_runs": 12
+   }
+  }
+ },
+ "detail": {
+  "lendsight": {
+   "models": [
+    {
+     "model": "claude-sonnet-4",
+     "calls": 24,
+     "input_tokens": 240000,
+     "output_tokens": 48000,
+     "cost_usd": 1.6,
+     "price_input_per_m": 3,
+     "price_output_per_m": 15
+    }
+   ],
+   "report_types": [
+    {
+     "report_type": "Executive summary",
+     "calls": 8,
+     "cost_usd": 0.9,
+     "avg_per_run_usd": 0.1125
+    },
+    {
+     "report_type": "Trends",
+     "calls": 16,
+     "cost_usd": 0.7,
+     "avg_per_run_usd": 0.0875
+    }
+   ],
+   "bq": {
+    "queries": 40,
+    "tib_billed": 0.08,
+    "usd": 0.4,
+    "avg_queries_per_run": 5,
+    "avg_tib_per_run": 0.01
+   }
+  },
+  "bizsight": {
+   "models": [
+    {
+     "model": "claude-haiku-4",
+     "calls": 4,
+     "input_tokens": 8000,
+     "output_tokens": 2000,
+     "cost_usd": 0.1236,
+     "price_input_per_m": 1,
+     "price_output_per_m": 5
+    }
+   ],
+   "report_types": [
+    {
+     "report_type": "Executive summary",
+     "calls": 4,
+     "cost_usd": 0.1236,
+     "avg_per_run_usd": 0.0309
+    }
+   ],
+   "bq": {
+    "queries": 8,
+    "tib_billed": 0,
+    "usd": 0,
+    "avg_queries_per_run": 2,
+    "avg_tib_per_run": 0
+   }
+  }
+ },
+ "runs": [
+  {
+   "timestamp": "2026-12-11T14:05:00Z",
+   "app": "lendsight",
+   "env": "production",
+   "area": "Hillsborough County, FL",
+   "years": "2022-2024",
+   "user_group": "staff",
+   "queries": 5,
+   "tib_billed": 0.01,
+   "bq_usd": 0.05,
+   "ai_calls": 3,
+   "input_tokens": 30000,
+   "output_tokens": 6000,
+   "ai_usd": 0.2,
+   "total_usd": 0.25,
+   "seconds": 42,
+   "measured": true
+  },
+  {
+   "timestamp": "2026-12-10T14:00:00Z",
+   "app": "bizsight",
+   "env": "testing",
+   "area": "Hillsborough County, FL",
+   "years": "2022-2024",
+   "user_group": "staff",
+   "queries": 5,
+   "tib_billed": 0.01,
+   "bq_usd": 0.05,
+   "ai_calls": 3,
+   "input_tokens": 30000,
+   "output_tokens": 6000,
+   "ai_usd": 0.2,
+   "total_usd": 0.25,
+   "seconds": 43,
+   "measured": true
+  },
+  {
+   "timestamp": "2026-12-09T15:30:00Z",
+   "app": "dataexplorer",
+   "env": "production",
+   "area": "Hillsborough County, FL",
+   "years": "2022-2024",
+   "user_group": "staff",
+   "queries": 5,
+   "tib_billed": 0.01,
+   "bq_usd": 0.05,
+   "ai_calls": 3,
+   "input_tokens": 30000,
+   "output_tokens": 6000,
+   "ai_usd": 0.2,
+   "total_usd": 0.25,
+   "seconds": 44,
+   "measured": true
+  },
+  {
+   "timestamp": "2026-12-08T15:30:00Z",
+   "app": "lendsight",
+   "env": "testing",
+   "area": "Hillsborough County, FL",
+   "years": "2022-2024",
+   "user_group": "staff",
+   "queries": 5,
+   "tib_billed": 0.01,
+   "bq_usd": 0.05,
+   "ai_calls": 3,
+   "input_tokens": 30000,
+   "output_tokens": 6000,
+   "ai_usd": 0.2,
+   "total_usd": 0.25,
+   "seconds": 45,
+   "measured": true
+  },
+  {
+   "timestamp": "2026-12-08T15:30:00Z",
+   "app": "bizsight",
+   "env": "production",
+   "area": "Hillsborough County, FL",
+   "years": "2022-2024",
+   "user_group": "staff",
+   "queries": 5,
+   "tib_billed": 0.01,
+   "bq_usd": 0.05,
+   "ai_calls": 3,
+   "input_tokens": 30000,
+   "output_tokens": 6000,
+   "ai_usd": 0.2,
+   "total_usd": 0.25,
+   "seconds": 46,
+   "measured": true
+  },
+  {
+   "timestamp": "2026-12-08T15:30:00Z",
+   "app": "dataexplorer",
+   "env": "testing",
+   "area": "Hillsborough County, FL",
+   "years": "2022-2024",
+   "user_group": "staff",
+   "queries": 5,
+   "tib_billed": 0.01,
+   "bq_usd": 0.05,
+   "ai_calls": 3,
+   "input_tokens": 30000,
+   "output_tokens": 6000,
+   "ai_usd": 0.2,
+   "total_usd": 0.25,
+   "seconds": 47,
+   "measured": true
+  },
+  {
+   "timestamp": "2026-12-07T15:30:00Z",
+   "app": "lendsight",
+   "env": "production",
+   "area": "Hillsborough County, FL",
+   "years": "2022-2024",
+   "user_group": "staff",
+   "queries": 5,
+   "tib_billed": 0.01,
+   "bq_usd": 0.05,
+   "ai_calls": 3,
+   "input_tokens": 30000,
+   "output_tokens": 6000,
+   "ai_usd": 0.2,
+   "total_usd": 0.25,
+   "seconds": 48,
+   "measured": true
+  },
+  {
+   "timestamp": "2026-12-07T15:30:00Z",
+   "app": "bizsight",
+   "env": "testing",
+   "area": "Hillsborough County, FL",
+   "years": "2022-2024",
+   "user_group": "staff",
+   "queries": 5,
+   "tib_billed": 0.01,
+   "bq_usd": 0.05,
+   "ai_calls": 3,
+   "input_tokens": 30000,
+   "output_tokens": 6000,
+   "ai_usd": 0.2,
+   "total_usd": 0.25,
+   "seconds": 49,
+   "measured": true
+  },
+  {
+   "timestamp": "2026-12-07T15:30:00Z",
+   "app": "dataexplorer",
+   "env": "production",
+   "area": "Hillsborough County, FL",
+   "years": "2022-2024",
+   "user_group": "staff",
+   "queries": 5,
+   "tib_billed": 0.01,
+   "bq_usd": 0.05,
+   "ai_calls": 3,
+   "input_tokens": 30000,
+   "output_tokens": 6000,
+   "ai_usd": 0.2,
+   "total_usd": 0.25,
+   "seconds": 50,
+   "measured": true
+  },
+  {
+   "timestamp": "2026-12-06T15:30:00Z",
+   "app": "lendsight",
+   "env": "testing",
+   "area": "Hillsborough County, FL",
+   "years": "2022-2024",
+   "user_group": "staff",
+   "queries": 5,
+   "tib_billed": 0.01,
+   "bq_usd": 0.05,
+   "ai_calls": 3,
+   "input_tokens": 30000,
+   "output_tokens": 6000,
+   "ai_usd": 0.2,
+   "total_usd": 0.25,
+   "seconds": 51,
+   "measured": true
+  },
+  {
+   "timestamp": "2026-12-06T15:30:00Z",
+   "app": "bizsight",
+   "env": "production",
+   "area": "Hillsborough County, FL",
+   "years": "2022-2024",
+   "user_group": "staff",
+   "queries": 5,
+   "tib_billed": 0.01,
+   "bq_usd": 0.05,
+   "ai_calls": 3,
+   "input_tokens": 30000,
+   "output_tokens": 6000,
+   "ai_usd": 0.2,
+   "total_usd": 0.25,
+   "seconds": 52,
+   "measured": true
+  },
+  {
+   "timestamp": "2026-12-06T15:30:00Z",
+   "app": "dataexplorer",
+   "env": "testing",
+   "area": "Hillsborough County, FL",
+   "years": "2022-2024",
+   "user_group": "staff",
+   "queries": 5,
+   "tib_billed": 0.01,
+   "bq_usd": 0.05,
+   "ai_calls": 3,
+   "input_tokens": 30000,
+   "output_tokens": 6000,
+   "ai_usd": 0.2,
+   "total_usd": 0.25,
+   "seconds": 53,
+   "measured": true
+  }
+ ],
+ "top_runs": [
+  {
+   "timestamp": "2026-12-11T14:05:00Z",
+   "app": "lendsight",
+   "env": "production",
+   "area": "Hillsborough County, FL",
+   "years": "2022-2024",
+   "user_group": "staff",
+   "queries": 5,
+   "tib_billed": 0.01,
+   "bq_usd": 0.1,
+   "ai_calls": 3,
+   "input_tokens": 30000,
+   "output_tokens": 6000,
+   "ai_usd": 0.4,
+   "total_usd": 0.5,
+   "seconds": 42,
+   "measured": true
+  }
+ ],
+ "assumptions": {
+  "bq_usd_per_tib": 6.25,
+  "bq_note": "The first 1 TiB per month is free and is not subtracted here.",
+  "ai_pricing": {
+   "claude-sonnet-4": {
+    "input": 3,
+    "output": 15
+   },
+   "claude-haiku-4": {
+    "input": 1,
+    "output": 5
+   }
+  },
+  "pricing_as_of": "Dec. 1, 2026",
+  "verify": [
+   "claude-haiku-4"
+  ],
+  "estimated_note": "Runs before cost metering use flat estimates."
+ },
+ "reconciliation": {
+  "bigquery": {
+   "window_days": 30,
+   "logged_usd": 12.7,
+   "jobs_list_usd": 15.2,
+   "unattributed_usd": 2.5,
+   "unattributed_share": 0.1645,
+   "billing_export": {
+    "status": "not_connected",
+    "message": "No billing export table found."
+   }
+  },
+  "anthropic": {
+   "logged": {
+    "input_tokens": 248000,
+    "output_tokens": 50000,
+    "usd": 1.7236
+   },
+   "admin_api": {
+    "status": "connected",
+    "message": "",
+    "input_tokens": 250000,
+    "output_tokens": 51000,
+    "usd": 1.8,
+    "by_model": [
+     {
+      "model": "claude-sonnet-4",
+      "input_tokens": 250000,
+      "output_tokens": 51000,
+      "usd": 1.8
+     }
+    ]
+   }
+  }
+ },
+ "notes": [
+  "Job history includes work outside reports."
+ ]
+}

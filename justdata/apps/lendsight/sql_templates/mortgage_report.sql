@@ -14,6 +14,7 @@
 --   total_units IN ('1','2','3','4') (1-4 units)
 --   construction_method = '1' (site-built)
 --   reverse_mortgage != '1' (exclude reverse mortgages)
+--   lien_status = '1' (first lien) for purchase and refinance; home equity (2, 4) is never filtered on lien
 -- 
 -- Note: Uses justdata.de_hmda table which has:
 --   - Pre-computed race/ethnicity flags (is_hispanic, is_black, is_asian, etc.)
@@ -58,6 +59,22 @@ SELECT
     COUNTIF(h.is_moderate_income_borrower) as moderate_income_borrower_originations,
     COUNTIF(h.is_middle_income_borrower) as middle_income_borrower_originations,
     COUNTIF(h.is_upper_income_borrower) as upper_income_borrower_originations,
+    -- Borrower income over loans that reported income above zero (2026-12-07).
+    -- Loans with no reported income (zero or less) are flagged low-income in
+    -- de_hmda; LendSight leaves them, blank incomes
+    -- and loans with no income group out of its borrower income shares. The
+    -- columns above stay as they are for DataExplorer until its own switch.
+    COUNTIF(h.income > 0 AND (h.is_low_income_borrower OR h.is_moderate_income_borrower
+            OR h.is_middle_income_borrower OR h.is_upper_income_borrower)) as income_reported_originations,
+    COUNTIF(h.income > 0 AND h.is_lmib) as lmib_reported_originations,
+    COUNTIF(h.income > 0 AND h.is_low_income_borrower) as low_income_borrower_reported_originations,
+    COUNTIF(h.income > 0 AND h.is_moderate_income_borrower) as moderate_income_borrower_reported_originations,
+    COUNTIF(h.income > 0 AND h.is_middle_income_borrower) as middle_income_borrower_reported_originations,
+    COUNTIF(h.income > 0 AND h.is_upper_income_borrower) as upper_income_borrower_reported_originations,
+    COUNTIF(h.income <= 0) as zero_income_originations,
+    COUNTIF(h.income IS NULL) as no_income_originations,
+    COUNTIF(h.income > 0 AND NOT COALESCE(h.is_low_income_borrower OR h.is_moderate_income_borrower
+            OR h.is_middle_income_borrower OR h.is_upper_income_borrower, FALSE)) as unplaced_income_originations,
     -- Tract category counts (using pre-computed flags from de_hmda)
     COUNTIF(h.is_lmict) as lmict_originations,
     COUNTIF(h.is_low_income_tract) as low_income_tract_originations,
@@ -74,6 +91,17 @@ SELECT
     AVG(h.interest_rate) as avg_interest_rate,
     AVG(h.total_loan_costs) as avg_total_loan_costs,
     AVG(h.origination_charges) as avg_origination_charges,
+    -- Counts of loans that report each value. The averages above skip NULLs, so these are
+    -- the weights that combine rows correctly (see loan_costs.py).
+    COUNT(h.loan_amount) as loan_amount_count,
+    COUNT(h.property_value) as property_value_count,
+    COUNT(h.interest_rate) as interest_rate_count,
+    COUNT(h.total_loan_costs) as total_loan_costs_count,
+    COUNT(h.origination_charges) as origination_charges_count,
+    -- Down payment or equity needs both property value and loan amount
+    AVG(IF(h.property_value IS NOT NULL AND h.loan_amount IS NOT NULL, h.property_value - h.loan_amount, NULL)) as avg_downpayment_equity,
+    COUNTIF(h.property_value IS NOT NULL AND h.loan_amount IS NOT NULL) as downpayment_equity_count,
+
     -- Income information
     AVG(h.income) as avg_income,
     -- Check if loan has demographic data (using pre-computed flag from de_hmda)
@@ -90,11 +118,12 @@ WHERE h.county_state = @county
     AND h.total_units IN ('1','2','3','4')  -- 1-4 units
     AND h.construction_method = '1'  -- Site-built
     AND (h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')  -- Not reverse mortgages
+    AND (h.loan_purpose IN ('2','4') OR h.lien_status = '1')  -- First lien for purchase and refinance; home equity keeps all liens
     -- Loan purpose filter (dynamic based on @loan_purpose parameter)
     -- @loan_purpose can be 'all' or comma-separated like 'purchase,refinance' or 'purchase'
     AND (
-        -- If 'all' or all three types are selected, include all loan purposes
-        @loan_purpose = 'all'
+        -- 'all' means exactly purchase (1), refinance (31, 32) and equity (2, 4); other codes (5) stay out
+        (@loan_purpose = 'all' AND h.loan_purpose IN ('1','31','32','2','4'))
         OR
         -- Otherwise, filter by selected purposes using OR logic
         (

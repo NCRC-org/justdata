@@ -3,28 +3,37 @@ BizSight Blueprint for main JustData app.
 Converts the standalone BizSight app into a blueprint.
 """
 
-import re
 from flask import Blueprint, render_template, request, jsonify, session, Response, send_file, make_response, url_for, redirect
 from jinja2 import ChoiceLoader, FileSystemLoader
+import io
 import os
+import re
 import time
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 
+from justdata.shared.utils.report_time import download_stamp
+from justdata.shared.utils.mojibake import repair_place_name
+from justdata.shared.utils.geo_data import place_label
 from justdata.main.auth import require_access, get_user_permissions, get_user_type, login_required, is_privileged_user
+from justdata.main.auth.export_gate import export_refusal
 from justdata.backend import (
-    new_job_id, run_in_background, sse_response,
+    new_job_id, run_in_background, sse_response, narrative_stream_response, store_report, narratives_pending_refusal,
+    restart_if_orphaned,
     identify_caller, lookup_cached_analysis, record_cache_hit, record_completion,
 )
-from justdata.shared.utils.analysis_cache import store_cached_result, get_analysis_result_by_job_id
+from justdata.shared.utils.analysis_cache import get_analysis_result_by_job_id
 from justdata.shared.utils.bigquery_client import escape_sql_string
 from justdata.apps.bizsight.config import BizSightConfig, TEMPLATES_DIR_STR, STATIC_DIR_STR
 from justdata.apps.bizsight.core import run_analysis
 from justdata.apps.bizsight.data_utils import get_available_counties, get_available_years
 from justdata.shared.utils.progress_tracker import create_progress_tracker, get_progress
+from justdata.shared.utils.error_ref import GENERIC_ERROR, REQUEST_ERROR, user_error
+from justdata.shared.web.app_page import app_page_context, report_exports
 
 # In-memory fallback for when BigQuery cache storage fails
 _result_fallback = {}
+_FALLBACK_LIMIT = 20
 
 # Get shared templates directory
 REPO_ROOT = Path(__file__).parent.parent.parent.absolute()
@@ -61,44 +70,59 @@ def configure_template_loader(state):
     ])
 
 
+def _page(job_id=None, public_base=None):
+    """The BizSight page (spec 04 standard). /report?job_id= renders the same
+    page; its script then loads that job's results into the results column."""
+    # public_base: the public share view (shared/sharing) renders this page read-only,
+    # with its data from /s/<token>; no exports, no staff-only controls.
+    user_permissions = get_user_permissions()
+    years = list(BizSightConfig.SB_YEARS)
+    ctx = app_page_context(
+        'bizsight',
+        form_id='bsForm',
+        data_vintage=f'CRA small business {years[0]} to {years[-1]}',
+        sources=[
+            {'name': 'CRA small business',
+             'vintage': f'{years[0]} to {years[-1]}. FFIEC CRA disclosure data: loans of $1 million or '
+                        'less reported by covered banks; state and national comparisons from the same data',
+             'url': 'https://www.ffiec.gov/cra/craproducts.htm'},
+        ],
+        help_url=None,
+        methods_anchor='section6',
+        exports=report_exports(user_permissions, public_base),
+        # No exclusion_note: no "matched with confidence" exclusion in BizSight's
+        # code (spec 04 decision 2; outcome recorded in the matrix).
+        shows_juxtaposition=True,
+    )
+    response = make_response(render_template(
+        'bizsight_analysis.html',
+        **ctx,
+        is_staff=is_privileged_user(get_user_type()) and not public_base,
+        analysis_years=years,
+        app_base_url=public_base or url_for('bizsight.index').rstrip('/'),
+        job_id=job_id,
+        breadcrumb_items=[{'name': 'BizSight', 'url': '/bizsight'}],
+    ))
+    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate, max-age=0'
+    return response
+
+
 @bizsight_bp.route('/')
 @login_required
 @require_access('bizsight', 'limited')
 def index():
-    """Main page with the US map for county selection."""
-    user_permissions = get_user_permissions()
-    user_type = get_user_type()
-    # Privileged users (staff, senior_executive, admin) see the "clear cache" checkbox
-    is_staff = is_privileged_user(user_type)
-    app_base_url = url_for('bizsight.index').rstrip('/')
-
-    # Breadcrumb for main page
-    breadcrumb_items = [{'name': 'BizSight', 'url': '/bizsight'}]
-
-    # Force template reload by clearing cache before rendering
-    response = make_response(render_template(
-        'bizsight_analysis.html',
-        version=BizSightConfig.APP_VERSION,
-        permissions=user_permissions,
-        is_staff=is_staff,
-        app_base_url=app_base_url,
-        app_name='BizSight',
-        breadcrumb_items=breadcrumb_items
-    ))
-    # Add aggressive cache-busting headers
-    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate, max-age=0'
-    response.headers['Pragma'] = 'no-cache'
-    response.headers['Expires'] = '0'
-    import time
-    response.headers['ETag'] = f'"{int(time.time())}"'
-    response.headers['Last-Modified'] = datetime.now().strftime('%a, %d %b %Y %H:%M:%S GMT')
-    return response
+    """Main page with the analysis form."""
+    return _page()
 
 
 @bizsight_bp.route('/progress/<job_id>')
 @login_required
+@require_access('bizsight', 'limited')
 def progress_handler(job_id):
-    """Progress tracking endpoint using Server-Sent Events."""
+    """Progress tracking endpoint using Server-Sent Events. With
+    ?narratives=1, waits for the report's narratives instead."""
+    if request.args.get('narratives') == '1':
+        return narrative_stream_response(job_id)
     return sse_response(job_id)
 
 
@@ -121,6 +145,14 @@ def analyze():
         if not county_data:
             return jsonify({'success': False, 'error': 'Please select a county'}), 400
         
+        # BizSight analyzes one county at a time; run_analysis reads one county
+        # object, so a list is refused here, before any job starts.
+        if isinstance(county_data, (list, tuple)):
+            return jsonify({
+                'success': False,
+                'error': 'BizSight analyzes one county at a time. Please select a single county.'
+            }), 400
+
         # Check user permissions for geographic limits
         user_permissions = get_user_permissions()
         geographic_limit = user_permissions.get('geographic_limit', 'unlimited')
@@ -138,21 +170,11 @@ def analyze():
         end_year = data.get('endYear')
         
         if not start_year or not end_year:
-            # Automatically get last 5 years from SB disclosure data
-            from justdata.apps.bizsight.data_utils import get_last_5_years_sb
-            years_list = get_last_5_years_sb()
-            if years_list:
-                start_year = min(years_list)
-                end_year = max(years_list)
-                years = sorted(years_list)
-                years_str = ','.join(map(str, years))
-                print(f"✅ Automatically using last 5 SB disclosure years: {years}")
-            else:
-                # Fallback
-                years = list(range(2020, 2025))
-                start_year = 2020
-                end_year = 2024
-                years_str = ','.join(map(str, years))
+            # The analysis window from config (ticket 13229487819), not a
+            # BigQuery lookup on every request.
+            years = list(BizSightConfig.SB_YEARS)
+            start_year, end_year = years[0], years[-1]
+            years_str = ','.join(map(str, years))
         else:
             start_year = int(start_year)
             end_year = int(end_year)
@@ -167,10 +189,20 @@ def analyze():
             years = list(range(start_year, end_year + 1))
             years_str = ','.join(map(str, years))
         
+        # Connecticut: an old county runs on its pre-planning-region years and
+        # a region on its own (ct_geography.sb_years); the data cannot be converted.
+        from justdata.shared.utils import ct_geography
+        if isinstance(county_data, dict) and ct_geography.geo_type(county_data.get('geoid5')):
+            years = ct_geography.sb_years(county_data['geoid5'], years)
+            if not years:
+                return jsonify({'success': False, 'error': 'No CRA small business data for this Connecticut geography in the selected years.'}), 400
+            start_year, end_year = years[0], years[-1]
+            years_str = ','.join(map(str, years))
+
         caller = identify_caller()
         user_type = caller.user_type
         if not caller.user_id and not caller.user_email:
-            print(f"[WARN] BizSight analyze: No user identity captured despite @login_required")
+            print("[WARN] BizSight analyze: No user identity captured despite @login_required")
 
         # Prepare parameters for cache lookup
         cache_params = {
@@ -212,61 +244,48 @@ def analyze():
                     county_data,
                     years_str,
                     job_id,
-                    progress_tracker
+                    progress_tracker,
+                    defer_narratives=True,
                 )
                 
                 if not result.get('success'):
-                    error_msg = result.get('error', 'Unknown error')
-                    progress_tracker.complete(success=False, error=error_msg)
+                    error_msg = result.get('error') or GENERIC_ERROR
+                    if 'Reference:' in error_msg or result.get('too_little_data'):
+                        progress_tracker.complete(success=False, error=error_msg)
+                    else:
+                        progress_tracker.fail(error_msg)
                     record_completion('bizsight', cache_params, caller, job_id,
                                       start_time, request_id, error_message=error_msg)
                     return
                 
-                # Store in BigQuery cache BEFORE marking as complete
-                # This ensures report-data can retrieve the data
-                print(f"[DEBUG] Starting storage for job_id: {job_id}")
-                try:
-                    metadata = {
+                # Tables first, text after (backend/staged.py): the report opens
+                # once its tables are stored; the narratives follow.
+                def metadata_for(res):
+                    meta = res.get('metadata') if isinstance(res.get('metadata'), dict) else {}
+                    return {
                         'counties': [county_data] if not isinstance(county_data, list) else county_data,
                         'years': years,
                         'duration_seconds': time.time() - start_time,
-                        'total_records': result.get('metadata', {}).get('total_records', 0) if isinstance(result.get('metadata'), dict) else 0,
-                        'loan_purpose': result.get('metadata', {}).get('loan_purpose', ['purchase']) if isinstance(result.get('metadata'), dict) else ['purchase'],
-                        'census_data': result.get('metadata', {}).get('census_data', None) if isinstance(result.get('metadata'), dict) else None,
-                        'generated_at': datetime.now().isoformat()
+                        'total_records': meta.get('total_records', 0),
+                        'loan_purpose': meta.get('loan_purpose', ['purchase']),
+                        'census_data': meta.get('census_data', None),
+                        'generated_at': datetime.now(timezone.utc).isoformat()
                     }
 
-                    store_cached_result(
-                        app_name='bizsight',
-                        params=cache_params,
-                        job_id=job_id,
-                        result_data=result,
-                        user_type=user_type,
-                        metadata=metadata
-                    )
-                    print(f"[DEBUG] Storage completed successfully for job_id: {job_id}")
-                    progress_tracker.complete(success=True)
-                except Exception as cache_error:
-                    print(f"WARNING: Failed to store in BigQuery cache: {cache_error}")
-                    import traceback
-                    traceback.print_exc()
-                    # Store result in-memory fallback so user can still see results
-                    _result_fallback[job_id] = result
-                    progress_tracker.complete(success=True)
-
-                print(f"[DEBUG] Progress marked complete for job_id: {job_id}")
+                store_report('bizsight', cache_params, job_id, result, user_type=user_type,
+                             metadata_for=metadata_for, progress_tracker=progress_tracker,
+                             fallback=_result_fallback, fallback_limit=_FALLBACK_LIMIT)
 
                 record_completion('bizsight', cache_params, caller, job_id,
-                                  start_time, request_id,
-                                  costs={'bigquery': 2.0, 'ai': 0.3, 'total': 2.3})
+                                  start_time, request_id)
 
             except Exception as e:
-                error_msg = str(e)
+                error_msg, _ref = user_error(GENERIC_ERROR, exc=e, context=f'bizsight job={job_id}')
                 progress_tracker.complete(success=False, error=error_msg)
                 record_completion('bizsight', cache_params, caller, job_id,
                                   start_time, request_id, error_message=error_msg)
 
-        run_in_background(run_job)
+        run_in_background(run_job, job_id=job_id)
 
         return jsonify({'success': True, 'job_id': job_id})
         
@@ -281,7 +300,7 @@ def analyze():
         )
         return jsonify({
             'success': False,
-            'error': f'An error occurred: {str(e)}'
+            'error': user_error(GENERIC_ERROR, exc=e, context='bizsight /analyze')[0]
         }), 500
 
 
@@ -299,7 +318,7 @@ def data():
             'years': years
         })
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': user_error(REQUEST_ERROR, exc=e, context='bizsight')[0]}), 500
 
 
 @bizsight_bp.route('/api/states', methods=['GET'])
@@ -314,14 +333,14 @@ def get_states():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': user_error(REQUEST_ERROR, exc=e, context='bizsight')[0]}), 500
 
 
 @bizsight_bp.route('/api/planning-regions', methods=['GET'])
 @login_required
 @require_access('bizsight', 'limited')
 def get_planning_regions():
-    """Get Connecticut planning regions for 2024 data."""
+    """Get Connecticut planning regions (CRA data uses them from 2024 on)."""
     planning_regions = [
         {'code': '09110', 'name': 'Capitol Planning Region', 'geoid5': '09110'},
         {'code': '09120', 'name': 'Greater Bridgeport Planning Region', 'geoid5': '09120'},
@@ -388,7 +407,7 @@ def get_counties_by_state(state_code):
                 SUBSTR(LPAD(CAST(geoid5 AS STRING), 5, '0'), 1, 2) as state_fips,
                 SUBSTR(LPAD(CAST(geoid5 AS STRING), 5, '0'), 3, 3) as county_fips
             FROM `justdata-ncrc.shared.cbsa_to_county`
-            WHERE LOWER(TRIM(SPLIT(county_state, ',')[SAFE_OFFSET(1)])) = LOWER('{escaped_state_code}')
+            WHERE LOWER(TRIM(ARRAY_REVERSE(SPLIT(county_state, ','))[SAFE_OFFSET(0)])) = LOWER('{escaped_state_code}')
                 AND county_state IS NOT NULL
                 AND TRIM(county_state) != ''
             ORDER BY county_state
@@ -420,14 +439,14 @@ def get_counties_by_state(state_code):
             county_name = ''
             state_name = ''
             if row.county_state and ',' in row.county_state:
-                parts = row.county_state.split(',', 1)
+                parts = row.county_state.rsplit(',', 1)
                 county_name = parts[0].strip()
                 state_name = parts[1].strip() if len(parts) > 1 else ''
 
             counties.append({
                 'geoid5': geoid5,
                 'name': row.county_state,
-                'county_name': county_name,
+                'county_name': repair_place_name(county_name),  # label only; 'name' stays as stored
                 'state_name': state_name,
                 'state_fips': state_fips,
                 'county_fips': county_fips
@@ -439,13 +458,13 @@ def get_counties_by_state(state_code):
         else:
             print(f"[WARNING] No counties found for state_code: {state_code}")
 
-        return jsonify(counties)
+        # Connecticut: label old counties and planning regions by type.
+        from justdata.shared.utils.ct_geography import relabel_picker_counties
+        return jsonify(relabel_picker_counties(counties))
     except Exception as e:
         import traceback
         traceback.print_exc()
-        error_msg = str(e).encode('ascii', 'ignore').decode('ascii')
-        print(f"[ERROR] bizsight/api/counties-by-state error: {error_msg}")
-        return jsonify({'error': error_msg}), 500
+        return jsonify({'error': user_error(REQUEST_ERROR, exc=e, context='bizsight counties-by-state')[0]}), 500
 
 
 @bizsight_bp.route('/api/county-boundaries', methods=['GET'])
@@ -461,7 +480,7 @@ def get_county_boundaries():
         boundaries = get_county_boundaries(geoid5)
         return jsonify(boundaries)
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': user_error(REQUEST_ERROR, exc=e, context='bizsight')[0]}), 500
 
 
 @bizsight_bp.route('/api/state-boundaries', methods=['GET'])
@@ -477,7 +496,7 @@ def get_state_boundaries():
         boundaries = get_state_boundaries(state_code)
         return jsonify(boundaries)
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': user_error(REQUEST_ERROR, exc=e, context='bizsight')[0]}), 500
 
 
 @bizsight_bp.route('/api/tract-boundaries/<geoid5>', methods=['GET'])
@@ -492,37 +511,21 @@ def get_tract_boundaries_endpoint(geoid5):
             return jsonify({'success': False, 'error': 'No tract boundaries found', 'geojson': None}), 404
         return jsonify({'success': True, 'geojson': boundaries})
     except Exception as e:
-        return jsonify({'success': False, 'error': str(e), 'geojson': None}), 500
+        return jsonify({'success': False, 'error': user_error(REQUEST_ERROR, exc=e, context='bizsight tract boundaries')[0], 'geojson': None}), 500
 
 
 @bizsight_bp.route('/report', methods=['GET'])
 @login_required
 @require_access('bizsight', 'limited')
 def report():
-    """Report display page."""
+    """Shareable report URL: the BizSight page with this job's results."""
     job_id = request.args.get('job_id')
     if not job_id or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', job_id):
         # A report renders only from the id in its URL, never from the
         # session, which a second account on this browser would inherit
         # (BZ-022). Without one, open the form.
         return redirect(url_for('bizsight.index'))
-
-    # Pass app_base_url so template can correctly construct API URLs
-    app_base_url = url_for('bizsight.index').rstrip('/')
-
-    # Breadcrumb for report page
-    breadcrumb_items = [
-        {'name': 'BizSight', 'url': '/bizsight'},
-        {'name': 'Report', 'url': '/bizsight/report'}
-    ]
-
-    return render_template(
-        'bizsight_report.html',
-        job_id=job_id,
-        app_base_url=app_base_url,
-        app_name='BizSight',
-        breadcrumb_items=breadcrumb_items
-    )
+    return _page(job_id=job_id)
 
 
 @bizsight_bp.route('/report-data', methods=['GET'])
@@ -531,7 +534,7 @@ def report():
 def report_data():
     """Return the analysis report data for web display."""
     try:
-        # Check for job_id in URL parameters first, then session
+        # The job id comes from the URL only, never the session (BZ-022)
         job_id = request.args.get('job_id')
 
         if not job_id:
@@ -542,8 +545,14 @@ def report_data():
 
         # Retrieve from BigQuery cache, with in-memory fallback
         analysis_result = get_analysis_result_by_job_id(job_id)
+        # A run whose narratives lost their writer gets them written again here (up to 3 restarts).
+        restart_if_orphaned('bizsight', job_id, analysis_result)
         if not analysis_result and job_id in _result_fallback:
-            analysis_result = _result_fallback.pop(job_id)
+            # Not popped: the page may reload it, and /download reads the
+            # same fallback. Its report_data holds the raw DataFrames for
+            # the workbook; the page never reads them, so they stay out of
+            # the response.
+            analysis_result = {k: v for k, v in _result_fallback[job_id].items() if k != 'report_data'}
             print(f"[INFO] Using in-memory fallback for job_id={job_id}")
         if not analysis_result:
             # Check progress to see if analysis is still running
@@ -573,6 +582,15 @@ def report_data():
 
         def clean_for_json(obj):
             """Recursively clean data structure for JSON serialization."""
+            # DataFrames first: pd.isna() on a DataFrame raises "truth value
+            # is ambiguous", which made /report-data return 500 for results
+            # served from the in-memory fallback (a failed cache write).
+            if isinstance(obj, pd.DataFrame):
+                return clean_for_json(obj.to_dict('records'))
+            if isinstance(obj, pd.Series):
+                return clean_for_json(obj.tolist())
+            if isinstance(obj, np.ndarray):
+                return clean_for_json(obj.tolist())
             if isinstance(obj, dict):
                 return {k: clean_for_json(v) for k, v in obj.items()}
             elif isinstance(obj, list):
@@ -600,6 +618,10 @@ def report_data():
 
         # Ensure success flag is present
         cleaned_result['success'] = True
+        # Stage timings of the run that produced this result (spec 04 A5)
+        stored_meta = cleaned_result.get('metadata') or {}
+        cleaned_result['perf'] = stored_meta.get('perf')
+        cleaned_result['ref'] = stored_meta.get('perf_ref')
 
         # Return with cache-control headers to prevent browser caching
         response = jsonify(cleaned_result)
@@ -613,8 +635,30 @@ def report_data():
         traceback.print_exc()
         return jsonify({
             'success': False,
-            'error': f'An error occurred while loading report data: {str(e)}'
+            'error': user_error(REQUEST_ERROR, exc=e, context='bizsight /report-data')[0]
         }), 500
+
+
+def _export_metadata(result, job_id):
+    """Metadata for the Excel and PDF builders, read from the stored result
+    only, never the session (empty for a shared report URL, and another
+    account's on a shared browser, BZ-022)."""
+    stored = result.get('metadata') or {}
+    counties = stored.get('counties') or []
+    county_data = counties[0] if counties else {}
+    return {
+        'county_data': county_data,
+        'county_name': place_label(stored.get('county_name') or (county_data.get('name') if isinstance(county_data, dict) else None)) or None,
+        'state_name': stored.get('state_name', ''),
+        'years': stored.get('years') or list(BizSightConfig.SB_YEARS),
+        'comparison_metro': stored.get('comparison_metro'),
+        'comparison_trend': stored.get('comparison_trend'),
+        'lmi_definition': stored.get('lmi_definition'),
+        # The analysis time, so the files show when the report ran (not the
+        # download time) and a stored file is the same for every download.
+        'generated_at': stored.get('generated_at'),
+        'job_id': job_id,
+    }
 
 
 @bizsight_bp.route('/download', methods=['GET'])
@@ -623,115 +667,94 @@ def report_data():
 def download():
     """Download analysis results."""
     try:
-        # Check for job_id in URL parameters first, then session
+        # The job id comes from the URL only, never the session (BZ-022)
         job_id = request.args.get('job_id')
-        format_type = request.args.get('format', 'excel')  # excel, pdf, powerpoint
+        format_type = request.args.get('format', 'excel').lower()  # excel, pdf, powerpoint (pptx), zip
 
         if not job_id:
             return jsonify({'error': 'No analysis session found. Please run an analysis first.'}), 400
         
-        # Check user permissions for export
-        user_permissions = get_user_permissions()
-        if not user_permissions.get('can_export', False):
-            return jsonify({
-                'error': 'Export functionality is not available for your account type.'
-            }), 403
-        
-        # Check if format is allowed (zip requires excel permission)
-        allowed_formats = user_permissions.get('export_formats', [])
-        check_format = 'excel' if format_type == 'zip' else format_type
-        if check_format not in allowed_formats:
-            return jsonify({
-                'error': f'Export format "{format_type}" is not available for your account type.'
-            }), 403
+        # The role's export_formats decide, on the server (export_gate).
+        refusal = export_refusal(get_user_permissions(), format_type)
+        if refusal:
+            return jsonify({'error': refusal}), 403
 
-        progress = get_progress(job_id)
-        if not progress.get('done'):
-            return jsonify({'error': 'Analysis not complete'}), 400
-
-        # Retrieve from BigQuery only (no in-memory storage)
-        result = get_analysis_result_by_job_id(job_id)
+        # The stored result is the source of truth: the progress record lives in
+        # one instance's memory, so a cached report opened later or served by
+        # another instance has none.
+        result = get_analysis_result_by_job_id(job_id) or _result_fallback.get(job_id)
         if not result:
-            return jsonify({'error': 'Result not found'}), 404
+            return jsonify({'error': 'No analysis data found. The analysis may have expired or failed.'}), 404
+        metadata = _export_metadata(result, job_id)
+        county_name = metadata.get('county_name') or 'County'
+        timestamp = download_stamp()
+        from justdata.shared.reporting.export_names import export_filename
 
-        # Get metadata
-        # From the stored result only, never the session (BZ-022)
-        stored = result.get('metadata') or {}
-        counties = stored.get('counties') or []
-        county_data = counties[0] if counties else {}
-        metadata = {
-            'county_data': county_data,
-            'county_name': stored.get('county_name') or (county_data.get('name') if isinstance(county_data, dict) else None),
-            'years': stored.get('years'),
-            'job_id': job_id
-        }
+        def name(ext):
+            # One file-name pattern for every Sight app and format (Jay, 2026-12-10).
+            return export_filename('bizsight', county_name, ext, stamp=timestamp)
 
-        # Download based on format
-        if format_type in ('zip', 'excel'):
+        if format_type in ('powerpoint', 'pptx'):
+            # Charts and code-written notes from the stored tables only (no AI
+            # text), so it does not wait for the narratives (Jay, 2026-12-10).
+            from justdata.apps.bizsight.pptx_slides import deck_spec
+            from justdata.shared.reporting.pptx import pptx_download
+            return pptx_download('bizsight', job_id, {**result, 'metadata': {**(result.get('metadata') or {}), **metadata}}, deck_spec,
+                                 name('pptx'))
+
+        waiting = narratives_pending_refusal(result)
+        if waiting:
+            return waiting
+
+        # PDF and Excel are built once per job and report revision, then served
+        # from the shared export store (export_store.py).
+        from justdata.shared.reporting import export_store
+        store = export_store.complete(result)
+
+        def build_workbook():
             from justdata.apps.bizsight.excel_export import save_bizsight_excel_report
-            from justdata.apps.bizsight.pdf_report import generate_bizsight_pdf
             import tempfile
-            import zipfile
-            import io
-            import re
-
-            # Generate Excel
             tmp_fd, tmp_path = tempfile.mkstemp(suffix='.xlsx')
             os.close(tmp_fd)
-            save_bizsight_excel_report(result, tmp_path, metadata=metadata)
+            try:
+                save_bizsight_excel_report(result, tmp_path, metadata=metadata)
+                with open(tmp_path, 'rb') as f:
+                    return f.read()
+            finally:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
 
-            # Generate PDF
-            pdf_buf = generate_bizsight_pdf(result, metadata)
+        def build_pdf():
+            from justdata.apps.bizsight.pdf_report import generate_bizsight_pdf
+            return generate_bizsight_pdf(result, metadata).getvalue()
 
-            # Build filenames
-            county_data = metadata.get('county_data', {})
-            county_name = county_data.get('name', 'County') if isinstance(county_data, dict) else str(county_data) if county_data else 'County'
-            safe_name = re.sub(r'[^\w\s-]', '', county_name).replace(' ', '_')[:50]
-            timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-            xlsx_filename = f'BizSight_{safe_name}_{timestamp}.xlsx'
-            pdf_filename = f'BizSight_{safe_name}_{timestamp}.pdf'
-            zip_filename = f'BizSight_{safe_name}_{timestamp}.zip'
-
-            # Bundle into ZIP
+        if format_type in ('excel', 'xlsx'):
+            # "Download Excel": the workbook alone.
+            return export_store.send('bizsight', job_id, 'excel', build_workbook,
+                                     name('xlsx'), store=store)
+        elif format_type == 'zip':
+            import zipfile
+            xlsx_bytes = export_store.get_or_build('bizsight', job_id, 'excel', build_workbook, store)
+            pdf_bytes = export_store.get_or_build('bizsight', job_id, 'pdf', build_pdf, store)
             zip_buffer = io.BytesIO()
             with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zf:
-                zf.write(tmp_path, xlsx_filename)
-                zf.writestr(pdf_filename, pdf_buf.getvalue())
+                zf.writestr(name('xlsx'), xlsx_bytes)
+                zf.writestr(name('pdf'), pdf_bytes)
             zip_buffer.seek(0)
-
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-
-            return send_file(
-                zip_buffer,
-                as_attachment=True,
-                download_name=zip_filename,
-                mimetype='application/zip'
-            )
+            return send_file(zip_buffer, as_attachment=True,
+                             download_name=name('zip'),
+                             mimetype='application/zip')
         elif format_type == 'pdf':
-            from justdata.apps.bizsight.pdf_report import generate_bizsight_pdf
-            pdf_buf = generate_bizsight_pdf(result, metadata)
-            county_data = metadata.get('county_data', {})
-            county_name = county_data.get('name', 'County') if isinstance(county_data, dict) else str(county_data) if county_data else 'County'
-            safe_name = county_name.replace(',', '').replace(' ', '_')[:50]
-            filename = f'BizSight_{safe_name}.pdf'
-            return Response(
-                pdf_buf.getvalue(),
-                mimetype='application/pdf',
-                headers={'Content-Disposition': f'attachment; filename="{filename}"'}
-            )
-        elif format_type == 'powerpoint':
-            # PowerPoint export would go here
-            return jsonify({'error': 'PowerPoint export not yet implemented'}), 501
+            return export_store.send('bizsight', job_id, 'pdf', build_pdf, name('pdf'), store=store)
         else:
-            return jsonify({'error': f'Unknown format: {format_type}'}), 400
+            return jsonify({'error': 'Invalid format. Valid formats are: excel, pdf, powerpoint, zip.'}), 400
             
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': user_error(REQUEST_ERROR, exc=e, context='bizsight')[0]}), 500
 
 
 @bizsight_bp.route('/health')

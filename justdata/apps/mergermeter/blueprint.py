@@ -3,17 +3,14 @@ MergerMeter Blueprint for main JustData app.
 Converts the standalone MergerMeter app into a blueprint.
 """
 
-import re
-from flask import Blueprint, render_template, request, jsonify, send_file, session, Response, url_for, redirect
+from flask import Blueprint, render_template, request, jsonify, send_file, session, url_for, make_response, redirect
 from jinja2 import ChoiceLoader, FileSystemLoader
 import os
-import tempfile
-import zipfile
-from datetime import datetime
+from datetime import datetime, timedelta
 import uuid
 import time
 import json
-from typing import List, Dict
+import re
 from pathlib import Path
 
 from justdata.main.auth import require_access, get_user_permissions, login_required
@@ -21,13 +18,16 @@ from justdata.backend import (
     new_job_id, run_in_background, sse_response,
     identify_caller, lookup_cached_analysis, record_cache_hit, record_completion,
 )
-from justdata.shared.utils.analysis_cache import store_cached_result, get_analysis_result_by_job_id
-from justdata.shared.utils.progress_tracker import get_progress, update_progress, create_progress_tracker
-from .config import TEMPLATES_DIR, STATIC_DIR, OUTPUT_DIR, PROJECT_ID, SB_DEFAULT_YEARS
+from justdata.shared.utils.analysis_cache import store_cached_result
+from justdata.shared.utils.progress_tracker import get_progress, update_progress
+from justdata.shared.utils.error_ref import GENERIC_ERROR, REQUEST_ERROR, user_error
+from .config import TEMPLATES_DIR, STATIC_DIR, OUTPUT_DIR, PROJECT_ID, WORKBOOK_RETENTION_DAYS, SB_DEFAULT_YEARS
+from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 from .version import __version__
+from justdata.shared.utils.gcs_storage import download_json
+from justdata.shared.web.app_page import app_page_context
 # Import functions from mergermeter modules
 from .branch_assessment_area_generator import generate_assessment_areas_from_branches as _generate_assessment_areas
-from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 
 # Get shared templates directory
 REPO_ROOT = Path(__file__).parent.parent.parent.absolute()
@@ -66,50 +66,94 @@ def configure_template_loader(state):
 mergermeter_bp.config = {'MAX_CONTENT_LENGTH': 10 * 1024 * 1024}
 
 
+# HMDA filter checkboxes: values and defaults are the former page's, so the
+# comma-joined codes sent to /analyze (and the cache key) are unchanged.
+HMDA_FILTERS = (
+    {'name': 'action_taken', 'label': 'Action taken', 'options': (
+        ('1', 'Originations (1)', True), ('2', 'Approved but not accepted (2)', False),
+        ('3', 'Denied (3)', False), ('4', 'Withdrawn (4)', False), ('5', 'Closed for incompleteness (5)', False))},
+    {'name': 'occupancy_type', 'label': 'Occupancy', 'options': (
+        ('1', 'Owner-occupied (1)', True), ('2', 'Not owner-occupied (2)', False))},
+    {'name': 'total_units', 'label': 'Units', 'options': (
+        ('1', '1 unit', True), ('2', '2 units', True), ('3', '3 units', True), ('4', '4 units', True), ('5', '5+ units', False))},
+    {'name': 'construction_method', 'label': 'Construction', 'options': (
+        ('1', 'Site-built (1)', True), ('2', 'Manufactured home (2)', True))},
+    {'name': 'not_reverse', 'label': 'Reverse mortgage', 'options': (
+        ('1', 'Not reverse (1)', True), ('2', 'Reverse mortgage (2)', False))},
+)
+
+
+def _page(job_id=None):
+    """MergerMeter on the analysis-app standard (spec 04 Part B; staff only).
+    /report?job_id= renders the same page and loads that run's workbook.
+    The Goals Calculator, which /report used to render, is at
+    /goals-calculator?job_id=."""
+    from justdata.shared.core.hmda_years import available_hmda_years, default_hmda_year_range
+    from justdata.apps.bizsight.config import BizSightConfig
+    user_permissions = get_user_permissions()
+    hmda_years = available_hmda_years()
+    hmda_default_start, hmda_default_end = default_hmda_year_range()
+    sb_latest = BizSightConfig.SB_LATEST_YEAR
+    sb_years = list(range(2018, sb_latest + 1))  # the former page offered 2018 to 2024
+    ctx = app_page_context(
+        'mergermeter',
+        form_id='mmForm',
+        data_vintage=(f'HMDA {min(hmda_years)} to {max(hmda_years)}; CRA small business '
+                      f'{sb_years[0]} to {sb_years[-1]}; FDIC Summary of Deposits {SOD_LATEST_YEAR}'),
+        sources=[
+            {'name': 'HMDA', 'vintage': f'{min(hmda_years)} to {max(hmda_years)}, the years selected for the run; '
+                                         'mortgage lending by the acquirer, the target and their peers'},
+            {'name': 'CRA small business', 'vintage': f'{sb_years[0]} to {sb_years[-1]}, the years selected for the run'},
+            {'name': 'FDIC Summary of Deposits', 'vintage': f'{SOD_LATEST_YEAR}, branch locations and deposits as of June 30'},
+        ],
+        help_url=None,
+        exports=('xlsx',) if user_permissions.get('can_export', False) else (),
+        shows_juxtaposition=True,
+        idle_message='Choose the acquirer and the target, then their assessment areas, then run the analysis.',
+        # The Goals Calculator for the run shown (mm_page.js sets the job id)
+        results_link={'id': 'mmGoalsLink', 'label': 'Goals calculator →',
+                      'href': url_for('mergermeter.goals_calculator')},
+    )
+    response = make_response(render_template(
+        'mergermeter_analysis.html',
+        **ctx,
+        hmda_years=hmda_years,
+        hmda_default_start=hmda_default_start,
+        hmda_default_end=hmda_default_end,
+        sb_years=sb_years,
+        sb_default_start=SB_DEFAULT_YEARS[0],
+        sb_default_end=SB_DEFAULT_YEARS[1],
+        hmda_filters=HMDA_FILTERS,
+        can_force_refresh=bool(user_permissions.get('executive_tools')),
+        app_base_url=url_for('mergermeter.index').rstrip('/'),
+        job_id=job_id,
+        sod_year=SOD_LATEST_YEAR,
+        breadcrumb_items=[{'name': 'MergerMeter', 'url': '/mergermeter'}],
+    ))
+    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate, max-age=0'
+    return response
+
+
 @mergermeter_bp.route('/')
 @login_required
 @require_access('mergermeter', 'full')
 def index():
-    """Main page with the analysis form"""
-    user_permissions = get_user_permissions()
-    app_base_url = url_for('mergermeter.index').rstrip('/')
-    # HMDA year selector options/defaults from the platform-wide source of truth
-    # (see justdata/shared/core/hmda_years.py). Bumping LATEST_HMDA_YEAR there adds
-    # the new year to these dropdowns and shifts the default range automatically.
-    from justdata.shared.core.hmda_years import available_hmda_years, default_hmda_year_range
-    hmda_years = available_hmda_years()
-    hmda_default_start, hmda_default_end = default_hmda_year_range()
-    return render_template('mergermeter_analysis.html',
-                         version=__version__,
-                         permissions=user_permissions,
-                         app_base_url=app_base_url,
-                         app_name='MergerMeter',
-                         hmda_years=hmda_years,
-                         hmda_default_start=hmda_default_start,
-                         hmda_default_end=hmda_default_end,
-                         sb_default_years=SB_DEFAULT_YEARS,
-                         breadcrumb_items=[{'name': 'MergerMeter', 'url': '/mergermeter'}])
+    """Main page with the analysis form."""
+    return _page()
 
 
 @mergermeter_bp.route('/report')
 @login_required
 @require_access('mergermeter', 'full')
 def report():
-    """Report display page - renders Goals Calculator directly"""
+    """The shareable report URL: the same page, loading this run's workbook."""
     job_id = request.args.get('job_id')
     if not job_id or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', job_id):
         # A report renders only from the id in its URL, never from the
         # session, which a second account on this browser would inherit
         # (BZ-022). Without one, open the form.
         return redirect(url_for('mergermeter.index'))
-    try:
-        from .mergermeter_ops import goals_calculator as goals_calc_func
-        # Call the goals calculator function which handles all the data loading
-        return goals_calc_func()
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return jsonify({'error': str(e)}), 500
+    return _page(job_id=job_id)
 
 
 @mergermeter_bp.route('/goals-calculator')
@@ -123,14 +167,17 @@ def goals_calculator():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': user_error(REQUEST_ERROR, exc=e, context='mergermeter')[0]}), 500
 
 
 @mergermeter_bp.route('/progress/<job_id>')
 @login_required
+@require_access('mergermeter', 'full')
 def progress_handler(job_id):
     """Progress tracking endpoint using Server-Sent Events"""
-    return sse_response(job_id)
+    # The page allows MergerMeter runs 30 minutes (MAX_RUN_S in mm_page.js);
+    # the stream's cap follows it.
+    return sse_response(job_id, max_run_seconds=1800)
 
 
 @mergermeter_bp.route('/analyze', methods=['POST'])
@@ -185,16 +232,20 @@ def analyze():
         caller = identify_caller()
         user_type = caller.user_type
         if not caller.user_id and not caller.user_email:
-            print(f"[WARN] MergerMeter analyze: No user identity captured despite @login_required")
+            print("[WARN] MergerMeter analyze: No user identity captured despite @login_required")
             print(f"[WARN] Session keys: {list(session.keys())}")
 
         # For cache key, normalize the year ranges
         cache_params = form_data.copy()
-        # Cache key includes all year parameters (analysis + baseline)
+        # Cache key includes all year parameters (analysis + baseline), and the
+        # SOD year the branch and HHI queries read, so a new SOD year is a new key
+        cache_params['sod_year'] = str(SOD_LATEST_YEAR)
 
+        from .mergermeter_ops import workbook_in_storage
         cached = lookup_cached_analysis(
             'mergermeter', cache_params, caller,
             force_refresh_requested=request.form.get('force_refresh', '0') == '1',
+            still_available=workbook_in_storage,
         )
 
         if cached:
@@ -219,8 +270,9 @@ def analyze():
                 from .mergermeter_ops import _perform_analysis
                 result = _perform_analysis(job_id, form_data)
                 
-                # Store in cache if successful
-                if result and result.get('success'):
+                # Store in cache if successful. The cached result is the
+                # workbook in GCS; without it a cache hit elsewhere would 404.
+                if result and result.get('success') and result.get('workbook_in_gcs'):
                     try:
                         metadata = {
                             'duration_seconds': time.time() - start_time
@@ -232,24 +284,29 @@ def analyze():
                             job_id=job_id,
                             result_data=result,
                             user_type=user_type,
-                            metadata=metadata
+                            metadata=metadata,
+                            expires_in=timedelta(days=WORKBOOK_RETENTION_DAYS) - timedelta(hours=1),
                         )
                     except Exception as cache_error:
                         print(f"Warning: Failed to store in cache: {cache_error}")
                 
+                # _perform_analysis reports a failure by returning it, not raising,
+                # so it is read here: a failed run must be logged as one (the cost
+                # reports count only runs with no error).
+                failed = not (result and result.get('success'))
                 record_completion('mergermeter', cache_params, caller, job_id,
                                   start_time, request_id,
-                                  costs={'bigquery': 3.0, 'ai': 0.5, 'total': 3.5})
+                                  error_message=(
+                                      (result or {}).get('error') or 'Analysis failed'
+                                  ) if failed else None)
 
             except Exception as e:
-                import traceback
-                error_msg = str(e)
-                traceback.print_exc()
+                error_msg, _ref = user_error(GENERIC_ERROR, exc=e, context=f'mergermeter job={job_id}')
                 update_progress(job_id, {'percent': 0, 'step': 'Error occurred', 'done': True, 'error': error_msg})
                 record_completion('mergermeter', cache_params, caller, job_id,
                                   start_time, request_id, error_message=error_msg)
 
-        run_in_background(run_analysis)
+        run_in_background(run_analysis, job_id=job_id)
         
         return jsonify({'success': True, 'job_id': job_id})
         
@@ -264,7 +321,7 @@ def analyze():
             job_id if 'job_id' in locals() else new_job_id(),
             start_time, request_id, error_message=str(e),
         )
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': user_error(REQUEST_ERROR, exc=e, context='mergermeter')[0]}), 500
 
 
 @mergermeter_bp.route('/excel-data')
@@ -273,15 +330,14 @@ def analyze():
 def excel_data():
     """Serve the generated Excel file inline (for SheetJS preview rendering)"""
     try:
-        from .mergermeter_ops import get_excel_filename
+        from .mergermeter_ops import ensure_local_excel
 
         job_id = request.args.get('job_id')
         if not job_id:
             return jsonify({'error': 'Job ID required'}), 400
 
-        excel_filename = get_excel_filename(job_id)
-        excel_file = OUTPUT_DIR / excel_filename
-        if not excel_file.exists():
+        excel_file = ensure_local_excel(job_id)
+        if excel_file is None:
             return jsonify({'error': 'Report file not found.'}), 404
 
         return send_file(
@@ -290,7 +346,7 @@ def excel_data():
             mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
         )
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': user_error(REQUEST_ERROR, exc=e, context='mergermeter')[0]}), 500
 
 
 @mergermeter_bp.route('/download')
@@ -299,15 +355,14 @@ def excel_data():
 def download():
     """Download the generated Excel file"""
     try:
-        from .mergermeter_ops import get_excel_filename, generate_filename
+        from .mergermeter_ops import ensure_local_excel, generate_filename
         
         job_id = request.args.get('job_id')
         if not job_id:
             return jsonify({'error': 'Job ID required'}), 400
         
-        excel_filename = get_excel_filename(job_id)
-        excel_file = OUTPUT_DIR / excel_filename
-        if not excel_file.exists():
+        excel_file = ensure_local_excel(job_id)
+        if excel_file is None:
             return jsonify({'error': 'Report file not found. The analysis may not have completed yet.'}), 404
         
         # Try to load metadata for filename generation
@@ -336,7 +391,7 @@ def download():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': user_error(REQUEST_ERROR, exc=e, context='mergermeter')[0]}), 500
 
 
 @mergermeter_bp.route('/api/load-bank-names', methods=['POST'])
@@ -345,7 +400,7 @@ def api_load_bank_names():
     """Load bank names from identifiers (LEI, RSSD, or SB Respondent ID)"""
     try:
         from justdata.shared.utils.bigquery_client import get_bigquery_client
-        from .mergermeter_ops import clean_bank_name, get_bank_name_from_lei
+        from .mergermeter_ops import get_bank_name_from_lei
 
         data = request.get_json()
         acquirer = data.get('acquirer', {})
@@ -411,7 +466,7 @@ def api_load_bank_names():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': user_error(REQUEST_ERROR, exc=e, context='mergermeter')[0]}), 500
 
 
 @mergermeter_bp.route('/api/generate-assessment-areas-from-branches', methods=['POST'])
@@ -452,7 +507,7 @@ def api_generate_assessment_areas():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({'success': False, 'error': f'Error: {str(e)}'}), 500
+        return jsonify({'success': False, 'error': user_error(REQUEST_ERROR, exc=e, context='mergermeter')[0]}), 500
 
 
 @mergermeter_bp.route('/api/download-assessment-area-template', methods=['GET'])
@@ -542,13 +597,20 @@ def api_upload_assessment_areas():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': user_error(REQUEST_ERROR, exc=e, context='mergermeter')[0]}), 500
 
 
 @mergermeter_bp.route('/api/generate-ai-summary', methods=['POST'])
 @require_access('mergermeter', 'full')
 def api_generate_ai_summary():
     """Generate AI summary of analysis"""
+    # The summary is the run's only AI spend and arrives after the run's usage row
+    # was written, so its cost is added to that row (the run's job id is in the body).
+    from justdata.shared.utils.query_context import set_query_context, take_run_cost
+    run_job_id = (request.get_json(silent=True) or {}).get('job_id')
+    run_job_id = str(run_job_id) if run_job_id else None
+    if run_job_id:
+        set_query_context(app='mergermeter', job_id=run_job_id)
     try:
         from .mergermeter_ops import generate_ai_summary as generate_func
         # Call the original function from app module
@@ -556,21 +618,53 @@ def api_generate_ai_summary():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': user_error(REQUEST_ERROR, exc=e, context='mergermeter')[0]}), 500
+    finally:
+        if run_job_id:
+            from justdata.backend.reports import record_late_cost
+            record_late_cost('mergermeter', run_job_id, take_run_cost(run_job_id))
+            set_query_context()
 
 
 @mergermeter_bp.route('/report-data')
+@login_required
 @require_access('mergermeter', 'full')
 def report_data():
-    """Return the analysis report data for web display"""
+    """Whether a run's workbook is ready, with the run's metadata for the page.
+    The page then previews the workbook from /excel-data. 202 while the run is
+    still going, 404 if there is no workbook."""
+    job_id = request.args.get('job_id')
+    if not job_id or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', job_id):
+        return jsonify({'success': False, 'error': 'Job ID required'}), 400
     try:
-        from .mergermeter_ops import report_data as get_report_data_func
-        # Call the original function
-        return get_report_data_func()
+        from .mergermeter_ops import ensure_local_excel
+        if ensure_local_excel(job_id) is None:
+            progress = get_progress(job_id) or {}
+            if not progress.get('done'):
+                return jsonify({'success': False, 'error': 'Analysis still in progress', 'progress': progress}), 202
+            return jsonify({'success': False, 'error': 'Report file not found.', 'progress': progress}), 404
+        saved = _saved_metadata(job_id)
+        return jsonify({'success': True, 'job_id': job_id,
+                        'metadata': {k: saved[k] for k in _METADATA_KEYS if saved.get(k) is not None},
+                        # Stage timings of the run (spec 04 A5)
+                        'perf': saved.get('perf'), 'ref': saved.get('perf_ref')})
     except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'success': False, 'error': user_error(REQUEST_ERROR, exc=e, context='mergermeter /report-data')[0]}), 500
+
+
+_METADATA_KEYS = ('acquirer_name', 'target_name', 'hmda_years', 'sb_years', 'baseline_hmda_years',
+                  'baseline_sb_years', 'loan_purpose', 'use_national_data')
+
+
+def _saved_metadata(job_id):
+    """The run's saved metadata (GCS, then this instance's disk), or {}."""
+    metadata = download_json(f'mergermeter/merger_metadata_{job_id}.json')
+    if not metadata:
+        path = OUTPUT_DIR / f'merger_metadata_{job_id}.json'
+        if path.exists():
+            with open(path) as f:
+                metadata = json.load(f)
+    return metadata or {}
 
 
 @mergermeter_bp.route('/api/search-banks', methods=['GET'])
@@ -655,7 +749,7 @@ def api_search_banks():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': user_error(REQUEST_ERROR, exc=e, context='mergermeter')[0]}), 500
 
 
 @mergermeter_bp.route('/api/export-goals', methods=['POST'])
@@ -668,7 +762,7 @@ def api_export_goals():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': user_error(REQUEST_ERROR, exc=e, context='mergermeter')[0]}), 500
 
 
 @mergermeter_bp.route('/api/search-banks-ext', methods=['GET'])
@@ -752,7 +846,7 @@ def api_search_banks_ext():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        return jsonify({'error': user_error(REQUEST_ERROR, exc=e, context='mergermeter')[0]}), 500
 
 
 @mergermeter_bp.route('/api/generate', methods=['POST'])
@@ -953,7 +1047,7 @@ def api_generate():
 
     except Exception as e:
         traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        return jsonify({'error': user_error(REQUEST_ERROR, exc=e, context='mergermeter')[0]}), 500
 
 
 @mergermeter_bp.route('/health')

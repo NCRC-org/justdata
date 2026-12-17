@@ -7,6 +7,7 @@ Includes age, gender, rent, income, and other demographic indicators.
 
 import os
 import requests
+from justdata.shared.utils.ct_census import census_get
 from typing import Dict, List, Optional, Any
 import logging
 
@@ -142,7 +143,7 @@ def get_comprehensive_demographics_for_county(
             'key': api_key
         }
         
-        response = requests.get(url, params=params, timeout=30)
+        response = census_get(url, params=params, timeout=30)
         response.raise_for_status()
         data = response.json()
         
@@ -247,7 +248,7 @@ def get_comprehensive_demographics_for_county(
         }
         
         try:
-            response_rent = requests.get(url_rent, params=params_rent, timeout=30)
+            response_rent = census_get(url_rent, params=params_rent, timeout=30)
             response_rent.raise_for_status()
             data_rent = response_rent.json()
             
@@ -273,7 +274,7 @@ def get_comprehensive_demographics_for_county(
         }
         
         try:
-            response_income = requests.get(url_income, params=params_income, timeout=30)
+            response_income = census_get(url_income, params=params_income, timeout=30)
             response_income.raise_for_status()
             data_income = response_income.json()
             
@@ -306,7 +307,7 @@ def get_comprehensive_demographics_for_county(
         }
         
         try:
-            response_education = requests.get(url_education, params=params_education, timeout=30)
+            response_education = census_get(url_education, params=params_education, timeout=30)
             response_education.raise_for_status()
             data_education = response_education.json()
             

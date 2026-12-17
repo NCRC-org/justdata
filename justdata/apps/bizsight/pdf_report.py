@@ -1,3 +1,6 @@
+# EXPORT STORE: finished PDF, Excel and PowerPoint files are stored and served
+# again (shared/reporting/export_store.py). Raise export_store.EXPORT_REVISION
+# whenever a change here alters what a downloaded file holds.
 """
 BizSight magazine-style PDF report generator.
 
@@ -10,16 +13,22 @@ Only forced PageBreaks:
 Everything else flows naturally with Spacer(1, 24) between sections.
 
 Generates a PDF with:
-  Cover -> Team -> Key Findings -> Section 1: Market Overview ->
-  Section 2: Lending by Tract Income -> Section 3: Small Business Lending ->
-  Section 4: Geographic Comparison -> [landscape] Section 5: Top Lenders ->
-  [portrait] Section 6: Market Concentration (HHI) -> Section 7: Methodology
+  Cover -> Team -> Key Findings -> Section 1: Introduction ->
+  Section 2: County Summary (market overview, tract income, small businesses) ->
+  Section 3: County, State, and National Comparison -> [landscape] Section 4: Top Lenders ->
+  [portrait] Section 5: Market Concentration (HHI) -> Methodology
+  (numbered as on the web report)
 """
 
+from justdata.shared.utils.geo_data import place_label
 import os
 import re
 from io import BytesIO
 from datetime import datetime
+
+from justdata.shared.utils.report_time import analysis_date, analysis_stamp
+from justdata.shared.utils.no_data import NO_DATA, is_missing
+from justdata.apps.bizsight.money import format_money
 
 import pandas as pd
 from reportlab.platypus import (
@@ -42,7 +51,9 @@ from justdata.shared.pdf.styles import (
     HEADLINE_FONT_BOLD, HEADER_BG, ALT_ROW_BG, MEDIUM_GRAY,
     build_table_style, markdown_to_reportlab, pdf_text,
 )
+from justdata.shared.pdf import narrative_block as _nb
 from justdata.shared.pdf.components import (
+    latest_year,
     build_data_table, build_key_findings,
     build_source_caption,
     ai_narrative_to_flowables,
@@ -184,33 +195,24 @@ def _caption(text):
 
 
 def _ai_tag():
-    return Paragraph('AI-generated narrative \u2014 Anthropic Claude', _AI_TAG)
+    return Paragraph('AI-selected narrative \u2014 Anthropic Claude', _AI_TAG)
 
 
-def _ai_narrative_block(narrative_text):
-    """Wrap AI narrative in a light gray background box."""
-    if not narrative_text or not isinstance(narrative_text, str) or not narrative_text.strip():
-        return []
+def _ai_narrative_block(narrative_text, ai=False, explanation=''):
+    """The gray narrative box, one piece per paragraph, with the checked "What
+    this means" paragraph when there is one (shared with LendSight, 2026-12-07)."""
+    return _nb.narrative_block(narrative_text, ai=ai, explanation=explanation)
 
-    inner = [_ai_tag()]
-    inner.extend(ai_narrative_to_flowables(narrative_text, style=_INLINE_NARRATIVE))
-    inner.append(Paragraph(
-        'Above text is AI generated from NCRC data and analysis.',
-        _AI_DISCLAIMER,
-    ))
 
-    box = Table(
-        [[inner]],
-        colWidths=[USABLE_WIDTH - 8],
-        style=TS([
-            ('BACKGROUND', (0, 0), (-1, -1), HexColor('#F0F0F0')),
-            ('LEFTPADDING', (0, 0), (-1, -1), 12),
-            ('RIGHTPADDING', (0, 0), (-1, -1), 12),
-            ('TOPPADDING', (0, 0), (-1, -1), 10),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 10),
-        ]),
-    )
-    return [box]
+def _narratives(ai, keys):
+    """The narrative boxes for these sections, in order, each after a small gap."""
+    out = []
+    for key in keys:
+        text = ai.get(key, '')
+        if text and isinstance(text, str) and text.strip():
+            out.append(Spacer(1, 6))
+            out.extend(_nb.section_block(ai, key, text))
+    return out
 
 
 def _compact_key_findings(findings_text):
@@ -267,7 +269,9 @@ def _df_to_dicts(df_or_list):
 
 
 def _fmt_int(val):
-    """Format an integer value with commas."""
+    """Format an integer value with commas; no data is the em dash."""
+    if is_missing(val):
+        return NO_DATA
     try:
         v = int(float(val))
         return f'{v:,}'
@@ -276,7 +280,9 @@ def _fmt_int(val):
 
 
 def _fmt_pct(val):
-    """Format a percentage value to one decimal place."""
+    """Format a percentage value to one decimal place; no data is the em dash."""
+    if is_missing(val):
+        return NO_DATA
     try:
         v = float(val)
         return f'{v:.1f}%'
@@ -284,24 +290,21 @@ def _fmt_pct(val):
         return str(val) if val else '\u2014'
 
 
-def _fmt_dollars(val):
-    """Format dollar amounts (in thousands) with comma separators."""
-    try:
-        v = float(val)
-        if v >= 1000:
-            return f'${v:,.0f}'
-        return f'${v:,.0f}'
-    except (ValueError, TypeError):
-        return str(val) if val else ''
+def _is_amount(label):
+    """A dollar row (not a share): "Total loan amount", "Amount to LMI Tracts"."""
+    label = str(label)
+    return '%' not in label and 'amount' in label.lower()
 
 
-def _fmt_millions(val):
-    """Format dollar amount (in thousands) as millions."""
-    try:
-        v = float(val) / 1000.0  # Convert from thousands to millions
-        return f'${v:,.1f}M'
-    except (ValueError, TypeError):
-        return str(val) if val else ''
+def _fmt_row_value(label, val):
+    """One county-summary value by its row: dollars for amount rows
+    ($1.8M, as on the page), whole numbers for counts, percents for shares."""
+    label = str(label)
+    if _is_amount(label):
+        return format_money(val)
+    if '%' in label:
+        return _fmt_pct(val)
+    return _fmt_int(val)
 
 
 def _safe_float(val, default=0.0):
@@ -318,7 +321,7 @@ def _safe_float(val, default=0.0):
 # Table builders
 # ---------------------------------------------------------------------------
 def _build_county_summary_table(data_rows):
-    """Build the county summary table (Section 1: Market Overview).
+    """Build the county summary table (Section 2: County Summary).
 
     data_rows: list of dicts from county_summary_table with 'Variable' key
     and year columns.
@@ -349,15 +352,16 @@ def _build_county_summary_table(data_rows):
         cells = [Paragraph(variable, _METRIC_CELL)]
 
         is_total = 'total loans' in variable.lower()
-        is_amount = 'total loan amount' in variable.lower()
-        is_pct = '(% of total)' in variable.lower() or '% of total' in variable.lower()
+        is_amount = _is_amount(variable)
+        # Every share row, including the LMI rows (% of Classified ...)
+        is_pct = '%' in variable
 
         for yc in year_cols:
-            val = row.get(yc, 0)
+            val = row.get(yc)
             if is_total:
                 cells.append(_fmt_int(val))
             elif is_amount:
-                cells.append(_fmt_millions(val))
+                cells.append(format_money(val))
             elif is_pct:
                 cells.append(_fmt_pct(val))
             else:
@@ -409,91 +413,23 @@ def _build_county_summary_table(data_rows):
     return table, True
 
 
-def _build_comparison_table(data_rows):
-    """Build the geographic comparison table (Section 4).
+from justdata.apps.bizsight.report_builder import comparison_wording  # noqa: E402
+from justdata.shared.pdf.area_comparison_table import build_area_comparison_table  # noqa: E402
 
-    data_rows: list of dicts with 'Metric', 'County (2024)', 'State (2024)',
-    'National (2024)', and '% Change Since 20XX' keys.
-    """
-    if not data_rows:
-        return Spacer(1, 0), False
 
-    sample = data_rows[0]
-    # Find columns dynamically
-    col_order = ['Metric']
-    for k in sample.keys():
-        if k != 'Metric' and k not in col_order:
-            col_order.append(k)
+def _comparison_cell(metric, col, val):
+    """A Section 3 area cell: loan counts as whole numbers, amounts in
+    dollars, shares as percents."""
+    if 'total loans' in metric.lower():
+        return _fmt_int(val)
+    if _is_amount(metric):
+        return format_money(val)
+    return _fmt_pct(val)
 
-    VT_HEADER = HexColor('#2C5F8A')
 
-    header_row = [Paragraph(str(h), TABLE_HEADER_TEXT) for h in col_order]
-
-    # Column widths
-    metric_w = 180
-    other_w = (USABLE_WIDTH - metric_w) / max(1, len(col_order) - 1)
-    widths = [metric_w] + [other_w] * (len(col_order) - 1)
-
-    table_data = [header_row]
-    for row in data_rows:
-        metric = str(row.get('Metric', ''))
-        cells = [Paragraph(metric, _METRIC_CELL)]
-
-        is_total = 'total loans' in metric.lower()
-        is_amount = 'total loan amount' in metric.lower()
-
-        for col in col_order[1:]:
-            val = row.get(col, '')
-            if 'change' in col.lower():
-                # Format % change
-                if val is None:
-                    cells.append('\u2014')
-                else:
-                    try:
-                        v = float(val)
-                        sign = '+' if v > 0 else ''
-                        cells.append(f'{sign}{v:.1f}%')
-                    except (ValueError, TypeError):
-                        cells.append(str(val) if val else '\u2014')
-            elif is_total:
-                cells.append(_fmt_int(val))
-            elif is_amount:
-                cells.append(_fmt_millions(val))
-            else:
-                cells.append(_fmt_pct(val))
-
-        table_data.append(cells)
-
-    num_rows = len(table_data)
-    style_cmds = [
-        ('BACKGROUND', (0, 0), (-1, 0), VT_HEADER),
-        ('TEXTCOLOR', (0, 0), (-1, 0), white),
-        ('FONTNAME', (0, 0), (-1, 0), 'Georgia-Bold'),
-        ('FONTSIZE', (0, 0), (-1, 0), 10),
-        ('FONTNAME', (0, 1), (-1, -1), 'Georgia'),
-        ('FONTSIZE', (0, 1), (-1, -1), 9.5),
-        ('ALIGN', (0, 0), (0, -1), 'LEFT'),
-        ('ALIGN', (1, 0), (-1, -1), 'CENTER'),
-        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-        ('TOPPADDING', (0, 0), (-1, -1), 4),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
-        ('LEFTPADDING', (0, 0), (-1, -1), 5),
-        ('RIGHTPADDING', (0, 0), (-1, -1), 5),
-        ('GRID', (0, 0), (-1, -1), 0.5, HexColor('#E0E0E0')),
-        ('LINEBELOW', (0, 0), (-1, 0), 1, VT_HEADER),
-        # Bold Total Loans row
-        ('FONTNAME', (0, 1), (-1, 1), 'Georgia-Bold'),
-        ('LINEBELOW', (0, 1), (-1, 1), 1.5, VT_HEADER),
-    ]
-
-    for i in range(2, num_rows):
-        if i % 2 == 0:
-            style_cmds.append(('BACKGROUND', (0, i), (-1, i), HexColor('#F8FAFB')))
-
-    table = Table(table_data, colWidths=widths, repeatRows=1, hAlign='LEFT')
-    table.setStyle(TS(style_cmds))
-
-    return table, True
+def _build_comparison_table(data_rows, metro_label='Metro', trend=None):
+    """Section 3, built by the table the three Sight apps share."""
+    return build_area_comparison_table(data_rows, _comparison_cell, metro_label, trend=trend)
 
 
 def _build_top_lenders_table(data_rows, max_rows=20):
@@ -512,7 +448,7 @@ def _build_top_lenders_table(data_rows, max_rows=20):
     _COL_DEFS = [
         ('Lender Name',     'Lender Name',    200),
         ('Num Total',       'Total Loans',     65),
-        ('Amt Total (in $000s)', 'Amt ($000s)', 70),
+        ('Amt Total',       'Amount',         70),
         ('Num Under 100K %', '<$100K %',       55),
         ('Num 100K 250K %',  '$100-250K %',    60),
         ('Num 250K 1M %',    '$250K-1M %',     60),
@@ -556,8 +492,8 @@ def _build_top_lenders_table(data_rows, max_rows=20):
                 cells.append(Paragraph(pdf_text(val), _lender_name))
             elif col == 'Num Total':
                 cells.append(_fmt_int(val))
-            elif col == 'Amt Total (in $000s)':
-                cells.append(_fmt_dollars(val))
+            elif col == 'Amt Total':
+                cells.append(format_money(val))
             else:
                 cells.append(_fmt_pct(val))
         table_data.append(cells)
@@ -622,7 +558,7 @@ def generate_bizsight_pdf(result_data, metadata):
     # ------------------------------------------------------------------
     county_data = metadata.get('county_data', {})
     if isinstance(county_data, dict):
-        county_display = county_data.get('name', 'Unknown County')
+        county_display = metadata.get('county_name') or place_label(county_data.get('name')) or 'Unknown County'
     elif isinstance(county_data, str):
         county_display = county_data
     else:
@@ -642,6 +578,7 @@ def generate_bizsight_pdf(result_data, metadata):
     doc.cover_title = 'Small Business\nLending Analysis'
     doc.cover_subtitle = county_display
     doc.cover_date_range = date_range
+    doc.cover_generated = analysis_date(metadata)
 
     # ==================================================================
     # PAGE 1: COVER
@@ -656,6 +593,14 @@ def generate_bizsight_pdf(result_data, metadata):
     story.extend(build_team_page())
     story.append(NextPageTemplate('full_width'))
     story.append(PageBreak())
+
+    # Overview: the one paragraph the model may write (validated against the
+    # report's figures); labeled AI-generated only when it did.
+    overview = ai.get('overview', '')
+    if overview and isinstance(overview, str) and overview.strip():
+        story.append(_h1('Overview'))
+        story.extend(_nb.overview_block(ai))
+        story.append(Spacer(1, 6))
 
     # ==================================================================
     # KEY FINDINGS
@@ -681,13 +626,17 @@ def generate_bizsight_pdf(result_data, metadata):
                     key_findings_parts.append(
                         f'**{_fmt_int(latest)}** total small business loans reported in {year_cols[-1]}'
                     )
-            elif 'lmi tracts' in var.lower():
+            elif 'lmi tracts' in var.lower() and '%' in var:
                 year_cols = sorted([k for k in row.keys()
                                     if k != 'Variable' and str(k).strip().isdigit()])
                 if year_cols:
-                    latest = row.get(year_cols[-1], 0)
+                    latest = row.get(year_cols[-1])
+                    if is_missing(latest):
+                        continue
+                    measure = ('of loan dollars with a tract income classification' if var.lower().startswith('amount')
+                               else 'of loans with a tract income classification')
                     key_findings_parts.append(
-                        f'**{_fmt_pct(latest)}** of loans went to LMI census tracts in {year_cols[-1]}'
+                        f'**{_fmt_pct(latest)}** {measure} went to LMI census tracts in {year_cols[-1]}'
                     )
 
     if top_lenders_data:
@@ -706,7 +655,7 @@ def generate_bizsight_pdf(result_data, metadata):
         hhi_level = latest_hhi.get('concentration_level', '')
         if hhi_val is not None:
             key_findings_parts.append(
-                f'Market concentration HHI: **{int(hhi_val):,}** ({hhi_level})'
+                f'Market concentration HHI: **{round(hhi_val):,}** ({hhi_level})'
             )
 
     if key_findings_parts:
@@ -716,34 +665,33 @@ def generate_bizsight_pdf(result_data, metadata):
         story.append(Spacer(1, 12))
 
     # ==================================================================
-    # SECTION 1: MARKET OVERVIEW
+    # SECTION 1: INTRODUCTION (the web report's Section 1 text)
     # ==================================================================
     story.append(Spacer(1, 8))
+    story.append(_h1('Section 1: Introduction'))
+    story.append(Paragraph(
+        f'This report provides a comprehensive analysis of small business lending activity in '
+        f'{pdf_text(county_display)} ({date_range}). The analysis is based on data collected under the '
+        f'Community Reinvestment Act (CRA), which requires large banks to report the small business '
+        f'loans they originate or purchase. Small business loans are defined as loans with original '
+        f'amounts of $1 million or less for commercial and industrial purposes.',
+        _TABLE_INTRO,
+    ))
+    for note in (
+        '<b>PPP Impact.</b> In 2020 and 2021, the Paycheck Protection Program (PPP) significantly '
+        'impacted small business lending patterns. Loan counts and amounts may be elevated during these years.',
+        '<b>Section 1071.</b> Section 1071 of the Dodd-Frank Act has still not been implemented. '
+        'This report does not include borrower demographics.',
+    ):
+        story.append(Paragraph(note, _COMPACT_BODY))
+    ct_note = (result_data.get('metadata') or {}).get('ct_note') or metadata.get('ct_note')
+    # LMI in dollars and the comparison metro's counties (lmi_definition.py, Jay, 2026-12-10).
+    lmi_text = metadata.get('lmi_definition') or (result_data.get('metadata') or {}).get('lmi_definition') or {}
+    if ct_note:
+        story.append(Paragraph(f'<b>Connecticut.</b> {pdf_text(ct_note)}', _COMPACT_BODY))
 
-    s1_table, s1_has = _build_county_summary_table(county_summary_data)
-    if s1_has:
-        story.append(KeepTogether([
-            _h1('Section 1: Market Overview'),
-            Paragraph(
-                'This table shows aggregate small business lending activity in the county '
-                'using Community Reinvestment Act (CRA) data reported by financial institutions '
-                'to the FFIEC. Data includes loan counts and amounts by loan size category, '
-                'lending to businesses with revenue under $1 million, and lending in '
-                'low-to-moderate income (LMI) census tracts.',
-                _TABLE_INTRO,
-            ),
-        ]))
-        story.append(s1_table)
-        story.append(_caption('Source: FFIEC CRA Small Business Lending Data'))
-
-    # Section 1 AI narratives
-    for key in ['county_summary_number_discussion', 'county_summary_amount_discussion']:
-        narrative = ai.get(key, '')
-        if narrative and isinstance(narrative, str) and narrative.strip():
-            story.append(Spacer(1, 6))
-            story.extend(_ai_narrative_block(narrative))
-            break  # Only show one narrative per section
-
+    # The two term blocks sit under the Introduction, where they define what the
+    # tables use and fill its page (2026-12-07; they followed Section 2 before).
     # ==================================================================
     # SECTION 2: LENDING BY CENSUS TRACT INCOME LEVEL
     # ==================================================================
@@ -758,12 +706,13 @@ def generate_bizsight_pdf(result_data, metadata):
     if tract_income_rows:
         story.append(Spacer(1, 24))
         story.append(KeepTogether([
-            _h1('Section 2: Lending by Census Tract Income Level'),
+            _h2('Lending by Census Tract Income Level'),
             Paragraph(
                 'Census tracts are classified by their median family income relative to the '
                 'area median. Low-to-moderate income (LMI) tracts have median family incomes '
-                'at or below 80% of the area median. This section examines small business '
-                'lending patterns across different tract income levels.',
+                'below 80% of the area median. This section examines small business '
+                'lending patterns across different tract income levels.'
+                + (' ' + pdf_text(lmi_text['tract']) if lmi_text.get('tract') else ''),
                 _TABLE_INTRO,
             ),
         ]))
@@ -775,9 +724,9 @@ def generate_bizsight_pdf(result_data, metadata):
             year_cols = sorted([k for k in row.keys()
                                 if k != 'Variable' and str(k).strip().isdigit()])
             if year_cols:
-                vals = [f'{year_cols[-1]}: {_fmt_pct(row.get(year_cols[-1], 0))}']
+                vals = [f'{year_cols[-1]}: {_fmt_row_value(variable, row.get(year_cols[-1]))}']
                 if len(year_cols) > 1:
-                    vals.append(f'{year_cols[0]}: {_fmt_pct(row.get(year_cols[0], 0))}')
+                    vals.append(f'{year_cols[0]}: {_fmt_row_value(variable, row.get(year_cols[0]))}')
                 story.append(Paragraph(
                     f'<b>{variable}:</b> {", ".join(vals)}',
                     _COMPACT_BODY
@@ -798,12 +747,10 @@ def generate_bizsight_pdf(result_data, metadata):
     if sb_rows:
         story.append(Spacer(1, 24))
         story.append(KeepTogether([
-            _h1('Section 3: Lending to Small Businesses'),
+            _h2('Lending to Small Businesses'),
             Paragraph(
                 'CRA data includes information on loans to businesses with gross annual '
-                'revenues of less than $1 million. This is a key indicator of lending to truly '
-                'small businesses, as opposed to larger companies that also receive small-dollar '
-                'loans. A higher percentage of lending to businesses with revenues under $1 million '
+                'revenue of $1 million or less. A higher percentage of lending to businesses with revenue of $1 million or less '
                 'may indicate stronger support for small enterprises.',
                 _TABLE_INTRO,
             ),
@@ -814,9 +761,9 @@ def generate_bizsight_pdf(result_data, metadata):
             year_cols = sorted([k for k in row.keys()
                                 if k != 'Variable' and str(k).strip().isdigit()])
             if year_cols:
-                vals = [f'{year_cols[-1]}: {_fmt_pct(row.get(year_cols[-1], 0))}']
+                vals = [f'{year_cols[-1]}: {_fmt_row_value(variable, row.get(year_cols[-1]))}']
                 if len(year_cols) > 1:
-                    vals.append(f'{year_cols[0]}: {_fmt_pct(row.get(year_cols[0], 0))}')
+                    vals.append(f'{year_cols[0]}: {_fmt_row_value(variable, row.get(year_cols[0]))}')
                 story.append(Paragraph(
                     f'<b>{variable}:</b> {", ".join(vals)}',
                     _COMPACT_BODY
@@ -825,31 +772,62 @@ def generate_bizsight_pdf(result_data, metadata):
         story.append(_caption('Source: FFIEC CRA Small Business Lending Data'))
 
     # ==================================================================
+    # SECTION 2: COUNTY SUMMARY (market overview, tract income, small businesses)
+    # ==================================================================
+    story.append(Spacer(1, 24))
+
+    s1_table, s1_has = _build_county_summary_table(county_summary_data)
+    s2_narratives = _narratives(ai, ['county_summary_number_discussion', 'county_summary_amount_discussion'])
+    if s1_has:
+        # The table shares a page with the start of its narrative; nothing is
+        # scaled down (Jay, 2026-12-07).
+        story.extend(_nb.on_one_page([
+            _h1('Section 2: County Summary'),
+            _h2('Market Overview'),
+            Paragraph(
+                'This table shows aggregate small business lending activity in the county '
+                'using Community Reinvestment Act (CRA) data reported by financial institutions '
+                'to the FFIEC. Data includes loan counts and amounts by loan size category, '
+                'lending to businesses with revenue of $1 million or less, and lending in '
+                'low-to-moderate income (LMI) census tracts.',
+                _TABLE_INTRO,
+            ),
+            s1_table, _caption('Source: FFIEC CRA Small Business Lending Data'),
+        ] + s2_narratives, s1_table))
+    else:
+        story.extend(s2_narratives)
+
+    # ==================================================================
     # SECTION 4: GEOGRAPHIC COMPARISON
     # ==================================================================
-    s4_table, s4_has = _build_comparison_table(comparison_data)
+    s4_state = not comparison_data or any(str(k).startswith('State (') for k in comparison_data[0])
+    s4_metro = metadata.get('comparison_metro') if comparison_data and any(
+        str(k).startswith('Metro (') for k in comparison_data[0]) else None
+    s4_words = comparison_wording(not s4_state, s4_metro, 'DC' if not s4_state else 'this county')
+    s4_table, s4_has = _build_comparison_table(comparison_data, s4_words['metro_label'],
+                                               metadata.get('comparison_trend'))
+    s3_narratives = _narratives(ai, ['comparison_number_discussion', 'comparison_amount_discussion'])
     if s4_has:
         story.append(Spacer(1, 24))
-        story.append(KeepTogether([
-            _h1('Section 4: Geographic Comparison'),
+        story.extend(_nb.on_one_page([
+            _h1(s4_words['title']),
+            _h2('Table 1: Geographic Comparison - Number and Amount of Loans'),
             Paragraph(
-                'This table compares the county\u2019s small business lending metrics against '
-                'state and national benchmarks for the most recent year. It shows how the local '
+                ('This table compares the county\u2019s' if s4_state else 'This table compares DC\u2019s') +
+                ' small business lending metrics with ' + s4_words['areas'] +
+                ('' if s4_state else ' (DC is its own state)') +
+                ' for the most recent year. It shows how the local '
                 'market compares in terms of loan sizes, lending to small businesses, and lending '
                 'in low-to-moderate income census tracts.',
                 _TABLE_INTRO,
             ),
-        ]))
-        story.append(s4_table)
-        story.append(_caption('Source: FFIEC CRA Small Business Lending Data, NCRC Benchmarks'))
-
-    # Section 4 AI narratives
-    for key in ['comparison_number_discussion', 'comparison_amount_discussion']:
-        narrative = ai.get(key, '')
-        if narrative and isinstance(narrative, str) and narrative.strip():
-            story.append(Spacer(1, 6))
-            story.extend(_ai_narrative_block(narrative))
-            break
+            s4_table, _caption(('Source: FFIEC CRA Small Business Lending Data, NCRC Benchmarks. '
+                                'Loan size and revenue rows are shares of all loans or loan dollars; tract '
+                                'income rows are shares of loans or loan dollars with a tract income level. '
+                                + s4_words['metro_note'] + ' ' + s4_words['scope_note']).strip()),
+        ] + s3_narratives, s4_table))
+    else:
+        story.extend(s3_narratives)
 
     # ==================================================================
     # SECTION 5: TOP LENDERS (LANDSCAPE)
@@ -860,33 +838,33 @@ def generate_bizsight_pdf(result_data, metadata):
     if s5_has:
         story.append(NextPageTemplate('landscape'))
         story.append(PageBreak())  # PageBreak #3
-        story.append(_h1('Section 5: Top Lenders'))
+        lender_year = latest_year(metadata.get('years', ''))
+        story.append(_h1(f'Section 4: Top Lenders ({lender_year})' if lender_year else 'Section 4: Top Lenders'))
         story.append(Paragraph(
-            f'Top {lender_count} lenders by total loan volume. Percentage columns show the share '
+            f'Top {lender_count} lenders by total loan volume'
+            + (f' in {lender_year}, the most recent year in this report' if lender_year else '')
+            + '. Percentage columns show the share '
             'of each lender\u2019s lending in that category. Full lender list available in Excel export.',
-            _COMPACT_CAPTION,
+            _TABLE_INTRO,
         ))
         story.append(Spacer(1, 4))
-        story.append(s5_table)
-        story.append(_caption('Source: FFIEC CRA Small Business Lending Data'))
+        story.append(KeepTogether([s5_table, _caption('Source: FFIEC CRA Small Business Lending Data')]))
 
     # Return to portrait — PageBreak #4
     story.append(NextPageTemplate('full_width'))
     story.append(PageBreak())
 
-    # Lender AI narrative
-    for key in ['top_lenders_number_discussion', 'top_lenders_amount_discussion']:
-        narrative = ai.get(key, '')
-        if narrative and isinstance(narrative, str) and narrative.strip():
-            story.append(_h2('Lender Analysis'))
-            story.extend(_ai_narrative_block(narrative))
-            break
+    # Lender AI narratives: number, then amount, as on the page
+    lender_narratives = _narratives(ai, ['top_lenders_number_discussion', 'top_lenders_amount_discussion'])
+    if lender_narratives:
+        story.append(KeepTogether([_h2('Lender Analysis'), lender_narratives[1]]))   # heading with its first paragraph
+        story.extend(lender_narratives[2:])
 
     # ==================================================================
     # SECTION 6: MARKET CONCENTRATION (HHI)
     # ==================================================================
     story.append(Spacer(1, 12))
-    story.append(_h1('Section 6: Market Concentration'))
+    story.append(_h1('Section 5: Market Concentration'))
 
     # HHI info box
     hhi_info_text = (
@@ -894,9 +872,9 @@ def generate_bizsight_pdf(result_data, metadata):
         'The HHI is a standard measure of market concentration calculated by '
         'summing the squares of each lender\u2019s market share.<br/><br/>'
         '<b>How to read:</b><br/>'
-        '&bull; &lt;1,500 = Competitive market<br/>'
-        '&bull; 1,500\u20132,500 = Moderately concentrated<br/>'
-        '&bull; &gt;2,500 = Highly concentrated<br/><br/>'
+        '&bull; &lt;1,500 = Low concentration<br/>'
+        '&bull; 1,500\u20132,500 = Moderate concentration<br/>'
+        '&bull; &gt;2,500 = High concentration<br/><br/>'
         'Based on total loan amounts (dollars). Range: 0\u201310,000.'
     )
     _hhi_info_style = ParagraphStyle(
@@ -918,7 +896,7 @@ def generate_bizsight_pdf(result_data, metadata):
     # HHI chart
     hhi_chart_buf = render_hhi_chart(hhi_by_year)
     chart_w = USABLE_WIDTH * 0.63
-    hhi_chart_img = chart_to_image(hhi_chart_buf, width=chart_w, height_inches=2.6)
+    hhi_chart_img = _nb.image_at_width(hhi_chart_buf, chart_w)     # its own shape, never squeezed
 
     if hhi_chart_img:
         gap = 14
@@ -940,15 +918,31 @@ def generate_bizsight_pdf(result_data, metadata):
         story.append(hhi_info_box)
 
     story.append(_caption(
-        'Source: FFIEC CRA Data. HHI &lt;1,500 = Competitive, '
-        '1,500\u20132,500 = Moderate, &gt;2,500 = Concentrated'
+        'Source: FFIEC CRA Data. HHI &lt;1,500 = low concentration, '
+        '1,500\u20132,500 = moderate concentration, &gt;2,500 = high concentration'
     ))
 
+    # County beside statewide HHI, same lending data and years
+    state_rows = [d for d in hhi_by_year if d.get('state_hhi_value') is not None]
+    if state_rows:
+        hhi_years = [d for d in hhi_by_year if d.get('year') is not None]
+        year_cols = [str(int(float(d['year']))) for d in hhi_years]
+        fmt = lambda v: NO_DATA if is_missing(v) else f'{round(float(v)):,}'
+        state_label = f"{state_rows[0].get('state_name') or 'State'} (statewide)"
+        table_rows = [
+            dict({'Market': metadata.get('county_name') or 'County'}, **{c: fmt(d.get('hhi_value')) for c, d in zip(year_cols, hhi_years)}),
+            dict({'Market': state_label}, **{c: fmt(d.get('state_hhi_value')) for c, d in zip(year_cols, hhi_years)}),
+        ]
+        story.append(Spacer(1, 8))
+        story.append(KeepTogether([_h2('County and statewide HHI'), build_data_table(
+            table_rows, ['Market'] + year_cols, [2.0 * inch] + [0.8 * inch] * len(year_cols),
+            header_labels=['Market'] + year_cols, use_paragraph_col0=True),
+            _caption('HHI is the sum of the squared market shares (0 to 10,000) of each lender\u2019s '
+                     'total small business loan amount, for the county and, separately, for every county '
+                     'in the state, from the same CRA data and years.')]))
+
     # HHI AI narrative
-    hhi_narrative = ai.get('hhi_trends_discussion', '')
-    if hhi_narrative and isinstance(hhi_narrative, str) and hhi_narrative.strip():
-        story.append(Spacer(1, 4))
-        story.extend(_ai_narrative_block(hhi_narrative))
+    story.extend(_narratives(ai, ['hhi_trends_discussion']))
 
     # ==================================================================
     # SECTION 7: METHODOLOGY
@@ -982,7 +976,8 @@ def generate_bizsight_pdf(result_data, metadata):
         'small business lending data collected by the Federal Financial Institutions Examination '
         'Council (FFIEC). Financial institutions with assets above specified thresholds report '
         'the number and dollar amount of small business loans (loans with original amounts of '
-        '$1 million or less) originated in each census tract.',
+        '$1 million or less). BizSight uses an NCRC summary of that data by lender and '
+        'county, grouped by census tract income category.',
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>Data Coverage:</b> CRA data captures loans from banks and thrifts subject to CRA '
@@ -999,50 +994,67 @@ def generate_bizsight_pdf(result_data, metadata):
         '$100,000\u2013$250,000, and $250,000\u2013$1,000,000.',
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
-        '<b>Revenue Under $1 Million:</b> Loans to businesses with gross annual revenues '
-        'of less than $1 million. This helps distinguish lending to truly small businesses '
-        'from larger companies receiving small-dollar loans.',
+        '<b>Revenue Under $1 Million:</b> Loans to businesses with gross annual revenue '
+        'of $1 million or less.',
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>Low-to-Moderate Income (LMI) Census Tract:</b> A census tract where the median '
-        'family income is at or below 80% of the area median family income for the MSA or '
-        'nonmetropolitan area.',
+        'family income is below 80% of the area median family income (AMFI). It combines '
+        'low and moderate income tracts.',
         _METHODS_COMPACT))
 
     meth_elements.append(Paragraph('Census Tract Income Categories', _meth_h4))
     for line in [
-        'Low Income Tract: Median family income \u226450% of area median',
-        'Moderate Income Tract: >50% to \u226480% of area median',
-        'Middle Income Tract: >80% to \u2264120% of area median',
-        'Upper Income Tract: >120% of area median',
+        'Low Income Tract: Median family income below 50% of area median',
+        'Moderate Income Tract: 50% to under 80% of area median',
+        'Middle Income Tract: 80% to under 120% of area median',
+        'Upper Income Tract: 120% of area median or more',
     ]:
         meth_elements.append(Paragraph(f'&bull; {line}', _meth_bullet))
+    meth_elements.append(Paragraph(
+        'The FFIEC CRA disclosure data reports lending by census tract income category. NCRC adds the '
+        'separately reported middle- and upper-income codes together, so they appear as one Mid/Upper '
+        'column.',
+        _METHODS_COMPACT))
+    for key in ('methods', 'metro_counties'):
+        if lmi_text.get(key):
+            meth_elements.append(Paragraph(pdf_text(lmi_text[key]), _METHODS_COMPACT))
 
     # Calculations
     meth_elements.append(Paragraph('Calculations', _meth_h3))
     meth_elements.append(Paragraph(
         '<b>Herfindahl-Hirschman Index (HHI):</b> A standard measure of market concentration. '
-        'HHI = \u03a3(market share)<sup>2</sup>. Based on total loan origination amounts. '
+        'HHI = \u03a3(market share)<sup>2</sup>. Based on the total dollar amount of loans originated or purchased. '
         'Ranges 0\u201310,000. '
-        '&lt;1,500 = Competitive; 1,500\u20132,500 = Moderate; &gt;2,500 = Concentrated.',
+        '&lt;1,500 = low concentration; 1,500\u20132,500 = moderate concentration; &gt;2,500 = high concentration.'
+        ' These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines. The bands use the unrounded HHI, so a value shown as 2,500 can be just above or below the line.',
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>Percentages:</b> Calculated as the count or amount for a category divided by '
-        'the total count or amount, multiplied by 100. Shown to one decimal place.',
+        'the total count or amount, multiplied by 100. Tract income shares use loans or dollars '
+        'with a tract income level as the denominator, and leave out loans with none. Shown to '
+        'one decimal place.',
+        _METHODS_COMPACT))
+    meth_elements.append(Paragraph(
+        '<b>Change over time:</b> For total loans and total dollars, change is the percent change '
+        'from the baseline year to the final year. For shares, change is the final year share minus '
+        'the baseline year share, in percentage points (pp).',
+        _METHODS_COMPACT))
+    meth_elements.append(Paragraph(
+        '<b>Small counts:</b> The report is not run when the latest year has fewer than 30 small '
+        'business loans. The narrative text makes no comparison involving a lender with fewer than '
+        '30 loans. The PowerPoint leaves out a slide whose base is under 30 loans.',
         _METHODS_COMPACT))
 
     # AI Disclosure
-    meth_elements.append(Paragraph('AI Disclosure', _meth_h3))
+    meth_elements.append(Paragraph('How the report text is written', _meth_h3))
     meth_elements.append(Paragraph(
-        'AI-generated narrative analysis is produced by Anthropic\u2019s Claude language '
-        'model. All quantitative data is derived directly from FFIEC CRA and Census sources. '
-        'AI narratives provide contextual interpretation and should be verified against '
-        'source data.',
+        'The figures, tables and charts in this report come from public data and NCRC\u2019s own code. The narrative text marked \u201cAI-generated text\u201d is written with a woven method. An AI model (Claude Opus 5.5, developed by Anthropic) writes the prose, and every figure, year, lender name, definition and statement of fact in it is filled in by NCRC\u2019s code from the tables. Code then checks each sentence: a figure must sit with the group it belongs to, a word such as \u201cabove\u201d or \u201crose\u201d must match the figures beside it, and the AI\u2019s own words may not add a figure, a cause or a judgment. A second AI model (Claude Haiku 5.5, developed by Anthropic) then reads each narrative beside the figures and statements it was written from, and refuses any sentence they do not support. A narrative that fails either check is written again and told what went wrong, up to six times. If it still fails, the section shows sentences written by code alone, with no mark. The AI never calculates a figure. Because the AI chooses what to write about, the tables may hold findings the text does not mention. The opening paragraph of the overview is written by code. If the AI is not available, all text is written by code. The lending figures come from CRA small business lending data (FFIEC). The area median family income and the dollar cutoffs shown for tract income groups come from the FFIEC census tract file, and the metro membership comes from the CBSA crosswalk.',
         _METHODS_COMPACT))
 
     # Suggested Citation
     meth_elements.append(Paragraph('Suggested Citation', _meth_h3))
-    gen_date = datetime.now().strftime('%B %d, %Y')
+    gen_date = analysis_date(metadata)
     meth_elements.append(Paragraph(
         f'National Community Reinvestment Coalition. "Small Business Lending Analysis: '
         f'{pdf_text(county_display)}." BizSight Report, NCRC JustData Platform, {gen_date}.',

@@ -80,14 +80,22 @@ def clean_nan_values(obj: Any, replacement: Any = None) -> Any:
             return replacement
         return convert_numpy_types(obj)
 
-    if HAS_PANDAS and pd.isna(obj):
-        return replacement
-
+    # Containers first: pd.isna on a list returns an array, and "if array"
+    # raised for any list longer than one item (found 2026-12-04).
     if isinstance(obj, dict):
         return {k: clean_nan_values(v, replacement) for k, v in obj.items()}
 
     if isinstance(obj, (list, tuple)):
         return [clean_nan_values(item, replacement) for item in obj]
+
+    if HAS_PANDAS and isinstance(obj, pd.DataFrame):
+        return clean_nan_values(obj.to_dict('records'), replacement)
+
+    if HAS_PANDAS and isinstance(obj, pd.Series):
+        return clean_nan_values(obj.to_list(), replacement)
+
+    if HAS_PANDAS and pd.api.types.is_scalar(obj) and pd.isna(obj):
+        return replacement
 
     return obj
 

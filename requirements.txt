@@ -21,6 +21,7 @@ google-auth-httplib2>=0.1.0
 # Reporting / Excel / PDF
 openpyxl>=3.0.0
 reportlab>=3.6.0
+python-pptx>=1.0
 Pillow>=10.0.0
 matplotlib>=3.5.0
 seaborn>=0.11.0

@@ -45,5 +45,5 @@ Top-level helpers:
 
 - `lender_analysis/core.py` is the largest single module in the codebase
   (~1.5k lines, allowlisted in CI as orchestrator-bound).
-- Connecticut-specific helpers: `connecticut_census_normalizer.py`,
-  `connecticut_mapper.py`.
+- Connecticut: planning regions go to the shared Census helpers unchanged; shared/utils/ct_census.py
+  adds up census tracts where the Census API has no figures for a region.

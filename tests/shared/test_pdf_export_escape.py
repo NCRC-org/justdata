@@ -71,7 +71,7 @@ def test_pdf_builds_and_prints_names_and_narrative_literally(build, printed):
 
 def test_bizsight_prints_the_county_literally(printed):
     _bizsight()
-    assert any(COUNTY in t for t in printed)  # citation (no introduction section on this branch)
+    assert sum(COUNTY in t for t in printed) >= 2  # introduction and citation
 
 
 def test_pdf_text_escapes_markup():

@@ -1,0 +1,36 @@
+{% extends "base_app.html" %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block extra_head %}
+<link rel="canonical" href="{{ canonical_url }}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="JustData">
+<meta property="og:title" content="{{ page_title }}">
+<meta property="og:description" content="{{ app_description }}">
+<meta property="og:url" content="{{ canonical_url }}">
+<script type="application/ld+json">{{ json_ld|safe }}</script>
+{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/home.css') }}">
+{% endblock %}
+
+{% block main_class %} home-main{% endblock %}
+
+{% block extra_js %}
+{% with tour_name='home' %}{% include "partials/tour_script.html" %}{% endwith %}
+<script src="{{ url_for('static', filename='js/home_cite.js') }}" defer></script>
+{% endblock %}
+
+{% block content %}
+{% include "partials/home_hero.html" %}
+{% include "partials/home_apps.html" %}
+{# Viewers who can open the tools already have the cards above, so they get neither text section. #}
+{% if hero_cta != "apps" %}{% include "partials/home_access.html" %}{% endif %}
+{% include "partials/home_roster.html" %}
+{% include "partials/home_audiences.html" %}
+{% include "partials/home_cited.html" %}
+{# Near the bottom (Jay, 2026-12-17). #}
+{% if hero_cta != "apps" %}{% include "partials/home_about.html" %}{% endif %}
+{% endblock %}

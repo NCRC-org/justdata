@@ -3,14 +3,32 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
+from justdata.shared.reporting import loan_counts as LC
 import numpy as np
+from justdata.shared.utils.no_data import NO_DATA, fmt_pp_change, fmt_share
 
-def create_demographic_overview_table(df: pd.DataFrame, years: List[int], census_data: Dict = None) -> pd.DataFrame:
+def peak_matched_year_share(yearly: List[Dict[str, Any]], group: str) -> float:
+    """The group's highest single-year share of that year's loans with race
+    and ethnicity data, in percent. Numerator and denominator come from the
+    same year; a year with no race data cannot show the group. Used by the
+    under-1% display rule here and in the top lenders table."""
+    best = 0.0
+    for d in yearly:
+        denom = d.get('loans_with_demographics') or 0
+        if denom > 0:
+            best = max(best, (d.get(group) or 0) / denom * 100)
+    return best
+
+
+def create_demographic_overview_table(df: pd.DataFrame, years: List[int], census_data: Dict = None,
+                                      all_groups: bool = False) -> pd.DataFrame:
     """
     Create demographic overview table showing lending activity by race/ethnicity.
     
     Shows number of loans and percent for each race/ethnic group over time.
-    Only includes groups that are >= 1% of all loans.
+    Only includes groups that are >= 1% of all loans (the web and PDF display
+    rule). With all_groups=True every group is included, however small: the Excel
+    workbooks and the stored copy the Excel falls back to use that.
     Denominator = loans with demographic data (total loans minus loans without race/ethnicity data).
     
     Table structure:
@@ -35,6 +53,10 @@ def create_demographic_overview_table(df: pd.DataFrame, years: List[int], census
     yearly_data = []
     for year in sorted(years):
         year_df = df[df['year'] == year].copy()
+        if year_df.empty:
+            # No rows at all: the whole year is no data, an em dash, never 0
+            # (no-data decision, 2026-11-17).
+            continue
         
         # Calculate total loans with demographic data
         # This is the sum of all race/ethnicity originations (may have overlap)
@@ -87,32 +109,25 @@ def create_demographic_overview_table(df: pd.DataFrame, years: List[int], census
         })
     
     # Build table structure
-    # First, determine which groups are >= 1% across all years
-    # Use total_originations (all applications) as denominator for threshold calculation
-    all_totals = [d['total_originations'] for d in yearly_data]
-    max_total = max(all_totals) if all_totals else 0
-    
+    # First, determine which groups are >= 1% in any year. The share is the
+    # group's loans over that same year's loans with race and ethnicity data
+    # (the table's own denominator); numerator and denominator are matched.
     # Define the standard order: White, Hispanic, Black, Asian, Native American, HoPI, Multi-Racial
     standard_order = ['white', 'hispanic', 'black', 'asian', 'native_american', 'hopi', 'multi_racial']
     
-    # Calculate max percentage for each group across all years
     group_max_pct = {}
     group_total_share = {}  # Total share across all years for sorting
     for group in standard_order:
-        max_count = max([d[group] for d in yearly_data]) if yearly_data else 0
-        # Use the year with max total_originations as denominator for threshold check
-        max_pct = (max_count / max_total * 100) if max_total > 0 else 0
-        group_max_pct[group] = max_pct
+        group_max_pct[group] = peak_matched_year_share(yearly_data, group)
         
-        # Calculate total share (average across all years) for sorting
-        # Use loans_with_demographics for percentage calculation, but total_originations for threshold
+        # Total share across all years, for sorting
         total_count = sum([d[group] for d in yearly_data]) if yearly_data else 0
         total_loans_all_years = sum([d['loans_with_demographics'] for d in yearly_data]) if yearly_data else 0
         avg_share = (total_count / total_loans_all_years * 100) if total_loans_all_years > 0 else 0
         group_total_share[group] = avg_share
     
     # Filter groups >= 1% and sort by total share (descending), then maintain standard order for ties
-    included_groups = [group for group in standard_order if group_max_pct.get(group, 0) >= 1.0]
+    included_groups = [group for group in standard_order if all_groups or group_max_pct.get(group, 0) >= 1.0]
     # Sort by total share descending, but maintain standard order for groups with same share
     included_groups.sort(key=lambda g: (-group_total_share.get(g, 0), standard_order.index(g)))
     
@@ -217,7 +232,7 @@ def create_demographic_overview_table(df: pd.DataFrame, years: List[int], census
             total = year_data['total_originations']
             result_data[str(year)].append(f"{total:,}")
         else:
-            result_data[str(year)].append("0")
+            result_data[str(year)].append(NO_DATA)
     # Population Share column (empty for Total Loans row)
     if population_shares:
         result_data['Population Share (%)'].append("")
@@ -237,13 +252,13 @@ def create_demographic_overview_table(df: pd.DataFrame, years: List[int], census
                 else:
                     change_str = "0.0%"
             else:
-                change_str = "N/A"
+                change_str = NO_DATA
             result_data[f'Change Over Time ({time_span})'].append(change_str)
         else:
-            result_data[f'Change Over Time ({time_span})'].append("N/A")
+            result_data[f'Change Over Time ({time_span})'].append(NO_DATA)
     else:
         if len(years) >= 2:
-            result_data[f'Change Over Time ({time_span})'].append("N/A")
+            result_data[f'Change Over Time ({time_span})'].append(NO_DATA)
     
     # Calculate for each included group (show only percentages, no raw numbers)
     for group in included_groups:
@@ -258,13 +273,13 @@ def create_demographic_overview_table(df: pd.DataFrame, years: List[int], census
                 # Denominator: loans with demographic data (total loans minus loans without race/ethnicity data)
                 total_loans = year_data['total_originations']
                 loans_with_demo = year_data['loans_with_demographics']
-                denominator = loans_with_demo if loans_with_demo > 0 else total_loans
-                pct = (count / denominator * 100) if denominator > 0 else 0.0
-                result_data[str(year)].append(f"{pct:.1f}%")
+                # No loan with race data in the year: no share (a dash), never 0%.
+                pct = (count / loans_with_demo * 100) if loans_with_demo > 0 else None
+                result_data[str(year)].append(fmt_share(pct))
                 group_changes.append((count, pct))
             else:
-                result_data[str(year)].append("0.0%")
-                group_changes.append((0, 0.0))
+                result_data[str(year)].append(NO_DATA)
+                group_changes.append((None, None))
         
         # Add Population Share column (if Census data available)
         if population_shares:
@@ -275,21 +290,20 @@ def create_demographic_overview_table(df: pd.DataFrame, years: List[int], census
         if len(years) >= 2 and len(group_changes) >= 2:
             first_pct = group_changes[0][1]
             last_pct = group_changes[-1][1]
-            pct_change = last_pct - first_pct
-            
-            # Format change: show only percentage point change
-            if pct_change > 0:
-                change_str = f"+{pct_change:.1f}pp"
-            elif pct_change < 0:
-                change_str = f"{pct_change:.1f}pp"
-            else:
-                change_str = "0.0pp"
+            change_str = fmt_pp_change(first_pct, last_pct)
             result_data[f'Change Over Time ({time_span})'].append(change_str)
         else:
             if len(years) >= 2:
-                result_data[f'Change Over Time ({time_span})'].append("N/A")
+                result_data[f'Change Over Time ({time_span})'].append(NO_DATA)
     
     result = pd.DataFrame(result_data)
+    # Counts for every group, however small: the page shows the groups the table shows, and
+    # the Excel block lists them all.
+    by_year = {d['year']: d for d in yearly_data}
+    LC.attach(result, LC.rows(
+        years, {y: by_year[y]['total_originations'] for y in by_year},
+        [(group_labels[g], {y: by_year[y].get(g, 0) for y in by_year}) for g in standard_order],
+        base=('Loans with race and ethnicity data', {y: by_year[y]['loans_with_demographics'] for y in by_year})))
     return result
 
 

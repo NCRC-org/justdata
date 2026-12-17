@@ -67,11 +67,12 @@ def _run(page, calls):
         DOM_STUB,
         (STATIC_JS / "escape-html.js").read_text(),
         _inline_script(page),
-        # The /admin/users column helpers (spec 08 step 4) exist on testing only
-        (STATIC_JS / "admin-users-access.js").read_text() if (STATIC_JS / "admin-users-access.js").exists() else "",
+        (STATIC_JS / "admin-users-access.js").read_text(),
+        (STATIC_JS / "admin-users-grants.js").read_text(),
         calls,
     ])
-    out = subprocess.run(["node", "-e", script], capture_output=True, text=True)
+    # The script goes in on stdin: on Windows the page is longer than the command line allows.
+    out = subprocess.run(["node", "-"], input=script, capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     return out.stdout
 
@@ -163,3 +164,18 @@ def test_analytics_builds_no_inline_handlers_from_data():
 
 def test_analytics_has_no_competing_global_helper_in_maps():
     assert "function escapeHtml" not in (ANALYTICS_JS / "analytics-maps.js").read_text()
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_the_access_column_shows_grant_text_as_text(unified_client, monkeypatch):
+    page = _admin_page(unified_client, monkeypatch)
+    grant = {"state": "active", "state_label": "Active", "active": True, "days_left": 5, "level": "tester",
+             "level_label": SCRIPT_NAME, "ends": SCRIPT_NAME, "ends_epoch": 1, "reason": SCRIPT_ORG,
+             "organization": "", "granted_by": "", "history": [{"when": "now", "who": QUOTE_EMAIL, "text": SCRIPT_NAME}]}
+    html = _run(page, f"""
+        allUsers = [{json.dumps({**EVIL_USER, "grant": grant, "accessSource": SCRIPT_NAME})}];
+        renderTable(allUsers);
+        process.stdout.write(document.getElementById('usersTableBody').innerHTML);
+    """)
+    _assert_text_only(html)
+    assert "Change access" in html

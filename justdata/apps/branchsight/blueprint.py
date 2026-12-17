@@ -3,35 +3,43 @@ BranchSight Blueprint for main JustData app.
 Converts the standalone BranchSight app into a blueprint for the unified platform.
 """
 
-import re
-from flask import Blueprint, render_template, request, jsonify, session, Response, make_response, send_file, url_for, send_from_directory, redirect
+from flask import Blueprint, render_template, request, jsonify, session, Response, make_response, send_file, url_for, redirect
 from jinja2 import ChoiceLoader, FileSystemLoader
 import os
+import re
 import tempfile
 import time
 import json
 import zipfile
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 import math
 
+from justdata.shared.utils.report_time import download_stamp
+from justdata.shared.utils.mojibake import repair_place_name
+from justdata.shared.utils.geo_data import is_dc, place_label
+from justdata.shared.utils.report_time import analysis_date, analysis_stamp
 from justdata.main.auth import (
     require_access, get_user_permissions, get_user_type, login_required,
     is_privileged_user,
 )
+from justdata.main.auth.export_gate import export_refusal
 from justdata.backend import (
-    new_job_id, run_in_background, sse_response,
+    new_job_id, run_in_background, sse_response, narrative_stream_response, store_report, narratives_pending_refusal,
+    restart_if_orphaned,
     identify_caller, lookup_cached_analysis, record_cache_hit, record_completion,
 )
-from justdata.shared.utils.progress_tracker import get_progress, create_progress_tracker, store_analysis_result, get_analysis_result
-from justdata.shared.utils.analysis_cache import store_cached_result, get_analysis_result_by_job_id
+from justdata.shared.utils.progress_tracker import get_progress, create_progress_tracker
+from justdata.shared.utils.analysis_cache import get_analysis_result_by_job_id
 
 # In-memory fallback for when BigQuery cache storage fails
 _result_fallback = {}
 from .core import run_analysis, parse_web_parameters
-from .config import TEMPLATES_DIR, STATIC_DIR, PROJECT_ID
-from .data_utils import get_available_counties, get_available_states, get_available_metro_areas, find_exact_county_match, get_fallback_states, get_fallback_counties
+from .config import TEMPLATES_DIR, STATIC_DIR, PROJECT_ID, SOD_YEARS
+from .data_utils import get_available_counties, get_available_states, get_available_metro_areas, tract_context
 from .version import __version__
+from justdata.shared.web.app_page import app_page_context, report_exports
+from justdata.shared.utils.error_ref import GENERIC_ERROR, REQUEST_ERROR, user_error
 
 def sanitize_for_json(obj):
     """Recursively replace Infinity and NaN with None in nested dicts/lists.
@@ -68,7 +76,7 @@ def configure_template_loader(state):
     """Configure Jinja2 to search blueprint templates first, then shared templates.
 
     IMPORTANT: Blueprint templates must come FIRST in the ChoiceLoader so that
-    app-specific templates (like report_template.html) are found before shared
+    app-specific templates are found before shared
     templates or other blueprints' templates with the same name.
     """
     app = state.app
@@ -76,38 +84,67 @@ def configure_template_loader(state):
     shared_loader = FileSystemLoader(str(SHARED_TEMPLATES_DIR))
     app.jinja_loader = ChoiceLoader([
         blueprint_loader,  # Blueprint templates first (highest priority)
-        shared_loader,     # Shared templates (for report_interstitial.html, etc.)
+        shared_loader,     # Shared templates (app_page.html and its partials)
         app.jinja_loader   # Main app loader (fallback)
     ])
+
+
+def _page(job_id=None, public_base=None):
+    """The BranchSight page (spec 04 standard). /report?job_id= renders the same
+    page; its script then loads that job's results into the results column."""
+    # public_base: the public share view (shared/sharing) renders this page read-only,
+    # with its data from /s/<token>; no exports, no staff-only controls.
+    user_permissions = get_user_permissions()
+    years = list(SOD_YEARS)
+    ctx = app_page_context(
+        'branchsight',
+        form_id='brForm',
+        data_vintage=f'FDIC Summary of Deposits {years[0]} to {years[-1]}',
+        sources=[
+            {'name': 'FDIC Summary of Deposits',
+             'vintage': f'{years[0]} to {years[-1]}. Branch offices of FDIC-insured institutions, '
+                        'as of June 30 each year'},
+            {'name': 'FFIEC census data',
+             'vintage': 'tract income level, minority share and population, for the '
+                        'Geography Context table (the definitions the branch flags use)'},
+        ],
+        # No help link before a run; after one, the toolbar links to Methods.
+        help_url=None,
+        methods_anchor='methodsSection',
+        exports=report_exports(user_permissions, public_base),
+        # No exclusion_note: BranchSight has no "matched with confidence"
+        # exclusion (spec 04 decision 2; outcome recorded in the matrix).
+        shows_juxtaposition=True,
+    )
+    response = make_response(render_template(
+        'branchsight_analysis.html',
+        **ctx,
+        is_staff=is_privileged_user(get_user_type()) and not public_base,
+        analysis_years=years,
+        app_base_url=public_base or url_for('branchsight.index').rstrip('/'),
+        job_id=job_id,
+        breadcrumb_items=[{'name': 'BranchSight', 'url': '/branchsight'}],
+    ))
+    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate, max-age=0'
+    return response
 
 
 @branchsight_bp.route('/')
 @login_required
 @require_access('branchsight', 'limited')
 def index():
-    """Main page with the analysis form"""
-    user_permissions = get_user_permissions()
-    user_type = get_user_type()
-    # Privileged users (staff, senior_executive, admin) see the "clear cache" checkbox
-    is_staff = is_privileged_user(user_type)
-    cache_buster = int(time.time())
-    app_base_url = url_for('branchsight.index').rstrip('/')
-    response = make_response(render_template('branchsight_analysis.html',
-                                           permissions=user_permissions,
-                                           is_staff=is_staff,
-                                           cache_buster=cache_buster,
-                                           app_base_url=app_base_url,
-                                           version=__version__))
-    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate, max-age=0'
-    response.headers['Pragma'] = 'no-cache'
-    response.headers['Expires'] = '0'
-    return response
+    """Main page with the analysis form."""
+    return _page()
 
 
 @branchsight_bp.route('/progress/<job_id>')
 @login_required
+@require_access('branchsight', 'limited')
 def progress_handler(job_id):
-    """Progress tracking endpoint using Server-Sent Events"""
+    """Progress tracking endpoint using Server-Sent Events. With
+    ?narratives=1, waits for the report's narratives instead."""
+    if request.args.get('narratives') == '1':
+        return narrative_stream_response(job_id)
     return sse_response(job_id)
 
 
@@ -123,7 +160,9 @@ def analyze():
         data = request.get_json()
         selection_type = data.get('selection_type', 'county')
         counties_str = data.get('counties', '').strip()
-        years = data.get('years', '').strip()
+        # The analysis always runs config.SOD_YEARS; years the page sends are
+        # ignored, and the cache key uses the resolved years.
+        years = ','.join(map(str, SOD_YEARS))
         state_code = data.get('state_code', None)
         metro_code = data.get('metro_code', None)
         job_id = new_job_id()
@@ -146,16 +185,14 @@ def analyze():
         elif selection_type == 'metro' and not metro_code:
             return jsonify({'error': 'Please select a metro area'}), 400
 
-        if not years:
-            return jsonify({'error': 'Please provide years'}), 400
-
         # Parse parameters
         try:
             counties_list, years_list = parse_web_parameters(
                 counties_str, years, selection_type, state_code, metro_code
             )
         except Exception as e:
-            return jsonify({'error': f'Error parsing parameters: {str(e)}'}), 400
+            return jsonify({'success': False, 'error': user_error(
+                "We couldn't read the selected county.", exc=e, context='branchsight parse_web_parameters')[0]}), 400
 
         def remember_in_session(active_job_id):
             session['counties'] = ';'.join(counties_list) if counties_list else counties_str
@@ -191,83 +228,63 @@ def analyze():
         def run_job():
             try:
                 result = run_analysis(';'.join(counties_list), ','.join(map(str, years_list)), job_id, progress_tracker,
-                                       selection_type, state_code, metro_code)
+                                       selection_type, state_code, metro_code, defer_narratives=True)
 
                 if not result.get('success'):
-                    error_msg = result.get('error', 'Unknown error')
-                    progress_tracker.update_progress('error', error_msg)
+                    # result['error'] is written by core (safe to show); an
+                    # unexpected exception is logged under the same reference.
+                    exc = result.get('exception')
+                    if result.get('too_little_data'):
+                        # Too little data is not an error: no reference id on the message.
+                        progress_tracker.complete(success=False, error=result['error'])
+                    else:
+                        progress_tracker.fail(result.get('error') or GENERIC_ERROR, exc=exc)
+                    record_completion('branchsight', cache_params, caller, job_id,
+                                      start_time, request_id,
+                                      error_message=str(exc) if exc else result.get('error'))
                     return
 
-                # Store in BigQuery cache (survives across Cloud Run instances)
-                try:
-                    cache_metadata = {
-                        'counties': counties_list,
+                # Store in BigQuery (survives across Cloud Run instances), tables
+                # first and text after (backend/staged.py).
+                def metadata_for(res):
+                    return {
+                        'counties': [place_label(c) for c in counties_list],  # display names; the cache key keeps the stored ones
                         'years': years_list,
                         'duration_seconds': time.time() - start_time,
-                        'total_records': result.get('metadata', {}).get('total_records', 0) if isinstance(result.get('metadata'), dict) else 0,
-                        'generated_at': datetime.now().isoformat()
+                        'total_records': res.get('metadata', {}).get('total_records', 0) if isinstance(res.get('metadata'), dict) else 0,
+                        'generated_at': datetime.now(timezone.utc).isoformat()
                     }
-                    store_cached_result(
-                        app_name='branchsight',
-                        params=cache_params,
-                        job_id=job_id,
-                        result_data=result,
-                        user_type=user_type,
-                        metadata=cache_metadata
-                    )
-                    progress_tracker.complete(success=True)
-                except Exception as cache_error:
-                    print(f"WARNING: Failed to store in BigQuery cache: {cache_error}")
-                    import traceback
-                    traceback.print_exc()
-                    # Fall back to in-memory storage so user can still see results
-                    _result_fallback[job_id] = result
-                    progress_tracker.complete(success=True)
+
+                store_report('branchsight', cache_params, job_id, result, user_type=user_type,
+                             metadata_for=metadata_for, progress_tracker=progress_tracker,
+                             fallback=_result_fallback)
 
                 record_completion('branchsight', cache_params, caller, job_id,
                                   start_time, request_id)
 
             except Exception as e:
-                error_msg = str(e)
-                progress_tracker.complete(success=False, error=error_msg)
+                progress_tracker.fail(GENERIC_ERROR, exc=e)
 
-        run_in_background(run_job)
+        run_in_background(run_job, job_id=job_id)
 
         return jsonify({'success': True, 'job_id': job_id})
 
     except Exception as e:
-        return jsonify({
-            'success': False,
-            'error': f'An error occurred: {str(e)}'
-        }), 500
+        return jsonify({'success': False, 'error': user_error(REQUEST_ERROR, exc=e, context='branchsight /analyze')[0]}), 500
 
 
 @branchsight_bp.route('/report')
 @login_required
 @require_access('branchsight', 'limited')
 def report():
-    """Report display page"""
+    """Shareable report URL: the same page, which loads ?job_id= into the results."""
     job_id = request.args.get('job_id')
     if not job_id or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', job_id):
         # A report renders only from the id in its URL, never from the
         # session, which a second account on this browser would inherit
         # (BZ-022). Without one, open the form.
         return redirect(url_for('branchsight.index'))
-    from jinja2 import Environment, ChoiceLoader, FileSystemLoader, select_autoescape
-    app_base_url = url_for('branchsight.index').rstrip('/')
-    # Create a custom Environment that searches branchsight templates FIRST,
-    # then shared templates. This prevents loading wrong template when multiple
-    # blueprints have templates with the same name (e.g., report_template.html)
-    env = Environment(
-        loader=ChoiceLoader([
-            FileSystemLoader(str(TEMPLATES_DIR_PATH)),  # BranchSight templates first
-            FileSystemLoader(str(SHARED_TEMPLATES_DIR))  # Shared templates (for shared_header.html)
-        ]),
-        autoescape=select_autoescape(['html', 'xml'])
-    )
-    env.globals['url_for'] = url_for
-    template = env.get_template('report_template.html')
-    return template.render(app_base_url=app_base_url, version=__version__)
+    return _page(job_id)
 
 
 @branchsight_bp.route('/report-data')
@@ -282,6 +299,8 @@ def report_data():
 
         # Try BigQuery cache first (works across Cloud Run instances)
         analysis_result = get_analysis_result_by_job_id(job_id)
+        # A run whose narratives lost their writer gets them written again here (up to 3 restarts).
+        restart_if_orphaned('branchsight', job_id, analysis_result)
 
         # Fall back to in-memory if BigQuery doesn't have it
         if not analysis_result and job_id in _result_fallback:
@@ -305,7 +324,6 @@ def report_data():
         # Data from BigQuery is already serialized (no DataFrames)
         # Data from in-memory fallback may have DataFrames
         import numpy as np
-        import pandas as pd
 
         report_data = analysis_result.get('report_data', {})
         serialized_data = {}
@@ -320,15 +338,22 @@ def report_data():
                 serialized_data[key] = val
 
         ai_insights = analysis_result.get('ai_insights', {})
+        stored_meta = analysis_result.get('metadata') or {}
 
         # Sanitize all data to prevent Infinity/NaN from reaching JSON serialization
         response_data = sanitize_for_json({
             'success': True,
             'data': serialized_data,
             'metadata': {
-                **analysis_result.get('metadata', {}),
+                **stored_meta,
                 'ai_insights': ai_insights
-            }
+            },
+            # Tables first, text after: the narratives are still being written
+            # (staged_results.py).
+            'narratives_pending': bool(analysis_result.get('narratives_pending')),
+            # Stage timings of the run that produced this result (spec 04 A5)
+            'perf': stored_meta.get('perf'),
+            'ref': stored_meta.get('perf_ref'),
         })
 
         response = jsonify(response_data)
@@ -336,12 +361,7 @@ def report_data():
         return response
 
     except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return jsonify({
-            'success': False,
-            'error': f'Failed to retrieve report data: {str(e)}'
-        }), 500
+        return jsonify({'success': False, 'error': user_error(REQUEST_ERROR, exc=e, context='branchsight /report-data')[0]}), 500
 
 
 @branchsight_bp.route('/download')
@@ -356,41 +376,80 @@ def download():
         if not job_id:
             return jsonify({'error': 'No analysis session found. Please run an analysis first.'}), 400
 
+        # The role's export_formats decide, on the server (export_gate). Before
+        # this the route checked app access only and served CSV and JSON to any
+        # role that could open BranchSight.
+        refusal = export_refusal(get_user_permissions(), format_type)
+        if refusal:
+            return jsonify({'error': refusal}), 403
+
         analysis_result = get_analysis_result_by_job_id(job_id)
         if not analysis_result and job_id in _result_fallback:
             analysis_result = _result_fallback.get(job_id)
         if not analysis_result:
             return jsonify({'error': 'No analysis data found. The analysis may have expired or failed.'}), 400
+        if format_type in ('powerpoint', 'pptx'):
+            # Charts and code-written notes from the stored tables only (no AI
+            # text), so it does not wait for the narratives (Jay, 2026-12-10).
+            from justdata.apps.branchsight.pptx_slides import deck_spec
+            from justdata.shared.reporting.pptx import pptx_download
+            return pptx_download('branchsight', job_id, analysis_result, deck_spec,
+                                 _export_name(analysis_result.get('metadata', {}), 'pptx'))
+        waiting = narratives_pending_refusal(analysis_result)
+        if waiting:
+            return waiting
 
-        report_data = analysis_result.get('report_data', {})
+        report_data = _as_frames(analysis_result.get('report_data', {}))
         metadata = analysis_result.get('metadata', {})
 
         if not report_data:
             return jsonify({'error': 'No report data available for export.'}), 400
 
-        if format_type == 'excel':
-            return download_excel(report_data, metadata)
+        from justdata.shared.reporting import export_store
+        store = export_store.complete(analysis_result)
+        if format_type in ('excel', 'xlsx'):
+            return download_excel(report_data, metadata, job_id, store)
         elif format_type == 'csv':
             return download_csv(report_data, metadata)
         elif format_type == 'json':
             return download_json(report_data, metadata)
         elif format_type == 'pdf':
-            return download_pdf(report_data, metadata, analysis_result)
+            return download_pdf(report_data, metadata, analysis_result, job_id, store)
         elif format_type == 'zip':
             return download_zip(report_data, metadata, analysis_result)
         else:
-            return jsonify({'error': f'Invalid format specified: {format_type}. Valid formats are: excel, csv, json, zip'}), 400
+            return jsonify({'error': f'Invalid format specified: {format_type}. Valid formats are: excel, pdf, powerpoint, csv, json, zip'}), 400
 
     except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return jsonify({
-            'success': False,
-            'error': f'Download failed: {str(e)}'
-        }), 500
+        return jsonify({'success': False, 'error': user_error(
+            "We couldn't build this download.", exc=e, context='branchsight /download')[0]}), 500
 
 
-def _add_methods_sheet(excel_path, metadata):
+# Tables the workbook, CSV and PDF read as DataFrames. A result read back from
+# the analysis cache holds them as lists of records.
+_FRAME_KEYS = ('summary', 'by_bank', 'by_county', 'trends', 'raw_data')
+
+
+def _as_frames(report_data):
+    import pandas as pd
+    out = dict(report_data or {})
+    for key in _FRAME_KEYS:
+        if isinstance(out.get(key), list):
+            out[key] = pd.DataFrame(out[key])
+    return out
+
+
+def _export_name(metadata, ext):
+    """One file-name pattern for every Sight app and format (Jay, 2026-12-10)."""
+    from justdata.shared.reporting.export_names import export_filename
+    return export_filename('branchsight', (metadata or {}).get('counties') or [], ext)
+
+
+from justdata.apps.branchsight.comparison import METHODS as COMPARISON_METHODS, add_comparison_sheet  # noqa: E402
+from justdata.apps.branchsight.lmi import methods_rows as lmi_methods_rows  # noqa: E402
+
+
+def _add_methods_sheet(excel_path, metadata, report_data=None):
     """Add a Methods & Definitions sheet to an existing Excel workbook."""
     from openpyxl import load_workbook
     from openpyxl.styles import Font, Alignment, PatternFill
@@ -420,25 +479,26 @@ def _add_methods_sheet(excel_path, metadata):
     rows = [
         ('Methods & Definitions', ''),
         ('', ''),
-        ('Data Source', 'FDIC Summary of Deposits (SOD), accessed through the FDIC BankFind API and NCRC\'s BigQuery data warehouse'),
+        ('Data Source', 'FDIC Summary of Deposits (SOD), compiled by NCRC'),
         ('Geography', geography),
         ('Years Analyzed', years_str),
         ('', ''),
         ('Definitions', ''),
         ('', ''),
         ('SOD (Summary of Deposits)', 'Annual survey of branch office deposits for all FDIC-insured institutions, collected as of June 30 each year'),
-        ('HHI (Herfindahl-Hirschman Index)', 'Market concentration measure calculated as the sum of squared deposit market shares \u00d7 10,000. HHI < 1,500 = unconcentrated; 1,500-2,500 = moderately concentrated; > 2,500 = highly concentrated'),
+        ('HHI (Herfindahl-Hirschman Index)', 'Market concentration measure calculated as the sum of the squared deposit market shares, with each share expressed as a percentage (0 to 100). The result runs from 0 to 10,000. HHI < 1,500 = low concentration; 1,500-2,500 = moderate concentration; > 2,500 = high concentration. These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines.'),
         ('Deposit Market Share', 'Institution\'s deposits as a percentage of total deposits in the geographic area'),
-        ('Branch Count', 'Number of physical branch offices (excludes ATMs and loan production offices)'),
-        ('FDIC Certificate Number', 'Unique identifier assigned by FDIC to each insured institution'),
-        ('Institution Type', 'Charter type (National Bank, State Bank, Savings Association, etc.)'),
-        ('Net Change', 'Difference in branch count or deposits between time periods'),
-        ('LMI Census Tract', 'Low-to-Moderate Income census tract as defined by FFIEC'),
-        ('MMCT', 'Majority-Minority Census Tract where over 50% of the population belongs to a racial or ethnic minority group'),
+        ('Branch Count', 'Number of unique branch offices (FDIC branch number, uninumbr, the persistent branch identifier) reported in the Summary of Deposits'),
+        ('Net Change', 'Difference in branch count between the first and last year. In the bank table, banks are matched across years on their FDIC RSSD ID'),
+        ('New to this county', 'A bank with no branches in the first year and none that another institution held; its count is not shown as a change'),
+        ('LMI Census Tract', 'Low-to-Moderate Income census tract as defined by FFIEC: median family income below 80% of the FFIEC area median family income'),
+        *lmi_methods_rows(report_data, metadata),
+        ('MMCT', 'Majority-Minority Census Tract where 50% or more of the population belongs to a racial or ethnic minority group'),
+        *[(f'{t} (Section 2)' if t.startswith('County,') else t, b) for t, b in COMPARISON_METHODS],
         ('', ''),
         ('Disclaimer', 'This report was generated by NCRC\'s JustData BranchSight application using publicly available FDIC Summary of Deposits data. Branch counts and deposit figures are as reported by institutions to the FDIC. This analysis is provided for informational purposes and does not constitute legal or financial advice.'),
         ('', ''),
-        ('Generated', datetime.now().strftime('%Y-%m-%d %H:%M:%S UTC')),
+        ('Generated', analysis_stamp(metadata)),
         ('Platform', f'JustData BranchSight {get_version("branchsight")}'),
     ]
 
@@ -466,77 +526,48 @@ def _add_methods_sheet(excel_path, metadata):
     wb.save(excel_path)
 
 
-def download_excel(report_data, metadata):
-    """Download Excel file"""
+def _workbook_bytes(report_data, metadata) -> bytes:
+    tmp_fd, tmp_path = tempfile.mkstemp(suffix='.xlsx')
+    os.close(tmp_fd)
     try:
-        tmp_fd, tmp_path = tempfile.mkstemp(suffix='.xlsx')
-        os.close(tmp_fd)
-
         from justdata.shared.reporting.report_builder import save_excel_report
         save_excel_report(report_data, tmp_path, metadata=metadata)
-        _add_methods_sheet(tmp_path, metadata)
+        add_comparison_sheet(tmp_path, report_data)
+        _add_methods_sheet(tmp_path, metadata, report_data)
+        with open(tmp_path, 'rb') as f:
+            return f.read()
+    finally:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
 
-        response = send_file(
-            tmp_path,
-            as_attachment=True,
-            download_name=f'branchsight_analysis_{datetime.now().strftime("%Y%m%d_%H%M%S")}.xlsx',
-            mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-        )
 
-        @response.call_on_close
-        def cleanup():
-            try:
-                if os.path.exists(tmp_path):
-                    os.unlink(tmp_path)
-            except:
-                pass
-
-        return response
+def download_excel(report_data, metadata, job_id=None, store=False):
+    """Download Excel file: built once per job and report revision, then
+    served from the shared export store (export_store.py)."""
+    try:
+        from justdata.shared.reporting import export_store
+        return export_store.send('branchsight', job_id, 'excel', lambda: _workbook_bytes(report_data, metadata),
+                                 _export_name(metadata, 'xlsx'),
+                                 store=store and bool(job_id))
     except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return jsonify({'error': f'Excel export failed: {str(e)}'}), 500
+        return jsonify({'error': user_error("We couldn't build this download.", exc=e, context='branchsight Excel export')[0]}), 500
 
 
-def download_pdf(report_data, metadata, analysis_result):
-    """Download PDF report"""
+def download_pdf(report_data, metadata, analysis_result, job_id=None, store=False):
+    """Download PDF report, from the shared export store when built before."""
     try:
         from justdata.apps.branchsight.pdf_report import generate_branchsight_pdf
+        from justdata.shared.reporting import export_store
 
         ai_insights = analysis_result.get('ai_insights', {})
-        pdf_buf = generate_branchsight_pdf(report_data, metadata, ai_insights)
-
-        tmp_file = tempfile.NamedTemporaryFile(delete=False, suffix='.pdf')
-        tmp_path = tmp_file.name
-        tmp_file.close()
-
-        with open(tmp_path, 'wb') as f:
-            f.write(pdf_buf.getvalue())
-
-        counties = metadata.get('counties', [])
-        county_slug = str(counties[0]).replace(',', '').replace(' ', '_')[:30] if counties else 'report'
-        filename = f'branchsight_{county_slug}_{datetime.now().strftime("%Y%m%d_%H%M%S")}.pdf'
-
-        response = send_file(
-            tmp_path,
-            as_attachment=True,
-            download_name=filename,
-            mimetype='application/pdf'
-        )
-
-        @response.call_on_close
-        def cleanup():
-            try:
-                if os.path.exists(tmp_path):
-                    os.unlink(tmp_path)
-            except:
-                pass
-
-        return response
+        filename = _export_name(metadata, 'pdf')
+        return export_store.send('branchsight', job_id, 'pdf',
+                                 lambda: generate_branchsight_pdf(report_data, metadata, ai_insights).getvalue(),
+                                 filename, store=store and bool(job_id))
     except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return jsonify({'error': f'PDF export failed: {str(e)}'}), 500
+        return jsonify({'error': user_error("We couldn't build this download.", exc=e, context='branchsight PDF export')[0]}), 500
 
 
 def download_csv(report_data, metadata):
@@ -556,15 +587,17 @@ def download_csv(report_data, metadata):
 
         output.seek(0)
 
+        # The byte-order mark tells Excel on Windows the file is UTF-8, so accented
+        # names (Bayamón, Doña Ana) open correctly instead of garbled.
         return Response(
-            output.getvalue(),
-            mimetype='text/csv',
+            '\ufeff' + output.getvalue(),
+            mimetype='text/csv; charset=utf-8',
             headers={
-                'Content-Disposition': f'attachment; filename=branchsight_summary_{datetime.now().strftime("%Y%m%d_%H%M%S")}.csv'
+                'Content-Disposition': f'attachment; filename=branchsight_summary_{download_stamp()}.csv'
             }
         )
     except Exception as e:
-        return jsonify({'error': f'CSV export failed: {str(e)}'}), 500
+        return jsonify({'error': user_error("We couldn't build this download.", exc=e, context='branchsight CSV export')[0]}), 500
 
 
 def download_json(report_data, metadata):
@@ -589,20 +622,20 @@ def download_json(report_data, metadata):
             json.dumps(export_data, indent=2),
             mimetype='application/json',
             headers={
-                'Content-Disposition': f'attachment; filename=branchsight_data_{datetime.now().strftime("%Y%m%d_%H%M%S")}.json'
+                'Content-Disposition': f'attachment; filename=branchsight_data_{download_stamp()}.json'
             }
         )
     except Exception as e:
-        return jsonify({'error': f'JSON export failed: {str(e)}'}), 500
+        return jsonify({'error': user_error("We couldn't build this download.", exc=e, context='branchsight JSON export')[0]}), 500
 
 
 def download_zip(report_data, metadata, analysis_result=None):
     """Download ZIP file with PDF and Excel"""
     try:
         with tempfile.TemporaryDirectory() as temp_dir:
-            timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-            counties = metadata.get('counties', [])
-            county_slug = str(counties[0]).replace(',', '').replace(' ', '_')[:30] if counties else 'report'
+            timestamp = download_stamp()
+            from justdata.shared.reporting.export_names import export_filename
+            counties = metadata.get('counties') or []
 
             zip_path = os.path.join(temp_dir, 'branchsight_reports.zip')
 
@@ -611,8 +644,9 @@ def download_zip(report_data, metadata, analysis_result=None):
                 excel_path = os.path.join(temp_dir, 'branchsight_analysis.xlsx')
                 from justdata.shared.reporting.report_builder import save_excel_report
                 save_excel_report(report_data, excel_path, metadata=metadata)
-                _add_methods_sheet(excel_path, metadata)
-                xlsx_filename = f'BranchSight_{county_slug}_{timestamp}.xlsx'
+                add_comparison_sheet(excel_path, report_data)
+                _add_methods_sheet(excel_path, metadata, report_data)
+                xlsx_filename = export_filename('branchsight', counties, 'xlsx', stamp=timestamp)
                 if os.path.exists(excel_path):
                     zipf.write(excel_path, xlsx_filename)
 
@@ -620,13 +654,13 @@ def download_zip(report_data, metadata, analysis_result=None):
                 from justdata.apps.branchsight.pdf_report import generate_branchsight_pdf
                 ai_insights = analysis_result.get('ai_insights', {}) if analysis_result else {}
                 pdf_buf = generate_branchsight_pdf(report_data, metadata, ai_insights)
-                pdf_filename = f'BranchSight_{county_slug}_{timestamp}.pdf'
+                pdf_filename = export_filename('branchsight', counties, 'pdf', stamp=timestamp)
                 zipf.writestr(pdf_filename, pdf_buf.getvalue())
 
             with open(zip_path, 'rb') as f:
                 zip_content = f.read()
 
-            zip_filename = f'BranchSight_{county_slug}_{timestamp}.zip'
+            zip_filename = export_filename('branchsight', counties, 'zip', stamp=timestamp)
             return Response(
                 zip_content,
                 mimetype='application/zip',
@@ -635,9 +669,7 @@ def download_zip(report_data, metadata, analysis_result=None):
                 }
             )
     except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return jsonify({'error': f'ZIP export failed: {str(e)}'}), 500
+        return jsonify({'error': user_error("We couldn't build this download.", exc=e, context='branchsight ZIP export')[0]}), 500
 
 
 @branchsight_bp.route('/counties')
@@ -738,7 +770,7 @@ def counties_by_state(state_code):
                 SUBSTR(LPAD(CAST(geoid5 AS STRING), 5, '0'), 1, 2) as state_fips,
                 SUBSTR(LPAD(CAST(geoid5 AS STRING), 5, '0'), 3, 3) as county_fips
             FROM `justdata-ncrc.shared.cbsa_to_county`
-            WHERE LOWER(TRIM(SPLIT(county_state, ',')[SAFE_OFFSET(1)])) = LOWER('{escaped_state_code}')
+            WHERE LOWER(TRIM(ARRAY_REVERSE(SPLIT(county_state, ','))[SAFE_OFFSET(0)])) = LOWER('{escaped_state_code}')
                 AND county_state IS NOT NULL
                 AND TRIM(county_state) != ''
             ORDER BY county_state
@@ -765,27 +797,41 @@ def counties_by_state(state_code):
             county_name = ''
             state_name = ''
             if row.county_state and ',' in row.county_state:
-                parts = row.county_state.split(',', 1)
+                parts = row.county_state.rsplit(',', 1)
                 county_name = parts[0].strip()
                 state_name = parts[1].strip() if len(parts) > 1 else ''
 
             counties.append({
                 'geoid5': geoid5,
                 'name': row.county_state,
-                'county_name': county_name,
-                'state_name': state_name,
+                'county_name': repair_place_name(county_name),  # label only; 'name' stays as stored
+                'state_name': '' if is_dc(row.county_state) else state_name,  # DC is its own state: "District of Columbia" once
                 'state_fips': state_fips,
                 'county_fips': county_fips
             })
 
         print(f"[DEBUG] branchsight/counties-by-state: Found {len(counties)} counties for state_code: {state_code}")
-        return jsonify(counties)
+        # Connecticut: label old counties and planning regions by type.
+        from justdata.shared.utils.ct_geography import relabel_picker_counties
+        return jsonify(relabel_picker_counties(counties))
     except Exception as e:
         import traceback
-        error_msg = str(e).encode('ascii', 'ignore').decode('ascii')
-        print(f"[ERROR] branchsight/counties-by-state error: {error_msg}")
         traceback.print_exc()
-        return jsonify({'error': error_msg}), 500
+        return jsonify({'error': user_error(REQUEST_ERROR, exc=e, context='branchsight /counties-by-state')[0]}), 500
+
+
+@branchsight_bp.route('/geography-context/<geoid5>')
+@login_required
+@require_access('branchsight', 'limited')
+def geography_context(geoid5):
+    """Census tract context for the report's Geography Context table, from
+    the FFIEC census data the branch flags use."""
+    if not re.fullmatch(r'\d{5}', geoid5 or ''):
+        return jsonify({'error': 'Invalid county.'}), 400
+    try:
+        return jsonify(tract_context(geoid5))
+    except Exception as e:
+        return jsonify({'error': user_error(REQUEST_ERROR, exc=e, context='branchsight /geography-context')[0]}), 502
 
 
 @branchsight_bp.route('/health')

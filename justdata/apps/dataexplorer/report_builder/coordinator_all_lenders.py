@@ -19,7 +19,8 @@ from justdata.apps.dataexplorer.report_builder.sections.lender_neighborhood_inco
 from justdata.apps.dataexplorer.report_builder.sections.lender_race_ethnicity import (
     create_lender_race_ethnicity_table,
 )
-from justdata.apps.dataexplorer.shared.filters import filter_df_by_loan_purpose
+from justdata.apps.dataexplorer.shared.filters import filter_df_by_loan_purpose, purpose_views
+from justdata.shared.utils.race_disclosure import disclosure as race_disclosure, year_rows as race_year_rows
 
 # Import LendSight's proven table building function
 from justdata.apps.lendsight.report_builder import (
@@ -37,7 +38,8 @@ def build_area_report_all_lenders(
     historical_census_data: Dict = None,
     hud_data: Dict = None,
     progress_tracker=None,
-    action_taken: List[str] = None
+    action_taken: List[str] = None,
+    loan_purposes: List[str] = None
 ) -> Dict[str, Any]:
     """
     Build area analysis report with ALL lenders (not just top 10) for Excel export.
@@ -52,7 +54,8 @@ def build_area_report_all_lenders(
         census_data=census_data,
         historical_census_data=historical_census_data,
         progress_tracker=progress_tracker,
-        action_taken=action_taken
+        action_taken=action_taken,
+        loan_purposes=loan_purposes
     )
     
     # Now rebuild Section 3 with ALL lenders
@@ -100,7 +103,7 @@ def build_area_report_all_lenders(
         return report_data
     
     # Generate tables for each loan purpose with ALL lenders
-    loan_purposes = ['all', 'purchase', 'refinance', 'equity']
+    loan_purposes = purpose_views(loan_purposes)
     section3_tables_all = {}
     
     for purpose in loan_purposes:
@@ -144,7 +147,7 @@ def build_area_report_all_lenders(
             loans_by_neighborhood_demographics_lenders = pd.DataFrame()
         else:
             loans_by_race_ethnicity_lenders = create_lender_race_ethnicity_table(
-                all_lenders_df, years, census_data=census_data
+                all_lenders_df, years, census_data=census_data, all_groups=True
             )
             loans_by_borrower_income_lenders = create_lender_borrower_income_table(
                 all_lenders_df, years, hud_data=hud_data
@@ -158,6 +161,7 @@ def build_area_report_all_lenders(
         
         section3_tables_all[purpose] = {
             'top_lender_names': all_lender_names,  # All lender names
+            'race_disclosure': race_disclosure(race_year_rows(all_lenders_df, years), 'loans', 'in this table'),
             'loans_by_race_ethnicity': loans_by_race_ethnicity_lenders,
             'loans_by_borrower_income': loans_by_borrower_income_lenders,
             'loans_by_neighborhood_income': loans_by_neighborhood_income_lenders,

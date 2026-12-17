@@ -112,6 +112,28 @@
             display: block;
         }
         
+        .email-button {
+            background: white;
+            color: #1e3a5f;
+            border: 1px solid #1e3a5f;
+            border-radius: 8px;
+            padding: 10px 18px;
+            font: inherit;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .email-button:hover {
+            background: #f0f4f8;
+        }
+
+        .email-note {
+            color: #444;
+            font-size: 14px;
+            margin-top: 12px;
+            overflow-wrap: anywhere;
+        }
+
         .back-link {
             margin-top: 30px;
             display: inline-block;
@@ -121,6 +143,11 @@
             transition: color 0.2s;
         }
         
+        /* The class sets display, which would override the hidden attribute. */
+        [hidden] {
+            display: none !important;
+        }
+
         .back-link:hover {
             color: #0066cc;
             text-decoration: underline;
@@ -146,11 +173,20 @@
         <div class="progress-text" id="progressText">Initializing...</div>
         <div class="progress-percent" id="progressPercent">0%</div>
         
+        {% if email_offer %}
+        <div id="emailOffer">
+            <button type="button" class="email-button" id="emailButton">Email me when it's ready</button>
+            <p class="email-note" id="emailNote" role="status"></p>
+        </div>
+        {% endif %}
+
         <div class="error-message" id="errorMessage"></div>
         
+        <a href="" class="back-link" id="reloadLink" hidden>Reload this page</a>
         <a href="/" class="back-link" id="backLink" style="display: none;">Return to Home</a>
     </div>
     
+    <script src="{{ url_for('dataexplorer.static', filename='js/de_job_progress.js') }}"></script>
     <script>
         const jobId = '{{ job_id }}';
         const progressBar = document.getElementById('progressBar');
@@ -158,120 +194,66 @@
         const progressPercent = document.getElementById('progressPercent');
         const errorMessage = document.getElementById('errorMessage');
         const backLink = document.getElementById('backLink');
-        let eventSource = null;
-        let reconnectAttempts = 0;
-        const maxReconnectAttempts = 10;
-        let reconnectTimeout = null;
-        
         function updateProgress(percent, step) {
             progressBar.style.width = percent + '%';
             progressText.textContent = step || 'Processing...';
             progressPercent.textContent = percent + '%';
         }
-        
+
+        function hideEmailOffer() {
+            const offer = document.getElementById('emailOffer');
+            if (offer) { offer.hidden = true; }
+        }
+
+        function showStuck(message) {
+            hideEmailOffer();
+            errorMessage.textContent = message;
+            errorMessage.classList.add('show');
+            document.getElementById('reloadLink').hidden = false;
+        }
+
         function showError(error) {
+            hideEmailOffer();
             errorMessage.textContent = 'Error: ' + error;
             errorMessage.classList.add('show');
             backLink.style.display = 'inline-block';
-            if (eventSource) {
-                eventSource.close();
-            }
-            if (reconnectTimeout) {
-                clearTimeout(reconnectTimeout);
-            }
         }
-        
-        function connectProgressStream() {
-            if (eventSource) {
-                eventSource.close();
-            }
-            
-            eventSource = new EventSource(`/dataexplorer/progress/${jobId}`);
-            
-            eventSource.onmessage = function(event) {
-                try {
-                    const data = JSON.parse(event.data);
-                    updateProgress(data.percent || 0, data.step || 'Processing...');
-                    
-                    // Reset reconnect attempts on successful message
-                    reconnectAttempts = 0;
-                    
-                    if (data.done) {
-                        eventSource.close();
-                        if (reconnectTimeout) {
-                            clearTimeout(reconnectTimeout);
-                        }
-                        if (data.error) {
-                            showError(data.error);
-                        } else {
-                            // Success - redirect to report
-                            progressText.textContent = 'Report ready! Redirecting...';
-                            setTimeout(() => {
-                                window.location.href = `/dataexplorer/report/${jobId}`;
-                            }, 1000);
-                        }
-                    }
-                } catch (e) {
-                    console.error('Error parsing progress data:', e);
+
+        // The event stream stays open for the whole run (the server starts or restarts the
+        // job from that open request); the JSON status endpoint covers the gaps between
+        // reconnects. Logic and its tests: static/js/de_job_progress.js.
+        DeJobProgress.create({
+            jobId: jobId,
+            fetch: window.fetch.bind(window),
+            EventSource: window.EventSource,
+            ui: {
+                update: updateProgress,
+                error: showError,
+                stuck: showStuck,
+                redirect: function (url) {
+                    progressText.textContent = 'Report ready! Redirecting...';
+                    setTimeout(function () { window.location.href = url; }, 1000);
                 }
-            };
-            
-            eventSource.onerror = function(error) {
-                // Only handle if connection is actually closed
-                if (eventSource.readyState === EventSource.CLOSED) {
-                    console.warn('Progress stream closed, attempting to reconnect...');
-                    
-                    // Clear any existing reconnect timeout
-                    if (reconnectTimeout) {
-                        clearTimeout(reconnectTimeout);
-                    }
-                    
-                    // Try to reconnect if we haven't exceeded max attempts
-                    if (reconnectAttempts < maxReconnectAttempts) {
-                        reconnectAttempts++;
-                        const delay = Math.min(1000 * reconnectAttempts, 10000); // Exponential backoff, max 10s
-                        reconnectTimeout = setTimeout(function() {
-                            console.log(`Reconnecting to progress stream (attempt ${reconnectAttempts}/${maxReconnectAttempts})...`);
-                            connectProgressStream();
-                        }, delay);
-                    } else {
-                        // Max reconnection attempts reached, check if report is ready
-                        console.warn('Max reconnection attempts reached, checking if report is ready...');
-                        fetch(`/dataexplorer/report/${jobId}`)
-                            .then(response => {
-                                if (response.ok) {
-                                    // Report is ready, redirect
-                                    window.location.href = `/dataexplorer/report/${jobId}`;
-                                } else {
-                                    // Report not ready, show error
-                                    showError('Connection lost. The report may still be generating. Please check back in a moment.');
-                                    backLink.style.display = 'inline-block';
-                                }
-                            })
-                            .catch(() => {
-                                // Can't check, show error
-                                showError('Connection lost. The report may still be generating. Please check back in a moment.');
-                                backLink.style.display = 'inline-block';
-                            });
-                    }
-                }
-                // For other states (CONNECTING, OPEN), just wait - connection might recover
-            };
-        }
-        
-        // Start progress tracking
-        connectProgressStream();
-        
-        // Cleanup on page unload
-        window.addEventListener('beforeunload', function() {
-            if (eventSource) {
-                eventSource.close();
             }
-            if (reconnectTimeout) {
-                clearTimeout(reconnectTimeout);
+        }).start();
+    </script>
+    {% if email_offer %}
+    <script src="{{ url_for('dataexplorer.static', filename='js/de_job_email.js') }}"></script>
+    <script>
+        const emailButton = document.getElementById('emailButton');
+        const emailToggle = DeJobEmail.create({
+            jobId: jobId,
+            email: {{ email_offer.email | tojson }},
+            on: {{ email_offer.on | tojson }},
+            fetch: window.fetch.bind(window),
+            ui: {
+                button: function (text) { emailButton.textContent = text; },
+                note: function (text) { document.getElementById('emailNote').textContent = text; }
             }
         });
+        emailButton.addEventListener('click', emailToggle.toggle);
     </script>
+    {% endif %}
 </body>
 </html>
 

@@ -14,7 +14,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - Default deploy target is **justdata-test** only
 - NEVER deploy to production (justdata) unless explicitly instructed by the user with the exact words "deploy to production"
-- Always use `--source .` deploys to justdata-test for testing
+- Never deploy to justdata-test by hand: early access users sign in there. It changes only when `testing` is promoted to `staging`, or for a hotfix Jay approves
 - Production deploys happen via GitHub Actions on merge to `main`
 - Staging deploys happen via GitHub Actions on merge to `staging`
 - External-testing deploys happen via GitHub Actions on merge to `testing` (service `justdata-testing`)
@@ -33,7 +33,7 @@ feature/*, fix/*, refactor/*, chore/*, docs/*  -->  staging  -->  main
 
 - Feature branches from `staging` using prefixes: `fix/`, `feature/`, `refactor/`, `chore/`, `docs/`
 - PR feature branch to `staging` (1 approval)
-- `staging` -- pre-production, auto-deploys `justdata-test` Cloud Run service, PR to `main` (1 approval)
+- `staging` -- the early access site: people with a signed agreement and the HubSpot box ticked. Auto-deploys `justdata-test`, PR to `main` (1 approval). Feature work goes to `testing` first
 - `testing` -- external-tester environment for LendSight, BizSight, BranchSight and MergerMeter; cut from `staging`, auto-deploys the `justdata-testing` Cloud Run service with `JUSTDATA_ENV=testing`
 - `main` -- production, auto-deploys `justdata` Cloud Run service
 - No persistent developer branches. Old `jay_test`, `jad_test`, `test` branches are retired.
@@ -43,11 +43,12 @@ feature/*, fix/*, refactor/*, chore/*, docs/*  -->  staging  -->  main
 | Branch | Cloud Run service | `JUSTDATA_ENV` | BigQuery cache dataset |
 |--------|-------------------|----------------|------------------------|
 | `main` | `justdata` | `production` | `justdata-ncrc.cache` |
-| `staging` | `justdata-test` | `staging` | `justdata-ncrc.cache` |
+| `staging` | `justdata-test` | `staging` | `justdata-ncrc.cache_staging` |
 | `testing` | `justdata-testing` | `testing` | `justdata-ncrc.cache_testing` |
 
-`JUSTDATA_ENV=testing` is what keeps external-tester cache entries and usage rows
-out of the live tables; it is set by the deploy pipeline, not by hand.
+`JUSTDATA_ENV` keeps each site's cache entries and usage rows in its own tables
+(`justdata/shared/core/environment.py`); the deploy pipeline sets it, not a person.
+Staging admits early access users because the pipeline also sets `EARLY_ACCESS_SITE=true`.
 
 ## Recent Work (Feb 2026)
 

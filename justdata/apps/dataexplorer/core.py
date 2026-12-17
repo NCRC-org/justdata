@@ -4,6 +4,7 @@ DataExplorer Area Analysis Core Logic
 Handles area-based analysis for HMDA mortgage lending data.
 """
 
+from justdata.shared.utils.geo_data import place_label
 import os
 import pandas as pd
 from typing import Dict, List, Any, Optional
@@ -38,7 +39,7 @@ def parse_wizard_parameters(wizard_data: Dict[str, Any]) -> tuple:
     if isinstance(counties, str):
         counties = [c.strip() for c in counties.split(',') if c.strip()]
     
-    # Get years - use wizard data if available, otherwise default to most recent 5 years
+    # Get years - use wizard data if available, otherwise default to the 3 most recent HMDA years (shared hmda_years)
     if 'years' in wizard_data and wizard_data['years']:
         years = wizard_data['years']
         if isinstance(years, str):
@@ -116,8 +117,36 @@ def parse_wizard_parameters(wizard_data: Dict[str, Any]) -> tuple:
     
     # Reverse mortgage
     query_filters['exclude_reverse_mortgages'] = filters.get('reverseMortgage', True)
+
+    # Lien status: first lien is the default. It never applies to home equity loans.
+    query_filters['lien_status'] = 'all' if filters.get('lienStatus') == 'all' else 'first'
     
     return counties, years, query_filters
+
+
+def metro_county_count(cbsa: Optional[str]) -> Optional[int]:
+    """Number of counties in a metro (CBSA) from shared.cbsa_to_county, or None.
+
+    Used only for the report's geography label. Non-metro codes and lookup
+    failures return None, and the page then counts the selected counties only.
+    """
+    code = str(cbsa or '').strip()
+    if not code.isdigit() or len(code) != 5 or code == '99999':
+        return None
+    try:
+        from google.cloud import bigquery
+        from justdata.shared.utils.bigquery_client import get_bigquery_client
+        client = get_bigquery_client(PROJECT_ID, app_name='dataexplorer')
+        sql = (f"SELECT COUNT(DISTINCT geoid5) AS n FROM `{PROJECT_ID}.shared.cbsa_to_county` "
+               "WHERE cbsa_code = @cbsa AND NOT (geoid5 BETWEEN '09001' AND '09015')")
+        job = client.query(sql, job_config=bigquery.QueryJobConfig(query_parameters=[
+            bigquery.ScalarQueryParameter('cbsa', 'STRING', code)]))
+        rows = list(job.result(timeout=30))
+        n = int(rows[0]['n']) if rows else 0
+        return n or None
+    except Exception as e:  # label only, never fail the report
+        logger.warning(f"Could not count counties for metro {code}: {e}")
+        return None
 
 
 def run_area_analysis(
@@ -162,6 +191,14 @@ def run_area_analysis(
                 'success': False,
                 'error': str(e)
             }
+
+        # The page shows validated_years; the Excel download covers the latest 5 HMDA
+        # years as well (excel_years.py). One query reads them all.
+        from justdata.apps.dataexplorer.excel_years import export_years_for, rows_for_years
+        try:
+            query_years = validate_years(export_years_for(validated_years))
+        except ValueError:
+            query_years = validated_years
         
         if progress_tracker:
             progress_tracker.update_progress('connecting_db', 10, 'Connecting to database...')
@@ -174,6 +211,11 @@ def run_area_analysis(
             load_hud_data, save_hud_data
         )
         
+        # Start the Census housing fetch now, so its wait overlaps the census, HUD and BigQuery
+        # work below. The report builder joins it where the housing tables are built.
+        from justdata.apps.dataexplorer.report_builder.housing_overlap import start_housing_prefetch
+        housing_prefetch = start_housing_prefetch(validated_geoids)
+
         # Get census demographics data (check cache first)
         if progress_tracker:
             progress_tracker.update_progress('querying_data', 20, 'Fetching population demographics...')
@@ -192,7 +234,7 @@ def run_area_analysis(
                     if 'acs' not in hist_time_periods and census_data[geoid]:
                         # Add ACS data from census_data to historical_census_data
                         acs_data = census_data[geoid]
-                        if 'adult_population' in acs_data and 'demographics' in acs_data:
+                        if 'total_population' in acs_data and 'demographics' in acs_data:
                             # Convert census_data format to historical_census_data format
                             data_year = acs_data.get('data_year', '')
                             data_source = acs_data.get('data_source', '')
@@ -205,7 +247,7 @@ def run_area_analysis(
                                 'year': f"{acs_year_str} ACS",
                                 'data_year': data_year or f"{acs_year_str} (ACS 5-year estimates)",
                                 'demographics': {
-                                    'total_population': acs_data.get('adult_population', 0),
+                                    'total_population': acs_data.get('total_population', 0),
                                     'white_percentage': acs_data['demographics'].get('white_percentage', 0),
                                     'black_percentage': acs_data['demographics'].get('black_percentage', 0),
                                     'asian_percentage': acs_data['demographics'].get('asian_percentage', 0),
@@ -270,14 +312,10 @@ def run_area_analysis(
                     logger.info(f"[DEBUG] CENSUS_API_KEY is set (preview: {api_key_preview}), length: {len(api_key)}")
                     logger.info(f"[DEBUG] About to fetch historical census data for {len(validated_geoids)} geoids: {validated_geoids}")
                     
-                    # Normalize Connecticut planning regions to counties for census API
-                    from justdata.apps.dataexplorer.connecticut_census_normalizer import normalize_connecticut_census_data
-                    logger.info(f"[DEBUG] Calling normalize_connecticut_census_data with geoids: {validated_geoids}")
-                    historical_census_data = normalize_connecticut_census_data(
-                        validated_geoids,
-                        get_census_data_for_geoids
-                    )
-                    logger.info(f"[DEBUG] normalize_connecticut_census_data returned: type={type(historical_census_data)}, empty={not historical_census_data}, keys={list(historical_census_data.keys()) if historical_census_data else []}")
+                    # Connecticut planning regions go to the Census helpers as they are. The helpers
+                    # call ct_census.census_get, which adds up census tracts when the Census API has
+                    # no figures for a Connecticut geography in a vintage.
+                    historical_census_data = get_census_data_for_geoids(validated_geoids)
                 
                 # Debug: Log structure of historical_census_data after fetching
                 if historical_census_data:
@@ -339,7 +377,7 @@ def run_area_analysis(
                             if 'acs' not in hist_time_periods:
                                 # Add ACS data from census_data to historical_census_data
                                 acs_data = census_data[geoid]
-                                if 'adult_population' in acs_data and 'demographics' in acs_data:
+                                if 'total_population' in acs_data and 'demographics' in acs_data:
                                     # Convert census_data format to historical_census_data format
                                     data_year = acs_data.get('data_year', '')
                                     data_source = acs_data.get('data_source', '')
@@ -355,7 +393,7 @@ def run_area_analysis(
                                         'year': f"{acs_year_str} ACS",
                                         'data_year': data_year or f"{acs_year_str} (ACS 5-year estimates)",
                                         'demographics': {
-                                            'total_population': acs_data.get('adult_population', 0),
+                                            'total_population': acs_data.get('total_population', 0),
                                             'white_percentage': acs_data['demographics'].get('white_percentage', 0),
                                             'black_percentage': acs_data['demographics'].get('black_percentage', 0),
                                             'asian_percentage': acs_data['demographics'].get('asian_percentage', 0),
@@ -397,7 +435,7 @@ def run_area_analysis(
             for geoid in validated_geoids:
                 if geoid in census_data and census_data[geoid]:
                     acs_data = census_data[geoid]
-                    if 'adult_population' in acs_data and 'demographics' in acs_data:
+                    if 'total_population' in acs_data and 'demographics' in acs_data:
                         data_year = acs_data.get('data_year', '')
                         data_source = acs_data.get('data_source', '')
                         import re
@@ -410,7 +448,7 @@ def run_area_analysis(
                                     'year': f"{acs_year_str} ACS",
                                     'data_year': data_year or f"{acs_year_str} (ACS 5-year estimates)",
                                     'demographics': {
-                                        'total_population': acs_data.get('adult_population', 0),
+                                        'total_population': acs_data.get('total_population', 0),
                                         'white_percentage': acs_data['demographics'].get('white_percentage', 0),
                                         'black_percentage': acs_data['demographics'].get('black_percentage', 0),
                                         'asian_percentage': acs_data['demographics'].get('asian_percentage', 0),
@@ -428,24 +466,13 @@ def run_area_analysis(
         # Try to load from cache (raw list of dicts, not DataFrame)
         import pickle
         from pathlib import Path
-        from justdata.apps.dataexplorer.cache_utils import _get_cache_key, CACHE_DIR
-        
-        # Import the cache key function
-        def _get_cache_key(geoids, years, filters):
-            import json
-            import hashlib
-            params_str = json.dumps({
-                'geoids': sorted(geoids),
-                'years': sorted(years),
-                'filters': filters or {}
-            }, sort_keys=True)
-            return hashlib.md5(params_str.encode()).hexdigest()
+        from justdata.apps.dataexplorer.cache_utils import _get_cache_key, CACHE_DIR, HMDA_RAW_CACHE_TYPE
         
         # Check if cache should be bypassed (from wizard_data)
         bypass_cache = wizard_data.get('bypass_cache', False) or wizard_data.get('filters', {}).get('bypass_cache', False)
         
-        cache_key = _get_cache_key(validated_geoids, validated_years, filters)
-        cache_file = CACHE_DIR / f"{cache_key}_hmda_raw.pkl"
+        cache_key = _get_cache_key(validated_geoids, query_years, filters)
+        cache_file = CACHE_DIR / f"{cache_key}_{HMDA_RAW_CACHE_TYPE}.pkl"
         
         all_results = None
         if not bypass_cache and cache_file.exists():
@@ -472,9 +499,9 @@ def run_area_analysis(
                 progress_tracker.update_progress('querying_data', 30, 'Querying HMDA mortgage data from BigQuery...')
             
             # Query HMDA data using LendSight's proven SQL template
-            # We'll query each county separately and combine results (like LendSight does)
+            # All selected counties and years go in one query
             from justdata.apps.lendsight.core import load_sql_template
-            from justdata.apps.dataexplorer.data_utils import get_county_names_from_geoids, execute_mortgage_query_with_filters
+            from justdata.apps.dataexplorer.data_utils import get_county_names_from_geoids, execute_area_mortgage_query
             from justdata.shared.utils.bigquery_client import get_bigquery_client, execute_query
             from justdata.apps.lendsight.data_utils import find_exact_county_match, escape_sql_string
             from justdata.shared.utils.unified_env import get_unified_config
@@ -490,7 +517,7 @@ def run_area_analysis(
                 }
             
             # Save for metadata
-            county_names_list_for_metadata = county_names_list.copy()
+            county_names_list_for_metadata = [place_label(n) for n in county_names_list]  # display copy; the list itself is the query key
             
             # Convert loan purpose from wizard format to LendSight format
             # Use loan_purpose from query_filters (already converted from wizard format)
@@ -500,57 +527,38 @@ def run_area_analysis(
             # Get action_taken filter from wizard
             action_taken_filter = filters.get('action_taken', ['1'])  # Default to originations
             
-            # Query each county/year combination
+            # One query for every selected county and year (rows come back in the
+            # order the old per-county, per-year loop produced them).
             all_results = []
             query_errors = []  # Track errors to surface meaningful messages
-            total_queries = len(county_names_list) * len(validated_years)
-            query_index = 0
             
-            from justdata.apps.dataexplorer.config import PROJECT_ID
-            client = get_bigquery_client(PROJECT_ID, app_name='dataexplorer')
+            if progress_tracker:
+                progress_tracker.update_progress(
+                    'querying_data', 32,
+                    f'Querying HMDA data for {len(county_names_list)} '
+                    f'{"county" if len(county_names_list) == 1 else "counties"} and '
+                    f'{len(query_years)} {"year" if len(query_years) == 1 else "years"}...')
             
-            for county_name in county_names_list:
-                for year in validated_years:
-                    try:
-                        if progress_tracker:
-                            progress_pct = 30 + int((query_index / total_queries) * 20)
-                            progress_tracker.update_progress('querying_data', progress_pct, 
-                                f'Querying {county_name} ({year})...')
-                        
-                        logger.info(f"[DEBUG] Querying: county={county_name}, year={year}, loan_purpose={loan_purpose}, action_taken={action_taken_filter}")
-                        
-                        # Use custom query function that applies all filters
-                        results = execute_mortgage_query_with_filters(
-                            sql_template, county_name, year, loan_purpose, 
-                            action_taken=action_taken_filter,
-                            occupancy=filters.get('occupancy'),
-                            total_units=filters.get('total_units'),
-                            construction=filters.get('construction'),
-                            loan_type=filters.get('loan_type'),
-                            exclude_reverse_mortgages=filters.get('exclude_reverse_mortgages', True)
-                        )
-                        
-                        logger.info(f"[DEBUG] Query returned {len(results)} rows for {county_name} {year}")
-                        if len(results) > 0:
-                            logger.info(f"[DEBUG] Sample result columns: {list(results[0].keys()) if results else 'N/A'}")
-                            if 'total_originations' in results[0]:
-                                total = sum(r.get('total_originations', 0) for r in results)
-                                logger.info(f"[DEBUG] Total originations in this batch: {total:,}")
-                        all_results.extend(results)
-                        # Memory optimization: Clear results after extending to free memory immediately
-                        results = None
-                        query_index += 1
-                        
-                        # Periodic memory cleanup for large analyses
-                        if query_index % 5 == 0:
-                            import gc
-                            gc.collect()
-                        
-                    except Exception as e:
-                        logger.error(f"Error querying {county_name} {year}: {e}", exc_info=True)
-                        query_errors.append(str(e))
-                        query_index += 1
-                        continue
+            logger.info(f"[DEBUG] Querying: {len(county_names_list)} counties, years={query_years}, loan_purpose={loan_purpose}, action_taken={action_taken_filter}")
+            try:
+                all_results = execute_area_mortgage_query(
+                    sql_template, county_names_list, query_years, loan_purpose,
+                    action_taken=action_taken_filter,
+                    occupancy=filters.get('occupancy'),
+                    total_units=filters.get('total_units'),
+                    construction=filters.get('construction'),
+                    loan_type=filters.get('loan_type'),
+                    exclude_reverse_mortgages=filters.get('exclude_reverse_mortgages', True),
+                    lien_status=filters.get('lien_status', 'first')
+                )
+                logger.info(f"[DEBUG] Query returned {len(all_results)} rows")
+                if progress_tracker:
+                    progress_tracker.update_progress(
+                        'querying_data', 48, f'Received {len(all_results):,} lender and tract rows from BigQuery...')
+            except Exception as e:
+                logger.error(f"Error querying HMDA data: {e}", exc_info=True)
+                query_errors.append(str(e))
+                all_results = []
 
             if not all_results:
                 # Surface actual errors instead of generic "no data found"
@@ -610,7 +618,7 @@ def run_area_analysis(
             else:
                 logger.error(f"[DEBUG] No query results returned! No data from queries.")
                 logger.error(f"[DEBUG] Counties queried: {county_names_list}")
-                logger.error(f"[DEBUG] Years queried: {validated_years}")
+                logger.error(f"[DEBUG] Years queried: {query_years}")
                 logger.error(f"[DEBUG] Loan purposes: {loan_purpose}")
             logger.info(f"[DEBUG] =========================================")
             
@@ -618,20 +626,10 @@ def run_area_analysis(
             # We'll convert to DataFrame in the report builder, just like LendSight does
             import pickle
             from pathlib import Path
-            from justdata.apps.dataexplorer.cache_utils import CACHE_DIR
+            from justdata.apps.dataexplorer.cache_utils import CACHE_DIR, HMDA_RAW_CACHE_TYPE
             
-            def _get_cache_key(geoids, years, filters):
-                import json
-                import hashlib
-                params_str = json.dumps({
-                    'geoids': sorted(geoids),
-                    'years': sorted(years),
-                    'filters': filters or {}
-                }, sort_keys=True)
-                return hashlib.md5(params_str.encode()).hexdigest()
-            
-            cache_key = _get_cache_key(validated_geoids, validated_years, filters)
-            cache_file = CACHE_DIR / f"{cache_key}_hmda_raw.pkl"
+            cache_key = _get_cache_key(validated_geoids, query_years, filters)
+            cache_file = CACHE_DIR / f"{cache_key}_{HMDA_RAW_CACHE_TYPE}.pkl"
             with open(cache_file, 'wb') as f:
                 pickle.dump(all_results, f)
             logger.info(f"Cached HMDA raw data: {len(all_results)} rows")
@@ -649,6 +647,14 @@ def run_area_analysis(
         from justdata.apps.dataexplorer.report_builder import build_area_report
         import pandas as pd
         import numpy as np
+
+        # The page's rows: the query also holds the Excel download's earlier years.
+        page_results = rows_for_years(all_results, validated_years)
+        if not page_results:
+            return {
+                'success': False,
+                'error': 'No HMDA data found for the selected counties and years.'
+            }
         
         # Pass raw results (list of dicts) to report builder, just like LendSight does
         # The report builder will convert to DataFrame internally
@@ -661,7 +667,10 @@ def run_area_analysis(
             census_data=census_data,
             historical_census_data=historical_census_data,
             progress_tracker=progress_tracker,
-            action_taken=action_taken_filter  # Pass action_taken to track data type
+            action_taken=action_taken_filter,  # Pass action_taken to track data type
+            loan_purposes=filters.get('loan_purpose'),  # Build only the purpose views that will be shown
+            export_years=query_years if query_years != validated_years else None,  # Excel download years
+            housing_prefetch=housing_prefetch
         )
         
         # Convert all DataFrames to JSON-serializable format for template rendering
@@ -711,7 +720,13 @@ def run_area_analysis(
             logger.error(f"Error converting DataFrames to dicts: {e}", exc_info=True)
             # Re-raise the exception so we know about it
             raise
-        
+
+        # National reference for the Loan costs table: same filters, latest year shown.
+        s2 = report_data.get('section2') or {}
+        if s2.get('years'):
+            from justdata.apps.dataexplorer.report_builder.national_costs import national_loan_costs
+            s2['national_costs'] = national_loan_costs(max(int(y) for y in s2['years']), filters)
+
         if progress_tracker:
             progress_tracker.update_progress('finalizing', 95, 'Finalizing report...')
         
@@ -743,9 +758,9 @@ def run_area_analysis(
         # Get AMFI from HMDA query results (if available)
         # AMFI is stored in ffiec_msa_md_median_family_income column in HMDA data
         amfi = None
-        if all_results:
-            # Extract AMFI from the first record that has it
-            for result in all_results:
+        if page_results:
+            # Extract AMFI from the first record that has it (page years only)
+            for result in page_results:
                 if 'ffiec_msa_md_median_family_income' in result and result['ffiec_msa_md_median_family_income']:
                     try:
                         amfi_value = result['ffiec_msa_md_median_family_income']
@@ -768,12 +783,15 @@ def run_area_analysis(
             'county_names': county_names_list_for_metadata if 'county_names_list_for_metadata' in locals() else [],
             'years': validated_years,
             'cbsa': geography.get('cbsa'),
-            'cbsa_name': geography.get('cbsa_name'),
+            'cbsa_name': place_label(geography.get('cbsa_name')) or None,
             'filters': original_filters,  # Use original wizard format, not query format
             'generated_at': datetime.now().isoformat(),
             'job_id': job_id,
             'minority_population_pct': minority_population_pct,
-            'amfi': amfi
+            'amfi': amfi,
+            'data_type': report_data.get('data_type'),
+            # Every county in the chosen metro, so the page can say "4 of 11 counties".
+            'cbsa_total_counties': metro_county_count(geography.get('cbsa')),
         }
         
         if progress_tracker:
@@ -791,14 +809,14 @@ def run_area_analysis(
                     acs_data = county_data['time_periods']['acs']
                     demographics = acs_data.get('demographics', {})
                     # Note: The key is 'total_population' not 'total_persons' in the demographics dict
-                    adult_pop = demographics.get('total_population', 0)
-                    logger.info(f"[Census Fallback] geoid {geoid}: ACS demographics keys={list(demographics.keys())}, total_population={adult_pop}")
+                    total_pop = demographics.get('total_population', 0)
+                    logger.info(f"[Census Fallback] geoid {geoid}: ACS demographics keys={list(demographics.keys())}, total_population={total_pop}")
                     census_data[geoid] = {
                         'county_fips': county_data.get('county_fips'),
                         'county_name': county_data.get('county_name'),
                         'state_fips': county_data.get('state_fips'),
                         'demographics': demographics,
-                        'adult_population': adult_pop,
+                        'total_population': total_pop,
                         'data_year': acs_data.get('data_year', ''),
                         'data_source': 'Extracted from historical_census_data ACS'
                     }

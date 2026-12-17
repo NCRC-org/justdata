@@ -4,12 +4,11 @@ BizSight Core Analysis Logic
 Single-county small business lending analysis with map visualization.
 """
 
-import os
 import sys
 import json
 import pandas as pd
-from typing import Dict, List, Optional
-from datetime import datetime
+from typing import Dict, Optional
+from datetime import datetime, timezone
 from pathlib import Path
 
 # Add repo root to path
@@ -17,10 +16,20 @@ REPO_ROOT = Path(__file__).parent.parent.parent.absolute()
 sys.path.insert(0, str(REPO_ROOT))
 
 from justdata.apps.bizsight.config import BizSightConfig
+from justdata.shared.utils import ct_geography
+from justdata.shared.utils.geo_data import place_label
 from justdata.apps.bizsight.utils.bigquery_client import BigQueryClient
 from justdata.shared.utils.progress_tracker import ProgressTracker
-from justdata.apps.bizsight.report_builder import create_top_lenders_table, create_county_summary_table, create_comparison_table, calculate_hhi_by_year, calculate_hhi_for_lenders, safe_int, safe_float
+from justdata.shared.reporting.area_comparison import metro_info as shared_metro_info
+from justdata.shared.reporting.lmi_definition import finish_lmi_info, lmi_texts, start_lmi_info
+from justdata.apps.bizsight.report_builder import benchmarks_from_row, apply_lender_names, create_top_lenders_table, create_county_summary_table, create_comparison_table, calculate_hhi_by_year, calculate_hhi_for_lenders, classified_totals, statewide_hhi_by_year, safe_int, safe_float
 from justdata.apps.bizsight.ai_analysis import BizSightAnalyzer
+from justdata.apps.bizsight.money import report_to_dollars
+from justdata.shared.utils.error_ref import GENERIC_ERROR, user_error
+from justdata.shared.analysis.narrative.deferred import attach_deferred, json_inputs, narratives_now_or_later
+from justdata.shared.utils.perf import perf_stages, start_perf, timed
+from justdata.shared.utils.hhi import hhi_concentration_label
+from justdata.shared.utils.no_data import share
 
 
 def parse_web_parameters(county_data: dict, years_str: str) -> tuple:
@@ -29,11 +38,13 @@ def parse_web_parameters(county_data: dict, years_str: str) -> tuple:
     
     Args:
         county_data: Dictionary with county info (name, geoid5, etc.)
-        years_str: Comma-separated years (e.g., "2018,2019,2020")
+        years_str: Comma-separated years (e.g., "2021,2022,2023")
     
     Returns:
         Tuple of (geoid5, years_list)
     """
+    if not isinstance(county_data, dict):
+        raise ValueError("BizSight analyzes one county at a time; county_data must be one county")
     # Extract GEOID5 from county data
     geoid5 = county_data.get('geoid5') or county_data.get('GEOID5')
     if not geoid5:
@@ -41,29 +52,44 @@ def parse_web_parameters(county_data: dict, years_str: str) -> tuple:
     
     # Parse years
     years = [int(y.strip()) for y in years_str.split(",") if y.strip().isdigit()]
-    
+    # A Connecticut old county has CRA data only before the planning-region
+    # switch and a region only from it (ct_geography.sb_years): each runs on
+    # its own years, with no minimum beyond one year.
+    is_ct = ct_geography.geo_type(geoid5) is not None
+    years = ct_geography.sb_years(geoid5, years)
+
     # Validate year range
-    # Allow 1 year for planning regions (2024 only), otherwise require MIN_YEARS
-    is_planning_region = county_data.get('is_planning_region', False)
-    min_required_years = 1 if is_planning_region else BizSightConfig.MIN_YEARS
+    min_required_years = 1 if is_ct else BizSightConfig.MIN_YEARS
     if len(years) < min_required_years:
-        if is_planning_region:
-            raise ValueError("Planning region analysis requires 2024 data")
+        if ct_geography.is_planning_region(geoid5):
+            raise ValueError(f"Planning region analysis requires {BizSightConfig.CT_PLANNING_REGION_FIRST_YEAR} or later data")
+        elif ct_geography.is_old_county(geoid5):
+            raise ValueError(f"Connecticut old county analysis requires data before {BizSightConfig.CT_PLANNING_REGION_FIRST_YEAR}")
         else:
             raise ValueError(f"Must select at least {BizSightConfig.MIN_YEARS} years")
     
     # Validate years are in range
     min_year = min(years)
     max_year = max(years)
-    # Limit to most recent 5 years (2020-2024)
-    if min_year < 2020 or max_year > 2024:
-        raise ValueError("Years must be between 2020 and 2024 (most recent 5 years)")
+    # Limit to the analysis window (config.SB_YEARS)
+    first_year, last_year = BizSightConfig.SB_YEARS[0], BizSightConfig.SB_YEARS[-1]
+    if min_year < first_year or max_year > last_year:
+        raise ValueError(f"Years must be between {first_year} and {last_year} (most recent 5 years)")
     
     return str(geoid5).zfill(5), sorted(years)
 
 
+def rebuild_narratives(inputs: Dict) -> Dict:
+    """The narratives of a stored run, written again from the inputs stored
+    with its tables (shared/utils/staged_results.py)."""
+    from justdata.apps.bizsight.ai_analysis import build_narratives
+    return build_narratives(inputs['input'], inputs['county_name'], inputs['state_name'],
+                            [int(y) for y in inputs['years']], BizSightAnalyzer())
+
+
 def run_analysis(county_data: dict, years_str: str, job_id: str = None, 
-                 progress_tracker: Optional[ProgressTracker] = None) -> Dict:
+                 progress_tracker: Optional[ProgressTracker] = None,
+                 defer_narratives: bool = False) -> Dict:
     """
     Run small business lending analysis for a single county.
     
@@ -72,41 +98,51 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
         years_str: Comma-separated years
         job_id: Optional job ID for tracking
         progress_tracker: Optional progress tracker
+        defer_narratives: return once the tables are built; the model's
+            narratives are written later (shared/analysis/narrative/deferred.py)
     
     Returns:
         Dictionary with success status and results
     """
+    perf_ref = start_perf('bizsight')
     try:
         # Initialize progress
         if progress_tracker:
-            progress_tracker.update_progress('initializing', 0, 'Initializing analysis... Let\'s do this! 🚀')
+            progress_tracker.update_progress('initializing', 0, 'Querying federal records')
         
         # Parse parameters
         geoid5, years = parse_web_parameters(county_data, years_str)
-        county_name = county_data.get('name', 'Unknown County')
-        is_planning_region = county_data.get('is_planning_region', False)
+        # The run's years sit inside config.SB_YEARS (parse_web_parameters).
+        # Every "latest year" figure (comparison, benchmarks, top lenders, HHI,
+        # summary totals) uses the newest; "% change since" uses the first.
+        latest_year, baseline_year = years[-1], years[0]
+        # Display name only (repaired, DC not repeated); queries use geoid5.
+        county_name = place_label(county_data.get('name')) or 'Unknown County'
+        is_planning_region = ct_geography.is_planning_region(geoid5)
+        is_ct_geo = ct_geography.geo_type(geoid5) is not None
         
         if progress_tracker:
             progress_tracker.update_progress('preparing_data', 5, 
-                f'Preparing data for {county_name}... Unpacking the data puzzle! 🧩')
+                'Querying federal records')
         
         # Initialize BigQuery client
         if progress_tracker:
-            progress_tracker.update_progress('connecting_db', 20, 'Connecting to BigQuery... Time to tap into that data goldmine! 💎')
+            progress_tracker.update_progress('connecting_db', 20, 'Querying federal records')
         
         bq_client = BigQueryClient()
         query_errors = []  # Track errors to surface meaningful messages
 
         # Fetch aggregate data with census demographics
         if progress_tracker:
-            progress_tracker.update_progress('fetching_data', 30,
-                'Fetching tract-level lending data with census demographics... Digging deep for insights! ⛏️')
+            progress_tracker.update_progress('querying_data', 30,
+                'Querying federal records')
 
         print(f"DEBUG: Starting BigQuery aggregate query for GEOID5: {geoid5}, years: {years}")
         try:
-            aggregate_query = bq_client.get_aggregate_data_with_census(geoid5, years)
-            print(f"DEBUG: Aggregate query completed, converting to DataFrame...")
-            aggregate_df = aggregate_query.to_dataframe()
+            with timed('bq:aggregate'):
+                aggregate_query = bq_client.get_aggregate_data_with_census(geoid5, years)
+                print("DEBUG: Aggregate query completed, converting to DataFrame...")
+                aggregate_df = aggregate_query.to_dataframe()
             print(f"DEBUG: Aggregate DataFrame created: {len(aggregate_df)} rows")
         except Exception as e:
             error_str = str(e)
@@ -124,61 +160,85 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
                     }
                 return {
                     'success': False,
-                    'error': f'Query error: {query_errors[0]}'
+                    'error': user_error(GENERIC_ERROR, context=f'bizsight query error: {query_errors[0][:500]}')[0]
                 }
             return {
                 'success': False,
                 'error': f'No small business lending data found for {county_name}'
             }
+
+        # Too few loans in the latest year to compare anything (Jay, 2026-12-07).
+        from justdata.shared.core.minimum_data import too_few_loans
+        last_loans = 0
+        if 'loan_count' in aggregate_df.columns:
+            last_rows = aggregate_df[aggregate_df['year'].astype(int) == int(latest_year)]
+            last_loans = int(pd.to_numeric(last_rows['loan_count'], errors='coerce').fillna(0).sum())
+        too_few = too_few_loans(county_name, latest_year, last_loans,
+                                ('small business loan', 'small business loans'), 'BizSight report')
+        if too_few:
+            return {'success': False, 'error': too_few, 'too_little_data': True}
+
+        # LMI in dollars and the comparison metro's counties (Jay, 2026-12-10):
+        # one small query in the background, beside the disclosure and
+        # benchmark queries below; a failure leaves the text out.
+        lmi_job = start_lmi_info(lambda: bq_client.client, bq_client.project_id, geoid5, latest_year)
         
-        # Fetch disclosure data for top lenders table (2024) and HHI by year (all years)
+        # Fetch disclosure data for top lenders table (latest year) and HHI by year (all years)
         if progress_tracker:
-            progress_tracker.update_progress('fetching_data', 40, 
-                'Fetching lender-level disclosure data... Who\'s lending where? Let\'s find out! 🏦')
+            progress_tracker.update_progress('querying_data', 40, 
+                'Querying federal records')
         
-        print(f"DEBUG: Starting BigQuery disclosure query for GEOID5: {geoid5}, year: 2024, is_planning_region: {is_planning_region}")
+        print(f"DEBUG: Starting BigQuery disclosure query for GEOID5: {geoid5}, year: {latest_year}, is_planning_region: {is_planning_region}")
         try:
-            disclosure_query_2024 = bq_client.get_disclosure_data(geoid5, [2024], is_planning_region=is_planning_region)
-            print(f"DEBUG: Disclosure query completed, converting to DataFrame...")
-            disclosure_df = disclosure_query_2024.to_dataframe()
+            with timed('bq:disclosure_latest'):
+                disclosure_query_latest = bq_client.get_disclosure_data(geoid5, [latest_year], is_planning_region=is_planning_region)
+                print("DEBUG: Disclosure query completed, converting to DataFrame...")
+                disclosure_df = disclosure_query_latest.to_dataframe()
             print(f"DEBUG: Disclosure DataFrame created: {len(disclosure_df)} rows")
         except Exception as e:
             print(f"ERROR: BigQuery disclosure query failed: {e}")
             query_errors.append(str(e))
             disclosure_df = pd.DataFrame()
         
-        # Verify that disclosure_df only contains 2024 data
+        # Verify that disclosure_df only contains the latest year
         if 'year' in disclosure_df.columns:
             unique_years = disclosure_df['year'].unique()
-            if len(unique_years) > 1 or (len(unique_years) == 1 and unique_years[0] != 2024):
-                print(f"DEBUG: WARNING - disclosure_df contains years {unique_years}, expected only 2024")
+            if len(unique_years) > 1 or (len(unique_years) == 1 and int(unique_years[0]) != latest_year):
+                print(f"DEBUG: WARNING - disclosure_df contains years {unique_years}, expected only {latest_year}")
             else:
-                print(f"DEBUG: Verified disclosure_df contains only 2024 data")
+                print(f"DEBUG: Verified disclosure_df contains only {latest_year} data")
         else:
-            print(f"DEBUG: WARNING - disclosure_df has no 'year' column, cannot verify year filtering")
+            print("DEBUG: WARNING - disclosure_df has no 'year' column, cannot verify year filtering")
         
         # Also fetch disclosure data for all years for HHI by year calculation
         print(f"DEBUG: Starting BigQuery disclosure query for all years: {years}, is_planning_region: {is_planning_region}")
         try:
-            disclosure_query_all = bq_client.get_disclosure_data(geoid5, years, is_planning_region=is_planning_region)
-            print(f"DEBUG: Disclosure query for all years completed, converting to DataFrame...")
-            disclosure_df_all_years = disclosure_query_all.to_dataframe()
+            with timed('bq:disclosure_all_years'):
+                disclosure_query_all = bq_client.get_disclosure_data(geoid5, years, is_planning_region=is_planning_region)
+                print("DEBUG: Disclosure query for all years completed, converting to DataFrame...")
+                disclosure_df_all_years = disclosure_query_all.to_dataframe()
             print(f"DEBUG: Disclosure DataFrame for all years created: {len(disclosure_df_all_years)} rows")
         except Exception as e:
             print(f"ERROR: BigQuery disclosure all-years query failed: {e}")
             query_errors.append(str(e))
             disclosure_df_all_years = pd.DataFrame()
         
+        # One name per lender (agency code plus respondent ID) across both
+        # frames; lenders that share a name show their headquarters.
+        apply_lender_names(disclosure_df, disclosure_df_all_years)
+
         # Build county summary table (Section 2) - most recent 5 years
         if progress_tracker:
             progress_tracker.update_progress('building_report', 50, 
-                'Section 2: Creating county summary table... Organizing the data! 📋')
+                'Aggregating results')
         county_summary_df = pd.DataFrame()
+        county_counts = []
         if not aggregate_df.empty:
             print(f"DEBUG: Creating county summary table from {len(aggregate_df)} aggregate rows")
             print(f"DEBUG: Aggregate DF columns: {aggregate_df.columns.tolist()}")
             print(f"DEBUG: Aggregate DF years: {aggregate_df['year'].unique() if 'year' in aggregate_df.columns else 'no year column'}")
             county_summary_df = create_county_summary_table(aggregate_df, years)
+            county_counts = county_summary_df.attrs.get('loan_counts') or []
             print(f"DEBUG: County summary table created: {len(county_summary_df)} rows")
             if not county_summary_df.empty:
                 print(f"DEBUG: County summary table columns: {county_summary_df.columns.tolist()}")
@@ -188,8 +248,8 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
         
         # Fetch state and national benchmarks for comparison table (Section 3)
         if progress_tracker:
-            progress_tracker.update_progress('fetching_data', 45, 
-                'Loading state and national benchmarks... Setting the bar for comparison! 📈')
+            progress_tracker.update_progress('querying_data', 45, 
+                'Querying federal records')
         
         # Handle District of Columbia special case (GEOID5 starts with 11, but DC is both county and state)
         # For DC, state_fips should be "11" (DC's state FIPS code)
@@ -198,120 +258,17 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
         state_benchmarks = {}
         national_benchmarks = {}
         
-        # Try to load benchmarks from individual JSON files first (if pre-generated)
-        # Look for state file: state_fips.json (e.g., "01.json", "12.json") or consolidated benchmarks.json
-        # Check multiple possible locations - prioritize apps/data where files were generated
-        print(f"DEBUG: Looking for benchmark files. State FIPS: {state_fips}")
-        print(f"DEBUG: DATA_DIR from config: {BizSightConfig.DATA_DIR}")
-        print(f"DEBUG: DATA_DIR as Path: {Path(BizSightConfig.DATA_DIR)}")
-        print(f"DEBUG: DATA_DIR exists: {Path(BizSightConfig.DATA_DIR).exists()}")
-        
-        possible_dirs = [
-            Path(BizSightConfig.DATA_DIR),  # apps/data (where files were generated)
-            Path(__file__).parent / 'data',  # apps/bizsight/data
-            Path(__file__).parent.parent.parent / 'data',  # #JustData_Repo/data
-            Path(__file__).parent.parent.parent / 'data' / 'benchmarks',  # #JustData_Repo/data/benchmarks
-            Path(BizSightConfig.DATA_DIR) / 'benchmarks',  # apps/data/benchmarks
-            Path(BizSightConfig.DATA_DIR) / 'processed',  # apps/data/processed
-            Path(BizSightConfig.DATA_DIR) / 'raw',  # apps/data/raw
-        ]
-        
-        print(f"DEBUG: Checking {len(possible_dirs)} possible directories for benchmark files...")
-        for i, dir_path in enumerate(possible_dirs):
-            print(f"DEBUG:   [{i+1}] {dir_path} (exists: {dir_path.exists()})")
-        
-        state_file = None
-        national_file = None
-        consolidated_file = None
-        
-        # Find files in any of the possible directories
-        for benchmarks_dir in possible_dirs:
-            if benchmarks_dir.exists():
-                test_state_file = benchmarks_dir / f"{state_fips.zfill(2)}.json"
-                test_national_file = benchmarks_dir / "national.json"
-                test_consolidated_file = benchmarks_dir / "benchmarks.json"
-                
-                if test_state_file.exists() and not state_file:
-                    state_file = test_state_file
-                    print(f"DEBUG: Found state benchmark file at {state_file}")
-                if test_national_file.exists() and not national_file:
-                    national_file = test_national_file
-                    print(f"DEBUG: Found national benchmark file at {national_file}")
-                if test_consolidated_file.exists() and not consolidated_file:
-                    consolidated_file = test_consolidated_file
-                    print(f"DEBUG: Found consolidated benchmark file at {consolidated_file}")
-        
-        # If not found, try default location
-        if not state_file:
-            benchmarks_dir = Path(BizSightConfig.DATA_DIR)
-            state_file = benchmarks_dir / f"{state_fips.zfill(2)}.json"
-        if not national_file:
-            benchmarks_dir = Path(BizSightConfig.DATA_DIR)
-            national_file = benchmarks_dir / "national.json"
-        if not consolidated_file:
-            benchmarks_dir = Path(BizSightConfig.DATA_DIR)
-            consolidated_file = benchmarks_dir / "benchmarks.json"
-        
-        # Try individual state file first
-        if state_file.exists():
-            try:
-                print(f"DEBUG: Loading state benchmarks from {state_file}")
-                with open(state_file, 'r') as f:
-                    state_data = json.load(f)
-                    # Handle different file structures
-                    if isinstance(state_data, dict):
-                        state_benchmarks = state_data.get('2024', state_data)  # Try 2024 key, or use whole dict
-                    else:
-                        state_benchmarks = state_data
-                    print(f"DEBUG: Loaded state benchmarks from file: {state_benchmarks}")
-            except Exception as e:
-                print(f"Warning: Failed to load state benchmarks from {state_file}: {e}")
-                import traceback
-                traceback.print_exc()
-        
-        # Try national file
-        if national_file.exists():
-            try:
-                print(f"DEBUG: Loading national benchmarks from {national_file}")
-                with open(national_file, 'r') as f:
-                    national_data = json.load(f)
-                    # Handle different file structures
-                    if isinstance(national_data, dict):
-                        national_benchmarks = national_data.get('2024', national_data)  # Try 2024 key, or use whole dict
-                    else:
-                        national_benchmarks = national_data
-                    print(f"DEBUG: Loaded national benchmarks from file: {national_benchmarks}")
-            except Exception as e:
-                print(f"Warning: Failed to load national benchmarks from {national_file}: {e}")
-                import traceback
-                traceback.print_exc()
-        
-        # Fallback: Try consolidated benchmarks.json file
-        if (not state_benchmarks or not national_benchmarks) and consolidated_file.exists():
-            try:
-                print(f"DEBUG: Loading benchmarks from consolidated file {consolidated_file}")
-                with open(consolidated_file, 'r') as f:
-                    benchmarks_data = json.load(f)
-                    # Get state benchmarks
-                    if not state_benchmarks and 'states' in benchmarks_data and state_fips in benchmarks_data['states']:
-                        state_benchmarks = benchmarks_data['states'][state_fips].get('2024', {})
-                        print(f"DEBUG: Loaded state benchmarks from consolidated file: {state_benchmarks}")
-                    # Get national benchmarks
-                    if not national_benchmarks and 'national' in benchmarks_data and '2024' in benchmarks_data['national']:
-                        national_benchmarks = benchmarks_data['national']['2024']
-                        print(f"DEBUG: Loaded national benchmarks from consolidated file: {national_benchmarks}")
-            except Exception as e:
-                print(f"Warning: Failed to load benchmarks from consolidated file: {e}")
-                import traceback
-                traceback.print_exc()
-        
-        # If benchmarks not loaded from file, query BigQuery
+        # State and national benchmarks are read from bizsight.sb_county_summary
+        # every run, never from pre-generated JSON files: local copies made from
+        # the table before the agency-code fix (2026-12-01) were double counted.
+        # Query BigQuery
         if not state_benchmarks or not national_benchmarks:
             if not state_benchmarks:
                 try:
                     print(f"DEBUG: Fetching state benchmarks from BigQuery for state FIPS: {state_fips}")
-                    state_query = bq_client.get_state_benchmarks(state_fips, year=2024)
-                    state_df = state_query.to_dataframe()
+                    with timed('bq:state_benchmarks'):
+                        state_query = bq_client.get_state_benchmarks(state_fips, year=latest_year)
+                        state_df = state_query.to_dataframe()
                     if not state_df.empty:
                         row = state_df.iloc[0]
                         state_total = safe_int(row.get('total_loans', 0))
@@ -320,6 +277,7 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
                         state_num_100k_250k = safe_int(row.get('num_100k_250k', 0))
                         state_num_250k_1m = safe_int(row.get('num_250k_1m', 0))
                         state_amt_under_100k = safe_float(row.get('amt_under_100k', 0.0))
+                        state_amt_100k_250k = safe_float(row.get('amt_100k_250k', 0.0))
                         state_amt_250k_1m = safe_float(row.get('amt_250k_1m', 0.0))
                         state_numsb_under_1m = safe_int(row.get('numsb_under_1m', 0))
                         state_amtsb_under_1m = safe_float(row.get('amtsb_under_1m', 0.0))
@@ -335,26 +293,30 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
                         state_middle_income_amount = float(row.get('middle_income_amount', 0.0))
                         state_upper_income_amount = float(row.get('upper_income_amount', 0.0))
                         
+                        # Tract income shares on the classified basis, as in the benchmark files
+                        state_classified = state_low_income_loans + state_moderate_income_loans + state_middle_income_loans + state_upper_income_loans
+                        state_classified_amount = state_low_income_amount + state_moderate_income_amount + state_middle_income_amount + state_upper_income_amount
                         state_benchmarks = {
                             'total_loans': state_total,
                             'total_amount': state_amount,
-                            'pct_loans_under_100k': (state_num_under_100k / state_total * 100) if state_total > 0 else 0.0,
-                            'pct_loans_100k_250k': (state_num_100k_250k / state_total * 100) if state_total > 0 else 0.0,
-                            'pct_loans_250k_1m': (state_num_250k_1m / state_total * 100) if state_total > 0 else 0.0,
-                            'pct_loans_sb_under_1m': (state_numsb_under_1m / state_total * 100) if state_total > 0 else 0.0,
-                            'pct_loans_lmi_tract': (state_lmi_loans / state_total * 100) if state_total > 0 else 0.0,
-                            'pct_amount_under_100k': (state_amt_under_100k / state_amount * 100) if state_amount > 0 else 0.0,
-                            'pct_amount_250k_1m': (state_amt_250k_1m / state_amount * 100) if state_amount > 0 else 0.0,
-                            'pct_amount_sb_under_1m': (state_amtsb_under_1m / state_amount * 100) if state_amount > 0 else 0.0,
+                            'pct_loans_under_100k': share(state_num_under_100k, state_total),
+                            'pct_loans_100k_250k': share(state_num_100k_250k, state_total),
+                            'pct_loans_250k_1m': share(state_num_250k_1m, state_total),
+                            'pct_loans_sb_under_1m': share(state_numsb_under_1m, state_total),
+                            'pct_loans_lmi_tract': share(state_lmi_loans, state_classified),
+                            'pct_amount_under_100k': share(state_amt_under_100k, state_amount),
+                            'pct_amount_100k_250k': share(state_amt_100k_250k, state_amount),
+                            'pct_amount_250k_1m': share(state_amt_250k_1m, state_amount),
+                            'pct_amount_sb_under_1m': share(state_amtsb_under_1m, state_amount),
                             # Income category percentages
-                            'pct_loans_low_income': (state_low_income_loans / state_total * 100) if state_total > 0 else 0.0,
-                            'pct_loans_moderate_income': (state_moderate_income_loans / state_total * 100) if state_total > 0 else 0.0,
-                            'pct_loans_middle_income': (state_middle_income_loans / state_total * 100) if state_total > 0 else 0.0,
-                            'pct_loans_upper_income': (state_upper_income_loans / state_total * 100) if state_total > 0 else 0.0,
-                            'pct_amount_low_income': (state_low_income_amount / state_amount * 100) if state_amount > 0 else 0.0,
-                            'pct_amount_moderate_income': (state_moderate_income_amount / state_amount * 100) if state_amount > 0 else 0.0,
-                            'pct_amount_middle_income': (state_middle_income_amount / state_amount * 100) if state_amount > 0 else 0.0,
-                            'pct_amount_upper_income': (state_upper_income_amount / state_amount * 100) if state_amount > 0 else 0.0
+                            'pct_loans_low_income': share(state_low_income_loans, state_classified),
+                            'pct_loans_moderate_income': share(state_moderate_income_loans, state_classified),
+                            'pct_loans_middle_income': share(state_middle_income_loans, state_classified),
+                            'pct_loans_upper_income': share(state_upper_income_loans, state_classified),
+                            'pct_amount_low_income': share(state_low_income_amount, state_classified_amount),
+                            'pct_amount_moderate_income': share(state_moderate_income_amount, state_classified_amount),
+                            'pct_amount_middle_income': share(state_middle_income_amount, state_classified_amount),
+                            'pct_amount_upper_income': share(state_upper_income_amount, state_classified_amount)
                         }
                         print(f"DEBUG: State benchmarks loaded from BigQuery: {state_benchmarks}")
                 except Exception as e:
@@ -364,9 +326,10 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             
             if not national_benchmarks:
                 try:
-                    print(f"DEBUG: Fetching national benchmarks from BigQuery")
-                    national_query = bq_client.get_national_benchmarks(year=2024)
-                    national_df = national_query.to_dataframe()
+                    print("DEBUG: Fetching national benchmarks from BigQuery")
+                    with timed('bq:national_benchmarks'):
+                        national_query = bq_client.get_national_benchmarks(year=latest_year)
+                        national_df = national_query.to_dataframe()
                     if not national_df.empty:
                         row = national_df.iloc[0]
                         national_total = safe_int(row.get('total_loans', 0))
@@ -375,6 +338,7 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
                         national_num_100k_250k = safe_int(row.get('num_100k_250k', 0))
                         national_num_250k_1m = safe_int(row.get('num_250k_1m', 0))
                         national_amt_under_100k = safe_float(row.get('amt_under_100k', 0.0))
+                        national_amt_100k_250k = safe_float(row.get('amt_100k_250k', 0.0))
                         national_amt_250k_1m = safe_float(row.get('amt_250k_1m', 0.0))
                         national_numsb_under_1m = safe_int(row.get('numsb_under_1m', 0))
                         national_amtsb_under_1m = safe_float(row.get('amtsb_under_1m', 0.0))
@@ -390,26 +354,30 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
                         national_middle_income_amount = float(row.get('middle_income_amount', 0.0))
                         national_upper_income_amount = float(row.get('upper_income_amount', 0.0))
                         
+                        # Tract income shares on the classified basis, as in the benchmark files
+                        national_classified = national_low_income_loans + national_moderate_income_loans + national_middle_income_loans + national_upper_income_loans
+                        national_classified_amount = national_low_income_amount + national_moderate_income_amount + national_middle_income_amount + national_upper_income_amount
                         national_benchmarks = {
                             'total_loans': national_total,
                             'total_amount': national_amount,
-                            'pct_loans_under_100k': (national_num_under_100k / national_total * 100) if national_total > 0 else 0.0,
-                            'pct_loans_100k_250k': (national_num_100k_250k / national_total * 100) if national_total > 0 else 0.0,
-                            'pct_loans_250k_1m': (national_num_250k_1m / national_total * 100) if national_total > 0 else 0.0,
-                            'pct_loans_sb_under_1m': (national_numsb_under_1m / national_total * 100) if national_total > 0 else 0.0,
-                            'pct_loans_lmi_tract': (national_lmi_loans / national_total * 100) if national_total > 0 else 0.0,
-                            'pct_amount_under_100k': (national_amt_under_100k / national_amount * 100) if national_amount > 0 else 0.0,
-                            'pct_amount_250k_1m': (national_amt_250k_1m / national_amount * 100) if national_amount > 0 else 0.0,
-                            'pct_amount_sb_under_1m': (national_amtsb_under_1m / national_amount * 100) if national_amount > 0 else 0.0,
+                            'pct_loans_under_100k': share(national_num_under_100k, national_total),
+                            'pct_loans_100k_250k': share(national_num_100k_250k, national_total),
+                            'pct_loans_250k_1m': share(national_num_250k_1m, national_total),
+                            'pct_loans_sb_under_1m': share(national_numsb_under_1m, national_total),
+                            'pct_loans_lmi_tract': share(national_lmi_loans, national_classified),
+                            'pct_amount_under_100k': share(national_amt_under_100k, national_amount),
+                            'pct_amount_100k_250k': share(national_amt_100k_250k, national_amount),
+                            'pct_amount_250k_1m': share(national_amt_250k_1m, national_amount),
+                            'pct_amount_sb_under_1m': share(national_amtsb_under_1m, national_amount),
                             # Income category percentages
-                            'pct_loans_low_income': (national_low_income_loans / national_total * 100) if national_total > 0 else 0.0,
-                            'pct_loans_moderate_income': (national_moderate_income_loans / national_total * 100) if national_total > 0 else 0.0,
-                            'pct_loans_middle_income': (national_middle_income_loans / national_total * 100) if national_total > 0 else 0.0,
-                            'pct_loans_upper_income': (national_upper_income_loans / national_total * 100) if national_total > 0 else 0.0,
-                            'pct_amount_low_income': (national_low_income_amount / national_amount * 100) if national_amount > 0 else 0.0,
-                            'pct_amount_moderate_income': (national_moderate_income_amount / national_amount * 100) if national_amount > 0 else 0.0,
-                            'pct_amount_middle_income': (national_middle_income_amount / national_amount * 100) if national_amount > 0 else 0.0,
-                            'pct_amount_upper_income': (national_upper_income_amount / national_amount * 100) if national_amount > 0 else 0.0
+                            'pct_loans_low_income': share(national_low_income_loans, national_classified),
+                            'pct_loans_moderate_income': share(national_moderate_income_loans, national_classified),
+                            'pct_loans_middle_income': share(national_middle_income_loans, national_classified),
+                            'pct_loans_upper_income': share(national_upper_income_loans, national_classified),
+                            'pct_amount_low_income': share(national_low_income_amount, national_classified_amount),
+                            'pct_amount_moderate_income': share(national_moderate_income_amount, national_classified_amount),
+                            'pct_amount_middle_income': share(national_middle_income_amount, national_classified_amount),
+                            'pct_amount_upper_income': share(national_upper_income_amount, national_classified_amount)
                         }
                         print(f"DEBUG: National benchmarks loaded from BigQuery: {national_benchmarks}")
                 except Exception as e:
@@ -423,116 +391,126 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
         if not national_benchmarks:
             national_benchmarks = {}
         
-        # Get county 2020 data for % change calculations (baseline year - most recent 5 years)
-        county_2020_data = None
+        # County figures for the first year of the window, the "% change since" baseline
+        county_baseline_data = None
         try:
-            county_2020_df = pd.DataFrame()
+            county_baseline_df = pd.DataFrame()
             if 'year' in aggregate_df.columns:
                 # Handle both string and int year values
-                if aggregate_df['year'].dtype in ['int64', 'int32', 'int']:
-                    county_2020_df = aggregate_df[aggregate_df['year'] == 2020].copy()
-                else:
-                    county_2020_df = aggregate_df[aggregate_df['year'].astype(str) == '2020'].copy()
-            print(f"DEBUG: County 2020 data: {len(county_2020_df)} rows")
-            if not county_2020_df.empty:
-                county_2020_num_under_100k = safe_int(county_2020_df.get('num_under_100k', pd.Series([0])).sum())
-                county_2020_num_100k_250k = safe_int(county_2020_df.get('num_100k_250k', pd.Series([0])).sum())
-                county_2020_num_250k_1m = safe_int(county_2020_df.get('num_250k_1m', pd.Series([0])).sum())
-                county_2020_amt_under_100k = float(county_2020_df.get('amt_under_100k', pd.Series([0.0])).sum())
-                county_2020_amt_250k_1m = float(county_2020_df.get('amt_250k_1m', pd.Series([0.0])).sum())
-                numsb_col = 'numsbrev_under_1m' if 'numsbrev_under_1m' in county_2020_df.columns else 'numsb_under_1m'
-                amtsb_col = 'amtsbrev_under_1m' if 'amtsbrev_under_1m' in county_2020_df.columns else 'amtsb_under_1m'
-                county_2020_numsb_under_1m = safe_int(county_2020_df.get(numsb_col, pd.Series([0])).sum())
-                county_2020_amtsb_under_1m = float(county_2020_df.get(amtsb_col, pd.Series([0.0])).sum())
+                county_baseline_df = aggregate_df[aggregate_df['year'].astype(int) == baseline_year].copy()
+            print(f"DEBUG: County baseline data: {len(county_baseline_df)} rows")
+            if not county_baseline_df.empty:
+                county_baseline_num_under_100k = safe_int(county_baseline_df.get('num_under_100k', pd.Series([0])).sum())
+                county_baseline_num_100k_250k = safe_int(county_baseline_df.get('num_100k_250k', pd.Series([0])).sum())
+                county_baseline_num_250k_1m = safe_int(county_baseline_df.get('num_250k_1m', pd.Series([0])).sum())
+                county_baseline_amt_under_100k = float(county_baseline_df.get('amt_under_100k', pd.Series([0.0])).sum())
+                county_baseline_amt_250k_1m = float(county_baseline_df.get('amt_250k_1m', pd.Series([0.0])).sum())
+                numsb_col = 'numsbrev_under_1m' if 'numsbrev_under_1m' in county_baseline_df.columns else 'numsb_under_1m'
+                amtsb_col = 'amtsbrev_under_1m' if 'amtsbrev_under_1m' in county_baseline_df.columns else 'amtsb_under_1m'
+                county_baseline_numsb_under_1m = safe_int(county_baseline_df.get(numsb_col, pd.Series([0])).sum())
+                county_baseline_amtsb_under_1m = float(county_baseline_df.get(amtsb_col, pd.Series([0.0])).sum())
                 
                 # LMI = low + moderate income loans
-                if 'low_income_loans' in county_2020_df.columns:
-                    county_2020_lmi_tract_loans = int(county_2020_df['low_income_loans'].fillna(0).sum()) + int(county_2020_df['moderate_income_loans'].fillna(0).sum() if 'moderate_income_loans' in county_2020_df.columns else 0)
+                if 'low_income_loans' in county_baseline_df.columns:
+                    county_baseline_lmi_tract_loans = int(county_baseline_df['low_income_loans'].fillna(0).sum()) + int(county_baseline_df['moderate_income_loans'].fillna(0).sum() if 'moderate_income_loans' in county_baseline_df.columns else 0)
                 else:
-                    county_2020_lmi_tract_loans = 0
+                    county_baseline_lmi_tract_loans = 0
                 
-                # Calculate 2020 income category breakdowns from pre-computed columns
-                county_2020_low_income_loans = 0
-                county_2020_moderate_income_loans = 0
-                county_2020_middle_income_loans = 0
-                county_2020_upper_income_loans = 0
-                county_2020_low_income_amount = 0.0
-                county_2020_moderate_income_amount = 0.0
-                county_2020_middle_income_amount = 0.0
-                county_2020_upper_income_amount = 0.0
+                # Calculate baseline-year income category breakdowns from pre-computed columns
+                county_baseline_low_income_loans = 0
+                county_baseline_moderate_income_loans = 0
+                county_baseline_middle_income_loans = 0
+                county_baseline_upper_income_loans = 0
+                county_baseline_low_income_amount = 0.0
+                county_baseline_moderate_income_amount = 0.0
+                county_baseline_middle_income_amount = 0.0
+                county_baseline_upper_income_amount = 0.0
 
-                if 'low_income_loans' in county_2020_df.columns:
-                    county_2020_low_income_loans = int(county_2020_df['low_income_loans'].fillna(0).sum())
-                    county_2020_moderate_income_loans = int(county_2020_df['moderate_income_loans'].fillna(0).sum()) if 'moderate_income_loans' in county_2020_df.columns else 0
-                    county_2020_middle_income_loans = 0
-                    county_2020_upper_income_loans = int(county_2020_df['midu_income_loans'].fillna(0).sum()) if 'midu_income_loans' in county_2020_df.columns else 0
-                if 'low_income_amount' in county_2020_df.columns:
-                    county_2020_low_income_amount = float(county_2020_df['low_income_amount'].fillna(0).sum())
-                    county_2020_moderate_income_amount = float(county_2020_df['moderate_income_amount'].fillna(0).sum()) if 'moderate_income_amount' in county_2020_df.columns else 0.0
-                    county_2020_middle_income_amount = 0.0
-                    county_2020_upper_income_amount = float(county_2020_df['midu_income_amount'].fillna(0).sum()) if 'midu_income_amount' in county_2020_df.columns else 0.0
+                if 'low_income_loans' in county_baseline_df.columns:
+                    county_baseline_low_income_loans = int(county_baseline_df['low_income_loans'].fillna(0).sum())
+                    county_baseline_moderate_income_loans = int(county_baseline_df['moderate_income_loans'].fillna(0).sum()) if 'moderate_income_loans' in county_baseline_df.columns else 0
+                    county_baseline_middle_income_loans = 0
+                    county_baseline_upper_income_loans = int(county_baseline_df['midu_income_loans'].fillna(0).sum()) if 'midu_income_loans' in county_baseline_df.columns else 0
+                if 'low_income_amount' in county_baseline_df.columns:
+                    county_baseline_low_income_amount = float(county_baseline_df['low_income_amount'].fillna(0).sum())
+                    county_baseline_moderate_income_amount = float(county_baseline_df['moderate_income_amount'].fillna(0).sum()) if 'moderate_income_amount' in county_baseline_df.columns else 0.0
+                    county_baseline_middle_income_amount = 0.0
+                    county_baseline_upper_income_amount = float(county_baseline_df['midu_income_amount'].fillna(0).sum()) if 'midu_income_amount' in county_baseline_df.columns else 0.0
                 
-                county_2020_total_loans = county_2020_num_under_100k + county_2020_num_100k_250k + county_2020_num_250k_1m
-                county_2020_amt_100k_250k = float(county_2020_df.get('amt_100k_250k', pd.Series([0.0])).sum())
-                county_2020_total_amount = county_2020_amt_under_100k + county_2020_amt_100k_250k + county_2020_amt_250k_1m
+                county_baseline_total_loans = county_baseline_num_under_100k + county_baseline_num_100k_250k + county_baseline_num_250k_1m
+                county_baseline_amt_100k_250k = float(county_baseline_df.get('amt_100k_250k', pd.Series([0.0])).sum())
+                county_baseline_total_amount = county_baseline_amt_under_100k + county_baseline_amt_100k_250k + county_baseline_amt_250k_1m
                 
-                county_2020_data = {
-                    'total_loans': county_2020_total_loans,
-                    'total_amount': county_2020_total_amount,
-                    'num_under_100k': county_2020_num_under_100k,
-                    'num_100k_250k': county_2020_num_100k_250k,
-                    'num_250k_1m': county_2020_num_250k_1m,
-                    'numsb_under_1m': county_2020_numsb_under_1m,
-                    'low_income_loans': county_2020_low_income_loans,
-                    'moderate_income_loans': county_2020_moderate_income_loans,
-                    'middle_income_loans': county_2020_middle_income_loans,
-                    'upper_income_loans': county_2020_upper_income_loans,
-                    'low_income_amount': county_2020_low_income_amount,
-                    'moderate_income_amount': county_2020_moderate_income_amount,
-                    'middle_income_amount': county_2020_middle_income_amount,
-                    'upper_income_amount': county_2020_upper_income_amount,
-                    'lmi_tract_loans': county_2020_lmi_tract_loans,
-                    'amt_under_100k': county_2020_amt_under_100k,
-                    'amt_100k_250k': county_2020_amt_100k_250k,
-                    'amt_250k_1m': county_2020_amt_250k_1m,
-                    'amtsb_under_1m': county_2020_amtsb_under_1m
+                county_baseline_data = {
+                    'total_loans': county_baseline_total_loans,
+                    'total_amount': county_baseline_total_amount,
+                    'num_under_100k': county_baseline_num_under_100k,
+                    'num_100k_250k': county_baseline_num_100k_250k,
+                    'num_250k_1m': county_baseline_num_250k_1m,
+                    'numsb_under_1m': county_baseline_numsb_under_1m,
+                    'low_income_loans': county_baseline_low_income_loans,
+                    'moderate_income_loans': county_baseline_moderate_income_loans,
+                    'middle_income_loans': county_baseline_middle_income_loans,
+                    'upper_income_loans': county_baseline_upper_income_loans,
+                    'low_income_amount': county_baseline_low_income_amount,
+                    'moderate_income_amount': county_baseline_moderate_income_amount,
+                    'middle_income_amount': county_baseline_middle_income_amount,
+                    'upper_income_amount': county_baseline_upper_income_amount,
+                    'lmi_tract_loans': county_baseline_lmi_tract_loans,
+                    'amt_under_100k': county_baseline_amt_under_100k,
+                    'amt_100k_250k': county_baseline_amt_100k_250k,
+                    'amt_250k_1m': county_baseline_amt_250k_1m,
+                    'amtsb_under_1m': county_baseline_amtsb_under_1m
                 }
-                print(f"DEBUG: County 2020 data calculated: total_loans={county_2020_total_loans}, total_amount={county_2020_total_amount}")
+                print(f"DEBUG: County baseline data calculated: total_loans={county_baseline_total_loans}, total_amount={county_baseline_total_amount}")
             else:
-                print(f"DEBUG: County 2020 data: county_2020_df is empty")
+                print("DEBUG: County baseline data: county_baseline_df is empty")
         except Exception as e:
-            print(f"Warning: Failed to calculate county 2020 data: {e}")
+            print(f"Warning: Failed to calculate county baseline data: {e}")
             import traceback
             traceback.print_exc()
         
         # Build comparison table (Section 3) - County, State, National Comparison
         if progress_tracker:
-            progress_tracker.update_progress('section_3', 70, 
-                'Section 3: Creating comparison table... See how we stack up! 📊')
+            progress_tracker.update_progress('building_report', 70, 
+                'Aggregating results')
         comparison_df = pd.DataFrame()
+        # Rest of the metro or micro area (Jay, 2026-12-10), summed in BigQuery.
+        metro_benchmarks, metro_info = None, None
+        try:
+            with timed('bq:metro_benchmarks'):
+                metro_df = bq_client.get_metro_benchmarks(geoid5, latest_year).to_dataframe()
+            metro_info = shared_metro_info(metro_df.iloc[0] if not metro_df.empty else None, 'total_loans')
+            if metro_info:
+                metro_benchmarks = benchmarks_from_row(metro_df.iloc[0])
+        except Exception as e:
+            print(f"Warning: Failed to fetch metro benchmarks: {e}")
         if not aggregate_df.empty:
-            print(f"DEBUG: Creating comparison table")
+            print("DEBUG: Creating comparison table")
             print(f"DEBUG: State benchmarks available: {bool(state_benchmarks)}, keys: {list(state_benchmarks.keys()) if state_benchmarks else 'None'}")
             print(f"DEBUG: National benchmarks available: {bool(national_benchmarks)}, keys: {list(national_benchmarks.keys()) if national_benchmarks else 'None'}")
-            print(f"DEBUG: County 2020 data available: {bool(county_2020_data)}")
+            print(f"DEBUG: County baseline data available: {bool(county_baseline_data)}")
             try:
-                comparison_df = create_comparison_table(aggregate_df, state_benchmarks, national_benchmarks, county_2020_data)
+                comparison_df = create_comparison_table(aggregate_df, state_benchmarks, national_benchmarks, county_baseline_data,
+                                                        year=latest_year, baseline_year=baseline_year,
+                                                        include_state=not str(geoid5).zfill(5).startswith('11'),
+                                                        metro_benchmarks=metro_benchmarks)
                 print(f"DEBUG: Comparison table created: {len(comparison_df)} rows")
                 if not comparison_df.empty:
                     print(f"DEBUG: Comparison table columns: {comparison_df.columns.tolist()}")
                     print(f"DEBUG: Comparison table first row: {comparison_df.iloc[0].to_dict()}")
                     print(f"DEBUG: Comparison table sample: {comparison_df.head(3).to_dict('records')}")
                 else:
-                    print(f"DEBUG: WARNING - Comparison table is EMPTY!")
+                    print("DEBUG: WARNING - Comparison table is EMPTY!")
             except Exception as e:
                 print(f"DEBUG: ERROR creating comparison table: {e}")
                 import traceback
                 traceback.print_exc()
         
-        # Build top lenders table (Section 4) - 2024 only
+        # Build top lenders table (Section 4) - latest year only
         if progress_tracker:
-            progress_tracker.update_progress('section_4', 75, 
-                'Section 4: Creating top lenders table... Who are the big players? 🏆')
+            progress_tracker.update_progress('building_report', 75, 
+                'Aggregating results')
         top_lenders_df = pd.DataFrame()
         hhi_value = None
         hhi_concentration = None
@@ -541,74 +519,21 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             print(f"DEBUG: Disclosure DF columns: {disclosure_df.columns.tolist()}")
             print(f"DEBUG: Disclosure DF years: {disclosure_df['year'].unique() if 'year' in disclosure_df.columns else 'no year column'}")
             print(f"DEBUG: Disclosure DF lenders: {disclosure_df['lender_name'].nunique() if 'lender_name' in disclosure_df.columns else 'no lender_name column'} unique lenders")
-            top_lenders_df = create_top_lenders_table(disclosure_df, year=2024)
+            top_lenders_df = create_top_lenders_table(disclosure_df, year=latest_year)
             print(f"DEBUG: Top lenders table created: {len(top_lenders_df)} rows")
             if not top_lenders_df.empty:
                 print(f"DEBUG: Top lenders table columns: {top_lenders_df.columns.tolist()}")
                 print(f"DEBUG: Top lenders table first row: {top_lenders_df.iloc[0].to_dict()}")
         
-        # Calculate HHI using dollar amounts of small business loans in 2024
-        # We can calculate from either disclosure_df or top_lenders_df
+        # HHI on the latest year's dollar amounts, lenders keyed by agency code plus
+        # respondent ID (calculate_hhi_for_lenders), never by name.
         if not disclosure_df.empty:
-            # Filter to 2024 data (handle both string and int year values)
-            if 'year' in disclosure_df.columns:
-                disclosure_year_str = disclosure_df['year'].astype(str)
-                disclosure_2024 = disclosure_df[disclosure_year_str == '2024'].copy()
-                print(f"DEBUG: Filtered disclosure to 2024: {len(disclosure_2024)} rows from {len(disclosure_df)} total")
+            raw_hhi = calculate_hhi_for_lenders(disclosure_df, latest_year, rounded=False)
+            hhi_value = round(raw_hhi, 2) if raw_hhi is not None else None
+            if hhi_value is not None:
+                hhi_concentration = hhi_concentration_label(raw_hhi)
             else:
-                disclosure_2024 = disclosure_df.copy()
-            
-            # Deduplicate by respondent_id to avoid inflated amounts from JOIN
-            if 'respondent_id' in disclosure_2024.columns:
-                disclosure_2024 = disclosure_2024.drop_duplicates(subset=['respondent_id'], keep='first')
-                print(f"DEBUG: After dedup by respondent_id: {len(disclosure_2024)} rows")
-
-            # Get total loan amounts by lender
-            if 'lender_name' in disclosure_2024.columns:
-                # Sum all amount fields for each lender
-                amt_fields = ['amt_under_100k', 'amt_100k_250k', 'amt_250k_1m']
-                lender_amounts = {}
-                for lender_name in disclosure_2024['lender_name'].unique():
-                    lender_df = disclosure_2024[disclosure_2024['lender_name'] == lender_name]
-                    total_amt = 0.0
-                    for field in amt_fields:
-                        if field in lender_df.columns:
-                            amt_sum = lender_df[field].sum()
-                            total_amt += float(amt_sum) if pd.notna(amt_sum) else 0.0
-                    if total_amt > 0:
-                        lender_amounts[lender_name] = total_amt
-                
-                print(f"DEBUG: Found {len(lender_amounts)} lenders with amounts > 0")
-                if lender_amounts:
-                    print(f"DEBUG: Sample lender amounts: {dict(list(lender_amounts.items())[:3])}")
-                
-                # Calculate HHI (following Branch Seeker pattern)
-                if lender_amounts:
-                    total_amount = sum(lender_amounts.values())
-                    if total_amount > 0:
-                        # Calculate market shares as percentages (like Branch Seeker)
-                        market_shares = {}
-                        for lender_name, lender_amt in lender_amounts.items():
-                            market_shares[lender_name] = (lender_amt / total_amount) * 100
-                        
-                        # Calculate HHI: sum of squared market shares (0-10,000 scale)
-                        hhi = sum(share ** 2 for share in market_shares.values())
-                        hhi_value = round(hhi, 2)
-                        
-                        # Determine concentration level
-                        if hhi_value < 1500:
-                            hhi_concentration = 'Low concentration (competitive market)'
-                        elif hhi_value < 2500:
-                            hhi_concentration = 'Moderate concentration'
-                        else:
-                            hhi_concentration = 'High concentration'
-                        
-                        print(f"DEBUG: HHI calculated: {hhi_value:.2f} ({hhi_concentration})")
-                        print(f"DEBUG: Total loan amount: ${total_amount:,.0f}, Number of lenders: {len(lender_amounts)}")
-                else:
-                    print("DEBUG: WARNING - No lender amounts found for HHI calculation")
-            else:
-                print("DEBUG: WARNING - No 'lender_name' column in disclosure data for HHI calculation")
+                print("DEBUG: WARNING - No lender amounts found for HHI calculation")
         elif not top_lenders_df.empty:
             # Fallback: Calculate HHI from top_lenders_df if disclosure_df is empty
             print("DEBUG: Calculating HHI from top_lenders_df (disclosure_df was empty)")
@@ -616,7 +541,7 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             lender_amounts = {}
             # Try different column names for amount
             amt_col = None
-            for col in ['Amt Total', 'Amt Total (in $000s)', 'amt_total']:
+            for col in ['Amt Total', 'amt_total']:
                 if col in top_lenders_df.columns:
                     amt_col = col
                     break
@@ -635,7 +560,7 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
                             lender_amounts[lender_name] = float(amt_total)
                 print(f"DEBUG: Found {len(lender_amounts)} lenders with amounts from top_lenders_df")
             else:
-                print(f"DEBUG: WARNING - No amount column found in top_lenders_df for HHI calculation")
+                print("DEBUG: WARNING - No amount column found in top_lenders_df for HHI calculation")
             
             if lender_amounts:
                 total_amount = sum(lender_amounts.values())
@@ -647,66 +572,74 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
                     
                     # Calculate HHI: sum of squared market shares (0-10,000 scale)
                     hhi = sum(share ** 2 for share in market_shares.values())
+                    # Classify on the unrounded index; round only for display.
+                    hhi_concentration = hhi_concentration_label(hhi)
                     hhi_value = round(hhi, 2)
-                    
-                    # Determine concentration level
-                    if hhi_value < 1500:
-                        hhi_concentration = 'Low concentration (competitive market)'
-                    elif hhi_value < 2500:
-                        hhi_concentration = 'Moderate concentration'
-                    else:
-                        hhi_concentration = 'High concentration'
                     
                     print(f"DEBUG: HHI calculated from top_lenders_df: {hhi_value:.2f} ({hhi_concentration})")
                     print(f"DEBUG: Total loan amount: ${total_amount:,.0f}, Number of lenders: {len(lender_amounts)}")
         else:
             print("DEBUG: WARNING - Cannot calculate HHI: both disclosure_df and top_lenders_df are empty or missing required columns")
         
-        # Calculate HHI by year (2018-2024) for Section 5
+        # Calculate HHI by year (every year of the run) for Section 5
         hhi_by_year = []
         # Use disclosure_df_all_years if available, otherwise try disclosure_df, then fallback
         if not disclosure_df_all_years.empty:
             print(f"DEBUG: Calculating HHI by year from disclosure_df_all_years for years: {years}")
             hhi_by_year = calculate_hhi_by_year(disclosure_df_all_years, years)
         elif not disclosure_df.empty:
-            print(f"DEBUG: Calculating HHI by year from disclosure_df (2024 only) for years: {years}")
-            # Only 2024 data available, calculate for 2024 only
-            hhi_value_2024 = calculate_hhi_for_lenders(disclosure_df, 2024)
-            if hhi_value_2024 is not None:
-                if hhi_value_2024 < 1500:
-                    concentration = 'Low concentration (competitive market)'
-                elif hhi_value_2024 < 2500:
-                    concentration = 'Moderate concentration'
-                else:
-                    concentration = 'High concentration'
+            print(f"DEBUG: Calculating HHI by year from disclosure_df ({latest_year} only) for years: {years}")
+            # Only the latest year is available, so calculate for it alone
+            raw_hhi_latest = calculate_hhi_for_lenders(disclosure_df, latest_year, rounded=False)
+            hhi_value_latest = round(raw_hhi_latest, 2) if raw_hhi_latest is not None else None
+            if hhi_value_latest is not None:
+                concentration = hhi_concentration_label(raw_hhi_latest)
                 hhi_by_year.append({
-                    'year': 2024,
-                    'hhi_value': hhi_value_2024,
+                    'year': latest_year,
+                    'hhi_value': hhi_value_latest,
                     'concentration_level': concentration
                 })
         elif not top_lenders_df.empty:
             # Fallback: Calculate HHI by year from top_lenders_df if available
-            # Note: top_lenders_df only has 2024 data, so we can only calculate for 2024
-            print(f"DEBUG: Calculating HHI by year from top_lenders_df (2024 only)")
+            # Note: top_lenders_df only has the latest year, so only that year is calculated
+            print(f"DEBUG: Calculating HHI by year from top_lenders_df ({latest_year} only)")
             # Use the HHI already calculated above if available
             if hhi_value is not None:
                 hhi_by_year.append({
-                    'year': 2024,
+                    'year': latest_year,
                     'hhi_value': hhi_value,
                     'concentration_level': hhi_concentration
                 })
         
+        # Statewide HHI for the same years, from the same tables, joins and
+        # de-duplication as the county figure (Workflow 13277160986). Carried
+        # on each hhi_by_year entry so the cache, page and exports get it. A
+        # failure leaves it out and never fails the report.
+        # DC is its own state: no statewide HHI beside it (it would be DC again).
+        if hhi_by_year and not str(geoid5).zfill(5).startswith('11'):
+            try:
+                with timed('bq:state_hhi'):
+                    state_rows = bq_client.get_state_lender_amounts(str(geoid5).zfill(5)[:2], years).to_dataframe()
+                state_hhi = {int(r['year']): r['hhi_value'] for r in
+                             statewide_hhi_by_year(state_rows.to_dict('records'), years)}
+                for entry in hhi_by_year:
+                    entry['state_hhi_value'] = state_hhi.get(int(entry['year']))
+                    entry['state_name'] = county_data.get('state_name', '')
+            except Exception as e:
+                print(f"[WARNING] Statewide HHI failed: {type(e).__name__}")
+
         print(f"DEBUG: HHI by year calculated: {len(hhi_by_year)} years")
         for hhi_year_data in hhi_by_year:
             print(f"DEBUG: Year {hhi_year_data['year']}: HHI={hhi_year_data.get('hhi_value')}, Level={hhi_year_data.get('concentration_level')}")
         
-        # Fetch county summary statistics for 2024 only (for the summary table next to map)
+        # Fetch county summary statistics for the latest year (for the summary table next to map)
         if progress_tracker:
-            progress_tracker.update_progress('section_1', 55, 
-                'Section 1: Preparing geographic overview... Mapping it out! 🗺️')
+            progress_tracker.update_progress('building_report', 55, 
+                'Aggregating results')
         
-        summary_query = bq_client.get_county_summary_stats(geoid5, [2024])  # 2024 only for summary table
-        summary_df = summary_query.to_dataframe()
+        with timed('bq:county_summary'):
+            summary_query = bq_client.get_county_summary_stats(geoid5, [latest_year])
+            summary_df = summary_query.to_dataframe()
         
         # Get county minority threshold for race layers - calculate from aggregate data
         # Use median minority percentage from tracts in the county
@@ -719,8 +652,8 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
         
         # Prepare tract data for map
         if progress_tracker:
-            progress_tracker.update_progress('section_1', 60, 
-                'Section 1: Preparing map data and visualizations... Making it look pretty! 🎨')
+            progress_tracker.update_progress('building_report', 60, 
+                'Aggregating results')
         
         # Aggregate tract data across years
         # Use census_tract_geoid (from SQL alias) or fallback to tract_geoid if it exists
@@ -765,9 +698,9 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             def get_year_amounts(tract_id):
                 tract_id_str = str(tract_id)
                 year_amounts = tract_year_data.get(tract_id_str, {})
-                # Ensure all years 2020-2024 are present (with 0 if missing)
+                # Every year of the run is present (0 if missing)
                 result = {}
-                for year in ['2020', '2021', '2022', '2023', '2024']:
+                for year in [str(y) for y in years]:
                     result[year] = float(year_amounts.get(year, 0.0))
                 return result
             
@@ -855,45 +788,44 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             tract_summary['loan_amount_quartile'] = 'Q1'
         
         # Prepare summary table data
-        summary_row = summary_df.iloc[0] if not summary_df.empty else {}
-        # Calculate income category percentages for summary statistics (2024 only)
-        # Filter to 2024 data (handle both string and int year values)
+        # Calculate income category percentages for summary statistics (latest year only)
+        # Filter to the latest year (handle both string and int year values)
         if 'year' in aggregate_df.columns:
             aggregate_year_str = aggregate_df['year'].astype(str)
-            summary_2024_df = aggregate_df[aggregate_year_str == '2024'].copy()
-            print(f"DEBUG: Filtered aggregate to 2024: {len(summary_2024_df)} rows from {len(aggregate_df)} total")
+            summary_latest_df = aggregate_df[aggregate_year_str == str(latest_year)].copy()
+            print(f"DEBUG: Filtered aggregate to {latest_year}: {len(summary_latest_df)} rows from {len(aggregate_df)} total")
             print(f"DEBUG: Year column type: {aggregate_df['year'].dtype}, unique values: {aggregate_df['year'].unique()}")
         else:
-            summary_2024_df = aggregate_df.copy()
+            summary_latest_df = aggregate_df.copy()
             print("DEBUG: No 'year' column in aggregate_df, using all data")
         
-        print(f"DEBUG: Summary 2024 DF has {len(summary_2024_df)} rows")
-        print(f"DEBUG: Summary 2024 DF columns: {summary_2024_df.columns.tolist() if not summary_2024_df.empty else 'empty'}")
+        print(f"DEBUG: Summary latest-year DF has {len(summary_latest_df)} rows")
+        print(f"DEBUG: Summary latest-year DF columns: {summary_latest_df.columns.tolist() if not summary_latest_df.empty else 'empty'}")
         
-        if not summary_2024_df.empty and 'income_level' in summary_2024_df.columns:
-            print(f"DEBUG: income_level values: {summary_2024_df['income_level'].value_counts().to_dict()}")
-            print(f"DEBUG: income_level nulls: {summary_2024_df['income_level'].isna().sum()}")
+        if not summary_latest_df.empty and 'income_level' in summary_latest_df.columns:
+            print(f"DEBUG: income_level values: {summary_latest_df['income_level'].value_counts().to_dict()}")
+            print(f"DEBUG: income_level nulls: {summary_latest_df['income_level'].isna().sum()}")
         
-        summary_total_loans = safe_int(summary_2024_df.get('loan_count', pd.Series([0])).sum()) if not summary_2024_df.empty else 0
-        summary_total_amount = float(summary_2024_df.get('loan_amount', pd.Series([0.0])).sum()) if not summary_2024_df.empty else 0.0
+        summary_total_loans = safe_int(summary_latest_df.get('loan_count', pd.Series([0])).sum()) if not summary_latest_df.empty else 0
+        summary_total_amount = float(summary_latest_df.get('loan_amount', pd.Series([0.0])).sum()) if not summary_latest_df.empty else 0.0
         
-        # Extract amtsb_under_1m from aggregate data (2024 only)
+        # Extract amtsb_under_1m from aggregate data (latest year only)
         # Try both column name variations (amounts are in thousands)
         amtsb_under_1m = 0.0
-        if not summary_2024_df.empty:
+        if not summary_latest_df.empty:
             # Check for both possible column names
-            if 'amtsbrev_under_1m' in summary_2024_df.columns:
-                amtsb_under_1m = float(summary_2024_df['amtsbrev_under_1m'].sum())
+            if 'amtsbrev_under_1m' in summary_latest_df.columns:
+                amtsb_under_1m = float(summary_latest_df['amtsbrev_under_1m'].sum())
                 print(f"DEBUG: Found amtsbrev_under_1m column, sum: {amtsb_under_1m}")
-            elif 'amtsb_under_1m' in summary_2024_df.columns:
-                amtsb_under_1m = float(summary_2024_df['amtsb_under_1m'].sum())
+            elif 'amtsb_under_1m' in summary_latest_df.columns:
+                amtsb_under_1m = float(summary_latest_df['amtsb_under_1m'].sum())
                 print(f"DEBUG: Found amtsb_under_1m column, sum: {amtsb_under_1m}")
             else:
-                print(f"DEBUG: WARNING - Neither amtsbrev_under_1m nor amtsb_under_1m found in columns: {summary_2024_df.columns.tolist()}")
+                print(f"DEBUG: WARNING - Neither amtsbrev_under_1m nor amtsb_under_1m found in columns: {summary_latest_df.columns.tolist()}")
                 # Try to find any column with 'under' and '1m' in the name
-                for col in summary_2024_df.columns:
+                for col in summary_latest_df.columns:
                     if 'under' in col.lower() and '1m' in col.lower() and 'amt' in col.lower():
-                        amtsb_under_1m = float(summary_2024_df[col].sum())
+                        amtsb_under_1m = float(summary_latest_df[col].sum())
                         print(f"DEBUG: Found alternative column '{col}', sum: {amtsb_under_1m}")
                         break
         
@@ -909,17 +841,17 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
         summary_middle_income_amount = 0.0
         summary_upper_income_amount = 0.0
 
-        if not summary_2024_df.empty:
-            if 'low_income_loans' in summary_2024_df.columns:
-                summary_low_income_loans = int(summary_2024_df['low_income_loans'].fillna(0).sum())
-                summary_moderate_income_loans = int(summary_2024_df['moderate_income_loans'].fillna(0).sum()) if 'moderate_income_loans' in summary_2024_df.columns else 0
+        if not summary_latest_df.empty:
+            if 'low_income_loans' in summary_latest_df.columns:
+                summary_low_income_loans = int(summary_latest_df['low_income_loans'].fillna(0).sum())
+                summary_moderate_income_loans = int(summary_latest_df['moderate_income_loans'].fillna(0).sum()) if 'moderate_income_loans' in summary_latest_df.columns else 0
                 summary_middle_income_loans = 0
-                summary_upper_income_loans = int(summary_2024_df['midu_income_loans'].fillna(0).sum()) if 'midu_income_loans' in summary_2024_df.columns else 0
-            if 'low_income_amount' in summary_2024_df.columns:
-                summary_low_income_amount = float(summary_2024_df['low_income_amount'].fillna(0).sum())
-                summary_moderate_income_amount = float(summary_2024_df['moderate_income_amount'].fillna(0).sum()) if 'moderate_income_amount' in summary_2024_df.columns else 0.0
+                summary_upper_income_loans = int(summary_latest_df['midu_income_loans'].fillna(0).sum()) if 'midu_income_loans' in summary_latest_df.columns else 0
+            if 'low_income_amount' in summary_latest_df.columns:
+                summary_low_income_amount = float(summary_latest_df['low_income_amount'].fillna(0).sum())
+                summary_moderate_income_amount = float(summary_latest_df['moderate_income_amount'].fillna(0).sum()) if 'moderate_income_amount' in summary_latest_df.columns else 0.0
                 summary_middle_income_amount = 0.0
-                summary_upper_income_amount = float(summary_2024_df['midu_income_amount'].fillna(0).sum()) if 'midu_income_amount' in summary_2024_df.columns else 0.0
+                summary_upper_income_amount = float(summary_latest_df['midu_income_amount'].fillna(0).sum()) if 'midu_income_amount' in summary_latest_df.columns else 0.0
                 print(f"DEBUG: Income breakdown - Loans: Low={summary_low_income_loans}, Mod={summary_moderate_income_loans}, MidU={summary_upper_income_loans}")
                 print(f"DEBUG: Income breakdown - Amounts: Low={summary_low_income_amount}, Mod={summary_moderate_income_amount}, MidU={summary_upper_income_amount}")
         
@@ -931,33 +863,47 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
         # Calculate LMI tract data from pre-computed columns (low + moderate)
         lmi_tract_loans_calculated = 0
         lmi_tract_amount_calculated = 0.0
-        if not summary_2024_df.empty and 'low_income_loans' in summary_2024_df.columns:
+        if not summary_latest_df.empty and 'low_income_loans' in summary_latest_df.columns:
             lmi_tract_loans_calculated = summary_low_income_loans + summary_moderate_income_loans
             lmi_tract_amount_calculated = summary_low_income_amount + summary_moderate_income_amount
             print(f"DEBUG: LMI tract data: loans={lmi_tract_loans_calculated}, amount={lmi_tract_amount_calculated}")
 
-        # Calculate LMI percentages
-        pct_loans_to_lmi = (lmi_tract_loans_calculated / summary_total_loans * 100) if summary_total_loans > 0 else 0.0
-        pct_dollars_to_lmi = (lmi_tract_amount_calculated / summary_total_amount * 100) if summary_total_amount > 0 else 0.0
+        # Tract income shares divide by loans with a tract income classification
+        # (the state and national basis); the excluded count is shown under Section 3.
+        classified_loans, classified_amount = classified_totals(summary_latest_df)
+        unclassified_loans = max(summary_total_loans - classified_loans, 0)
+        pct_loans_to_lmi = share(lmi_tract_loans_calculated, classified_loans)
+        pct_dollars_to_lmi = share(lmi_tract_amount_calculated, classified_amount)
+
+        # First-year LMI amount for the summary strip's change; the Section 2
+        # share no longer multiplies back to it.
+        lmi_tract_amount_first_year = None
+        if 'year' in aggregate_df.columns and 'low_income_amount' in aggregate_df.columns and years:
+            first_df = aggregate_df[aggregate_df['year'].astype(str) == str(min(years))]
+            if not first_df.empty:
+                lmi_tract_amount_first_year = float(first_df['low_income_amount'].fillna(0).sum()) + (
+                    float(first_df['moderate_income_amount'].fillna(0).sum()) if 'moderate_income_amount' in first_df.columns else 0.0)
 
         summary_table = {
-            'total_loans': summary_total_loans,  # Use calculated total from summary_2024_df, not summary_row
-            'total_loan_amount': summary_total_amount,  # Use calculated total from summary_2024_df, not summary_row
+            'total_loans': summary_total_loans,  # Use calculated total from summary_latest_df, not summary_row
+            'total_loan_amount': summary_total_amount,  # Use calculated total from summary_latest_df, not summary_row
             'pct_loans_to_lmi_tracts': pct_loans_to_lmi,
             'pct_dollars_to_lmi_tracts': pct_dollars_to_lmi,
             'lmi_tract_loans': lmi_tract_loans_calculated,
             'lmi_tract_amount': lmi_tract_amount_calculated,
-            'amtsb_under_1m': amtsb_under_1m,  # Use value extracted from aggregate data (in thousands)
+            'lmi_tract_amount_first_year': lmi_tract_amount_first_year,
+            'unclassified_loans': unclassified_loans,
+            'amtsb_under_1m': amtsb_under_1m,  # thousands here; report_to_dollars converts it
             'pct_amount_sb_under_1m': pct_amount_sb_under_1m,  # Percentage for JavaScript fallback
             # Income category percentages
-            'pct_loans_low_income': (summary_low_income_loans / summary_total_loans * 100) if summary_total_loans > 0 else 0.0,
-            'pct_loans_moderate_income': (summary_moderate_income_loans / summary_total_loans * 100) if summary_total_loans > 0 else 0.0,
-            'pct_loans_middle_income': (summary_middle_income_loans / summary_total_loans * 100) if summary_total_loans > 0 else 0.0,
-            'pct_loans_upper_income': (summary_upper_income_loans / summary_total_loans * 100) if summary_total_loans > 0 else 0.0,
-            'pct_amount_low_income': (summary_low_income_amount / summary_total_amount * 100) if summary_total_amount > 0 else 0.0,
-            'pct_amount_moderate_income': (summary_moderate_income_amount / summary_total_amount * 100) if summary_total_amount > 0 else 0.0,
-            'pct_amount_middle_income': (summary_middle_income_amount / summary_total_amount * 100) if summary_total_amount > 0 else 0.0,
-            'pct_amount_upper_income': (summary_upper_income_amount / summary_total_amount * 100) if summary_total_amount > 0 else 0.0
+            'pct_loans_low_income': share(summary_low_income_loans, classified_loans),
+            'pct_loans_moderate_income': share(summary_moderate_income_loans, classified_loans),
+            'pct_loans_middle_income': share(summary_middle_income_loans, classified_loans),
+            'pct_loans_upper_income': share(summary_upper_income_loans, classified_loans),
+            'pct_amount_low_income': share(summary_low_income_amount, classified_amount),
+            'pct_amount_moderate_income': share(summary_moderate_income_amount, classified_amount),
+            'pct_amount_middle_income': share(summary_middle_income_amount, classified_amount),
+            'pct_amount_upper_income': share(summary_upper_income_amount, classified_amount)
         }
         
         # Check which income categories have census tracts in the county
@@ -987,8 +933,31 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             traceback.print_exc()
             historical_census_data = {}
         
+        # The county's Section 3 values by year, for the change column's
+        # sparkline (Jay, 2026-12-10): the same builder, one year at a time.
+        comparison_trend = {}
+        try:
+            if not aggregate_df.empty and not comparison_df.empty:
+                per_year = {}
+                for y in years:
+                    t = create_comparison_table(aggregate_df, {}, {}, None, year=int(y), baseline_year=int(y))
+                    if not t.empty:
+                        per_year[int(y)] = dict(zip(t['Metric'], t[f'County ({int(y)})']))
+                comparison_trend = {m: [None if pd.isna(per_year.get(int(y), {}).get(m)) else
+                                        float(per_year[int(y)][m]) if int(y) in per_year and m in per_year[int(y)] else None
+                                        for y in years]
+                                    for m in comparison_df['Metric']}
+        except Exception as e:
+            print(f"Warning: Section 3 trend left out: {e}")
+
+        with timed('bq:lmi_definition'):
+            lmi_definition = lmi_texts(finish_lmi_info(lmi_job))
+
         # Prepare metadata (ai_insights_enabled will be set after AI analysis attempt)
         metadata = {
+            'lmi_definition': lmi_definition,
+            'comparison_metro': metro_info,
+            'comparison_trend': comparison_trend,
             'historical_census_data': historical_census_data,
             'county_name': county_name,
             'state_name': county_data.get('state_name', ''),
@@ -998,9 +967,16 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             'county_minority_threshold': float(county_minority_pct),
             'total_tracts': len(tract_summary),
             'income_categories_exist': income_categories_exist,
-            'generated_at': datetime.now().isoformat()
+            # Connecticut: why an old county and a region cover different years.
+            'ct_note': ct_geography.ct_sb_note(BizSightConfig.SB_YEARS) if is_ct_geo else '',
+            'generated_at': datetime.now(timezone.utc).isoformat()
         }
         
+        # Every stored and exported amount is whole dollars from here on (T6);
+        # the source and the calculations above are in thousands.
+        county_summary_df, comparison_df, top_lenders_df, summary_table, tract_summary = report_to_dollars(
+            county_summary_df, comparison_df, top_lenders_df, summary_table, tract_summary)
+
         # Prepare report data
         report_data = {
             'tract_data': tract_summary,
@@ -1011,232 +987,45 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             'top_lenders': top_lenders_df
         }
         
-        # Generate AI narratives
+        # Narrative (Jay, 2026-12-04): code writes every section from templates
+        # built on the tables above (amounts already in whole dollars); the
+        # model writes the overview only, from a fact list, validated, retried
+        # once, then replaced by the template overview. One model call per
+        # report, two at most.
         if progress_tracker:
-            progress_tracker.update_progress('generating_ai', 90, 'Generating AI narratives... Let the AI work its magic! ✨')
-        
-        # Initialize all AI insights keys with empty strings (ensures keys exist even if threads fail)
-        ai_insights = {
-            'county_summary_number_discussion': "",
-            'county_summary_amount_discussion': "",
-            'comparison_number_discussion': "",
-            'comparison_amount_discussion': "",
-            'top_lenders_number_discussion': "",
-            'top_lenders_amount_discussion': "",
-            'hhi_trends_discussion': ""
-        }
-        ai_insights_enabled = False  # Track whether AI insights are enabled
-        
-        # Check for API key before initializing (using unified environment system)
-        from justdata.shared.utils.unified_env import ensure_unified_env_loaded, get_unified_config
-        from justdata.shared.utils.env_utils import is_local_development
-        
-        # Ensure unified environment is loaded (primary method)
-        ensure_unified_env_loaded(verbose=False)
-        config = get_unified_config(load_env=False, verbose=False)
-        claude_api_key = config.get('CLAUDE_API_KEY')
-        
-        if not claude_api_key:
-            print(f"[WARNING] CLAUDE_API_KEY not set - AI insights will not be generated")
-            if is_local_development():
-                print(f"[INFO] To enable AI insights locally, add CLAUDE_API_KEY to your .env file")
-            else:
-                print(f"[INFO] To enable AI insights, set CLAUDE_API_KEY environment variable in Render dashboard")
-            print(f"[INFO] Skipping AI analysis and continuing with report generation...")
-            ai_insights_enabled = False
-        else:
-            # Update environment variable with cleaned key
-            import os
-            os.environ['CLAUDE_API_KEY'] = claude_api_key
-            ai_insights_enabled = True  # API key exists, AI should be enabled
-        
+            progress_tracker.update_progress('generating_ai', 90, 'Building charts and narrative')
+        ai_insights = {}
+        ai_insights_enabled = False
+        later = None
         try:
-            if not claude_api_key:
-                raise Exception("No API key found for provider: claude")
-            print("DEBUG: Initializing AI analyzer for key findings generation...", flush=True)
-            ai_analyzer = BizSightAnalyzer()
-            print("DEBUG: AI analyzer initialized successfully", flush=True)
-            ai_insights_enabled = True  # Analyzer initialized successfully
-            ai_data = {
-                'county_name': county_name,
-                'state_name': county_data.get('state_name', ''),
-                'years': years,
+            from justdata.apps.bizsight.ai_analysis import build_narratives
+            ai_analyzer = None
+            try:
+                ai_analyzer = BizSightAnalyzer()
+                ai_insights_enabled = True
+            except Exception as init_error:
+                # No key, AI switched off or no client: the sections are still
+                # written; the overview uses its template.
+                print(f"[INFO] Overview uses its template (AI unavailable: {type(init_error).__name__})")
+            narrative_input = {
                 'county_summary_table': county_summary_df.to_dict('records') if not county_summary_df.empty else [],
                 'comparison_table': comparison_df.to_dict('records') if not comparison_df.empty else [],
+                'comparison_metro': metro_info,
+                'lmi_info': lmi_definition.get('info'),
                 'top_lenders_table': top_lenders_df.to_dict('records') if not top_lenders_df.empty else [],
-                'hhi': {
-                    'value': hhi_value,
-                    'concentration_level': hhi_concentration,
-                    'year': 2024
-                } if hhi_value is not None else None
+                'hhi_by_year': hhi_by_year,
             }
-
-            # Debug: Log data being passed to AI
-            print(f"DEBUG: AI data being prepared:", flush=True)
-            print(f"DEBUG:   county_name: {ai_data['county_name']}", flush=True)
-            print(f"DEBUG:   years: {ai_data['years']}", flush=True)
-            print(f"DEBUG:   county_summary_table length: {len(ai_data['county_summary_table'])}", flush=True)
-            print(f"DEBUG:   comparison_table length: {len(ai_data['comparison_table'])}", flush=True)
-            print(f"DEBUG:   top_lenders_table length: {len(ai_data['top_lenders_table'])}", flush=True)
-            if ai_data['county_summary_table']:
-                print(f"DEBUG:   county_summary_table first item keys: {list(ai_data['county_summary_table'][0].keys())}", flush=True)
-
-            # Generate AI insights with timeout protection (using threading for Windows compatibility)
-            import threading
-            import queue
-            
-            result_queue = queue.Queue()
-            
-            def generate_county_number():
-                try:
-                    result = ai_analyzer.generate_county_summary_number_discussion(ai_data)
-                    result_queue.put(('county_number', result))
-                except Exception as e:
-                    print(f"Warning: Failed to generate county summary number discussion: {e}")
-                    import traceback
-                    traceback.print_exc()
-                    result_queue.put(('county_number', ""))
-
-            def generate_county_amount():
-                try:
-                    result = ai_analyzer.generate_county_summary_amount_discussion(ai_data)
-                    result_queue.put(('county_amount', result))
-                except Exception as e:
-                    print(f"Warning: Failed to generate county summary amount discussion: {e}")
-                    import traceback
-                    traceback.print_exc()
-                    result_queue.put(('county_amount', ""))
-
-            def generate_comparison_number():
-                try:
-                    result = ai_analyzer.generate_comparison_number_discussion(ai_data)
-                    result_queue.put(('comparison_number', result))
-                except Exception as e:
-                    print(f"Warning: Failed to generate comparison number discussion: {e}")
-                    import traceback
-                    traceback.print_exc()
-                    result_queue.put(('comparison_number', ""))
-
-            def generate_comparison_amount():
-                try:
-                    result = ai_analyzer.generate_comparison_amount_discussion(ai_data)
-                    result_queue.put(('comparison_amount', result))
-                except Exception as e:
-                    print(f"Warning: Failed to generate comparison amount discussion: {e}")
-                    import traceback
-                    traceback.print_exc()
-                    result_queue.put(('comparison_amount', ""))
-
-            def generate_lenders_number():
-                try:
-                    result = ai_analyzer.generate_top_lenders_number_discussion(ai_data)
-                    result_queue.put(('lenders_number', result))
-                except Exception as e:
-                    print(f"Warning: Failed to generate top lenders number discussion: {e}")
-                    import traceback
-                    traceback.print_exc()
-                    result_queue.put(('lenders_number', ""))
-
-            def generate_lenders_amount():
-                try:
-                    result = ai_analyzer.generate_top_lenders_amount_discussion(ai_data)
-                    result_queue.put(('lenders_amount', result))
-                except Exception as e:
-                    print(f"Warning: Failed to generate top lenders amount discussion: {e}")
-                    import traceback
-                    traceback.print_exc()
-                    result_queue.put(('lenders_amount', ""))
-            
-            def generate_hhi_trends():
-                try:
-                    hhi_trends_data = {
-                        'county_name': county_name,
-                        'state_name': county_data.get('state_name', ''),
-                        'hhi_by_year': hhi_by_year
-                    }
-                    result = ai_analyzer.generate_hhi_trends_discussion(hhi_trends_data)
-                    result_queue.put(('hhi_trends', result))
-                except Exception as e:
-                    print(f"Warning: Failed to generate HHI trends discussion: {e}")
-                    import traceback
-                    traceback.print_exc()
-                    result_queue.put(('hhi_trends', ""))
-            
-            # Start all AI calls in separate threads (7 threads total: 6 table narratives + 1 HHI)
-            county_number_thread = threading.Thread(target=generate_county_number, daemon=True)
-            county_amount_thread = threading.Thread(target=generate_county_amount, daemon=True)
-            comparison_number_thread = threading.Thread(target=generate_comparison_number, daemon=True)
-            comparison_amount_thread = threading.Thread(target=generate_comparison_amount, daemon=True)
-            lenders_number_thread = threading.Thread(target=generate_lenders_number, daemon=True)
-            lenders_amount_thread = threading.Thread(target=generate_lenders_amount, daemon=True)
-            hhi_trends_thread = threading.Thread(target=generate_hhi_trends, daemon=True)
-
-            county_number_thread.start()
-            county_amount_thread.start()
-            comparison_number_thread.start()
-            comparison_amount_thread.start()
-            lenders_number_thread.start()
-            lenders_amount_thread.start()
-            hhi_trends_thread.start()
-
-            # Wait for all with 30 second timeout each
-            county_number_thread.join(timeout=30)
-            county_amount_thread.join(timeout=30)
-            comparison_number_thread.join(timeout=30)
-            comparison_amount_thread.join(timeout=30)
-            lenders_number_thread.join(timeout=30)
-            lenders_amount_thread.join(timeout=30)
-            hhi_trends_thread.join(timeout=30)
-            
-            # Collect results
-            while not result_queue.empty():
-                try:
-                    key, value = result_queue.get_nowait()
-                    if key == 'county_number':
-                        ai_insights['county_summary_number_discussion'] = value
-                    elif key == 'county_amount':
-                        ai_insights['county_summary_amount_discussion'] = value
-                    elif key == 'comparison_number':
-                        ai_insights['comparison_number_discussion'] = value
-                    elif key == 'comparison_amount':
-                        ai_insights['comparison_amount_discussion'] = value
-                    elif key == 'lenders_number':
-                        ai_insights['top_lenders_number_discussion'] = value
-                    elif key == 'lenders_amount':
-                        ai_insights['top_lenders_amount_discussion'] = value
-                    elif key == 'hhi_trends':
-                        ai_insights['hhi_trends_discussion'] = value
-                except queue.Empty:
-                    break
-
-            # If threads are still alive, they timed out
-            if county_number_thread.is_alive():
-                print("Warning: County summary number AI analysis timed out after 30 seconds")
-            if county_amount_thread.is_alive():
-                print("Warning: County summary amount AI analysis timed out after 30 seconds")
-            if comparison_number_thread.is_alive():
-                print("Warning: Comparison number AI analysis timed out after 30 seconds")
-            if comparison_amount_thread.is_alive():
-                print("Warning: Comparison amount AI analysis timed out after 30 seconds")
-            if lenders_number_thread.is_alive():
-                print("Warning: Top lenders number AI analysis timed out after 30 seconds")
-            if lenders_amount_thread.is_alive():
-                print("Warning: Top lenders amount AI analysis timed out after 30 seconds")
+            ai_insights, later = narratives_now_or_later(
+                lambda a: build_narratives(narrative_input, county_name, county_data.get('state_name', ''), years, a),
+                ai_analyzer, 'narrative:all_sections', defer_narratives,
+                inputs=lambda: json_inputs({'input': narrative_input, 'county_name': county_name,
+                                            'state_name': county_data.get('state_name', ''), 'years': years}))
         except Exception as e:
-            print(f"Warning: AI analysis failed completely: {e}")
             import traceback
+            print(f"[ERROR] Narrative failed: {type(e).__name__}")
             traceback.print_exc()
-            ai_insights = {
-                'county_summary_number_discussion': "",
-                'county_summary_amount_discussion': "",
-                'comparison_number_discussion': "",
-                'comparison_amount_discussion': "",
-                'top_lenders_number_discussion': "",
-                'top_lenders_amount_discussion': "",
-                'hhi_trends_discussion': ""
-            }
-            ai_insights_enabled = False  # Ensure flag is set when AI fails
-        
+            ai_insights = {}
+
         # Debug: Log AI insights status
         print(f"[DEBUG] AI insights status: enabled={ai_insights_enabled}, keys={list(ai_insights.keys())}", flush=True)
         for key, value in ai_insights.items():
@@ -1246,7 +1035,7 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
                 print(f"[DEBUG] AI insight '{key}': empty", flush=True)
         
         if progress_tracker:
-            progress_tracker.update_progress('completed', 95, 'Finalizing report... Dotting the i\'s and crossing the t\'s! [OK]')
+            progress_tracker.update_progress('completed', 95, 'Aggregating results')
         
         # Add AI insights enabled flag to metadata
         metadata['ai_insights_enabled'] = ai_insights_enabled
@@ -1258,11 +1047,11 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             hhi_data = {
                 'value': hhi_value,
                 'concentration_level': hhi_concentration,
-                'year': 2024
+                'year': latest_year
             }
             print(f"DEBUG: HHI data included in result: {hhi_data}")
         else:
-            print(f"DEBUG: WARNING - HHI value is None, not including in result")
+            print("DEBUG: WARNING - HHI value is None, not including in result")
             print(f"DEBUG: disclosure_df empty: {disclosure_df.empty}, top_lenders_df empty: {top_lenders_df.empty}")
             if not top_lenders_df.empty:
                 print(f"DEBUG: top_lenders_df columns: {top_lenders_df.columns.tolist()}")
@@ -1273,6 +1062,7 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             'metadata': metadata,
             'summary_table': summary_table,
             'tract_data_for_map': tract_summary.to_dict('records'),
+            'county_summary_counts': county_counts,
             'county_summary_table': county_summary_df.to_dict('records') if not county_summary_df.empty else [],
             'comparison_table': comparison_df.to_dict('records') if not comparison_df.empty else [],
             'top_lenders_table': top_lenders_df.to_dict('records') if not top_lenders_df.empty else [],
@@ -1280,13 +1070,17 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
             'hhi_by_year': hhi_by_year,
             'ai_insights': ai_insights
         }
+        # Stage timings for this run (spec 04 A5); served by /report-data
+        if isinstance(result.get('metadata'), dict):
+            result['metadata']['perf'] = perf_stages()
+            result['metadata']['perf_ref'] = perf_ref
         
         # Debug: Log final AI insights in result
         print(f"[DEBUG] Final result ai_insights keys: {list(result.get('ai_insights', {}).keys())}", flush=True)
         print(f"[DEBUG] Final result metadata ai_insights_enabled: {result.get('metadata', {}).get('ai_insights_enabled')}", flush=True)
         
         print(f"\n{'='*80}")
-        print(f"DEBUG: ========== FINAL RESULT SUMMARY ==========")
+        print("DEBUG: ========== FINAL RESULT SUMMARY ==========")
         print(f"{'='*80}")
         print(f"DEBUG: Final result keys: {list(result.keys())}")
         print(f"DEBUG: county_summary_table length: {len(result['county_summary_table'])}")
@@ -1310,12 +1104,12 @@ def run_analysis(county_data: dict, years_str: str, job_id: str = None,
         
         # The blueprint.py will call progress_tracker.complete() AFTER storing results to BigQuery
         if progress_tracker:
-            progress_tracker.update_progress('saving', 95, 'Saving results...')
+            progress_tracker.update_progress('finalizing', 95, 'Aggregating results')
 
-        return result
+        return attach_deferred(result, later)
         
     except Exception as e:
-        error_msg = str(e)
+        error_msg, _ref = user_error(GENERIC_ERROR, exc=e, context=f'bizsight run_analysis job={job_id}')
         if progress_tracker:
             progress_tracker.complete(success=False, error=error_msg)
         return {

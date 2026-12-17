@@ -11,6 +11,7 @@ import zipfile
 from datetime import datetime
 import uuid
 import threading
+import re
 import time
 import json
 from typing import List, Dict
@@ -23,16 +24,39 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from justdata.shared.web.app_factory import create_app, register_standard_routes
 from justdata.shared.utils.progress_tracker import get_progress, update_progress, create_progress_tracker
+from justdata.shared.utils.perf import perf_stages, record_stage, start_perf
+
+# The progress publisher; _perform_analysis wraps it to time each step.
+_publish_progress = update_progress
+
+
+class _StepClock:
+    """Stage timings for a run (spec 04 A5). Each progress step runs until the
+    next one starts, so marking every step times the queries, the Excel build
+    and the save without restructuring the analysis."""
+
+    def __init__(self):
+        self.name = None
+        self.started = time.perf_counter()
+
+    def mark(self, step):
+        now = time.perf_counter()
+        if self.name:
+            slug = re.sub(r'[^a-z0-9]+', '_', self.name.lower()).strip('_')
+            record_stage({'stage': f'step:{slug}', 'ms': round((now - self.started) * 1000)})
+        self.name, self.started = step, now
 from justdata.shared.utils.unified_env import ensure_unified_env_loaded, get_unified_config
 
 # Use absolute imports from repo root (like other apps) - avoids issues with gunicorn
 from justdata.apps.mergermeter.config import TEMPLATES_DIR, STATIC_DIR, OUTPUT_DIR, PROJECT_ID, SB_DEFAULT_YEARS
+from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 from justdata.apps.mergermeter import ct_sources
 from justdata.apps.mergermeter.version import __version__
 
 # GCS storage for persistent file storage across Cloud Run instances
-from justdata.shared.utils.gcs_storage import upload_json, download_json
-from justdata.shared.core.sod_years import SOD_LATEST_YEAR
+from justdata.shared.utils.gcs_storage import blob_exists, download_file, download_json, upload_file, upload_json
+from justdata.shared.utils.error_ref import GENERIC_ERROR, REQUEST_ERROR, user_error
+from justdata.apps.mergermeter.statistical_analysis import STAT_UNAVAILABLE
 
 # Load unified environment configuration (primary method - works for both local and Render)
 ensure_unified_env_loaded(verbose=True)
@@ -102,29 +126,6 @@ app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 app.config['MAX_CONTENT_LENGTH'] = 10 * 1024 * 1024  # 10MB
 
 # Note: /health endpoint is already registered by create_app() in app_factory.py
-
-
-def index():
-    """Main page with the analysis form"""
-    return render_template('analysis_template.html',
-                         version=__version__,
-                         app_name='MergerMeter',
-                         breadcrumb_items=[{'name': 'MergerMeter', 'url': '/mergermeter'}])
-
-
-def report():
-    """Report display page"""
-    # Check if job_id is in URL parameters (fallback if session doesn't persist)
-    job_id_from_url = request.args.get('job_id')
-    if job_id_from_url and not session.get('job_id'):
-        session['job_id'] = job_id_from_url
-    return render_template('mergermeter_report.html',
-                         version=__version__,
-                         app_name='MergerMeter',
-                         breadcrumb_items=[
-                             {'name': 'MergerMeter', 'url': '/mergermeter'},
-                             {'name': 'Report', 'url': '/mergermeter/report'}
-                         ])
 
 
 def progress_handler(job_id):
@@ -220,7 +221,8 @@ def progress_handler(job_id):
             import traceback
             traceback.print_exc()
             try:
-                yield f"data: {{\"percent\": 0, \"step\": \"Connection error\", \"done\": true, \"error\": \"Progress tracking error: {str(e)}\"}}\n\n"
+                yield "data: " + json.dumps({"percent": 0, "step": "Connection error", "done": True,
+                                             "error": user_error(REQUEST_ERROR, exc=e, context=f"mergermeter progress {job_id}")[0]}) + "\n\n"
             except:
                 pass
     
@@ -274,9 +276,7 @@ def analyze():
                 try:
                     _perform_analysis(job_id, form_data)
                 except Exception as e:
-                    import traceback
-                    error_msg = str(e)
-                    traceback.print_exc()
+                    error_msg, _ref = user_error(GENERIC_ERROR, exc=e, context=f'mergermeter job={job_id}')
                     update_progress(job_id, {'percent': 0, 'step': 'Error occurred', 'done': True, 'error': error_msg})
         
         thread = threading.Thread(target=run_analysis, daemon=True)
@@ -290,17 +290,22 @@ def analyze():
         })
         
     except Exception as e:
-        import traceback
-        error_msg = str(e)
-        traceback.print_exc()
         return jsonify({
             'success': False,
-            'error': error_msg
+            'error': user_error(GENERIC_ERROR, exc=e, context='mergermeter /analyze')[0]
         }), 500
 
 
 def _perform_analysis(job_id, form_data):
     """Perform the actual analysis (runs in background thread)"""
+    perf_ref = start_perf('mergermeter', str(job_id)[:8])
+    step_clock = _StepClock()
+
+    def update_progress(jid, data):
+        if not data.get('done'):
+            step_clock.mark(data.get('step'))
+        _publish_progress(jid, data)
+
     try:
         # Create progress tracker
         progress_tracker = create_progress_tracker(job_id)
@@ -603,9 +608,10 @@ def _perform_analysis(job_id, form_data):
                     'percent': 0,
                     'step': 'Error loading national data',
                     'done': True,
-                    'error': f'Failed to load national counties: {str(e)}'
+                    'error': user_error("We couldn't load the national county list.", exc=e,
+                                        context=f'mergermeter job={job_id}')[0]
                 })
-                return
+                return {'success': False, 'error': 'national county list unavailable'}
         else:
             acquirer_geoids, acquirer_unmapped = map_counties_to_geoids(acquirer_counties)
             target_geoids, target_unmapped = map_counties_to_geoids(target_counties)
@@ -624,7 +630,7 @@ def _perform_analysis(job_id, form_data):
                 'done': True,
                 'error': 'No valid counties found in assessment areas. Please check your county names.'
             })
-            return
+            return {'success': False, 'error': 'no valid counties'}
         
         update_progress(job_id, {'percent': 15, 'step': 'Querying HMDA data for Bank A...', 'done': False, 'error': None})
         
@@ -1364,6 +1370,7 @@ def _perform_analysis(job_id, form_data):
             'ct_gap': '' if use_national_data else ' '.join(dict.fromkeys(filter(None, (
                 ct_sources.sb_gap_warning(g, sb_years, baseline_sb_years) for g in (acquirer_geoids, target_geoids))))),
             'ct_note': '' if use_national_data else ct_sources.ct_note(all_geoids),
+            'peer_group': peer_group,  # the Notes sheet names the peer group used (QA F6, 2026-12-04)
             'excel_filename': excel_file.name  # Store the actual filename for later retrieval
         }
         
@@ -1434,6 +1441,10 @@ def _perform_analysis(job_id, form_data):
         ) or []
         
         # Save metadata
+        # Stage timings so far (queries and the Excel build); /report-data returns them
+        step_clock.mark('saving')
+        metadata['perf'] = perf_stages()
+        metadata['perf_ref'] = perf_ref
         metadata_file = OUTPUT_DIR / f'merger_metadata_{job_id}.json'
         with open(metadata_file, 'w') as f:
             json.dump(metadata, f, indent=2)
@@ -1468,17 +1479,20 @@ def _perform_analysis(job_id, form_data):
         print(f"  Saved raw data to {raw_data_file}")
 
         # Upload to GCS for persistence across Cloud Run instances
+        workbook_in_gcs = False
         try:
             upload_json(f'mergermeter/merger_metadata_{job_id}.json', metadata)
             upload_json(f'mergermeter/merger_raw_data_{job_id}.json', raw_data)
+            # The workbook too, so a cached result can be previewed and
+            # downloaded from any Cloud Run instance, not only the one that ran it.
+            workbook_in_gcs = bool(upload_file(f'mergermeter/{excel_file.name}', str(excel_file)))
             print(f"[GCS] Uploaded analysis files for job {job_id}")
         except Exception as e:
             print(f"[GCS] Warning: Failed to upload to GCS: {e}")
             # Continue - local files still available for same-instance access
 
-        # "Doing something cool" step before completion
-        update_progress(job_id, {'percent': 98, 'step': 'Doing something cool...', 'done': False, 'error': None})
-        print("\nDoing something cool...")
+        # Neutral stage text (spec 04 A3); the page builds the workbook tabs next.
+        update_progress(job_id, {'percent': 98, 'step': 'Building charts and narrative', 'done': False, 'error': None})
 
         update_progress(job_id, {
             'percent': 100,
@@ -1487,14 +1501,19 @@ def _perform_analysis(job_id, form_data):
             'error': None,
             'validation_warnings': [w['issue'] for w in validation_warnings] if validation_warnings else []
         })
-        
+
+        # Returned so the blueprint stores this run in the analysis cache. A
+        # cached MergerMeter result is the workbook in GCS, so the blueprint
+        # stores the run only when that upload succeeded.
+        return {'success': True, 'job_id': job_id, 'excel_filename': excel_file.name,
+                'workbook_in_gcs': workbook_in_gcs}
+
     except Exception as e:
-        import traceback
-        error_msg = str(e)
-        traceback.print_exc()
-        
+        error_msg, _ref = user_error(GENERIC_ERROR, exc=e, context=f'mergermeter job={job_id}')
+
         # Update progress with error
         update_progress(job_id, {'percent': 0, 'step': 'Error occurred', 'done': True, 'error': error_msg})
+        return {'success': False, 'error': error_msg}
 
 
 @app.route('/api/load-bank-names', methods=['POST'])
@@ -1563,7 +1582,7 @@ def load_bank_names():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': user_error(REQUEST_ERROR, exc=e, context='mergermeter')[0]}), 500
 
 
 def clean_bank_name(bank_name: str) -> str:
@@ -1751,7 +1770,7 @@ def generate_assessment_areas_from_branches():
             method_descriptions = {
                 'all_branches': 'branches',
                 'deposits': 'branch deposits',
-                'loans': 'loan applications'
+                'loans': 'originated loans'
             }
             return jsonify({
                 'success': False,
@@ -1770,7 +1789,7 @@ def generate_assessment_areas_from_branches():
         import traceback
         error_details = traceback.format_exc()
         print(f"Error generating assessment areas from branches: {error_details}")
-        return jsonify({'success': False, 'error': f'Error: {str(e)}'}), 500
+        return jsonify({'success': False, 'error': user_error(REQUEST_ERROR, exc=e, context='mergermeter')[0]}), 500
 
 
 @app.route('/api/download-assessment-area-template', methods=['GET'])
@@ -1957,7 +1976,7 @@ def upload_assessment_areas():
                 import traceback
                 error_details = traceback.format_exc()
                 print(f"Error parsing CSV file: {error_details}")
-                return jsonify({'success': False, 'error': f'Error parsing CSV file: {str(e)}'}), 500
+                return jsonify({'success': False, 'error': user_error("We couldn't read that CSV file.", exc=e, context='mergermeter upload')[0]}), 500
         
         elif is_json:
             # Parse JSON file
@@ -2088,17 +2107,16 @@ def upload_assessment_areas():
                             'counties': counties
                         })
             except json.JSONDecodeError as e:
-                error_msg = f'Invalid JSON format: {str(e)}'
-                if hasattr(e, 'lineno') and hasattr(e, 'colno'):
-                    error_msg += f' (Line {e.lineno}, Column {e.colno})'
-                return jsonify({'success': False, 'error': error_msg}), 500
+                where = f' (line {e.lineno}, column {e.colno})' if hasattr(e, 'lineno') and hasattr(e, 'colno') else ''
+                message = f"We couldn't read that JSON file: the format is invalid{where}."
+                return jsonify({'success': False, 'error': user_error(message, exc=e, context='mergermeter upload')[0]}), 500
             except UnicodeDecodeError as e:
-                return jsonify({'success': False, 'error': f'File encoding error: {str(e)}. Please ensure the file is UTF-8 encoded.'}), 500
+                return jsonify({'success': False, 'error': user_error("We couldn't read that file. Please make sure it is UTF-8 encoded.", exc=e, context='mergermeter upload')[0]}), 500
             except Exception as e:
                 import traceback
                 error_details = traceback.format_exc()
                 print(f"Error parsing JSON file: {error_details}")
-                return jsonify({'success': False, 'error': f'Error parsing JSON file: {str(e)}'}), 500
+                return jsonify({'success': False, 'error': user_error("We couldn't read that JSON file.", exc=e, context='mergermeter upload')[0]}), 500
         
         if not assessment_areas:
             return jsonify({'success': False, 'error': 'No assessment areas found in JSON file. Please check the file format.'}), 400
@@ -2114,7 +2132,7 @@ def upload_assessment_areas():
         import traceback
         error_details = traceback.format_exc()
         print(f"Error in upload_assessment_areas: {error_details}")
-        return jsonify({'success': False, 'error': f'Upload error: {str(e)}'}), 500
+        return jsonify({'success': False, 'error': user_error(REQUEST_ERROR, exc=e, context='mergermeter upload')[0]}), 500
 
 
 def get_counties_by_msa_codes(msa_codes: List[str]) -> Dict[str, List[str]]:
@@ -2504,7 +2522,7 @@ def generate_ai_summary():
                     break
                 except Exception as e:
                     print(f"  [AI Summary] Error analyzing SB lending: {e}")
-                    sb_analysis = {'summary': f'Error analyzing data: {str(e)}'}
+                    sb_analysis = {'summary': user_error(STAT_UNAVAILABLE, exc=e, context='mergermeter ai summary')[0]}
         
         # Analyze branch distribution
         branch_analysis = {}
@@ -2516,7 +2534,7 @@ def generate_ai_summary():
                     break
                 except Exception as e:
                     print(f"  [AI Summary] Error analyzing branch distribution: {e}")
-                    branch_analysis = {'summary': f'Error analyzing data: {str(e)}'}
+                    branch_analysis = {'summary': user_error(STAT_UNAVAILABLE, exc=e, context='mergermeter ai summary')[0]}
         
         # Analyze HHI
         hhi_analysis = {}
@@ -2526,7 +2544,7 @@ def generate_ai_summary():
                 hhi_analysis = analyze_hhi_concentration(report_data['HHI Analysis'])
             except Exception as e:
                 print(f"  [AI Summary] Error analyzing HHI: {e}")
-                hhi_analysis = {'summary': f'Error analyzing data: {str(e)}'}
+                hhi_analysis = {'summary': user_error(STAT_UNAVAILABLE, exc=e, context='mergermeter ai summary')[0]}
         
         # Generate AI summary
         from justdata.shared.analysis.ai_provider import AIAnalyzer, NCRC_STYLE_GUIDE
@@ -2535,18 +2553,10 @@ def generate_ai_summary():
             analyzer = AIAnalyzer(ai_provider="claude", style_guide=NCRC_STYLE_GUIDE,
                                   app_name='mergermeter')
         except Exception as e:
-            error_msg = str(e)
-            if "No API key found" in error_msg or "API key" in error_msg:
-                return jsonify({
-                    'success': False, 
-                    'error': 'Claude API key not configured. Please set CLAUDE_API_KEY or ANTHROPIC_API_KEY environment variable.',
-                    'details': error_msg
-                }), 500
-            else:
-                return jsonify({
-                    'success': False,
-                    'error': f'Failed to initialize AI analyzer: {error_msg}'
-                }), 500
+            return jsonify({
+                'success': False,
+                'error': user_error("We couldn't start the AI summary.", exc=e, context='mergermeter ai summary')[0]
+            }), 500
         
         # Get data summaries for all categories - use raw data if available, otherwise use report_data
         mortgage_data_summary = ""
@@ -2771,8 +2781,7 @@ IMPORTANT:
             print(f"  [AI Summary] Error calling AI API: {error_msg}")
             return jsonify({
                 'success': False,
-                'error': f'Failed to generate AI summary: {error_msg}',
-                'details': 'This may be due to missing API key, API rate limits, or network issues.'
+                'error': user_error("We couldn't generate the AI summary.", exc=e, context='mergermeter ai summary')[0],
             }), 500
         
         # Convert numpy types to JSON-serializable Python types
@@ -2791,7 +2800,7 @@ IMPORTANT:
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': user_error(REQUEST_ERROR, exc=e, context='mergermeter')[0]}), 500
 
 
 @app.route('/report-data')
@@ -3122,7 +3131,25 @@ def report_data():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': user_error(REQUEST_ERROR, exc=e, context='mergermeter')[0]}), 500
+
+
+def ensure_local_excel(job_id: str):
+    """Path to the job's workbook in OUTPUT_DIR, fetched from GCS if this
+    instance did not run the analysis (for example on a cache hit). None if it
+    exists in neither place."""
+    excel_file = OUTPUT_DIR / get_excel_filename(job_id)
+    if not excel_file.exists():
+        excel_file.parent.mkdir(parents=True, exist_ok=True)
+        download_file(f'mergermeter/{excel_file.name}', str(excel_file))
+    return excel_file if excel_file.exists() else None
+
+
+def workbook_in_storage(job_id: str) -> bool:
+    """Whether the job's workbook is in GCS, which a cache hit needs. False
+    when GCS could not be asked, so the analysis runs again rather than
+    serving a report that cannot load."""
+    return bool(blob_exists(f'mergermeter/{get_excel_filename(job_id)}'))
 
 
 def get_excel_filename(job_id: str) -> str:
@@ -3230,7 +3257,13 @@ def download():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': user_error(REQUEST_ERROR, exc=e, context='mergermeter')[0]}), 500
+
+
+def index():
+    """This module's standalone app is not served; MergerMeter runs inside the
+    JustData platform (blueprint.py), whose page is mergermeter_analysis.html."""
+    return 'MergerMeter runs inside the JustData platform at /mergermeter/.'
 
 
 # Register standard routes
@@ -3243,8 +3276,6 @@ register_standard_routes(
     data_handler=None
 )
 
-# Register MergerMeter-specific routes
-app.add_url_rule('/report', 'report', report, methods=['GET'])
 # Note: /report-data and /api/generate-assessment-areas-from-branches are already registered via @app.route decorators above
 
 
@@ -4038,7 +4069,7 @@ def export_goals():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': user_error(REQUEST_ERROR, exc=e, context='mergermeter')[0]}), 500
 
 
 @app.route('/api/save-goals-config', methods=['POST'])
@@ -4069,7 +4100,7 @@ def save_goals_config():
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': user_error(REQUEST_ERROR, exc=e, context='mergermeter')[0]}), 500
 
 # Debug: Verify route is registered
 print(f"[DEBUG] Checking if /api/generate-assessment-areas-from-branches is registered...")

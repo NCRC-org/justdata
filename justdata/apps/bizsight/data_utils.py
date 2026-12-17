@@ -60,7 +60,7 @@ def get_available_counties(state_code: str = None) -> List[Dict]:
                 county_name = ''
                 state_name = ''
                 if county_state and ',' in county_state:
-                    parts = county_state.split(',', 1)
+                    parts = county_state.rsplit(',', 1)
                     county_name = parts[0].strip()
                     state_name = parts[1].strip() if len(parts) > 1 else ''
                 else:
@@ -142,13 +142,10 @@ def get_available_states() -> List[Dict]:
 
 
 def get_available_years() -> List[int]:
-    """Get list of available years."""
-    try:
-        bq_client = BigQueryClient()
-        return bq_client.get_available_years()
-    except Exception as e:
-        print(f"Error loading years: {e}")
-        return list(range(2018, 2025))
+    """The years a BizSight report can cover: the analysis window in config
+    (SB_YEARS), never the years present in the table, which runs back to 2007."""
+    from justdata.apps.bizsight.config import BizSightConfig
+    return list(BizSightConfig.SB_YEARS)
 
 
 def get_county_by_geoid5(geoid5: str) -> Optional[Dict]:
@@ -165,18 +162,9 @@ def get_county_by_geoid5(geoid5: str) -> Optional[Dict]:
 
 
 def get_last_5_years_sb() -> List[int]:
-    """
-    Get the last 5 years dynamically from SB disclosure data.
-
-    Returns:
-        List of the 5 most recent years available
-    """
-    try:
-        bq_client = BigQueryClient()
-        return bq_client.get_last_5_years_sb()
-    except Exception as e:
-        print(f"Error loading SB years: {e}")
-        return list(range(2020, 2025))  # Fallback
+    """The analysis window (config.SB_YEARS). Kept for older callers."""
+    from justdata.apps.bizsight.config import BizSightConfig
+    return list(BizSightConfig.SB_YEARS)
 
 
 def validate_year_range(start_year: int, end_year: int) -> tuple[bool, Optional[str]]:
@@ -186,15 +174,17 @@ def validate_year_range(start_year: int, end_year: int) -> tuple[bool, Optional[
     Returns:
         Tuple of (is_valid, error_message)
     """
-    if start_year < 2018 or end_year > 2024:
-        return False, "Years must be between 2018 and 2024"
+    from justdata.apps.bizsight.config import BizSightConfig
+    first, last = BizSightConfig.SB_YEARS[0], BizSightConfig.SB_LATEST_YEAR
+    if start_year < first or end_year > last:
+        return False, f"Years must be between {first} and {last}"
     
     if start_year > end_year:
         return False, "Start year must be before or equal to end year"
     
     year_count = end_year - start_year + 1
     if year_count < 3:
-        # Allow 1 year for planning regions (2024 only)
+        # Allow 1 year for planning regions
         # Check if this is a planning region request (would need to be passed in, but for now just allow 1 year)
         if year_count == 1:
             return True, ""  # Allow single year (for planning regions)

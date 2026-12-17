@@ -4,59 +4,56 @@ BranchSight-specific data utilities for BigQuery and county reference.
 Adapted from ncrc-test-apps branchsight.
 """
 
-from justdata.shared.utils.bigquery_client import get_bigquery_client, execute_query, escape_sql_string
-from typing import List, Optional, Dict
+from justdata.shared.utils.bigquery_client import get_bigquery_client, escape_sql_string
+from functools import lru_cache
+from typing import List, Dict
 from .config import PROJECT_ID
+from justdata.shared.utils import ct_geography
 
 # App name for per-app credential support
 APP_NAME = 'BRANCHSIGHT'
 
 
+def exact_county_matches(client, county_input: str) -> List[str]:
+    """county_state values equal to county_input, ignoring case."""
+    from google.cloud.bigquery import QueryJobConfig, ScalarQueryParameter
+    job_config = QueryJobConfig(query_parameters=[
+        ScalarQueryParameter('county', 'STRING', county_input.strip())])
+    rows = client.query(
+        "SELECT DISTINCT county_state FROM shared.cbsa_to_county "
+        "WHERE LOWER(county_state) = LOWER(@county) ORDER BY county_state",
+        job_config=job_config).result()
+    return [row.county_state for row in rows]
+
+
 def find_exact_county_match(county_input: str) -> list:
     """
     Find all possible county matches from the database.
-    Handles Connecticut planning regions and counties specially.
 
     Args:
         county_input: County input in format "County, State" or "County State"
-                     OR Connecticut planning region name
 
     Returns:
-        List of possible county names from database (empty if none found)
-        For Connecticut planning regions, returns all counties in that region
+        List of possible county names from database (empty if none found).
+        A Connecticut old county or planning region comes back as itself;
+        execute_branch_query places its branches by tract.
     """
     try:
-        # Check if this is a Connecticut planning region or county
-        from justdata.shared.utils.connecticut_county_mapper import (
-            is_planning_region,
-            normalize_connecticut_selection,
-            get_connecticut_county_name
-        )
-
-        is_ct_planning_region = is_planning_region(county_input)
-        is_ct_county = ', Connecticut' in county_input or county_input.endswith(', CT')
-
-        if is_ct_planning_region:
-            # Return all counties in this planning region
-            normalized_name, selection_type, county_fips_list = normalize_connecticut_selection(county_input)
-            county_names = [get_connecticut_county_name(fips) + ', Connecticut'
-                          for fips in county_fips_list if get_connecticut_county_name(fips)]
-            if county_names:
-                print(f"Connecticut planning region '{county_input}' maps to counties: {county_names}")
-                return county_names
-
-        if is_ct_county:
-            # For Connecticut counties, verify and return the county name
-            normalized_name, selection_type, county_fips_list = normalize_connecticut_selection(county_input)
-            if county_fips_list:
-                county_name = get_connecticut_county_name(county_fips_list[0])
-                if county_name:
-                    result = [f"{county_name}, Connecticut"]
-                    print(f"Connecticut county '{county_input}' normalized to: {result[0]}")
-                    return result
+        ct_geo = ct_geography.geoid5_for_county_state(county_input)
+        if ct_geo:
+            return [ct_geography.county_state(ct_geo)]
 
         # For non-Connecticut counties, use BigQuery lookup
         client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
+
+        # The picker sends the exact county_state, so match it exactly first.
+        # A substring match is wrong for 35 counties: "Kansas" is inside
+        # "Arkansas" and "Smith County" inside "Deaf Smith County", and the
+        # first sorted match was used (Johnson County, Kansas ran as Johnson
+        # County, Arkansas).
+        exact = exact_county_matches(client, county_input)
+        if exact:
+            return exact[:1]
 
         # Parse county and state
         if ',' in county_input:
@@ -96,7 +93,8 @@ def find_exact_county_match(county_input: str) -> list:
         county_job = client.query(county_query)
         county_results = list(county_job.result())
         matches = [row.county_state for row in county_results]
-        return matches
+        # Free-text input only: an ambiguous substring match is not a match.
+        return matches if len(matches) == 1 else []
     except Exception as e:
         print(f"Error finding county match for {county_input}: {e}")
         import traceback
@@ -182,7 +180,7 @@ def get_available_states() -> List[Dict[str, str]]:
         client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
         query = """
         SELECT DISTINCT
-            TRIM(SPLIT(county_state, ',')[SAFE_OFFSET(1)]) as state_name
+            TRIM(ARRAY_REVERSE(SPLIT(county_state, ','))[SAFE_OFFSET(0)]) as state_name
         FROM shared.cbsa_to_county
         WHERE county_state LIKE '%,%'
         ORDER BY state_name
@@ -341,41 +339,132 @@ def get_available_metro_areas() -> List[Dict[str, str]]:
         return []
 
 
-def execute_branch_query(sql_template: str, county: str, year: int) -> List[dict]:
+def execute_branch_query(sql_template: str, county: str, years: List[int]) -> List[dict]:
     """
-    Execute a BigQuery SQL query for branch data with parameter substitution.
+    Run the branch query for one county and all its years in one BigQuery job.
 
     Args:
-        sql_template: SQL query template with @county and @year parameters
-        county: County name in "County, State" format
-        year: Year as integer
+        sql_template: SQL with @county (STRING) and @years (ARRAY<STRING>)
+                      query parameters
+        county: Exact county_state, as resolved by find_exact_county_match
+        years: Years to include
 
     Returns:
         List of dictionaries containing query results
     """
-    try:
-        client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
+    from google.cloud.bigquery import ArrayQueryParameter, QueryJobConfig, ScalarQueryParameter
+    client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
+    params = [
+        ScalarQueryParameter('county', 'STRING', county),
+        ArrayQueryParameter('years', 'STRING', [str(y) for y in years]),
+    ]
+    ct_geo = ct_geography.geoid5_for_county_state(county)
+    if ct_geo:
+        sql_template = ct_branch_sql(sql_template, ct_geo)
+        params.append(ScalarQueryParameter('ct_geoid5', 'STRING', ct_geo))
+    job_config = QueryJobConfig(query_parameters=params)
+    rows = client.query(sql_template, job_config=job_config).result(timeout=120)
+    return [dict(row.items()) for row in rows]
 
-        # Find the exact county match from the database
-        county_matches = find_exact_county_match(county)
 
-        if not county_matches:
-            raise Exception(f"No matching counties found for: {county}")
+def ct_branch_sql(sql_template: str, ct_geo: str) -> str:
+    """branch_report.sql for a Connecticut old county or planning region.
 
-        # Use the first match
-        exact_county = county_matches[0]
+    SOD codes Connecticut branches by old county through 2023 and by planning
+    region from 2024, so matching the county name would give an old county no
+    branches after 2023 and a region none before 2024 (JD-BS-301). Every branch
+    is placed by its census tract instead (ct_geography.sod_predicate), and the
+    rows carry the selected geography's geoid5 and name."""
+    body = sql_template.replace('WHERE c.county_state = @county',
+                                f'WHERE {ct_geography.sod_predicate([ct_geo], "s")}')
+    if body == sql_template:
+        raise ValueError('branch_report.sql no longer filters on c.county_state = @county')
+    head, sep, order = body.rpartition('ORDER BY')
+    return (f"SELECT * REPLACE(@ct_geoid5 AS geoid5, @county AS county_state) FROM (\n{head}\n)\n"
+            f"{sep}{order}")
 
-        # Escape apostrophes in county name for SQL safety
-        escaped_county = escape_sql_string(exact_county)
 
-        # Substitute parameters in SQL template
-        sql = sql_template.replace('@county', f"'{escaped_county}'").replace('@year', f"'{year}'")
+def area_comparison_sql(geoid5: str, year: int, ct_members: List[str] = None, project: str = PROJECT_ID) -> str:
+    """Section 2's one query (Jay, 2026-12-10): branch counts for the county,
+    the rest of its metro, its state and the nation in one year, in a single
+    scan of the year's SOD table with conditional sums.
 
-        # Execute query
-        return execute_query(client, sql)
+    Branches are unique uninumbr, and the tract types are Table 1's flags
+    (br_lmi, br_minority), so the county figures equal Table 1's. The metro is
+    the other counties of the county's CBSA (shared metro_ctes); the subject
+    columns match METRO_SELECT's names so shared metro_info() reads the row.
+    other_counties counts every county in `members`, with branches or not.
+    A Connecticut geography is placed by tract, as in branch_report.sql;
+    ct_members are the other geographies of its CBSA (see area_comparison)."""
+    from justdata.shared.core.sod_years import SOD_LATEST_YEAR
+    from justdata.shared.reporting.area_comparison import metro_ctes
+    g5 = str(geoid5).zfill(5)
+    table = 'sod' if int(year) == SOD_LATEST_YEAR else 'sod_legacy'
+    if ct_geography.is_ct(g5):
+        in_county = ct_geography.sod_predicate([g5], 'b')
+        in_metro = ct_geography.sod_predicate(ct_members, 'b') if ct_members else 'FALSE'
+    else:
+        in_county = f"b.geoid5 = '{g5}'"
+        in_metro = "b.geoid5 IN (SELECT geoid5 FROM members)"
 
-    except Exception as e:
-        raise Exception(f"Error executing BigQuery query for {county} {year}: {e}")
+    def sums(area: str, flag: str) -> str:
+        return (f"SUM(IF({flag}, 1, 0)) AS {area}_total,\n"
+                f"            SUM(IF({flag} AND b.lmi = 1 AND b.mmct = 0, 1, 0)) AS {area}_lmi_only,\n"
+                f"            SUM(IF({flag} AND b.lmi = 0 AND b.mmct = 1, 1, 0)) AS {area}_mmct_only,\n"
+                f"            SUM(IF({flag} AND b.lmi = 1 AND b.mmct = 1, 1, 0)) AS {area}_both")
+    return metro_ctes(project, g5) + f""",
+        branches AS (
+            SELECT uninumbr, ANY_VALUE(geoid5) AS geoid5, ANY_VALUE(geoid) AS geoid,
+                   MAX(br_lmi) AS lmi, MAX(br_minority) AS mmct
+            FROM `{project}.branchsight.{table}`
+            WHERE year = '{int(year)}'
+            GROUP BY uninumbr
+        ),
+        b AS (
+            SELECT lmi, mmct, {in_county} AS in_county, {in_metro} AS in_metro,
+                   SUBSTR(geoid5, 1, 2) = '{g5[:2]}' AS in_state
+            FROM branches b
+        )
+        SELECT
+            (SELECT cbsa_code FROM subject) AS cbsa_code,
+            (SELECT cbsa FROM subject) AS cbsa_name,
+            (SELECT omb_metro_micro FROM subject) AS metro_micro,
+            (SELECT COUNT(*) FROM members) AS other_counties,
+            {sums('county', 'b.in_county')},
+            {sums('metro', 'b.in_metro')},
+            {sums('state', 'b.in_state')},
+            {sums('national', 'TRUE')}
+        FROM b"""
+
+
+def geoid5_for_county(county_state: str) -> str:
+    """The five-digit geoid5 of an exact county_state ('' when not found)."""
+    ct_geo = ct_geography.geoid5_for_county_state(county_state)
+    if ct_geo:
+        return ct_geo
+    from google.cloud.bigquery import QueryJobConfig, ScalarQueryParameter
+    client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
+    rows = list(client.query(
+        "SELECT LPAD(CAST(geoid5 AS STRING), 5, '0') AS geoid5 FROM shared.cbsa_to_county "
+        "WHERE county_state = @county ORDER BY IFNULL(antiquated, 0), geoid5 LIMIT 1",
+        job_config=QueryJobConfig(query_parameters=[ScalarQueryParameter('county', 'STRING', county_state)])
+    ).result(timeout=60))
+    return rows[0].geoid5 if rows else ''
+
+
+def area_comparison_sums(geoid5: str, year: int) -> Dict:
+    """Run area_comparison_sql and return its one row as a dict. A Connecticut
+    geography first reads the other geographies of its CBSA (a small lookup),
+    since SOD codes its branches by tract, not by the CBSA's county codes."""
+    from justdata.shared.reporting.area_comparison import metro_ctes
+    client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
+    g5 = str(geoid5).zfill(5)
+    members = None
+    if ct_geography.is_ct(g5):
+        members = [r.geoid5 for r in client.query(
+            metro_ctes(PROJECT_ID, g5) + "\nSELECT geoid5 FROM members ORDER BY geoid5").result(timeout=60)]
+    rows = list(client.query(area_comparison_sql(g5, year, members)).result(timeout=120))
+    return dict(rows[0].items()) if rows else {}
 
 
 def get_available_years() -> List[int]:
@@ -387,9 +476,10 @@ def get_available_years() -> List[int]:
     """
     try:
         client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
-        query = """
+        from justdata.shared.core.sod_years import sod_all_years
+        query = f"""
         SELECT DISTINCT year
-        FROM branchsight.sod
+        FROM {sod_all_years(PROJECT_ID)}
         WHERE year IS NOT NULL
         ORDER BY year DESC
         """
@@ -400,5 +490,48 @@ def get_available_years() -> List[int]:
         return years
     except Exception as e:
         print(f"BigQuery not available for years: {e}")
-        # Return fallback years
-        return list(range(2025, 2016, -1))  # 2025 down to 2017
+        # Return fallback years, newest first
+        from justdata.shared.core.sod_years import sod_available_years
+        return sorted(sod_available_years(), reverse=True)
+
+
+# ACS 5-year vintage for the Geography Context table (the page states it).
+@lru_cache(maxsize=512)
+def tract_context(geoid5: str) -> Dict:
+    """Census tract counts and population for one county, by LMI and
+    majority-minority status, from the FFIEC census file (shared.census,
+    latest year). These are the same definitions the SOD branch flags use:
+    br_lmi is FFIEC income level low or moderate (tract median family income
+    below 80% of the area median), and br_minority is a minority share of
+    50% or more (checked against every 2025 branch, 2026-10-13). Tracts with
+    no population are left out, and so is the FFIEC county summary row
+    (tract 999999), which repeats the county totals and would double them.
+    """
+    from google.cloud.bigquery import QueryJobConfig, ScalarQueryParameter
+    client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
+    job_config = QueryJobConfig(query_parameters=[ScalarQueryParameter('geoid5', 'STRING', geoid5)])
+    # shared.census codes Connecticut tracts by planning region only; an old
+    # county takes its tracts from the Connecticut tract lookup.
+    where = "CONCAT(state_code, county_code) = @geoid5 "
+    if ct_geography.is_old_county(geoid5):
+        tracts = ', '.join(f"'{t}'" for t in ct_geography.tracts_in(geoid5))
+        where = f"LPAD(CAST(geoid AS STRING), 11, '0') IN ({tracts}) "
+    rows = list(client.query(
+        "SELECT year, income_level, minority_population, total_persons FROM shared.census "
+        "WHERE " + where +
+        "AND NOT ENDS_WITH(LPAD(CAST(geoid AS STRING), 11, '0'), '999999') "
+        "AND year = (SELECT MAX(year) FROM shared.census)",
+        job_config=job_config).result())
+    groups = {k: {'tracts': 0, 'population': 0} for k in ('all', 'lmi_only', 'mmct_only', 'both')}
+    for row in rows:
+        pop = int(row.total_persons or 0)
+        if pop <= 0:
+            continue
+        is_lmi = row.income_level in (1, 2)
+        is_mmct = row.minority_population is not None and row.minority_population >= 50
+        key_ = 'both' if is_lmi and is_mmct else 'lmi_only' if is_lmi else 'mmct_only' if is_mmct else None
+        for k in ('all', key_):
+            if k:
+                groups[k]['tracts'] += 1
+                groups[k]['population'] += pop
+    return {'ffiec_year': int(rows[0].year) if rows else None, 'groups': groups}

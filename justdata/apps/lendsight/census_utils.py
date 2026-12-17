@@ -20,19 +20,49 @@ API Key:
 import os
 from typing import Dict, Optional, List
 import requests
+from justdata.shared.utils.ct_census import census_get, census_lib_get
+
+
+# The latest ACS year LendSight asks the Census API for. Bump it each December
+# when the new ACS 5-year release is out, in the yearly ACS release step: bump
+# ACS5_LATEST_YEAR in DataExplorer and this constant together.
+ACS_LATEST_YEAR = "2024"
 
 
 def get_most_recent_acs_year() -> str:
     """
-    Determine the most recent available ACS 5-year estimate year
+    The most recent ACS 5-year estimate year LendSight uses (ACS_LATEST_YEAR).
     
     Returns:
         Year string (e.g., '2024' for 2020-2024 estimates)
     """
-    # ACS 5-year estimates are typically released in December
-    # 2024 ACS 5-year = 2020-2024 data (released Dec 2024/Jan 2025)
-    # Most recent comprehensive data as of early 2025
-    return "2024"
+    return ACS_LATEST_YEAR
+
+
+def acs_product_of(acs: Optional[Dict]) -> str:
+    """'1-year' or '5-year': the ACS product one county's stored ACS entry came
+    from. Entries without a product are the 5-year estimates."""
+    acs = acs or {}
+    product = str(acs.get('data_product') or '')
+    if not product:
+        product = '1-year' if '1-year' in str(acs.get('data_year') or '') else '5-year'
+    return product
+
+
+def acs_product_label(census_data: Optional[Dict]) -> str:
+    """The source phrase for the population data actually used: "ACS 5-year
+    estimates", "ACS 1-year estimates" (the fallback) or, if counties differ,
+    "ACS 5-year and 1-year estimates". 5-year when there is no ACS entry."""
+    products = set()
+    for county in (census_data or {}).values():
+        acs = ((county or {}).get('time_periods') or {}).get('acs')
+        if acs:
+            products.add(acs_product_of(acs))
+    if products == {'1-year'}:
+        return 'ACS 1-year estimates'
+    if products == {'1-year', '5-year'}:
+        return 'ACS 5-year and 1-year estimates'
+    return 'ACS 5-year estimates'
 
 
 def extract_fips_from_county_state(county_state: str) -> Optional[Dict[str, str]]:
@@ -168,7 +198,8 @@ def get_census_demographics_for_county(
                 base_pct = 50 + int((county_index - 1) / total_counties * 10)
                 progress_tracker.update_progress('fetching_census_data', base_pct + 1, 
                     f'Fetching Census: {display_name} - ACS 5-year ({county_index}/{total_counties})...')
-            acs_data = c.acs5.get(
+            acs_data = census_lib_get(
+                api_key, 'acs/acs5',
                 acs_variables,
                 {
                     'for': f'county:{county_fips}',
@@ -194,6 +225,7 @@ def get_census_demographics_for_county(
                     result['time_periods']['acs'] = {
                         'year': f"{acs_year} ACS",
                         'data_year': f"{acs_year} (ACS 5-year estimates)",
+                        'data_product': '5-year',
                         'demographics': {
                             'total_population': total_pop or 0,
                             'white_percentage': (white / total_pop * 100) if white else 0,
@@ -244,6 +276,7 @@ def get_census_demographics_for_county(
                         result['time_periods']['acs'] = {
                             'year': f"{acs_year} ACS",
                             'data_year': f"{acs_year} (ACS 1-year estimates)",
+                            'data_product': '1-year',
                             'demographics': {
                                 'total_population': total_pop or 0,
                                 'white_percentage': (white / total_pop * 100) if white else 0,
@@ -263,7 +296,8 @@ def get_census_demographics_for_county(
                 try:
                     fallback_year = acs_year_int - 1
                     print(f"  [INFO] Trying ACS 5-year estimates for {fallback_year} as fallback...")
-                    acs_data = c.acs5.get(
+                    acs_data = census_lib_get(
+                        api_key, 'acs/acs5',
                         acs_variables,
                         {
                             'for': f'county:{county_fips}',
@@ -331,7 +365,7 @@ def get_census_demographics_for_county(
             
             print(f"  [DEBUG] 2020 Census API URL: {url}")
             print(f"  [DEBUG] 2020 Census API params: for=county:{county_fips}, in=state:{state_fips}")
-            response = requests.get(url, params=params, timeout=30)
+            response = census_get(url, params=params, timeout=30)
             print(f"  [DEBUG] 2020 Census API response status: {response.status_code}")
             response.raise_for_status()
             data = response.json()
@@ -408,7 +442,7 @@ def get_census_demographics_for_county(
             
             print(f"  [DEBUG] 2010 Census API URL: {url}")
             print(f"  [DEBUG] 2010 Census API params: for=county:{county_fips}, in=state:{state_fips}")
-            response = requests.get(url, params=params, timeout=30)
+            response = census_get(url, params=params, timeout=30)
             print(f"  [DEBUG] 2010 Census API response status: {response.status_code}")
             response.raise_for_status()
             data = response.json()
@@ -461,7 +495,7 @@ def get_census_demographics_for_county(
                                 'in': f'state:{state_fips}',
                                 'key': api_key
                             }
-                            response_hispanic = requests.get(url_hispanic, params=params_hispanic, timeout=30)
+                            response_hispanic = census_get(url_hispanic, params=params_hispanic, timeout=30)
                             response_hispanic.raise_for_status()
                             data_hispanic = response_hispanic.json()
                             hispanic = _safe_int(data_hispanic[1][0]) if data_hispanic and len(data_hispanic) > 1 else 0

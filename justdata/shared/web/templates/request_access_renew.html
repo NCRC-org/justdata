@@ -1,0 +1,57 @@
+{% extends "base_app.html" %}
+{# Start of a renewal (/request-access/renew): an email address and the robot check. It sends the same answer
+   for every address. request_access.js posts the form to data-endpoint. #}
+
+{% block title %}Renew your JustData access | NCRC{% endblock %}
+
+{% block extra_head %}
+<meta name="robots" content="noindex, nofollow">
+{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/request_access.css') }}">
+{% endblock %}
+
+{% block extra_js %}
+{% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" defer></script>{% endif %}
+<script src="{{ url_for('static', filename='js/request_access.js') }}" defer></script>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Renew your JustData access</h1>
+    <p class="page-subtitle">Access does not renew on its own. Ask NCRC to renew it and we will reply within two business days.</p>
+</div>
+
+<section class="ra-section">
+    <div class="ra-card" id="requestAccess" data-sitekey="{{ turnstile_site_key }}" data-endpoint="/request-access/renew">
+        <form id="requestForm" class="ra-form" novalidate>
+            <p class="ra-intro">Enter the email address you use to sign in to JustData. We will email you a link to confirm it and answer three short questions.</p>
+
+            <div class="form-field">
+                <label for="raEmail">Email</label>
+                <input type="email" id="raEmail" name="email" autocomplete="email" maxlength="254" required>
+            </div>
+
+            {# Honeypot: people never see or reach this field. #}
+            <div class="ra-hp" aria-hidden="true">
+                <label for="raWebsite">Leave this field empty</label>
+                <input type="text" id="raWebsite" name="website" tabindex="-1" autocomplete="off">
+            </div>
+
+            <div id="raTurnstile" class="ra-turnstile"></div>
+
+            <p id="raError" class="alert alert-danger ra-error" role="alert" hidden></p>
+            <noscript><p class="alert alert-info">Turn on JavaScript in your browser to send this form.</p></noscript>
+
+            <button type="submit" class="btn btn-primary btn-lg" id="raSubmit">Send the link</button>
+        </form>
+
+        <div id="raDone" class="ra-done" role="status" tabindex="-1" hidden>
+            <h2>Check your email</h2>
+            <p>If the address is right, a link to continue will arrive in a few minutes. It works for 24 hours.</p>
+            <p>We send one link a day to each address. If nothing comes, check your spam folder.</p>
+        </div>
+    </div>
+</section>
+{% endblock %}

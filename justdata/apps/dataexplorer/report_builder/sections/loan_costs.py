@@ -9,7 +9,36 @@ import pandas as pd
 logger = logging.getLogger(__name__)
 
 
-def create_loan_costs_table(df: pd.DataFrame, years: List[int]) -> pd.DataFrame:
+def _wmean(values: pd.Series, weights: pd.Series) -> float:
+    """Loan-weighted mean over the rows that have a value. Rows with no value
+    (NaN) are left out of both the sum and the weights, so they do not pull the
+    average toward zero."""
+    v = pd.to_numeric(values, errors='coerce')
+    w = pd.to_numeric(weights, errors='coerce').fillna(0)
+    mask = v.notna() & (w > 0)
+    total = w[mask].sum()
+    return float((v[mask] * w[mask]).sum() / total) if total > 0 else np.nan
+
+
+def cost_weights(df: pd.DataFrame, field: str) -> pd.Series:
+    """Weights for ``avg_<field>``: the loans that report the value (``<field>_count``)
+    when the rows carry that count, else all loans in the row. The SQL averages skip
+    loans with no value, so only those loans should count."""
+    col = f'{field}_count'
+    return df[col] if col in df.columns else df['total_originations']
+
+
+def weighted_downpayment(df: pd.DataFrame) -> float:
+    """Average down payment or equity over loans that report BOTH property value and
+    loan amount. Uses the SQL's paired average and count when present; otherwise the
+    row-level difference of the two averages."""
+    if 'avg_downpayment_equity' in df.columns and 'downpayment_equity_count' in df.columns:
+        return _wmean(df['avg_downpayment_equity'], df['downpayment_equity_count'])
+    both = df[df['avg_property_value'].notna() & df['avg_loan_amount'].notna()]
+    return _wmean(both['avg_property_value'] - both['avg_loan_amount'], both['total_originations'])
+
+
+def create_loan_costs_table(df: pd.DataFrame, years: List[int], exempt_basis_years: List[int] = None) -> pd.DataFrame:
     """
     Create Section 2 Loan Costs table with years as columns.
     
@@ -24,6 +53,9 @@ def create_loan_costs_table(df: pd.DataFrame, years: List[int]) -> pd.DataFrame:
     Args:
         df: DataFrame with loan data
         years: List of years to include
+        exempt_basis_years: Years whose loans decide which lenders count as exempt (default:
+            years). The Excel download passes the web page's years so its extra years do not
+            change the page years' averages.
         
     Returns:
         DataFrame with Metric column and year columns + Change column
@@ -44,129 +76,38 @@ def create_loan_costs_table(df: pd.DataFrame, years: List[int]) -> pd.DataFrame:
     if df_years.empty:
         return pd.DataFrame()
     
-    # Identify exempt lenders (those with <1,000 total loans across all years)
-    # Exempt lenders are not required to report property_value, total_loan_costs, origination_charges
-    # We'll exclude their $0 values from calculations, but keep legitimate $0 values from non-exempt lenders
-    exempt_lenders = set()
-    if 'lei' in df_years.columns and 'total_originations' in df_years.columns:
-        # Calculate total loans per lender across all years
-        lender_totals = df_years.groupby('lei')['total_originations'].sum()
-        # Lenders with <1,000 total loans are exempt
-        exempt_lenders = set(lender_totals[lender_totals < 1000].index)
-        logger.info(f"[DEBUG] Identified {len(exempt_lenders)} exempt lenders (total loans < 1,000)")
-    elif 'lender_name' in df_years.columns and 'total_originations' in df_years.columns:
-        # Fallback to lender_name if lei not available
-        lender_totals = df_years.groupby('lender_name')['total_originations'].sum()
-        exempt_lenders = set(lender_totals[lender_totals < 1000].index)
-        logger.info(f"[DEBUG] Identified {len(exempt_lenders)} exempt lenders by name (total loans < 1,000)")
-    
-    # Aggregate by year
+    # Every loan that reports a value counts, including a genuine zero. Exempt lenders leave a
+    # value blank (null), and blanks are already left out through the reporting counts and NaN
+    # handling in _wmean. A property value of 0 is not a real value, so it is left out, as in the
+    # lender table. ``exempt_basis_years`` is kept for callers and no longer changes any average.
     year_data = {}
     for year in sorted(years):
         year_df = df_years[df_years['year'] == year]
         if year_df.empty:
             continue
-        
-        # Calculate averages (weighted by loan count if available, otherwise simple average)
-        # For property_value, total_loan_costs, origination_charges: exclude $0 values from exempt lenders only
-        # This preserves legitimate $0 values (e.g., home equity loans with $0 closing costs)
-        if 'total_originations' in year_df.columns:
-            total_loans = year_df['total_originations'].sum()
-            if total_loans > 0:
-                # Weighted average
-                # For exempt lenders, exclude $0 values; for non-exempt lenders, include all values
-                if exempt_lenders and ('lei' in year_df.columns or 'lender_name' in year_df.columns):
-                    lender_col = 'lei' if 'lei' in year_df.columns else 'lender_name'
-                    # Filter: exclude exempt lenders with $0 values, but keep non-exempt lenders (including $0)
-                    property_value_df = year_df[
-                        ~((year_df[lender_col].isin(exempt_lenders)) & 
-                          ((year_df['avg_property_value'] == 0) | (year_df['avg_property_value'].isna())))
-                    ]
-                    total_loan_costs_df = year_df[
-                        ~((year_df[lender_col].isin(exempt_lenders)) & 
-                          ((year_df['avg_total_loan_costs'] == 0) | (year_df['avg_total_loan_costs'].isna())))
-                    ]
-                    origination_charges_df = year_df[
-                        ~((year_df[lender_col].isin(exempt_lenders)) & 
-                          ((year_df['avg_origination_charges'] == 0) | (year_df['avg_origination_charges'].isna())))
-                    ]
-                else:
-                    # No lender identifier available, fall back to excluding all $0 values
-                    property_value_df = year_df[(year_df['avg_property_value'] > 0) & (year_df['avg_property_value'].notna())]
-                    total_loan_costs_df = year_df[(year_df['avg_total_loan_costs'] > 0) & (year_df['avg_total_loan_costs'].notna())]
-                    origination_charges_df = year_df[(year_df['avg_origination_charges'] > 0) & (year_df['avg_origination_charges'].notna())]
-                
-                # Calculate weighted averages
-                property_value_total = property_value_df['total_originations'].sum()
-                total_loan_costs_total = total_loan_costs_df['total_originations'].sum()
-                origination_charges_total = origination_charges_df['total_originations'].sum()
-                
-                year_data[year] = {
-                    'property_value': (property_value_df['avg_property_value'] * property_value_df['total_originations']).sum() / property_value_total if property_value_total > 0 else np.nan,
-                    'loan_amount': (year_df['avg_loan_amount'] * year_df['total_originations']).sum() / total_loans,
-                    'interest_rate': (year_df['avg_interest_rate'] * year_df['total_originations']).sum() / total_loans,
-                    'total_loan_costs': (total_loan_costs_df['avg_total_loan_costs'] * total_loan_costs_df['total_originations']).sum() / total_loan_costs_total if total_loan_costs_total > 0 else np.nan,
-                    'origination_charges': (origination_charges_df['avg_origination_charges'] * origination_charges_df['total_originations']).sum() / origination_charges_total if origination_charges_total > 0 else np.nan
-                }
-            else:
-                # Simple average
-                if exempt_lenders and ('lei' in year_df.columns or 'lender_name' in year_df.columns):
-                    lender_col = 'lei' if 'lei' in year_df.columns else 'lender_name'
-                    property_value_filtered = year_df[
-                        ~((year_df[lender_col].isin(exempt_lenders)) & 
-                          ((year_df['avg_property_value'] == 0) | (year_df['avg_property_value'].isna())))
-                    ]['avg_property_value']
-                    total_loan_costs_filtered = year_df[
-                        ~((year_df[lender_col].isin(exempt_lenders)) & 
-                          ((year_df['avg_total_loan_costs'] == 0) | (year_df['avg_total_loan_costs'].isna())))
-                    ]['avg_total_loan_costs']
-                    origination_charges_filtered = year_df[
-                        ~((year_df[lender_col].isin(exempt_lenders)) & 
-                          ((year_df['avg_origination_charges'] == 0) | (year_df['avg_origination_charges'].isna())))
-                    ]['avg_origination_charges']
-                else:
-                    property_value_filtered = year_df[(year_df['avg_property_value'] > 0) & (year_df['avg_property_value'].notna())]['avg_property_value']
-                    total_loan_costs_filtered = year_df[(year_df['avg_total_loan_costs'] > 0) & (year_df['avg_total_loan_costs'].notna())]['avg_total_loan_costs']
-                    origination_charges_filtered = year_df[(year_df['avg_origination_charges'] > 0) & (year_df['avg_origination_charges'].notna())]['avg_origination_charges']
-                
-                year_data[year] = {
-                    'property_value': property_value_filtered.mean() if len(property_value_filtered) > 0 else np.nan,
-                    'loan_amount': year_df['avg_loan_amount'].mean(),
-                    'interest_rate': year_df['avg_interest_rate'].mean(),
-                    'total_loan_costs': total_loan_costs_filtered.mean() if len(total_loan_costs_filtered) > 0 else np.nan,
-                    'origination_charges': origination_charges_filtered.mean() if len(origination_charges_filtered) > 0 else np.nan
-                }
-        else:
-            # Simple average
-            if exempt_lenders and ('lei' in year_df.columns or 'lender_name' in year_df.columns):
-                lender_col = 'lei' if 'lei' in year_df.columns else 'lender_name'
-                property_value_filtered = year_df[
-                    ~((year_df[lender_col].isin(exempt_lenders)) & 
-                      ((year_df['avg_property_value'] == 0) | (year_df['avg_property_value'].isna())))
-                ]['avg_property_value']
-                total_loan_costs_filtered = year_df[
-                    ~((year_df[lender_col].isin(exempt_lenders)) & 
-                      ((year_df['avg_total_loan_costs'] == 0) | (year_df['avg_total_loan_costs'].isna())))
-                ]['avg_total_loan_costs']
-                origination_charges_filtered = year_df[
-                    ~((year_df[lender_col].isin(exempt_lenders)) & 
-                      ((year_df['avg_origination_charges'] == 0) | (year_df['avg_origination_charges'].isna())))
-                ]['avg_origination_charges']
-            else:
-                property_value_filtered = year_df[(year_df['avg_property_value'] > 0) & (year_df['avg_property_value'].notna())]['avg_property_value']
-                total_loan_costs_filtered = year_df[(year_df['avg_total_loan_costs'] > 0) & (year_df['avg_total_loan_costs'].notna())]['avg_total_loan_costs']
-                origination_charges_filtered = year_df[(year_df['avg_origination_charges'] > 0) & (year_df['avg_origination_charges'].notna())]['avg_origination_charges']
-            
+        pv = year_df['avg_property_value'].where(year_df['avg_property_value'] > 0)
+        pv_df = year_df.assign(avg_property_value=pv)
+        if 'total_originations' in year_df.columns and year_df['total_originations'].sum() > 0:
             year_data[year] = {
-                'property_value': property_value_filtered.mean() if len(property_value_filtered) > 0 else np.nan,
+                'property_value': _wmean(pv, cost_weights(year_df, 'property_value')),
+                'loan_amount': _wmean(year_df['avg_loan_amount'], cost_weights(year_df, 'loan_amount')),
+                'interest_rate': _wmean(year_df['avg_interest_rate'], cost_weights(year_df, 'interest_rate')),
+                'total_loan_costs': _wmean(year_df['avg_total_loan_costs'], cost_weights(year_df, 'total_loan_costs')),
+                'origination_charges': _wmean(year_df['avg_origination_charges'], cost_weights(year_df, 'origination_charges')),
+                'downpayment_equity': weighted_downpayment(pv_df),
+            }
+        else:
+            year_data[year] = {
+                'property_value': pv.mean(),
                 'loan_amount': year_df['avg_loan_amount'].mean(),
                 'interest_rate': year_df['avg_interest_rate'].mean(),
-                'total_loan_costs': total_loan_costs_filtered.mean() if len(total_loan_costs_filtered) > 0 else np.nan,
-                'origination_charges': origination_charges_filtered.mean() if len(origination_charges_filtered) > 0 else np.nan
+                'total_loan_costs': year_df['avg_total_loan_costs'].mean(),
+                'origination_charges': year_df['avg_origination_charges'].mean(),
             }
-        
-        # Calculate downpayment/equity
-        year_data[year]['downpayment_equity'] = year_data[year]['property_value'] - year_data[year]['loan_amount']
+
+        # Calculate downpayment/equity (the weighted branch computes it over matching rows)
+        if 'downpayment_equity' not in year_data[year]:
+            year_data[year]['downpayment_equity'] = year_data[year]['property_value'] - year_data[year]['loan_amount']
     
     if not year_data:
         return pd.DataFrame()
@@ -266,18 +207,20 @@ def create_lender_loan_costs_table(df: pd.DataFrame, latest_year: int, lender_ty
     
     # Aggregate by lender (weighted averages)
     lender_data = []
-    for lender_name in df_latest['lender_name'].unique():
-        lender_df = df_latest[df_latest['lender_name'] == lender_name]
+    # One pass (groupby), not one filter per lender; the Excel export runs this over every lender.
+    for lender_name, lender_df in df_latest.groupby('lender_name', sort=False):
         total_loans = lender_df['total_originations'].sum()
         
         if total_loans > 0:
-            # Weighted averages
-            property_value = (lender_df['avg_property_value'] * lender_df['total_originations']).sum() / total_loans
-            loan_amount = (lender_df['avg_loan_amount'] * lender_df['total_originations']).sum() / total_loans
-            interest_rate = (lender_df['avg_interest_rate'] * lender_df['total_originations']).sum() / total_loans
-            total_loan_costs = (lender_df['avg_total_loan_costs'] * lender_df['total_originations']).sum() / total_loans
-            origination_charges = (lender_df['avg_origination_charges'] * lender_df['total_originations']).sum() / total_loans
-            downpayment_equity = property_value - loan_amount
+            # Weighted averages over rows that report each value (see _wmean).
+            # A property value of 0 is not a real value, so it is left out too.
+            pv = lender_df['avg_property_value'].where(lender_df['avg_property_value'] > 0)
+            property_value = _wmean(pv, cost_weights(lender_df, 'property_value'))
+            loan_amount = _wmean(lender_df['avg_loan_amount'], cost_weights(lender_df, 'loan_amount'))
+            interest_rate = _wmean(lender_df['avg_interest_rate'], cost_weights(lender_df, 'interest_rate'))
+            total_loan_costs = _wmean(lender_df['avg_total_loan_costs'], cost_weights(lender_df, 'total_loan_costs'))
+            origination_charges = _wmean(lender_df['avg_origination_charges'], cost_weights(lender_df, 'origination_charges'))
+            downpayment_equity = weighted_downpayment(lender_df.assign(avg_property_value=pv))
             
             lender_data.append({
                 'Lender': lender_name,

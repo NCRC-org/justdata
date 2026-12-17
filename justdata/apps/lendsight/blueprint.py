@@ -3,28 +3,32 @@ LendSight Blueprint for main JustData app.
 Converts the standalone LendSight app into a blueprint with cache integration.
 """
 
-import re
 from flask import Blueprint, render_template, request, jsonify, session, make_response, send_file, url_for, redirect
 from jinja2 import ChoiceLoader, FileSystemLoader
-import os
-import tempfile
+import re
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
+from justdata.shared.utils.mojibake import repair_place_name
+from justdata.shared.utils.geo_data import is_dc, place_label
 from justdata.main.auth import require_access, get_user_permissions, get_user_type, login_required, is_privileged_user
+from justdata.main.auth.export_gate import export_refusal
 from justdata.backend import (
-    new_job_id, run_in_background, sse_response,
+    new_job_id, run_in_background, sse_response, narrative_stream_response, store_report, narratives_pending_refusal,
+    restart_if_orphaned,
     identify_caller, lookup_cached_analysis, record_cache_hit, record_completion,
 )
 from justdata.shared.utils.progress_tracker import get_progress, create_progress_tracker
-from justdata.shared.utils.analysis_cache import store_cached_result, get_analysis_result_by_job_id
+from justdata.shared.utils.analysis_cache import get_analysis_result_by_job_id
 
 # In-memory fallback for when BigQuery cache store fails
 _result_fallback = {}
+_FALLBACK_LIMIT = 20
 from justdata.shared.utils.bigquery_client import escape_sql_string
-from justdata.core.config.app_config import LendSightConfig
-from .core import run_analysis, parse_web_parameters
+from .core import analysis_years, run_analysis, parse_web_parameters
+from justdata.shared.utils.error_ref import GENERIC_ERROR, REQUEST_ERROR, user_error
+from justdata.shared.web.app_page import app_page_context, report_exports
 from .config import TEMPLATES_DIR, STATIC_DIR
 
 # Get shared templates directory
@@ -48,56 +52,10 @@ STATE_ABBREVIATIONS = {
 
 
 def generate_export_filename(metadata: dict, extension: str = 'xlsx') -> str:
-    """
-    Generate a descriptive filename for LendSight exports.
-
-    Format: LendSight_MortgageMarket_{CountyName}_{StateAbbrev}_{YYYYMMDD}_{HHMMSS}.{ext}
-
-    Examples:
-    - LendSight_MortgageMarket_MontgomeryCounty_MD_20250118_143022.xlsx
-    - LendSight_MortgageMarket_MultipleCounties_MD_20250118_143022.pdf
-    """
-    import re
-
-    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-    counties = metadata.get('counties', [])
-
-    if not counties:
-        return f'LendSight_MortgageMarket_Report_{timestamp}.{extension}'
-
-    # Parse first county to get state
-    first_county = counties[0] if isinstance(counties[0], str) else str(counties[0])
-
-    # Extract state from "County Name, State" format
-    state_abbrev = 'XX'
-    county_name_clean = first_county
-
-    if ',' in first_county:
-        parts = first_county.rsplit(',', 1)
-        county_name_raw = parts[0].strip()
-        state_name = parts[1].strip()
-
-        # Get state abbreviation
-        state_abbrev = STATE_ABBREVIATIONS.get(state_name, state_name[:2].upper())
-
-        # Clean county name: remove special chars, spaces, and "County" suffix
-        county_name_clean = re.sub(r'[^\w\s]', '', county_name_raw)  # Remove special chars
-        county_name_clean = county_name_clean.replace(' ', '')  # Remove spaces
-        # Keep "County" in the name for clarity
-    else:
-        county_name_clean = re.sub(r'[^\w\s]', '', first_county).replace(' ', '')
-
-    # Truncate if too long (max 40 chars for county name)
-    if len(county_name_clean) > 40:
-        county_name_clean = county_name_clean[:40]
-
-    # Handle single vs multiple counties
-    if len(counties) == 1:
-        filename = f'LendSight_MortgageMarket_{county_name_clean}_{state_abbrev}_{timestamp}.{extension}'
-    else:
-        filename = f'LendSight_MortgageMarket_MultipleCounties_{state_abbrev}_{timestamp}.{extension}'
-
-    return filename
+    """The download name, from the shared pattern all Sight apps use (Jay,
+    2026-12-10): LendSight_Montgomery_County_MD_20261210_094640_ET.pdf."""
+    from justdata.shared.reporting.export_names import export_filename
+    return export_filename('lendsight', (metadata or {}).get('counties') or [], extension)
 
 
 # Create blueprint
@@ -130,31 +88,57 @@ def configure_template_loader(state):
     ])
 
 
+def _page(job_id=None, public_base=None):
+    """The LendSight page (spec 04 standard). /report?job_id= renders the same
+    page; its script then loads that job's results into the results column."""
+    # public_base: the public share view (shared/sharing) renders this page read-only,
+    # with its data from /s/<token>; no exports, no staff-only controls.
+    user_permissions = get_user_permissions()
+    years = analysis_years()
+    ctx = app_page_context(
+        'lendsight',
+        form_id='lsForm',
+        data_vintage=f'HMDA {years[0]} to {years[-1]}',
+        sources=[
+            {'name': 'HMDA',
+             'vintage': f'{years[0]} to {years[-1]}. Originations of owner-occupied, site-built, '
+                        '1-4 unit forward mortgages (CFPB)',
+             'url': 'https://www.consumerfinance.gov/data-research/hmda/'},
+            {'name': 'Census',
+             'vintage': '2010 and 2020 Decennial Census; American Community Survey 5-year '
+                        'estimates (the ACS year is stated in the report)',
+             'url': 'https://www.census.gov/data/developers/data-sets.html'},
+            {'name': 'HUD',
+             'vintage': 'Low-Mod Summary Data based on 2020 ACS, for borrower income population shares'},
+        ],
+        # No help link before a run; after one, the toolbar links to the
+        # Methods section inside the results (Jad, 2026-10-07).
+        help_url=None,
+        methods_anchor='methodsSection',
+        exports=report_exports(user_permissions, public_base),
+        # No exclusion_note: LendSight has no "matched with confidence"
+        # exclusion; its scope filters are listed in Methods (decision 2).
+        shows_juxtaposition=True,
+    )
+    response = make_response(render_template(
+        'lendsight_analysis.html',
+        **ctx,
+        is_staff=is_privileged_user(get_user_type()) and not public_base,
+        analysis_years=years,
+        app_base_url=public_base or url_for('lendsight.index').rstrip('/'),
+        job_id=job_id,
+        breadcrumb_items=[{'name': 'LendSight', 'url': '/lendsight'}],
+    ))
+    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate, max-age=0'
+    return response
+
+
 @lendsight_bp.route('/')
 @login_required
 @require_access('lendsight', 'limited')
 def index():
     """Main page with the analysis form"""
-    user_permissions = get_user_permissions()
-    user_type = get_user_type()
-    # Privileged users (staff, senior_executive, admin) see the "clear cache" checkbox
-    is_staff = is_privileged_user(user_type)
-    cache_buster = int(time.time())  # Timestamp for cache-busting
-    # Set base URL for JavaScript API calls
-    app_base_url = url_for('lendsight.index').rstrip('/')
-    breadcrumb_items = [{'name': 'LendSight', 'url': '/lendsight'}]
-    response = make_response(render_template('lendsight_analysis.html',
-                                           permissions=user_permissions,
-                                           is_staff=is_staff,
-                                           cache_buster=cache_buster,
-                                           app_base_url=app_base_url,
-                                           app_name='LendSight',
-                                           breadcrumb_items=breadcrumb_items))
-    # Add cache-busting headers
-    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate, max-age=0'
-    response.headers['Pragma'] = 'no-cache'
-    response.headers['Expires'] = '0'
-    return response
+    return _page()
 
 
 @lendsight_bp.route('/progress', methods=['GET'])
@@ -181,14 +165,18 @@ def progress_status():
             'percent': 0,
             'step': 'Error checking progress',
             'done': False,
-            'error': str(e)
+            'error': user_error(REQUEST_ERROR, exc=e, context='lendsight /progress')[0]
         }), 500
 
 
 @lendsight_bp.route('/progress/<job_id>')
 @login_required
+@require_access('lendsight', 'limited')
 def progress_handler(job_id):
-    """Progress tracking endpoint using Server-Sent Events"""
+    """Progress tracking endpoint using Server-Sent Events. With
+    ?narratives=1, waits for the report's narratives instead."""
+    if request.args.get('narratives') == '1':
+        return narrative_stream_response(job_id)
     return sse_response(job_id)
 
 
@@ -212,14 +200,14 @@ def analyze():
         if not counties_data:
             # Old format: parse county names from string
             counties_data = data.get('counties', [])
-        years = data.get('years', '').strip()
+        years = ','.join(map(str, analysis_years()))  # page-sent years are ignored
         state_code = data.get('state_code', None)
         loan_purpose = data.get('loan_purpose', ['purchase'])  # Default to purchase only
         
         caller = identify_caller()
         user_type = caller.user_type
         if not caller.user_id and not caller.user_email:
-            print(f"[WARN] LendSight analyze: No user identity captured despite @login_required")
+            print("[WARN] LendSight analyze: No user identity captured despite @login_required")
 
         # Parse counties - handle both new format (objects with FIPS) and old format (strings)
         counties_list = []
@@ -254,12 +242,13 @@ def analyze():
         # Convert counties list back to string format for parse_web_parameters
         counties_str = ';'.join(counties_list)
         
-        # Years will be automatically determined from last 5 years in parse_web_parameters
-        # For cache key, use 'auto' if years not provided (will be normalized)
-        years_str = data.get('years', '').strip() if 'years' in data else ''
+        # The analysis always runs the LendSight window (core.analysis_years());
+        # any years the page sends are ignored. The cache key uses the resolved
+        # years so results computed before a new HMDA year was enabled are not
+        # served after it (ticket 13229533844).
         cache_params = {
             'counties': counties_str,
-            'years': years_str if years_str else 'auto',  # Use 'auto' to indicate automatic selection
+            'years': ','.join(map(str, analysis_years())),
             'selection_type': selection_type,
             'state_code': state_code,
             'loan_purpose': loan_purpose
@@ -311,7 +300,8 @@ def analyze():
             traceback.print_exc()
             record_completion('lendsight', cache_params, caller, job_id,
                               start_time, request_id, error_message=str(e))
-            return jsonify({'success': False, 'error': f'Error parsing parameters: {str(e)}'}), 400
+            return jsonify({'success': False, 'error': user_error(
+                "We couldn't read the selected county.", exc=e, context='lendsight parse_web_parameters')[0]}), 400
 
         remember_in_session(job_id, ';'.join(counties_list) if counties_list else counties_str)
 
@@ -328,59 +318,53 @@ def analyze():
                     state_code, 
                     None,  # metro_code
                     loan_purpose,
-                    counties_with_fips if counties_with_fips else None  # Pass FIPS codes if available
+                    counties_with_fips if counties_with_fips else None,  # Pass FIPS codes if available
+                    defer_narratives=True,
                 )
                 
                 if not result.get('success'):
-                    error_msg = result.get('error', 'Unknown error')
-                    progress_tracker.update_progress('error', error_msg)
+                    # result['error'] is written by core (safe to show); an
+                    # unexpected exception is logged under the same reference.
+                    error_msg = result.get('error') or GENERIC_ERROR
+                    exc = result.get('exception')
+                    if result.get('too_little_data'):
+                        # Too little data is not an error: no reference id on the message.
+                        progress_tracker.complete(success=False, error=error_msg)
+                    else:
+                        progress_tracker.fail(error_msg, exc=exc)
                     record_completion('lendsight', cache_params, caller, job_id,
-                                      start_time, request_id, error_message=error_msg)
+                                      start_time, request_id,
+                                      error_message=str(exc) if exc else error_msg)
                     return
                 
-                # Store in BigQuery only (no in-memory storage)
-                # store_cached_result stores everything in BigQuery
-                try:
-                    # Include all metadata from result, especially census_data
-                    metadata = {
-                        'counties': counties_list,
+                # Tables first, text after (backend/staged.py): the report opens
+                # once its tables are stored; the narratives follow.
+                def metadata_for(res):
+                    return {
+                        'counties': [place_label(c) for c in counties_list],  # display names; the cache key keeps the stored ones
                         'years': years_list,
                         'duration_seconds': time.time() - start_time,
-                        'total_records': result.get('metadata', {}).get('total_records', 0),
-                        'loan_purpose': result.get('metadata', {}).get('loan_purpose', ['purchase']),
-                        'census_data': result.get('metadata', {}).get('census_data', None),
-                        'generated_at': datetime.now().isoformat()
+                        'total_records': res.get('metadata', {}).get('total_records', 0),
+                        'loan_purpose': res.get('metadata', {}).get('loan_purpose', ['purchase']),
+                        'census_data': res.get('metadata', {}).get('census_data', None),
+                        'generated_at': datetime.now(timezone.utc).isoformat()
                     }
 
-                    store_cached_result(
-                        app_name='lendsight',
-                        params=cache_params,
-                        job_id=job_id,
-                        result_data=result,
-                        user_type=user_type,
-                        metadata=metadata
-                    )
-                    progress_tracker.complete(success=True)
-                except Exception as cache_error:
-                    print(f"WARNING: Failed to store in BigQuery cache: {cache_error}")
-                    import traceback
-                    traceback.print_exc()
-                    # Store result in-memory fallback so user can still see results
-                    _result_fallback[job_id] = result
-                    progress_tracker.complete(success=True)
-                
+                store_report('lendsight', cache_params, job_id, result, user_type=user_type,
+                             metadata_for=metadata_for, progress_tracker=progress_tracker,
+                             fallback=_result_fallback, fallback_limit=_FALLBACK_LIMIT)
+
                 record_completion('lendsight', cache_params, caller, job_id,
-                                  start_time, request_id,
-                                  costs={'bigquery': 2.0, 'ai': 0.3, 'total': 2.3})
+                                  start_time, request_id)
 
             except Exception as e:
-                error_msg = str(e)
-                progress_tracker.complete(success=False, error=error_msg)
+                shown, _ref = user_error(GENERIC_ERROR, exc=e, context=f'lendsight job={job_id}')
+                progress_tracker.complete(success=False, error=shown)
                 record_completion('lendsight', cache_params, caller, job_id,
-                                  start_time, request_id, error_message=error_msg)
+                                  start_time, request_id, error_message=str(e))
 
         print(f"[DEBUG] Starting background thread for job {job_id}")
-        run_in_background(run_job)
+        run_in_background(run_job, job_id=job_id)
 
         print(f"[DEBUG] Returning success response with job_id: {job_id}")
         return jsonify({'success': True, 'job_id': job_id})
@@ -399,7 +383,7 @@ def analyze():
         )
         return jsonify({
             'success': False,
-            'error': f'An error occurred: {str(e)}'
+            'error': user_error(GENERIC_ERROR, exc=e, context='lendsight /analyze')[0]
         }), 500
 
 
@@ -407,25 +391,30 @@ def analyze():
 @login_required
 @require_access('lendsight', 'limited')
 def report():
-    """Report display page"""
+    """Shareable report URL: the LendSight page with this job's results."""
     job_id = request.args.get('job_id')
     if not job_id or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', job_id):
         # A report renders only from the id in its URL, never from the
         # session, which a second account on this browser would inherit
         # (BZ-022). Without one, open the form.
         return redirect(url_for('lendsight.index'))
-    app_base_url = url_for('lendsight.index').rstrip('/')
-    breadcrumb_items = [
-        {'name': 'LendSight', 'url': '/lendsight'},
-        {'name': 'Report', 'url': '/lendsight/report'}
-    ]
-    # Use Flask's render_template with unique template name to avoid conflicts
-    return render_template(
-        'lendsight_report.html',
-        app_base_url=app_base_url,
-        app_name='LendSight',
-        breadcrumb_items=breadcrumb_items
-    )
+    return _page(job_id=job_id)
+
+
+def _json_safe(obj):
+    """Dict keys as strings, numpy scalars as Python numbers, NaN as None."""
+    import math
+    import numpy as np
+    if isinstance(obj, dict):
+        return {str(k): _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_safe(v) for v in obj]
+    if isinstance(obj, np.integer):
+        return int(obj)
+    if isinstance(obj, (np.floating, float)):
+        value = float(obj)
+        return None if math.isnan(value) or math.isinf(value) else value
+    return obj
 
 
 @lendsight_bp.route('/report-data', methods=['GET'])
@@ -434,7 +423,7 @@ def report():
 def report_data():
     """Return the analysis report data for web display"""
     try:
-        # Check for job_id in URL parameters first, then session
+        # The job id comes from the URL only, never the session (BZ-022)
         job_id = request.args.get('job_id')
         
         if not job_id:
@@ -445,8 +434,11 @@ def report_data():
         
         # Retrieve from BigQuery cache, with in-memory fallback
         analysis_result = get_analysis_result_by_job_id(job_id)
+        # A run whose narratives lost their writer gets them written again here (up to 3 restarts).
+        restart_if_orphaned('lendsight', job_id, analysis_result)
         if not analysis_result and job_id in _result_fallback:
-            analysis_result = _result_fallback.pop(job_id)
+            # Not popped: a reload and /download read the same fallback
+            analysis_result = _result_fallback.get(job_id)
             print(f"[INFO] Using in-memory fallback for job_id={job_id}")
         if not analysis_result:
             # Check progress to see if analysis is still running
@@ -510,9 +502,21 @@ def report_data():
         
         return jsonify({
             'success': True,
-            'data': converted_report_data,
+            # String keys throughout: a result served from the in-memory
+            # fallback (a failed cache write) still has the HHI tables' int
+            # year keys beside 'Loan Purpose', and Flask's sorted JSON
+            # cannot order mixed keys (500). Cached results already have
+            # string keys.
+            'data': _json_safe(converted_report_data),
             'metadata': metadata_with_ai,
-            'ai_insights': ai_insights  # Also include at top level for backward compatibility
+            'ai_insights': ai_insights,  # Also include at top level for backward compatibility
+            # Tables first, text after: the narratives are still being written
+            # (staged_results.py).
+            'narratives_pending': bool(analysis_result.get('narratives_pending')),
+            # Stage timings of the run that produced this result (spec 04 A5).
+            # A cache hit returns the original run's stages.
+            'perf': metadata.get('perf'),
+            'ref': metadata.get('perf_ref'),
         })
         
     except Exception as e:
@@ -520,7 +524,7 @@ def report_data():
         traceback.print_exc()
         return jsonify({
             'success': False,
-            'error': f'An error occurred while loading report data: {str(e)}'
+            'error': user_error(REQUEST_ERROR, exc=e, context='lendsight /report-data')[0]
         }), 500
 
 
@@ -531,7 +535,7 @@ def download():
     """Download the generated reports"""
     try:
         format_type = request.args.get('format', 'excel').lower()
-        # Check for job_id in URL parameters first, then session
+        # The job id comes from the URL only, never the session (BZ-022)
         job_id = request.args.get('job_id')
         
         if not job_id:
@@ -544,6 +548,19 @@ def download():
             print(f"[INFO] Using in-memory fallback for download job_id={job_id}")
         if not analysis_result:
             return jsonify({'error': 'No analysis data found. The analysis may have expired or failed.'}), 400
+        if format_type in ('powerpoint', 'pptx'):
+            # Charts and code-written notes from the stored tables only (no AI
+            # text), so it does not wait for the narratives (Jay, 2026-12-10).
+            refusal = export_refusal(get_user_permissions(), format_type)
+            if refusal:
+                return jsonify({'error': refusal}), 403
+            from justdata.apps.lendsight.pptx_slides import deck_spec
+            from justdata.shared.reporting.pptx import pptx_download
+            return pptx_download('lendsight', job_id, analysis_result, deck_spec,
+                                 generate_export_filename(analysis_result.get('metadata', {}), 'pptx'))
+        waiting = narratives_pending_refusal(analysis_result)
+        if waiting:
+            return waiting
         
         report_data = analysis_result.get('report_data', {})
         metadata = analysis_result.get('metadata', {})
@@ -551,14 +568,37 @@ def download():
         if not report_data:
             return jsonify({'error': 'No report data available for export.'}), 400
         
-        # Check user permissions for export
-        user_permissions = get_user_permissions()
-        if not user_permissions.get('can_export', False):
-            return jsonify({
-                'error': 'Export functionality is not available for your account type.'
-            }), 403
+        # The role's export_formats decide, on the server (export_gate).
+        refusal = export_refusal(get_user_permissions(), format_type)
+        if refusal:
+            return jsonify({'error': refusal}), 403
         
-        if format_type in ('zip', 'excel'):
+        if format_type in ('excel', 'xlsx'):
+            # The workbook alone ("Download Excel"); format=zip bundles it with the PDF.
+            # Built once per job and report revision, then served from the
+            # shared export store (export_store.py).
+            from justdata.shared.reporting import export_store
+
+            def build_workbook():
+                from .report_builder import save_mortgage_excel_report
+                import os
+                import tempfile
+                tmp_file = tempfile.NamedTemporaryFile(delete=False, suffix='.xlsx')
+                tmp_path = tmp_file.name
+                tmp_file.close()
+                try:
+                    save_mortgage_excel_report(report_data, tmp_path, metadata=metadata)
+                    with open(tmp_path, 'rb') as f:
+                        return f.read()
+                finally:
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
+            return export_store.send('lendsight', job_id, 'excel', build_workbook,
+                                     generate_export_filename(metadata, 'xlsx'),
+                                     store=export_store.complete(analysis_result))
+        elif format_type == 'zip':
             from .report_builder import save_mortgage_excel_report
             from justdata.apps.lendsight.pdf_report import generate_lendsight_pdf
             import tempfile
@@ -600,35 +640,21 @@ def download():
             )
         elif format_type == 'pdf':
             from justdata.apps.lendsight.pdf_report import generate_lendsight_pdf
-            import tempfile
-            import os
-
+            from justdata.shared.reporting import export_store
             ai_insights = analysis_result.get('ai_insights', {})
-            pdf_buf = generate_lendsight_pdf(report_data, metadata, ai_insights)
-
-            tmp_file = tempfile.NamedTemporaryFile(delete=False, suffix='.pdf')
-            tmp_path = tmp_file.name
-            tmp_file.close()
-            with open(tmp_path, 'wb') as f:
-                f.write(pdf_buf.getvalue())
-
-            filename = generate_export_filename(metadata, 'pdf')
-
-            return send_file(
-                tmp_path,
-                as_attachment=True,
-                download_name=filename,
-                mimetype='application/pdf'
-            )
+            return export_store.send('lendsight', job_id, 'pdf',
+                                     lambda: generate_lendsight_pdf(report_data, metadata, ai_insights).getvalue(),
+                                     generate_export_filename(metadata, 'pdf'),
+                                     store=export_store.complete(analysis_result))
         else:
-            return jsonify({'error': f'Invalid format specified: {format_type}. Valid formats are: zip, excel, pdf'}), 400
+            return jsonify({'error': 'Invalid format. Valid formats are: excel, pdf, powerpoint, zip.'}), 400
             
     except Exception as e:
         import traceback
         traceback.print_exc()
         return jsonify({
             'success': False,
-            'error': f'Download failed: {str(e)}'
+            'error': user_error(REQUEST_ERROR, exc=e, context='lendsight /download')[0]
         }), 500
 
 
@@ -753,7 +779,7 @@ def counties_by_state(state_code):
                 SUBSTR(LPAD(CAST(geoid5 AS STRING), 5, '0'), 1, 2) as state_fips,
                 SUBSTR(LPAD(CAST(geoid5 AS STRING), 5, '0'), 3, 3) as county_fips
             FROM `justdata-ncrc.shared.cbsa_to_county`
-            WHERE LOWER(TRIM(SPLIT(county_state, ',')[SAFE_OFFSET(1)])) = LOWER('{escaped_state_code}')
+            WHERE LOWER(TRIM(ARRAY_REVERSE(SPLIT(county_state, ','))[SAFE_OFFSET(0)])) = LOWER('{escaped_state_code}')
                 AND county_state IS NOT NULL
                 AND TRIM(county_state) != ''
             ORDER BY county_state
@@ -780,15 +806,15 @@ def counties_by_state(state_code):
             county_name = ''
             state_name = ''
             if row.county_state and ',' in row.county_state:
-                parts = row.county_state.split(',', 1)
+                parts = row.county_state.rsplit(',', 1)
                 county_name = parts[0].strip()
                 state_name = parts[1].strip() if len(parts) > 1 else ''
 
             counties.append({
                 'geoid5': geoid5,
                 'name': row.county_state,
-                'county_name': county_name,
-                'state_name': state_name,
+                'county_name': repair_place_name(county_name),  # label only; 'name' stays as stored
+                'state_name': '' if is_dc(row.county_state) else state_name,  # DC is its own state: "District of Columbia" once
                 'state_fips': state_fips,
                 'county_fips': county_fips
             })
@@ -797,7 +823,9 @@ def counties_by_state(state_code):
         if counties:
             print(f"[DEBUG] Sample counties: {counties[:3]}")
 
-        return jsonify(counties)
+        # Connecticut: label old counties and planning regions by type.
+        from justdata.shared.utils.ct_geography import relabel_picker_counties
+        return jsonify(relabel_picker_counties(counties))
     except Exception as e:
         import traceback
         print(f"[ERROR] /lendsight/counties-by-state endpoint failed: {e}")

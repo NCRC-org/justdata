@@ -8,6 +8,14 @@ on:
       - testing
   workflow_dispatch:  # Allow manual trigger
 
+# One deploy per branch at a time. On 2026-11-20 the #268 and #269 deploys to
+# testing overlapped and the older commit finished last, so testing served it
+# without #268. Runs now wait for the one in progress. GitHub keeps only the
+# newest pending run per group, so the latest commit always deploys last.
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   PROJECT_ID: justdata-ncrc
   REGION: us-east1
@@ -24,7 +32,8 @@ jobs:
       - name: Set deployment target based on branch
         run: |
           # JUSTDATA_ENV picks the BigQuery cache dataset at runtime, so tester
-          # traffic on justdata-testing never lands in the same tables as prod.
+          # traffic never lands in the same tables as prod. EARLY_ACCESS marks the sites
+          # early access users sign in to: testing and staging (Jay, 2026-12-17).
           if [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
             echo "DEPLOY_SERVICE_NAME=justdata" >> $GITHUB_ENV
             echo "JUSTDATA_ENV=production" >> $GITHUB_ENV
@@ -32,11 +41,17 @@ jobs:
           elif [[ "${{ github.ref }}" == "refs/heads/testing" ]]; then
             echo "DEPLOY_SERVICE_NAME=justdata-testing" >> $GITHUB_ENV
             echo "JUSTDATA_ENV=testing" >> $GITHUB_ENV
+            echo "EARLY_ACCESS=true" >> $GITHUB_ENV
             echo "🧑‍🔬 Deploying to EXTERNAL TESTING (justdata-testing)"
-          else
+          elif [[ "${{ github.ref }}" == "refs/heads/staging" ]]; then
             echo "DEPLOY_SERVICE_NAME=justdata-test" >> $GITHUB_ENV
             echo "JUSTDATA_ENV=staging" >> $GITHUB_ENV
-            echo "🧪 Deploying to DEV (justdata-test)"
+            echo "EARLY_ACCESS=true" >> $GITHUB_ENV
+            echo "🧪 Deploying to STAGING, the early access site (justdata-test)"
+          else
+            # A manual run from another branch must not replace a site people use.
+            echo "::error::Only main, staging and testing deploy. This run is on ${{ github.ref }}."
+            exit 1
           fi
 
       - name: Authenticate to Google Cloud
@@ -100,11 +115,33 @@ jobs:
       # spec and breaks every later deploy, including ones that never mention it.
       # So: attach an optional secret when it exists, and explicitly remove the
       # reference when it does not, which also clears a stale one.
+      - name: Check staging's storage exists
+        if: github.ref == 'refs/heads/staging'
+        run: |
+          # Staging keeps its own saved reports and usage rows. Without the dataset every report fails.
+          if ! OUT=$(bq show --format=none "${{ env.PROJECT_ID }}:cache_staging" 2>&1); then
+            if echo "$OUT" | grep -qi "not found"; then
+              echo "::error::BigQuery dataset cache_staging does not exist. Run scripts/migration/36_create_cache_staging.sql first."
+              exit 1
+            fi
+            echo "::warning::Could not check for cache_staging: $OUT"
+          fi
+
       - name: Resolve optional secrets
         run: |
           OPTIONAL_SECRETS="FDIC_API_KEY=fdic-api-key"
+          # Early access sites only (spec 08): the sign-in HubSpot check. Without
+          # it the check refuses sign-ins and logs why, so it stays optional.
+          if [ "${{ env.EARLY_ACCESS }}" = "true" ]; then
+            OPTIONAL_SECRETS="$OPTIONAL_SECRETS HUBSPOT_ACCESS_TOKEN=hubspot-access-token"
+          fi
           UPDATE=""
           REMOVE=""
+          if [ "${{ env.DEPLOY_SERVICE_NAME }}" = "justdata-test" ]; then
+            # Support chat is off on staging (see the deploy step). Secrets stay mounted from an
+            # earlier deploy unless they are removed.
+            REMOVE="SLACK_BOT_TOKEN,SLACK_SIGNING_SECRET"
+          fi
           for pair in $OPTIONAL_SECRETS; do
             env_name="${pair%%=*}"
             secret_name="${pair##*=}"
@@ -130,6 +167,71 @@ jobs:
             OPTIONAL_ARGS+=(--update-secrets "$OPTIONAL_SECRETS_UPDATE")
           fi
 
+          # Early access sites only: testing since 2026-10-22 (Jad, Workflow 13360117508),
+          # staging since 2026-12-17 (Jay).
+          # 16 gunicorn threads with concurrency 16, so Cloud Run starts another
+          # instance instead of queueing on a busy one; session affinity, since
+          # progress lives on the instance that ran the job; and a 1,920 s
+          # request timeout, just above the longest progress stream (DataExplorer caps
+          # its stream at 1,800 s; STREAM_MAX_SECONDS in apps/dataexplorer/blueprint.py).
+          # 4 GiB and concurrency 8 (Jad, 2026-11-17, QA record LS-052): large
+          # LendSight runs were killed at 2 GiB on instances shared with other
+          # runs. These come after the shared --memory 2Gi, and gcloud keeps
+          # the last value of a repeated flag.
+          # Instance-based billing ("CPU always allocated", --no-cpu-throttling; Jay,
+          # 2026-12-08): a report keeps running after the browser closes, and a long
+          # DataExplorer run no longer stalls and restarts when its progress stream
+          # drops. Billed for each instance's whole life, idle time included (Google:
+          # an idle instance is shut down within 15 minutes; min instances stay 0).
+          # Tier 1 list price, 2026-12-08: $0.000018 per vCPU-second and $0.000002 per
+          # GiB-second, about $0.16 an hour for one 2 vCPU, 4 GiB instance. gcloud
+          # keeps this setting if the flag is later removed: revert with --cpu-throttling.
+          # justdata keeps its current flags.
+          RUN_TIMEOUT=3600
+          if [ "${{ env.EARLY_ACCESS }}" = "true" ]; then
+            RUN_TIMEOUT=1920
+            OPTIONAL_ARGS+=(--memory 4Gi --concurrency 8 --session-affinity --no-cpu-throttling --set-env-vars "GUNICORN_THREADS=16")
+            # Staging admits no early access user without this (shared/core/environment.py).
+            OPTIONAL_ARGS+=(--set-env-vars "EARLY_ACCESS_SITE=true")
+            # The feedback form, the Contact page and report-ready emails (main/support/contact.py).
+            # Required mounts: the secrets must exist (placeholders are fine) before this deploys.
+            OPTIONAL_ARGS+=(--update-secrets "GRAPH_TENANT_ID=support-graph-tenant-id:latest,GRAPH_CLIENT_ID=support-graph-client-id:latest,GRAPH_CERT_THUMBPRINT=support-graph-cert-thumbprint:latest,GRAPH_PRIVATE_KEY=support-graph-private-key:latest,SUPPORT_CHANNEL_EMAIL=support-channel-email:latest,SUPPORT_FALLBACK_EMAIL=support-fallback-email:latest")
+          fi
+          if [ "${{ env.DEPLOY_SERVICE_NAME }}" = "justdata-test" ]; then
+            # The public access request form stays off on staging: early access users get in by the
+            # HubSpot box only (Jay, 2026-12-17). Turning it on also needs ACCESS_REQUEST_BASE_URL
+            # and either real Turnstile keys or ACCESS_REQUEST_TEST_RECIPIENTS.
+            OPTIONAL_ARGS+=(--set-env-vars "ACCESS_REQUEST_ENABLED=false")
+            # No SLACK_* here, so the support chat button is off: JustData Bot sends staff replies to
+            # one events URL, the testing site's, and a reply to a staging user would be lost.
+          fi
+          if [ "${{ env.DEPLOY_SERVICE_NAME }}" = "justdata-testing" ]; then
+            # DataExplorer "Email me when it's ready": the queue that restarts a lost run
+            # (scripts/setup-report-email-queue.sh). Emails still go out if it does not exist.
+            OPTIONAL_ARGS+=(--set-env-vars "REPORT_TASK_QUEUE=report-follow-up")
+            # Public access requests (justdata/main/access_request), on for testing only. No Turnstile keys
+            # are set yet, so Cloudflare's test keys are used and real email goes only to the test recipients
+            # (sha256 digests from scripts/access_request_digest.py, so no address is in the repo). .example
+            # and .test addresses go to /admin/access-request-outbox. The daily email limit is raised because
+            # every alias of one mailbox counts as one person.
+            OPTIONAL_ARGS+=(--set-env-vars "ACCESS_REQUEST_ENABLED=true")
+            OPTIONAL_ARGS+=(--set-env-vars "ACCESS_REQUEST_BASE_URL=https://justdata-testing-yigo3yucva-ue.a.run.app")
+            OPTIONAL_ARGS+=(--set-env-vars "ACCESS_REQUEST_EMAIL_DAILY=25")
+            OPTIONAL_ARGS+=(--set-env-vars "ACCESS_REQUEST_IP_HOURLY=30")
+            OPTIONAL_ARGS+=(--set-env-vars "^;^ACCESS_REQUEST_TEST_RECIPIENTS=76206d8ec13d356bd555735c5c40929c02c50b2f62576bf1a417162373589349,a63e06153afe91bc83aeca64a1fe686c068ea58a1effeb2702dd7cefd9f0d94a")
+            # Support chat (justdata/main/support, docs/support-chat/README.md). No on/off
+            # env var: chat turns on when the Slack secrets hold real values, the notice
+            # email when the Graph ones above do; "unset" placeholders read as off. These are
+            # required mounts, so both secrets must exist (placeholders are fine)
+            # before this deploys. :latest is read when each revision starts, so a new
+            # secret version takes effect on the next deploy or services update.
+            OPTIONAL_ARGS+=(--update-secrets "SLACK_BOT_TOKEN=support-slack-bot-token:latest,SLACK_SIGNING_SECRET=support-slack-signing-secret:latest")
+          fi
+
+          # SECRET_KEY signs the session cookie, which carries the user's role.
+          # One secret per environment (flask-secret-key-testing, -staging,
+          # -production), required: the app refuses to start without it.
+          # Codex review finding 1, 2026-11-09.
           gcloud run deploy ${{ env.DEPLOY_SERVICE_NAME }} \
             --image ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/${{ env.DEPLOY_SERVICE_NAME }}:${{ github.sha }} \
             --platform managed \
@@ -137,7 +239,7 @@ jobs:
             --allow-unauthenticated \
             --memory 2Gi \
             --cpu 2 \
-            --timeout 3600 \
+            --timeout "$RUN_TIMEOUT" \
             --max-instances 10 \
             --min-instances 0 \
             --set-env-vars "GCP_PROJECT_ID=${{ env.PROJECT_ID }}" \
@@ -146,6 +248,7 @@ jobs:
             --set-env-vars "JUSTDATA_ENV=${{ env.JUSTDATA_ENV }}" \
             --set-env-vars "MAPBOX_ACCESS_TOKEN=${{ secrets.MAPBOX_ACCESS_TOKEN }}" \
             --set-env-vars "MAPBOX_STYLE=${{ secrets.MAPBOX_STYLE }}" \
+            --update-secrets "SECRET_KEY=flask-secret-key-${{ env.JUSTDATA_ENV }}:latest" \
             --update-secrets "CLAUDE_API_KEY=claude-api-key:latest" \
             --update-secrets "ANTHROPIC_API_KEY=claude-api-key:latest" \
             --update-secrets "CENSUS_API_KEY=census-api-key:latest" \

@@ -43,6 +43,7 @@ def build_hmda_query(
     construction: List[str] = None,
     property_type: List[str] = None,
     exclude_reverse_mortgages: bool = True,
+    lien_status: str = 'first',
     lender_id: str = None,
     min_loan_amount: float = None,
     max_loan_amount: float = None
@@ -67,6 +68,7 @@ def build_hmda_query(
         construction: List of construction method codes (default: ['1'] for site-built)
         property_type: List of property type codes
         exclude_reverse_mortgages: Whether to exclude reverse mortgages
+        lien_status: 'first' (default) or 'all'. First lien never applies to home equity (purposes 2 and 4).
         lender_id: Optional lender LEI to filter by
         min_loan_amount: Minimum loan amount filter
         max_loan_amount: Maximum loan amount filter
@@ -119,10 +121,18 @@ def build_hmda_query(
         excluded_codes = [f"'{escape_sql_string(str(code))}'" for code in DEFAULT_EXCLUDE_REVERSE_MORTGAGE_CODES]
         where_clauses.append(f"reverse_mortgage NOT IN ({','.join(excluded_codes)})")
 
+    # Lien status filter: first lien for purchase and refinance only, home equity untouched
+    from justdata.apps.dataexplorer.shared.filters import lien_status_clause
+    if lien_status != 'all':
+        where_clauses.append(lien_status_clause(lien_status, alias=''))
+
     # Loan purpose filter
-    if loan_purpose:
-        escaped_purposes = [f"'{escape_sql_string(str(purpose))}'" for purpose in loan_purpose]
-        where_clauses.append(f"loan_purpose IN ({','.join(escaped_purposes)})")
+    # Loan purpose 5 (not applicable) is never counted, so the list is cut to the
+    # purposes DataExplorer reports on, and an empty list means all of them.
+    from justdata.apps.dataexplorer.shared.filters import INCLUDED_PURPOSE_CODES
+    purposes = [str(p) for p in (loan_purpose or []) if str(p) in INCLUDED_PURPOSE_CODES] or list(INCLUDED_PURPOSE_CODES)
+    escaped_purposes = [f"'{escape_sql_string(p)}'" for p in purposes]
+    where_clauses.append(f"loan_purpose IN ({','.join(escaped_purposes)})")
 
     # Occupancy filter
     if occupancy:

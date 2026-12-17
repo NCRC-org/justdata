@@ -14,6 +14,7 @@ from justdata.shared.reporting.excel.helpers import (
     NCRC_BLUE,
 )
 
+from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 from justdata.shared.reporting.excel.computations import (
     _calculate_mortgage_cbsa_total,
     _calculate_mortgage_grand_total,
@@ -29,7 +30,6 @@ from justdata.shared.reporting.excel.computations import (
     _write_sb_metric,
     _write_sb_metric_new_format,
 )
-from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 from justdata.shared.reporting.excel.helpers import (
     _create_empty_mortgage_sheet,
     _create_empty_sb_sheet,
@@ -38,6 +38,20 @@ from justdata.shared.reporting.excel.helpers import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def peer_definition(peer_group: str = 'volume_50_200') -> str:
+    """What the peer queries actually did for this run (QA F6, 2026-12-04).
+    query_builders applies the option to mortgage peers only, and 'all_banks',
+    'all_credit_unions' and 'all_mortgage_companies' all select every lender:
+    type filtering was never built. Small business peers always use 50% to 200%."""
+    sb = ("Small business peers: lenders making 50% to 200% of the subject bank's small business "
+          "loan volume in a given year in a CBSA.")
+    if peer_group in ('all_banks', 'all_credit_unions', 'all_mortgage_companies', 'all_lenders'):
+        return ("Mortgage peers: all other HMDA lenders in the CBSA in a given year (banks, credit unions "
+                "and mortgage companies alike). " + sb)
+    return ("Mortgage peers: lenders making 50% to 200% of the subject bank's application volume in a "
+            "given year in a CBSA. " + sb)
 
 
 def _create_notes_sheet(
@@ -61,6 +75,7 @@ def _create_notes_sheet(
     single_bank_mode: bool = False,
     baseline_years_hmda: Optional[List[int]] = None,
     baseline_years_sb: Optional[List[int]] = None,
+    peer_group: str = 'volume_50_200',
     ct_note: str = ''
 ):
     """Create Notes sheet with methodology and data sources."""
@@ -160,7 +175,8 @@ def _create_notes_sheet(
     row += 1
 
     ws.cell(row, 1, "Peer Definition:")
-    ws.cell(row, 2, "Lenders making 50% to 200% of subject bank's application volume in a given year in a CBSA (for mortgage and SB data). For branch data, subject bank compared to all other banks in the CBSA in 2025.")
+    ws.cell(row, 2, f"{peer_definition(peer_group)} "
+                    f"For branch data, subject bank compared to all other banks in the CBSA in {SOD_LATEST_YEAR}.")
     row += 2
 
     # Calculations section

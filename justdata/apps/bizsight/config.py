@@ -4,6 +4,7 @@ BizSight Application Configuration
 Self-contained configuration for BizSight application.
 """
 
+from justdata.shared.utils.ct_geography import SB_PLANNING_REGION_FIRST_YEAR as _CT_SB_REGION_FIRST_YEAR
 import os
 from pathlib import Path
 
@@ -101,7 +102,19 @@ class BizSightConfig:
     HOST = os.getenv('HOST', '0.0.0.0')
     
     # Analysis Configuration
-    DEFAULT_YEARS = list(range(2019, 2024))  # 2019-2023 (typical SB data range)
+    # CRA small business disclosure years (ticket 13229487819). SB_LATEST_YEAR is
+    # the most recent year loaded in bizsight.sb_county_summary (2025, loaded
+    # 2026-12-03). The analysis window is the five most recent years, and every
+    # year BizSight names or filters on comes from SB_YEARS:
+    # tests/apps/bizsight/test_bizsight_years.py fails on a literal analysis
+    # year anywhere else in the app.
+    SB_LATEST_YEAR = 2025
+    SB_ANALYSIS_SPAN = 5
+    SB_YEARS = list(range(SB_LATEST_YEAR - SB_ANALYSIS_SPAN + 1, SB_LATEST_YEAR + 1))
+    # A fact about the data, not an analysis year: Connecticut's CRA records
+    # use planning-region codes from 2024 on (one source: ct_geography).
+    CT_PLANNING_REGION_FIRST_YEAR = _CT_SB_REGION_FIRST_YEAR
+    DEFAULT_YEARS = SB_YEARS  # was 2019-2023, which matched nothing the app ran
     MAX_COUNTIES = 3
     MIN_YEARS = 3
     

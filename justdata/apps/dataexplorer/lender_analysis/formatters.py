@@ -1,8 +1,10 @@
 """Excel export formatters for lender analysis."""
+from justdata.shared.utils.geo_data import place_label
 import logging
 from datetime import datetime
 from typing import Any, Dict, List
 from justdata.apps.dataexplorer.sql_loader import load_sql
+from justdata.apps.dataexplorer.shared.filters import lien_status_clause
 
 import pandas as pd
 
@@ -38,17 +40,20 @@ def _format_all_metros_for_excel(metros_df: pd.DataFrame, years: List[int], PROJ
                 batch = unique_counties[i:i + batch_size]
                 counties_str = "', '".join([str(c) for c in batch if pd.notna(c)])
                 
+                # Non-metro counties share CBSA code 99999, so they are kept as one
+                # row per state ('99999-55', 'Wisconsin non-metro'), matching the web table.
                 cbsa_query = f"""
                 SELECT DISTINCT
-                    CAST(c.cbsa_code AS STRING) as cbsa_code,
-                    c.CBSA as cbsa_name,
+                    IF(CAST(c.cbsa_code AS STRING) = '99999',
+                       CONCAT('99999-', CAST(c.state_code AS STRING)),
+                       CAST(c.cbsa_code AS STRING)) as cbsa_code,
+                    IF(CAST(c.cbsa_code AS STRING) = '99999',
+                       CONCAT(c.state, ' non-metro'),
+                       c.CBSA) as cbsa_name,
                     CAST(c.geoid5 AS STRING) as geoid5
                 FROM `{PROJECT_ID}.shared.cbsa_to_county` c
                 WHERE CAST(c.geoid5 AS STRING) IN ('{counties_str}')
                   AND c.cbsa_code IS NOT NULL
-                  AND c.CBSA IS NOT NULL
-                  AND c.cbsa_code != '99999'
-                  AND c.CBSA NOT LIKE 'Rural%'
                 """
                 
                 cbsa_results = execute_query(client, cbsa_query)
@@ -56,7 +61,7 @@ def _format_all_metros_for_excel(metros_df: pd.DataFrame, years: List[int], PROJ
                     for row in cbsa_results:
                         geoid5 = str(row.get('geoid5', ''))
                         cbsa_code = str(row.get('cbsa_code', ''))
-                        cbsa_name = str(row.get('cbsa_name', ''))
+                        cbsa_name = place_label(row.get('cbsa_name', ''))
                         if geoid5 and cbsa_code:
                             if geoid5 not in cbsa_lookup:
                                 cbsa_lookup[geoid5] = []
@@ -113,13 +118,14 @@ def _generate_peer_data_sheet_for_excel(
     subject_lei: str,
     peer_leis: List[str],
     years: List[int],
-    target_counties: List[str],
+    target_county_geoids: List[str],
     query_filters: Dict[str, Any],
     PROJECT_ID: str,
     client
 ) -> List[Dict[str, Any]]:
     """
     Generate peer data sheet with all peers by CBSA and year.
+    target_county_geoids are 5-digit county FIPS codes; peer_data.sql filters on geoid5.
     Returns list of dicts with: CBSA Code, CBSA Name, Year, Peer Name, LEI, Applications/Originations
     """
     try:
@@ -147,7 +153,7 @@ def _generate_peer_data_sheet_for_excel(
         
         total_units = query_filters.get('total_units', ['1', '2', '3', '4'])
         if total_units == ['5+']:
-            total_units_clause = "(h.total_units IS NOT NULL AND h.total_units NOT IN ('1','2','3','4'))"
+            total_units_clause = "(h.total_units IN ('5-24','25-49','50-99','100-149','>149'))"
         elif len(total_units) == 1:
             total_units_clause = f"h.total_units = '{total_units[0]}'"
         else:
@@ -173,17 +179,24 @@ def _generate_peer_data_sheet_for_excel(
             reverse_clause = "(h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')"
         else:
             reverse_clause = "1=1"
+        lien_clause = lien_status_clause(query_filters)
         
         # Query peer data by CBSA and year
-        # Use target_counties to limit to selected geography
-        counties_escaped = [escape_sql_string(c) for c in target_counties]
+        # Limit to the selected geography by 5-digit county code
+        counties_escaped = [escape_sql_string(str(c).zfill(5)) for c in (target_county_geoids or [])]
+        if not counties_escaped:
+            return []
         counties_list = "', '".join(counties_escaped)
         
-        peer_query = load_sql("peer_data.sql").format(PROJECT_ID=PROJECT_ID, action_taken_clause=action_taken_clause, construction_clause=construction_clause, counties_list=counties_list, loan_type_clause=loan_type_clause, occupancy_clause=occupancy_clause, peer_leis_str=peer_leis_str, reverse_clause=reverse_clause, total_units_clause=total_units_clause, years_int_str=years_int_str)
+        from justdata.apps.dataexplorer.lender_analysis.filters import loan_purpose_clause
+        purpose_clause = loan_purpose_clause(query_filters.get('loan_purpose'))
+
+        peer_query = load_sql("peer_data.sql").format(PROJECT_ID=PROJECT_ID, action_taken_clause=action_taken_clause, construction_clause=construction_clause, counties_list=counties_list, loan_type_clause=loan_type_clause, occupancy_clause=occupancy_clause, peer_leis_str=peer_leis_str, purpose_clause=purpose_clause, reverse_clause=reverse_clause, lien_clause=lien_clause, total_units_clause=total_units_clause, years_int_str=years_int_str)
         
         peer_results = execute_query(client, peer_query)
         
         # Format results
+        count_label = 'Originations' if list(action_taken) == ['1'] else 'Applications'
         peer_data_sheet = []
         for row in peer_results:
             peer_data_sheet.append({
@@ -192,7 +205,7 @@ def _generate_peer_data_sheet_for_excel(
                 'Year': int(row.get('year', 0)),
                 'Peer Name': row.get('lender_name', ''),
                 'LEI': row.get('lei', ''),
-                'Applications': int(row.get('applications', 0))
+                count_label: int(row.get('applications', 0))
             })
         
         logger.info(f"Generated peer data sheet with {len(peer_data_sheet)} rows")

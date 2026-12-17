@@ -1,0 +1,62 @@
+<!-- Shell footer. Variables (from inject_shell()): nav_groups, secondary_pages, platform_version.
+     Data sources: only datasets the apps query (see shared/web/registry.py). -->
+<footer class="shell-footer">
+    <div class="shell-footer-inner">
+        <div class="shell-footer-grid">
+            <div class="shell-footer-col">
+                <p class="shell-footer-heading">JustData</p>
+                <p class="shell-footer-blurb">NCRC's research platform. Public federal lending and branch records, made analyzable and citable.</p>
+                <a href="https://ncrc.org" target="_blank" rel="noopener" aria-label="NCRC home page"><img src="{{ url_for('static', filename='img/ncrc-logo-white.png') }}" alt="NCRC" class="shell-footer-logo" onerror="this.style.display='none';"></a>
+            </div>
+            <div class="shell-footer-col">
+                <p class="shell-footer-heading">Apps</p>
+                <ul class="shell-footer-list">
+                    {# Staff-only groups (Admin tools, tools in consolidation) are not listed as products. #}
+                    {% for group in nav_groups if group.label and not group.staff_only %}
+                        {% for item in group['items'] %}
+                        <li><a href="{{ item.url if item.state == 'available' else '/apps' }}">{{ item.name }}</a></li>
+                        {% endfor %}
+                    {% endfor %}
+                </ul>
+            </div>
+            <div class="shell-footer-col">
+                <p class="shell-footer-heading">Platform</p>
+                <ul class="shell-footer-list">
+                    <li><a href="/">Home</a></li>
+                    <li><a href="/apps">All apps</a></li>
+                    {% for key, name, url in secondary_pages %}<li><a href="{{ url }}">{{ name }}</a></li>{% endfor %}
+                </ul>
+            </div>
+            <div class="shell-footer-col">
+                <p class="shell-footer-heading">Data sources</p>
+                <ul class="shell-footer-list">
+                    <li>HMDA (CFPB / FFIEC)</li>
+                    <li>FDIC Summary of Deposits</li>
+                    <li>FFIEC CRA small business</li>
+                    <li>US Census Bureau ACS</li>
+                </ul>
+                <p class="shell-footer-heading shell-footer-heading-spaced">Contact</p>
+                <ul class="shell-footer-list">
+                    {% if support_contact_enabled is defined and support_contact_enabled() %}
+                    <li><a href="/contact">Contact JustData</a></li>
+                    {% else %}
+                    <li><a href="mailto:{{ ncrc_contact.email }}">{{ ncrc_contact.email }}</a></li>
+                    {% endif %}
+                    <li><a href="tel:{{ ncrc_contact.phone_tel }}">{{ ncrc_contact.phone }}</a></li>
+                    <li><a href="https://ncrc.org" rel="noopener">ncrc.org</a></li>
+                </ul>
+            </div>
+        </div>
+        <div class="shell-footer-bottom">
+            <p>&copy; <span id="shellFooterYear"></span> National Community Reinvestment Coalition</p>
+            {% if platform_version %}<p>JustData v{{ platform_version }}</p>{% endif %}
+            <p>Created by Jay Richardson and Jad Edlebi</p>
+        </div>
+    </div>
+</footer>
+<script>
+(function () {
+    var y = document.getElementById('shellFooterYear');
+    if (y) { y.textContent = new Date().getFullYear(); }
+})();
+</script>

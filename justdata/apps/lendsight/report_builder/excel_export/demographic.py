@@ -5,6 +5,18 @@ from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 import numpy as np
 
+def _county_demographics(county_census: Dict) -> Dict:
+    """One county's demographics as census_utils stores them: under
+    time_periods, the most recent ACS first, then the 2020 Census. A legacy
+    top-level 'demographics' entry is still read. Same choice as the web table."""
+    periods = (county_census or {}).get('time_periods') or {}
+    for key in ('acs', 'census2020'):
+        demographics = (periods.get(key) or {}).get('demographics')
+        if demographics:
+            return demographics
+    return (county_census or {}).get('demographics') or {}
+
+
 def create_demographic_overview_table_for_excel(df: pd.DataFrame, years: List[int], census_data: Dict = None) -> pd.DataFrame:
     """
     Create demographic overview table for Excel export with ALL race/ethnic categories.
@@ -23,7 +35,9 @@ def create_demographic_overview_table_for_excel(df: pd.DataFrame, years: List[in
     yearly_data = []
     for year in sorted(years):
         year_df = df[df['year'] == year].copy()
-        
+        if year_df.empty:
+            continue  # a year with no rows is no data, not zero
+
         hispanic = int(year_df['hispanic_originations'].sum())
         black = int(year_df['black_originations'].sum())
         white = int(year_df['white_originations'].sum())
@@ -72,7 +86,7 @@ def create_demographic_overview_table_for_excel(df: pd.DataFrame, years: List[in
         
         # Aggregate across all counties by calculating weighted averages
         for county, county_census in census_data.items():
-            demographics = county_census.get('demographics', {})
+            demographics = _county_demographics(county_census)
             if demographics:
                 county_pop = demographics.get('total_population', 0)
                 if county_pop and county_pop > 0:
@@ -125,7 +139,7 @@ def create_demographic_overview_table_for_excel(df: pd.DataFrame, years: List[in
         if year_data:
             result_data[str(year)].append(year_data['total_originations'])
         else:
-            result_data[str(year)].append(0)
+            result_data[str(year)].append(None)
     
     # Population Share column (empty for Total Loans row)
     if population_shares:
@@ -135,10 +149,14 @@ def create_demographic_overview_table_for_excel(df: pd.DataFrame, years: List[in
         first_year_data = next((d for d in yearly_data if d['year'] == min(years)), None)
         last_year_data = next((d for d in yearly_data if d['year'] == max(years)), None)
         if first_year_data and last_year_data:
-            count_change = last_year_data['total_originations'] - first_year_data['total_originations']
+            # Percent change, as the Methods say: (last - first) / first x 100.
+            # Blank when the first year has no loans.
+            first_total = first_year_data['total_originations']
+            count_change = ((last_year_data['total_originations'] - first_total) / first_total * 100
+                            if first_total else None)
             result_data[f'Change Over Time ({time_span})'].append(count_change)
         else:
-            result_data[f'Change Over Time ({time_span})'].append(0)
+            result_data[f'Change Over Time ({time_span})'].append(None)
     
     # Add ALL race/ethnicity groups (not filtered by 1%)
     # Order: White, Hispanic, Black, Asian, Native American, HoPI, Multi-Racial
@@ -151,12 +169,12 @@ def create_demographic_overview_table_for_excel(df: pd.DataFrame, years: List[in
             if year_data:
                 count = year_data.get(group, 0)
                 loans_with_demo = year_data['loans_with_demographics']
-                pct = (count / loans_with_demo * 100) if loans_with_demo > 0 else 0.0
+                pct = (count / loans_with_demo * 100) if loans_with_demo > 0 else None
                 result_data[str(year)].append(pct)
                 group_changes.append((count, pct))
             else:
-                result_data[str(year)].append(0.0)
-                group_changes.append((0, 0.0))
+                result_data[str(year)].append(None)
+                group_changes.append((None, None))
         
         # Add Population Share column (if Census data available)
         if population_shares:
@@ -167,11 +185,11 @@ def create_demographic_overview_table_for_excel(df: pd.DataFrame, years: List[in
         if len(years) >= 2 and len(group_changes) >= 2:
             first_pct = group_changes[0][1]
             last_pct = group_changes[-1][1]
-            pct_change = last_pct - first_pct
+            pct_change = None if first_pct is None or last_pct is None else last_pct - first_pct
             result_data[f'Change Over Time ({time_span})'].append(pct_change)
         else:
             if len(years) >= 2:
-                result_data[f'Change Over Time ({time_span})'].append(0.0)
+                result_data[f'Change Over Time ({time_span})'].append(None)
     
     # Note: "No Data" row removed per user request
     

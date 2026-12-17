@@ -1,3 +1,6 @@
+# EXPORT STORE: finished PDF, Excel and PowerPoint files are stored and served
+# again (shared/reporting/export_store.py). Raise export_store.EXPORT_REVISION
+# whenever a change here alters what a downloaded file holds.
 """
 LendSight magazine-style PDF report generator (v4 overhaul — senior-readable).
 
@@ -15,8 +18,9 @@ Font sizes target readability for a 78-year-old on printed letter paper:
 
 Generates a 10-13 page PDF with:
   Cover → Team → Demographics/Key Findings/Charts → Section 1 table + AI →
-  Section 2 tables + AI → [landscape] Section 3 lenders → [portrait]
-  Lender AI → Section 4 HHI → Trends → Methodology → About
+  Section 2 tables + AI → Section 3 county comparison + AI → [landscape]
+  Section 4 lenders → [portrait] Lender AI → Section 5 HHI → Trends →
+  Methodology → About
 """
 
 import os
@@ -26,15 +30,16 @@ from datetime import datetime
 import pandas as pd
 from reportlab.platypus import (
     Spacer, NextPageTemplate, PageBreak, Paragraph,
-    KeepTogether, Table, TableStyle as TS, Image, HRFlowable,
+    KeepTogether, KeepInFrame, Table, TableStyle as TS, Image, HRFlowable,
 )
+from reportlab.platypus.flowables import _listWrapOn
 from reportlab.lib.units import inch
 from reportlab.lib.colors import HexColor, white
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.enums import TA_LEFT, TA_JUSTIFY, TA_CENTER
 
 from justdata.shared.pdf.base_report import (
-    MagazineDocTemplate, USABLE_WIDTH, L_USABLE_WIDTH, build_team_page,
+    MagazineDocTemplate, USABLE_WIDTH, L_USABLE_WIDTH, CONTENT_HEIGHT, build_team_page,
 )
 from justdata.shared.pdf.styles import (
     HEADING_2, HEADING_3, BODY_TEXT, BODY_TEXT_SMALL,
@@ -44,7 +49,10 @@ from justdata.shared.pdf.styles import (
     HEADLINE_FONT_BOLD, HEADER_BG, ALT_ROW_BG, MEDIUM_GRAY,
     build_table_style, markdown_to_reportlab, pdf_text,
 )
+from justdata.shared.pdf import narrative_block as _nb
+from justdata.shared.ncrc_reports import ncrc_report_url
 from justdata.shared.pdf.components import (
+    latest_year,
     build_data_table, build_key_findings,
     build_source_caption,
     ai_narrative_to_flowables,
@@ -56,7 +64,18 @@ from justdata.apps.lendsight.pdf_charts import (
     render_lender_bars_chart, render_income_share_chart,
     render_sparkline, chart_to_image,
 )
+from justdata.apps.lendsight.census_utils import acs_product_label
 from justdata.apps.lendsight.version import __version__
+from justdata.apps.lendsight.report_builder.income_base import INCOME_METHOD_SENTENCE
+from justdata.apps.lendsight.method_notes import CENSUS_FILES, CONNECTICUT_NOTE, LIEN_RULE, LOAN_PURPOSE_RULE, POPULATION_WHO, is_connecticut
+from justdata.apps.lendsight.report_builder.sections.concentration import HHI_METHOD_SENTENCE, hhi_comparison_rows
+from justdata.shared.utils.no_data import NO_DATA, is_missing
+from justdata.shared.utils import race_disclosure as _race_data
+from justdata.shared.utils.report_time import analysis_date, analysis_stamp
+from justdata.shared.pdf.area_comparison_table import build_area_comparison_table
+from justdata.apps.lendsight.comparison import COMPARISON_METHOD, format_cell as comparison_cell
+from justdata.apps.lendsight.lmi_text import texts as lmi_texts
+from xml.sax.saxutils import escape as _esc
 
 
 # ---------------------------------------------------------------------------
@@ -200,14 +219,39 @@ def _h2(text):
     return Paragraph(text, _COMPACT_H2)
 
 
+def _income_note(report_data):
+    """The loans left out of the borrower income shares, latest year (2026-12-07)."""
+    rows = [r for r in (report_data.get('income_exclusions') or []) if isinstance(r, dict) and r.get('note')]
+    return ('Note: ' + rows[-1]['note']) if rows else ''
+
+
+def _tract_note(report_data):
+    """' <sentence>' when the quartile cutoffs used a smaller universe than the CBSA, else ''."""
+    note = (report_data or {}).get('tract_universe_note')
+    return ' ' + _esc(note) if note else ''
+
+
+_RACE_METHOD_NOTE = ('Race and ethnicity are assigned as described in <a href="%s" color="#1f4e8c">NCRC race and ethnicity methodology</a>.'
+                     % ncrc_report_url('race_ethnicity_method'))
+
+
 def _caption(text):
     """Compact caption."""
     return Paragraph(text, _COMPACT_CAPTION)
 
 
+def _race_text(report_data, latest=False):
+    """The sentence under a race and ethnicity table: shares are of loans with race
+    and ethnicity data, with the count left out (stored by the report; the rule
+    alone when an older stored report has no count)."""
+    info = report_data.get('race_disclosure') or {}
+    text = info.get('latest_text' if latest else 'text')
+    return text or _race_data.disclosure_sentence(None, None)
+
+
 def _ai_tag():
     """AI-generated narrative label."""
-    return Paragraph('AI-generated narrative \u2014 Anthropic Claude', _AI_TAG)
+    return Paragraph('AI-selected narrative \u2014 Anthropic Claude', _AI_TAG)
 
 
 def _inline_two_col(text, style=None):
@@ -298,14 +342,24 @@ def _side_by_side_uneven(left_flowables, right_flowables, left_pct=0.55, gap=14)
     return t
 
 
-def _mini_img(buf, aspect_w=3.3, aspect_h=1.8):
-    """Create an Image flowable sized for half-width (side-by-side) layout."""
+def _mini_img(buf):
+    """Create an Image flowable sized for half-width (side-by-side) layout,
+    at the chart's own shape: a fixed shape squeezed the charts flat (Jay,
+    2026-12-07)."""
     if buf is None:
         return None
+    from PIL import Image as PILImage
     gap = 14
     col_w = (USABLE_WIDTH - gap) / 2
-    h = col_w * (aspect_h / aspect_w)
-    return chart_to_image(buf, width=col_w, height=h)
+    buf.seek(0)
+    w, h = PILImage.open(buf).size
+    buf.seek(0)
+    return chart_to_image(buf, width=col_w, height=col_w * h / w)
+
+
+def _on_one_page(flowables, table=None):
+    """A table kept with the start of its narrative (see narrative_block)."""
+    return _nb.on_one_page(flowables, table)
 
 
 def _compact_key_findings(findings_text):
@@ -346,34 +400,23 @@ def _compact_key_findings(findings_text):
     return callout
 
 
-def _ai_narrative_block(narrative_text):
-    """Wrap AI narrative in a light gray background box.
+def _spans_2022(years):
+    """True when the report's years include 2021 and 2022 (the tract boundary change)."""
+    try:
+        ys = sorted(int(y) for y in (years if isinstance(years, (list, tuple)) else str(years).split(',')) if str(y).strip())
+    except ValueError:
+        return False
+    return bool(ys) and ys[0] <= 2021 and ys[-1] >= 2022
 
-    Returns a list of flowables: [gray_box_table] that contains
-    the AI tag, narrative paragraphs, and disclaimer.
-    """
-    if not narrative_text or not isinstance(narrative_text, str) or not narrative_text.strip():
-        return []
 
-    inner = [_ai_tag()]
-    inner.extend(ai_narrative_to_flowables(narrative_text, style=_INLINE_NARRATIVE))
-    inner.append(Paragraph(
-        'Above text is AI generated from NCRC data and analysis.',
-        _AI_DISCLAIMER,
-    ))
+# The narrative box, its "What this means" paragraph and the table grouping are
+# shared with BizSight and BranchSight (justdata.shared.pdf.narrative_block).
+_explanation = _nb.explanation
 
-    box = Table(
-        [[inner]],
-        colWidths=[USABLE_WIDTH - 8],
-        style=TS([
-            ('BACKGROUND', (0, 0), (-1, -1), HexColor('#F0F0F0')),
-            ('LEFTPADDING', (0, 0), (-1, -1), 12),
-            ('RIGHTPADDING', (0, 0), (-1, -1), 12),
-            ('TOPPADDING', (0, 0), (-1, -1), 10),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 10),
-        ]),
-    )
-    return [box]
+
+def _ai_narrative_block(narrative_text, ai=False, explanation='', woven=False):
+    """The gray narrative box, one piece per paragraph (see narrative_block)."""
+    return _nb.narrative_block(narrative_text, ai=ai, explanation=explanation, woven=woven)
 
 
 # ---------------------------------------------------------------------------
@@ -633,6 +676,13 @@ def _build_visual_table(data, row_order, metric_label='Metric',
         header_labels.append('Change')
 
     header_row = [Paragraph(str(h), TABLE_HEADER_TEXT) for h in header_labels]
+    if show_pop_bars:
+        # Color the words to match the bars: orange = population, blue = lending.
+        # Blue is lightened so it stays readable on the navy header.
+        header_row[1] = Paragraph(
+            '<font color="#F0A15A">Population</font> vs<br/>'
+            '<font color="#4DB8F0">Lending</font>',
+            TABLE_HEADER_TEXT)
 
     # --- Build column widths ---
     widths = [metric_width]
@@ -688,7 +738,7 @@ def _build_visual_table(data, row_order, metric_label='Metric',
         for ci, yc in enumerate(year_cols):
             if is_total:
                 v = _parse_float(row_dict.get(yc, ''))
-                cells.append(f'{int(v):,}' if v is not None else '0')
+                cells.append(f'{int(v):,}' if v is not None else '\u2014')
             else:
                 v = raw_year_vals[ri][ci]
                 cells.append(f'{v:.1f}%' if v is not None else '\u2014')
@@ -710,7 +760,7 @@ def _build_visual_table(data, row_order, metric_label='Metric',
 
         if not is_total and any(v is not None for v in spark_vals):
             spark_buf = render_sparkline(
-                [v if v is not None else 0 for v in spark_vals],
+                [v for v in spark_vals if v is not None],   # skip no-data years, never 0
                 width_inches=trend_width / 72 * 0.85,
                 height_inches=0.2,
                 is_downward=_spark_down,
@@ -726,7 +776,7 @@ def _build_visual_table(data, row_order, metric_label='Metric',
             count_vals = [_parse_float(row_dict.get(yc, '')) for yc in year_cols]
             if any(v is not None for v in count_vals):
                 spark_buf = render_sparkline(
-                    [v if v is not None else 0 for v in count_vals],
+                    [v for v in count_vals if v is not None],   # skip no-data years, never 0
                     width_inches=trend_width / 72 * 0.85,
                     height_inches=0.2,
                     color='#666666',
@@ -860,7 +910,7 @@ def _build_section2_minority_tracts_table(data):
 
 
 def _build_top_lenders_table(data, max_rows=20):
-    """Build Section 3: Top Lenders table (landscape, one page).
+    """Build Section 4: Top Lenders table (landscape, one page).
 
     Uses abbreviated headers and compact styling to fit on a single
     landscape page.  *max_rows* is dynamically lowered if the table
@@ -874,19 +924,20 @@ def _build_top_lenders_table(data, max_rows=20):
                   reverse=True)[:max_rows]
 
     # Column definitions: (data_key, header_label, width_pt, align)
-    # Widths sized to fill ~698pt landscape width at 9.5pt data font
+    # Widths fill the landscape page (the name takes what is left); Type fits "Mortgage Company"
+    # and "Bank or Affiliate" on one line so 20 lenders fit one page (Jay, 2026-12-06).
     _COL_DEFS = [
-        ('Lender Name',        'Lender Name', 210, 'LEFT'),
-        ('Lender Type',        'Type',         60, 'LEFT'),
-        ('Total Loans',        'Total',        52, 'RIGHT'),
-        ('Hispanic (%)',       'Hisp.',        48, 'RIGHT'),
-        ('Black (%)',          'Black',        48, 'RIGHT'),
-        ('White (%)',          'White',        48, 'RIGHT'),
-        ('Asian (%)',          'Asian',        48, 'RIGHT'),
-        ('Multi-Racial (%)',   'Multi-R.',     50, 'RIGHT'),
-        ('LMIB (%)',           'LMIB',         48, 'RIGHT'),
-        ('LMICT (%)',          'LMICT',        48, 'RIGHT'),
-        ('MMCT (%)',           'MMCT',         48, 'RIGHT'),
+        ('Lender Name',        'Lender Name',   0, 'LEFT'),
+        ('Lender Type',        'Type',         94, 'LEFT'),
+        ('Total Loans',        'Total',         48, 'RIGHT'),
+        ('Hispanic (%)',       'Hisp.',         43, 'RIGHT'),
+        ('Black (%)',          'Black',         43, 'RIGHT'),
+        ('White (%)',          'White',         43, 'RIGHT'),
+        ('Asian (%)',          'Asian',         43, 'RIGHT'),
+        ('Multi-Racial (%)',   'Multi-R.',      55, 'RIGHT'),
+        ('LMIB (%)',           'LMIB',          46, 'RIGHT'),
+        ('LMICT (%)',          'LMICT',         48, 'RIGHT'),
+        ('MMCT (%)',           'MMCT',          48, 'RIGHT'),
     ]
 
     sample = rows[0]
@@ -900,6 +951,7 @@ def _build_top_lenders_table(data, max_rows=20):
 
     if not col_order:
         return Spacer(1, 0), False
+    widths = [w if w else L_USABLE_WIDTH - sum(widths) for w in widths]
 
     # Dynamically size Lender Name column based on longest name
     if 'Lender Name' in col_order:
@@ -945,7 +997,8 @@ def _build_top_lenders_table(data, max_rows=20):
             elif col == 'Total Loans':
                 cells.append(_fmt_val(val, is_total_row=True))
             elif col == 'Lender Type':
-                cells.append(str(val))
+                # Full label (Bank or Affiliate, Mortgage Company), wrapped
+                cells.append(Paragraph(pdf_text(val), _lender_name))
             else:
                 # Demographic percentage — show one decimal
                 try:
@@ -995,7 +1048,7 @@ def _build_top_lenders_table(data, max_rows=20):
 
 
 def _build_hhi_table(data):
-    """Build Section 4: HHI table. Filters out rows with all-zero values."""
+    """Build Section 5: HHI table. Filters out rows with all-zero values."""
     rows = _df_to_dicts(data)
     if not rows:
         return Spacer(1, 0), False
@@ -1053,11 +1106,14 @@ def _build_hhi_table(data):
 
     for row in sorted_rows:
         for col in year_cols:
-            val = row.get(col, '')
+            val = row.get(col)
+            if val is None or val == '' or is_missing(val):
+                row[col] = NO_DATA
+                continue
             try:
-                row[col] = f'{int(float(val)):,}' if val else ''
+                row[col] = f'{int(float(val)):,}'
             except (ValueError, TypeError):
-                row[col] = str(val) if val else ''
+                row[col] = str(val)
 
     table = build_data_table(
         sorted_rows, col_order, widths,
@@ -1065,6 +1121,32 @@ def _build_hhi_table(data):
         use_paragraph_col0=True,
     )
 
+    return table, True
+
+
+def _build_hhi_comparison_table(market_conc, states, metadata):
+    """County HHI rows with the matching statewide rows (Workflow 13277160986)."""
+    years = []
+    for y in metadata.get('years', []) if isinstance(metadata.get('years'), list) else []:
+        try:
+            years.append(int(y))
+        except (ValueError, TypeError):
+            pass
+    counties = metadata.get('counties') or []
+    area = counties[0] if isinstance(counties, list) and len(counties) == 1 else 'Selected counties'
+    rows = hhi_comparison_rows(_df_to_dicts(market_conc), states, sorted(years), area)
+    if not rows:
+        return Spacer(1, 0), False
+    year_cols = [str(y) for y in sorted(years)]
+    for row in rows:
+        for col in year_cols:
+            row[col] = f'{row[col]:,}' if row.get(col) is not None else '\u2014'
+    table = build_data_table(
+        rows, ['Market', 'Loan Purpose'] + year_cols,
+        [1.9 * inch, 1.1 * inch] + [0.7 * inch] * len(year_cols),
+        header_labels=['Market', 'Loan Purpose'] + year_cols,
+        use_paragraph_col0=True,
+    )
     return table, True
 
 
@@ -1079,7 +1161,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     doc = MagazineDocTemplate(
         buf,
         app_name='LendSight',
-        footer_source='Source: HMDA, U.S. Census Bureau, ACS',
+        footer_source='Source: HMDA, FFIEC, HUD, U.S. Census Bureau',
     )
 
     story = []
@@ -1114,6 +1196,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     doc.cover_title = 'Mortgage Lending\nAnalysis'
     doc.cover_subtitle = county_display
     doc.cover_date_range = date_range
+    doc.cover_generated = analysis_date(metadata)
     doc.cover_loan_purpose = loan_purpose_str
 
     # ==================================================================
@@ -1138,21 +1221,37 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     census_data = metadata.get('census_data', {}) or report_data.get('census_data', {})
 
     census_chart_buf = render_census_demographics_chart(census_data, counties)
-    census_img = chart_to_image(census_chart_buf, width=USABLE_WIDTH, height_inches=2.8)
+    census_img = None
+    if census_chart_buf is not None:
+        # At the chart's own shape, so nothing is stretched (2026-12-07).
+        from PIL import Image as PILImage
+        census_chart_buf.seek(0)
+        cw, ch = PILImage.open(census_chart_buf).size
+        census_chart_buf.seek(0)
+        census_img = chart_to_image(census_chart_buf, width=USABLE_WIDTH, height=USABLE_WIDTH * ch / cw)
 
+    # The overview opens the report (Jay,
+    # 2026-12-07: it is read first and says what the report is about).
+    overview = ai.get('overview', '')
+    if overview and isinstance(overview, str) and overview.strip():
+        story.append(_h1('Overview'))
+        story.extend(_nb.overview_block(ai))
+        story.append(Spacer(1, 14))
+
+    # The population chart under the overview, drawn short enough to fit there
+    # at the size it prints: nothing is scaled down (Jay and Codex, 2026-12-07).
     if census_img:
-        story.append(_h1('Population Demographics'))
-        story.append(census_img)
-        story.append(_caption(
-            'Source: U.S. Census Bureau \u2014 2010 &amp; 2020 Decennial Census, American Community Survey'
-        ))
+        story.append(KeepTogether([
+            _h1('Population Demographics'),
+            census_img,
+            _caption('Source: U.S. Census Bureau \u2014 2010 &amp; 2020 Decennial Census, American Community Survey'),
+        ]))
 
     # Key findings
     key_findings = ai.get('key_findings', '')
+    findings_block = []
     if key_findings and isinstance(key_findings, str) and key_findings.strip():
-        story.append(Spacer(1, 4))
-        story.append(_h1('Key Findings'))
-        story.append(_compact_key_findings(key_findings))
+        findings_block = [Spacer(1, 4), _h1('Key Findings'), _compact_key_findings(key_findings)]
 
     # Mini charts: Trend line and Gap chart side-by-side
     demo_df = report_data.get('demographic_overview')
@@ -1165,22 +1264,33 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     gap_img = _mini_img(gap_buf)
 
     if trend_img or gap_img:
-        story.append(Spacer(1, 6))
         left = [trend_img] if trend_img else [Spacer(1, 1)]
         right = [gap_img] if gap_img else [Spacer(1, 1)]
-        story.append(_side_by_side(left, right))
+        findings_block += [Spacer(1, 14), _side_by_side(left, right)]
+    if findings_block:
+        story.append(KeepTogether(findings_block))
+
 
     # ==================================================================
     # SECTION 1: RACE & ETHNICITY (flows naturally)
     # ==================================================================
     story.append(Spacer(1, 24))
 
+    def _narrative_for(key):
+        # Each table's own narrative follows it (Jay, 2026-12-06), on the
+        # same page as its table (2026-12-07).
+        text = ai.get(key, '')
+        if not (text and isinstance(text, str) and text.strip()):
+            return []
+        return [Spacer(1, 8)] + _nb.section_block(ai, key, text)
+
     # Section 1: Race & Ethnicity
     s1_table, s1_has_data = _build_section1_table(demo_df)
     if s1_has_data:
-        # KeepTogether only on title+intro (table may be too tall for one page)
-        story.append(KeepTogether([
+        # Title, intro, table, source and narrative move together.
+        s1_block = [
             _h1('Section 1: Race &amp; Ethnicity in Mortgage Lending'),
+            _h2('Table 1: Loans by Race and Ethnicity'),
             Paragraph(
                 'This table shows the racial and ethnic composition of mortgage borrowers, '
                 'compared to the population composition of the county. The Population Share '
@@ -1190,47 +1300,36 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
                 'report, with positive changes displayed in blue and negative changes in red.',
                 _TABLE_INTRO,
             ),
-        ]))
-        story.append(s1_table)
-        story.append(_caption('Source: Home Mortgage Disclosure Act (HMDA) data'))
-
-    # Section 1 AI narrative
-    s1_narrative = ai.get('demographic_overview_discussion', '')
-    if s1_narrative and isinstance(s1_narrative, str) and s1_narrative.strip():
-        story.append(Spacer(1, 6))
-        story.extend(_ai_narrative_block(s1_narrative))
+            s1_table, _caption('Source: Home Mortgage Disclosure Act (HMDA) data. ' + _RACE_METHOD_NOTE + ' '
+                               + _esc(_race_text(report_data))),
+        ]
+        story.extend(_on_one_page(s1_block + _narrative_for('demographic_overview_discussion'), s1_table))
+    else:
+        story.extend(_narrative_for('demographic_overview_discussion'))
 
     # Section 2 header + first sub-table (Borrower Income)
     income_borrowers = report_data.get('income_borrowers')
+    _lmi = lmi_texts(report_data)
     s2t1, s2t1_has = _build_section2_income_borrowers_table(income_borrowers)
 
     if s2t1_has:
         story.append(Spacer(1, 24))
-        story.append(KeepTogether([
-            _h2('Section 2: Income &amp; Neighborhood Analysis'),
+        story.extend(_on_one_page([
+            _h1('Section 2: Income &amp; Neighborhood Analysis'),
             _h2('Table 1: Lending to Income Borrowers'),
             Paragraph(
                 'This table shows lending activity by borrower income level over the selected '
-                'time period. Borrower income is classified relative to the area median family '
-                'income (AMFI) for the Metropolitan Statistical Area (MSA) or Metropolitan '
-                'Division (MD) in which the property is located. Income thresholds are determined '
-                'using FFIEC median family income data. Population share refers to the percentage '
-                'of the county residents that are in each income bracket as of 2020.',
+                'time period. ' + (_esc(_lmi['borrower']) or 'Borrower income is classified relative to '
+                'the area median family income (AMFI) for the Metropolitan Statistical Area (MSA) or '
+                'Metropolitan Division (MD) in which the property is located. Income thresholds are '
+                'determined using FFIEC median family income data.') + ' Population share is explained in the note below the table. For borrower income, it comes from HUD '
+                'Low-Mod Summary Data (ACS 2016 to 2020). HUD sets its own income limits by household size, so these shares are not measured against the FFIEC area median used for the lending shares. Compare them with care in high-income areas.',
                 _TABLE_INTRO,
             ),
-        ]))
-        story.append(s2t1)
-        story.append(_caption('Source: HMDA data'))
-
-    # ==================================================================
-    # SECTION 2 AI + TABLES 2 & 3 (flows naturally)
-    # ==================================================================
-    story.append(Spacer(1, 24))
-
-    # Income borrowers AI narrative
-    ib_narrative = ai.get('income_borrowers_discussion', '')
-    if ib_narrative and isinstance(ib_narrative, str) and ib_narrative.strip():
-        story.extend(_ai_narrative_block(ib_narrative))
+            s2t1, _caption(' '.join(x for x in ('Source: HMDA data.', _income_note(report_data), _esc('Population share is the share of people in each income band. Each person is counted in the band of the household they live in, from HUD Low-Mod Summary Data (ACS 2016 to 2020). The lending columns count loans by the borrower\'s income, so the two measure different things.')) if x)),
+        ] + _narrative_for('income_borrowers_discussion'), s2t1))
+    else:
+        story.extend(_narrative_for('income_borrowers_discussion'))
 
     market_conc = report_data.get('market_concentration', [])
     if isinstance(market_conc, pd.DataFrame):
@@ -1241,61 +1340,72 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     s2t2, s2t2_has = _build_section2_income_tracts_table(income_tracts)
     if s2t2_has:
         story.append(Spacer(1, 24))
-        story.append(KeepTogether([
+        story.extend(_on_one_page([
             _h2('Table 2: Lending to Census Tracts by Income'),
             Paragraph(
                 'This table shows lending activity by census tract income level over the '
-                'selected time period. Census tract income is classified relative to the area '
-                'median family income, as defined by HUD. The table shows lending to Low to '
+                'selected time period. ' + (_esc(_lmi['tract']) + ' ' if _lmi['tract'] else 'Census tract '
+                'income is classified relative to the FFIEC area median family income. ') + 'The table shows lending to Low to '
                 'Moderate Income Census Tracts (\u226480% of AMFI) and their breakdown by Low '
                 'Income (\u226450% of AMFI), Moderate Income (&gt;50% and \u226480% of AMFI), '
                 'Middle Income (&gt;80% and \u2264120% of AMFI), and Upper Income (&gt;120% of '
                 'AMFI) census tracts.',
                 _TABLE_INTRO,
             ),
-        ]))
-        story.append(s2t2)
-        story.append(_caption('Source: HMDA data'))
+            s2t2, _caption('Source: HMDA data and FFIEC census tract data.' + _tract_note(report_data)),
+        ] + _narrative_for('income_tracts_discussion'), s2t2))
+    tracts_said = s2t2_has and bool(_narrative_for('income_tracts_discussion'))
 
     # Section 2c: Minority Tracts
     minority_tracts = report_data.get('minority_tracts')
     s2t3, s2t3_has = _build_section2_minority_tracts_table(minority_tracts)
     if s2t3_has:
         story.append(Spacer(1, 24))
-        story.append(KeepTogether([
+        story.extend(_on_one_page([
             _h2('Table 3: Lending to Census Tracts by Minority Population'),
             Paragraph(
                 'This table shows lending activity by census tract minority population. '
-                '"Majority-Minority" tracts have more than 50% residents of color \u2014 this '
-                'is a fixed national threshold. Because that single threshold tells very '
-                'different stories in different geographies, this table also divides tracts '
-                'into four quartile groups based on the actual distribution of minority '
-                'population percentages across all census tracts in the CBSA. Quartile '
-                'boundaries are specific to this geography. Note: Between 2021 and 2022, '
-                'shifting census boundaries resulted in a ~30% increase in majority-minority '
-                'census tract designations nationally.',
+                '"Majority-Minority" tracts are 50% or more residents of color. The '
+                'table also divides tracts into four quartile groups based on the '
+                'minority population percentages across all census tracts in the '
+                'CBSA. Quartile boundaries are specific to this geography.'
+                # The boundary note only when the years include 2021 and 2022
+                + (' Note: Between 2021 and 2022, shifting census boundaries resulted in a ~30% '
+                   'increase in majority-minority census tract designations nationally.'
+                   if _spans_2022(metadata.get('years')) else ''),
                 _TABLE_INTRO,
             ),
-        ]))
-        story.append(s2t3)
-        story.append(_caption('Source: HMDA data'))
-
-    # Combined Section 2 AI narrative
-    s2_narrative_keys = ['income_tracts_discussion', 'minority_tracts_discussion',
-                         'income_neighborhood_discussion']
-    s2_narrative = ''
-    for key in s2_narrative_keys:
-        text = ai.get(key, '')
-        if text and isinstance(text, str) and text.strip():
-            s2_narrative = text
-            break
-
-    if s2_narrative:
-        story.append(Spacer(1, 4))
-        story.extend(_ai_narrative_block(s2_narrative))
+            s2t3, _caption('Source: HMDA data and FFIEC census tract data.' + _tract_note(report_data)),
+        ] + _narrative_for('minority_tracts_discussion'), s2t3))
+    minority_said = s2t3_has and bool(_narrative_for('minority_tracts_discussion'))
+    # Older reports carry one combined Section 2 narrative instead.
+    if not (tracts_said or minority_said):
+        story.extend(_narrative_for('income_neighborhood_discussion'))
 
     # ==================================================================
-    # SECTION 3: TOP LENDERS (LANDSCAPE) — PageBreak #3 and #4
+    # SECTION 3: COUNTY, METRO, STATE AND NATIONAL COMPARISON (Jay, 2026-12-10)
+    # ==================================================================
+    cmp_rows = _df_to_dicts(report_data.get('comparison'))
+    cmp_info = report_data.get('comparison_info') or {}
+    cmp_table, cmp_has = build_area_comparison_table(cmp_rows, comparison_cell,
+                                                     cmp_info.get('metro_label') or 'Metro',
+                                                     trend=cmp_info.get('trend'))
+    if cmp_has:
+        story.append(Spacer(1, 24))
+        story.extend(_on_one_page([
+            _h1(_esc(cmp_info.get('title') or 'Section 3: County, State and National Comparison')),
+            _h2(f"Table 1: Geographic Comparison - Home Loans ({cmp_info.get('year') or ''})".replace(' ()', '')),
+            Paragraph(_esc(cmp_info.get('intro', '')), _TABLE_INTRO),
+            cmp_table, _caption(_RACE_METHOD_NOTE + ' ' + _esc(('Source: HMDA data and FFIEC census tract data. '
+                                      + (cmp_info.get('race_text') or _race_data.disclosure_sentence(None, None)) + ' '
+                                      + (cmp_info.get('bases') or '') + ' '
+                                      + (cmp_info.get('metro_note') or '') + ' ' + (cmp_info.get('scope_note') or '')).strip())),
+        ] + _narrative_for('comparison_discussion'), cmp_table))
+    else:
+        story.extend(_narrative_for('comparison_discussion'))
+
+    # ==================================================================
+    # SECTION 4: TOP LENDERS (LANDSCAPE) — PageBreak #3 and #4
     # ==================================================================
     lenders_df = report_data.get('top_lenders_detailed')
     lender_rows = _df_to_dicts(lenders_df)
@@ -1305,15 +1415,22 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     if s3_has:
         story.append(NextPageTemplate('landscape'))
         story.append(PageBreak())                          # PageBreak #3
-        story.append(_h1('Section 3: Top Mortgage Lenders'))
+        lender_year = latest_year(metadata.get('years', ''))
+        story.append(_h1(f'Section 4: Top Mortgage Lenders ({lender_year})' if lender_year
+                         else 'Section 4: Top Mortgage Lenders'))
         story.append(Paragraph(
-            f'Top {lender_count} lenders by total loan volume. Demographic columns show % of each '
+            f'Top {lender_count} lenders by total loan volume'
+            + (f' in {lender_year}, the most recent year in this report' if lender_year else '')
+            + '. Demographic columns show % of each '
             'lender\u2019s originations. Full lender list available in Excel export.',
-            _COMPACT_CAPTION,
+            _TABLE_INTRO,
         ))
         story.append(Spacer(1, 4))
-        story.append(s3_table)
-        story.append(_caption('Source: HMDA data. Complete lender list available in Excel export.'))
+        story.append(KeepTogether([s3_table, _caption('Source: HMDA data. ' + _RACE_METHOD_NOTE + ' ' + _esc(_race_text(report_data, latest=True)) + ' '
+                                                      'LMIB is the share of the lender’s '
+                                                      'loans with reported income above zero, and shows a dash '
+                                                      'for a lender with fewer than 30 such loans. Complete '
+                                                      'lender list available in Excel export.')]))
 
     # Return to portrait — PageBreak #4
     story.append(NextPageTemplate('full_width'))
@@ -1323,14 +1440,14 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     lender_narrative = ai.get('top_lenders_detailed_discussion', '')
     if lender_narrative and isinstance(lender_narrative, str) and lender_narrative.strip():
         story.append(_h2('Lender Analysis'))
-        story.extend(_ai_narrative_block(lender_narrative))
+        story.extend(_nb.section_block(ai, 'top_lenders_detailed_discussion', lender_narrative))
 
     # ==================================================================
-    # SECTION 4: MARKET CONCENTRATION (flows naturally)
+    # SECTION 5: MARKET CONCENTRATION (flows naturally)
     # ==================================================================
     story.append(Spacer(1, 12))
 
-    story.append(_h1('Section 4: Market Concentration'))
+    story.append(_h1('Section 5: Market Concentration'))
 
     # HHI info box + chart side by side
     hhi_info_text = (
@@ -1338,9 +1455,9 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
         'The HHI is a standard measure of market concentration calculated by '
         'summing the squares of each lender\u2019s market share.<br/><br/>'
         '<b>How to read:</b><br/>'
-        '&bull; &lt;1,500 = Competitive market<br/>'
-        '&bull; 1,500\u20132,500 = Moderately concentrated<br/>'
-        '&bull; &gt;2,500 = Highly concentrated<br/><br/>'
+        '&bull; &lt;1,500 = Low concentration<br/>'
+        '&bull; 1,500\u20132,500 = Moderate concentration<br/>'
+        '&bull; &gt;2,500 = High concentration<br/><br/>'
         'Based on total loan origination amounts (dollars). '
         'Range: 0\u201310,000.'
     )
@@ -1386,18 +1503,25 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
         story.append(hhi_info_box)
 
     story.append(_caption(
-        'Source: HMDA data. HHI &lt;1,500 = Competitive, '
-        '1,500\u20132,500 = Moderate, &gt;2,500 = Concentrated'
+        'Source: HMDA data. HHI &lt;1,500 = low concentration, '
+        '1,500\u20132,500 = moderate concentration, &gt;2,500 = high concentration'
     ))
+
+    # County beside statewide HHI, same loans and years
+    hhi_cmp_tbl, hhi_cmp_has = _build_hhi_comparison_table(
+        market_conc, report_data.get('market_concentration_state') or [], metadata)
+    if hhi_cmp_has:
+        story.append(Spacer(1, 8))
+        story.append(KeepTogether([_h2('County and statewide HHI'), hhi_cmp_tbl, _caption(HHI_METHOD_SENTENCE)]))
 
     # HHI AI narrative
     hhi_narrative = ai.get('market_concentration_discussion', '')
     if hhi_narrative and isinstance(hhi_narrative, str) and hhi_narrative.strip():
         story.append(Spacer(1, 4))
-        story.extend(_ai_narrative_block(hhi_narrative))
+        story.extend(_nb.section_block(ai, 'market_concentration_discussion', hhi_narrative))
 
     # ==================================================================
-    # TRENDS ANALYSIS (flows naturally after Section 4)
+    # TRENDS ANALYSIS (flows naturally after Section 5)
     # ==================================================================
     trends_text = ai.get('trends_analysis', '')
     if trends_text and isinstance(trends_text, str) and trends_text.strip():
@@ -1443,28 +1567,30 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     meth_elements.append(Paragraph(
         '<b>HMDA Data Coverage:</b> This analysis includes mortgage loan originations '
         '(action taken = 1) for owner-occupied, site-built, 1\u20134 unit properties. '
-        'Reverse mortgages are excluded from the analysis.',
+        'Reverse mortgages are excluded from the analysis. ' + LIEN_RULE + ' ' + LOAN_PURPOSE_RULE,
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>Census Data:</b> Population demographic data is sourced from the U.S. Census '
         'Bureau, including the 2010 Decennial Census, 2020 Decennial Census, and American '
-        'Community Survey (ACS) 5-year estimates.',
+        'Community Survey (ACS) ' + acs_product_label(census_data).replace('ACS ', '', 1) + '.',
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>HUD Data:</b> Income category population shares are sourced from the U.S. '
         'Department of Housing and Urban Development (HUD) Low-Mod Summary Data, which shows '
-        'the percentage of county residents in each income bracket based on 2020 ACS data.',
+        'the share of people by the income band of the household each person lives in, based on ACS 2016 to 2020 data. '
+        'HUD sets its own income limits by household size, so these shares are not measured against the FFIEC area median used for the lending shares. Compare them with care in high-income areas.',
         _METHODS_COMPACT))
+    meth_elements.append(Paragraph(_esc(CENSUS_FILES + ' ' + POPULATION_WHO), _METHODS_COMPACT))
+    if is_connecticut(metadata):
+        meth_elements.append(Paragraph(_esc('Connecticut: ' + CONNECTICUT_NOTE), _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>Data Filters Applied:</b> Originations only (action taken = 1); Site-built '
         'properties (construction method = 1); Owner-occupied (occupancy type = 1); '
-        'Forward loans (excludes reverse mortgages); 1\u20134 unit properties.',
+        'Forward loans (excludes reverse mortgages); 1\u20134 unit properties; ' + LIEN_RULE,
         _METHODS_COMPACT))
-    meth_elements.append(Paragraph(
-        '<b>Data Cleaning:</b> Loan amounts below the 1st percentile and above the 99th '
-        'percentile within each county-year are excluded (&lt;1% of records). This outlier '
-        'removal prevents extreme values from distorting market share and HHI calculations.',
-        _METHODS_COMPACT))
+    # No "Data Cleaning" paragraph: it claimed loan amounts outside the 1st-99th
+    # percentile were excluded, but no query or report step does that (spec 04
+    # decision 2: keep an exclusion claim only if the code doing it can be named).
 
     # Definitions
     meth_elements.append(Paragraph('Definitions', _meth_h3))
@@ -1499,7 +1625,7 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
 
     meth_elements.append(Paragraph(
         '<b>Majority-Minority Census Tract (MMCT):</b> Tracts where minority populations '
-        'represent more than 50% of the total population.',
+        'represent 50% or more of the total population.',
         _METHODS_COMPACT))
 
     # Calculations
@@ -1511,20 +1637,34 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
         _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>Percentages:</b> Race/ethnicity = group loans / loans with demographic data '
-        '\u00d7 100. Income and neighborhood indicators use total loans as the denominator. '
-        'Only groups representing \u22651% of loans are displayed.',
+        '\u00d7 100. The LMIB share uses the lender\u2019s loans with reported income above zero '
+        '(a dash below 30 such loans); LMICT and MMCT use total loans. '
+        'A group is displayed if it is at least 1% of loans with race and ethnicity data in any one year.',
         _METHODS_COMPACT))
+    meth_elements.append(Paragraph(_race_data.METHODS_HEADING, _meth_h4))
+    for _paragraph in _race_data.METHODS_PARAGRAPHS:
+        meth_elements.append(Paragraph(_esc(_paragraph), _METHODS_COMPACT))
+    meth_elements.append(Paragraph(_esc(_race_text(report_data)), _METHODS_COMPACT))
+    meth_elements.append(Paragraph('<b>Borrower income:</b> ' + INCOME_METHOD_SENTENCE, _METHODS_COMPACT))
     meth_elements.append(Paragraph(
         '<b>Change Over Time:</b> For shares: Last Year \u2212 First Year, expressed in '
         'percentage points (pp). For counts: ((Last \u2212 First) / First) \u00d7 100. '
         'Positive changes shown in blue; negative in red.',
         _METHODS_COMPACT))
 
+    meth_elements.append(Paragraph('<b>County comparison (Section 3):</b> ' + _esc(COMPARISON_METHOD),
+                                   _METHODS_COMPACT))
+    # LMI in dollars and the comparison metro's counties (Jay, 2026-12-10).
+    for _text in (lmi_texts(report_data)['methods'], lmi_texts(report_data)['metro_counties']):
+        if _text:
+            meth_elements.append(Paragraph(_esc(_text), _METHODS_COMPACT))
+
     meth_elements.append(Paragraph('Herfindahl-Hirschman Index (HHI)', _meth_h4))
     meth_elements.append(Paragraph(
         'A standard measure of market concentration. HHI = \u03a3(market share)<sup>2</sup>. '
         'Based on total loan origination amounts. Ranges 0\u201310,000. '
-        '&lt;1,500 = Competitive; 1,500\u20132,500 = Moderate; &gt;2,500 = Concentrated.',
+        '&lt;1,500 = low concentration; 1,500\u20132,500 = moderate concentration; &gt;2,500 = high concentration.'
+        ' These bands follow the 2010 DOJ and FTC Horizontal Merger Guidelines.',
         _METHODS_COMPACT))
 
     # Abbreviations
@@ -1544,13 +1684,11 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     for a in abbrevs:
         meth_elements.append(Paragraph(f'&bull; {a}', _meth_bullet))
 
-    # AI Disclosure
-    meth_elements.append(Paragraph('AI Disclosure', _meth_h3))
-    meth_elements.append(Paragraph(
-        'AI-generated narrative analysis is produced by Anthropic\u2019s Claude language '
-        'model. All quantitative data is derived directly from HMDA and Census sources. '
-        'AI narratives provide contextual interpretation and should be verified against '
-        'source data.',
+    # AI Disclosure: kept whole with the About block at the end, so the last
+    # page never holds a split-off tail of this paragraph (Jay, 2026-12-06).
+    closing = [Paragraph('How the report text is written', _meth_h3)]
+    closing.append(Paragraph(
+        'The figures, tables and charts in this report come from public data and NCRC\u2019s own code. The narrative text marked \u201cAI-generated text\u201d is written with a woven method. An AI model (Claude Opus 5.5, developed by Anthropic) writes the prose, and every figure, year, group or lender name, definition and statement of fact in it is filled in by NCRC\u2019s code from the tables. Code then checks each sentence: a figure must sit with the group it belongs to, a word such as \u201cabove\u201d or \u201crose\u201d must match the figures beside it, and the AI\u2019s own words may not add a figure, a cause or a judgment. A second AI model (Claude Haiku 5.5, developed by Anthropic) then reads each narrative beside the figures and statements it was written from, and refuses any sentence they do not support. A narrative that fails either check is written again and told what went wrong, up to six times. If it still fails, the section shows sentences written by code alone, with no mark. The AI never calculates a figure. Because the AI chooses what to write about, the tables may hold findings the text does not mention. Key Findings are written by code alone. The opening paragraph of the overview is written by code. If the AI is not available, all text is written by code. All figures come from HMDA, Census Bureau, FFIEC and HUD data.',
         _METHODS_COMPACT))
 
     # KeepTogether ONLY on heading + first subsection header
@@ -1568,14 +1706,14 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
     story.extend(meth_elements)
 
     # Horizontal rule before About
-    story.append(Spacer(1, 4))
-    story.append(HRFlowable(
+    closing.append(Spacer(1, 4))
+    closing.append(HRFlowable(
         width='100%', thickness=0.5, color=RULE_COLOR,
         spaceAfter=6, spaceBefore=4,
     ))
 
     # About (compact single line)
-    gen_date = datetime.now().strftime('%B %d, %Y')
+    gen_date = analysis_date(metadata)
     about_style = ParagraphStyle(
         'AboutText', fontName='Georgia', fontSize=10,
         leading=13.5, textColor=HexColor('#333333'),
@@ -1584,17 +1722,18 @@ def generate_lendsight_pdf(report_data, metadata, ai_insights=None):
         'AboutMeta', fontName='Georgia', fontSize=9,
         leading=12, textColor=HexColor('#666666'), spaceAfter=0,
     )
-    story.append(Paragraph(
+    closing.append(Paragraph(
         f'<b><font color="#1e3a5f">About This Report</font></b> \u2014 '
         f'Generated by NCRC LendSight v{__version__}, {gen_date}. Part of the JustData platform.',
         about_style,
     ))
-    story.append(Paragraph(
+    closing.append(Paragraph(
         'National Community Reinvestment Coalition \u00b7 '
         '740 15th St NW, Suite 400, Washington DC 20005 \u00b7 '
         'ncrc.org \u00b7 justdata.org',
         about_meta,
     ))
+    story.append(KeepTogether(closing))
 
     # ------------------------------------------------------------------
     # Build the PDF

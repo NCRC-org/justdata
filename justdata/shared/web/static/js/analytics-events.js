@@ -12,6 +12,9 @@ let firebaseAnalytics = null;
 function initAnalytics() {
     console.log('[DEBUG] initAnalytics called, alreadyInit:', !!firebaseAnalytics, 'firebaseDefined:', typeof firebase !== 'undefined');
     if (firebaseAnalytics) return;
+    // Public pages only (base_app.html sets the flag on Home, About and Contact).
+    // Everywhere else the log functions below do nothing (Jay, 2026-12-04).
+    if (!document.body || document.body.getAttribute('data-public-analytics') !== '1') return;
 
     try {
         // Firebase should already be initialized by auth.js
@@ -56,16 +59,8 @@ function logAnalyticsEvent(eventName, params = {}) {
             enrichedParams.user_type = window.justDataUserType;
         }
         
-        // Add the Firebase UID if signed in. Never the email or display name:
-        // GA4 is no place for personal information (spec 08).
-        try {
-            const currentUser = firebase.auth && firebase.auth().currentUser;
-            if (currentUser) {
-                enrichedParams.firebase_uid = currentUser.uid;
-            }
-        } catch (e) {
-            // Ignore - user might not be signed in
-        }
+        // No account ID, email or name is ever sent to Google Analytics
+        // (spec 08; Jay, 2026-12-04).
 
         firebaseAnalytics.logEvent(eventName, enrichedParams);
         console.log('[DEBUG] Analytics event logged successfully:', eventName, enrichedParams);

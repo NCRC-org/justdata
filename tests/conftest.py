@@ -15,6 +15,29 @@ import pytest
 # Ensure project root is on path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+# No test may reach a real AI key or write AI usage (env_utils.ai_disabled).
+# Set before any justdata import; the autouse fixture below sets it again.
+# A test that exercises the AI client uses the mocked_ai_client fixture.
+os.environ["JUSTDATA_AI_DISABLED"] = "1"
+
+
+# ---------------------------------------------------------------------------
+# Network tests: opt-in, so the default run and CI stay deterministic
+# ---------------------------------------------------------------------------
+
+def pytest_addoption(parser):
+    parser.addoption("--run-network", action="store_true", default=False,
+                     help="also run tests marked network (they reach the internet)")
+
+
+def pytest_collection_modifyitems(config, items):
+    if config.getoption("--run-network"):
+        return
+    skip = pytest.mark.skip(reason="reaches the internet; run with --run-network (make test-network)")
+    for item in items:
+        if "network" in item.keywords:
+            item.add_marker(skip)
+
 
 # ---------------------------------------------------------------------------
 # Environment fixtures
@@ -32,6 +55,10 @@ def _mock_env(monkeypatch):
         "CENSUS_API_KEY": "test-census-key",
         "FLASK_DEBUG": "false",
         "MAPBOX_ACCESS_TOKEN": "pk.test-token",
+        "JUSTDATA_AI_DISABLED": "1",
+        # No test reads or writes the real export store in GCS (export_store.py);
+        # its own tests turn it on with gcs_storage mocked.
+        "JUSTDATA_EXPORT_STORE": "off",
     }
     for key, value in defaults.items():
         monkeypatch.setenv(key, value)
@@ -192,6 +219,15 @@ def unified_client():
         yield c
 
 
+@pytest.fixture
+def staff_client(unified_client):
+    """unified_client signed in as staff, for routes behind the sign-in gate."""
+    with unified_client.session_transaction() as session:
+        session["firebase_user"] = {"uid": "staff-test", "email": "staff@ncrc.org", "email_verified": True}
+        session["user_type"] = "staff"
+    return unified_client
+
+
 # ---------------------------------------------------------------------------
 # Progress tracker mock
 # ---------------------------------------------------------------------------
@@ -209,3 +245,53 @@ def mock_progress_tracker():
             "get": mock_get,
             "create": mock_create,
         }
+
+@pytest.fixture
+def mocked_ai_client(monkeypatch):
+    """Turn the AI switch off for one test, with anthropic.Anthropic replaced
+    by a mock first, so the client code runs but nothing leaves the process
+    and no usage is written. Yields the mock class."""
+    import anthropic
+    import justdata.shared.analysis.ai_provider as aip
+    client_class = MagicMock(name="Anthropic")
+    monkeypatch.setattr(anthropic, "Anthropic", client_class)
+    monkeypatch.setattr(aip, "_flush_ai_usage_to_bigquery", lambda: None)
+    monkeypatch.delenv("JUSTDATA_AI_DISABLED", raising=False)
+    yield client_class
+
+
+# ---------------------------------------------------------------------------
+# Access request flow
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def access_flow_on(monkeypatch):
+    """Turn the public access request flow fully on with invented settings. enabled() needs the switch AND the
+    mail, channel, Turnstile and link-base settings, so a test that sets only ACCESS_REQUEST_ENABLED would see
+    it off. Nothing here is a real credential, and nothing reaches the network."""
+    from justdata.main.access_request import config as access_config
+    for name, value in {
+        "ACCESS_REQUEST_ENABLED": "true",
+        "ACCESS_REQUEST_LOCAL_DEV": "1",    # honored only when JUSTDATA_ENV is unset; a test that sets it ignores this
+        "ACCESS_REQUEST_BASE_URL": "https://flow.example.org",
+        "GRAPH_TENANT_ID": "00000000-0000-4000-8000-000000000001",
+        "GRAPH_CLIENT_ID": "00000000-0000-4000-8000-000000000002",
+        "GRAPH_CERT_THUMBPRINT": "00112233445566778899AABBCCDDEEFF00112233",
+        "GRAPH_PRIVATE_KEY": "-----BEGIN PRIVATE KEY-----\\nnot-a-real-key\\n-----END PRIVATE KEY-----",
+        "SUPPORT_CHANNEL_EMAIL": "justdata-support-test123@example.slack.com",
+        "TURNSTILE_SITE_KEY": "fake-site-key-for-tests",
+        "TURNSTILE_SECRET_KEY": "fake-secret-key-for-tests",
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("K_SERVICE", raising=False)
+    monkeypatch.setattr(access_config, "_warned", False)
+    return access_config
+
+
+@pytest.fixture(autouse=True)
+def _fresh_session_revocations():
+    """Sign-out and deletion cutoffs are cached per process; one test's must not reach the next."""
+    from justdata.main.auth import session_revocation
+    session_revocation._cache.clear()
+    yield
+    session_revocation._cache.clear()

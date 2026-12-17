@@ -74,6 +74,7 @@ def create_merger_excel(
     construction_method: str = "",
     not_reverse: str = "",
     single_bank_mode: bool = False,
+    peer_group: str = 'volume_50_200',
     ct_note: str = ''
 ):
     """
@@ -134,6 +135,7 @@ def create_merger_excel(
         single_bank_mode=single_bank_mode,
         baseline_years_hmda=baseline_years_hmda,
         baseline_years_sb=baseline_years_sb,
+        peer_group=peer_group,
         ct_note=ct_note
     )
 

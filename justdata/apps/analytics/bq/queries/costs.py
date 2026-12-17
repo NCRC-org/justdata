@@ -14,17 +14,29 @@ from justdata.apps.analytics.bq.client import (
 )
 
 
-def get_cost_summary(days: int = 30, project_id: str = None, skip_cache: bool = False) -> Dict[str, Any]:
+def _clean_env(env: Optional[str]) -> str:
+    """The env filter: 'all' or one env label value (production, testing, staging, local, unlabeled)."""
+    import re
+    env = (env or 'all').strip().lower()
+    return env if re.fullmatch(r'[a-z0-9_-]{1,32}', env) else 'all'
+
+
+def get_cost_summary(days: int = 30, project_id: str = None, skip_cache: bool = False,
+                     env: str = 'all') -> Dict[str, Any]:
     """
     Get BigQuery cost summary from INFORMATION_SCHEMA.
 
-    Queries job history to calculate estimated costs by app.
+    Queries job history to calculate estimated costs by app. The app comes from
+    the job's labels (set by shared/utils/query_context.py); only jobs with no
+    app label fall back to matching the query text. Jobs also carry an env label
+    (production, testing, local), and env filters on it.
     Cost calculation: $6.25 per TB processed (BigQuery on-demand pricing).
 
     Args:
         days: Number of days to look back (default 30)
         project_id: GCP project to query (default from config)
         skip_cache: If True, bypass cache and re-query
+        env: 'all' or one env label value
 
     Returns:
         Dictionary with:
@@ -35,7 +47,8 @@ def get_cost_summary(days: int = 30, project_id: str = None, skip_cache: bool = 
         - cost_by_app: Dict mapping app names to their costs
         - daily_costs: List of daily cost records
     """
-    cache_key = _cache_key('get_cost_summary', days=days, project_id=project_id)
+    env = _clean_env(env)
+    cache_key = _cache_key('get_cost_summary', days=days, project_id=project_id, env=env)
     # Check cache first (unless skip_cache)
     if not skip_cache:
         cached = _get_cached(cache_key)
@@ -74,8 +87,8 @@ def get_cost_summary(days: int = 30, project_id: str = None, skip_cache: bool = 
         app_query = load_sql("cost_summary_by_app.sql").format(project=project, region=region)
         daily_query = load_sql("cost_summary_daily.sql").format(project=project, region=region)
         try:
-            app_results = list(run_query(client, app_query, {'days': int(days)}).result())
-            daily_results = list(run_query(client, daily_query, {'days': int(days)}).result())
+            app_results = list(run_query(client, app_query, {'days': int(days), 'env': env}).result())
+            daily_results = list(run_query(client, daily_query, {'days': int(days), 'env': env}).result())
             return (project, app_results, daily_results)
         except Exception as e:
             print(f"[COST] {project} failed: {str(e)[:80]}")
@@ -104,6 +117,7 @@ def get_cost_summary(days: int = 30, project_id: str = None, skip_cache: bool = 
         return {
             'error': "No projects returned data",
             'period_days': days,
+            'env': env,
             'total_bytes_processed': 0,
             'total_tb_processed': 0,
             'estimated_cost_usd': 0,
@@ -120,6 +134,7 @@ def get_cost_summary(days: int = 30, project_id: str = None, skip_cache: bool = 
     try:
         # Process cost by app results (aggregate across projects)
         cost_by_app = {}
+        cost_by_env = {}
         total_bytes = 0
         total_queries = 0
         
@@ -156,6 +171,14 @@ def get_cost_summary(days: int = 30, project_id: str = None, skip_cache: bool = 
                     'estimated_cost_usd': round(cost_usd, 2)
                 }
             
+            env_name = getattr(row, 'env', None) or 'unlabeled'
+            env_row = cost_by_env.setdefault(env_name, {'query_count': 0, 'bytes_billed': 0, 'estimated_cost_usd': 0.0})
+            env_row['query_count'] += query_count
+            env_row['bytes_billed'] += bytes_billed
+            env_row['estimated_cost_usd'] = round(env_row['estimated_cost_usd'] + cost_usd, 4)
+            labeled = getattr(row, 'labeled_count', 0) or 0
+            cost_by_app[app_name]['labeled_query_count'] = cost_by_app[app_name].get('labeled_query_count', 0) + labeled
+
             total_bytes += bytes_billed
             total_queries += query_count
         
@@ -192,7 +215,8 @@ def get_cost_summary(days: int = 30, project_id: str = None, skip_cache: bool = 
             daily_by_date[date_str]['bytes_billed'] += bytes_billed
             daily_by_date[date_str]['tb_billed'] += tb_billed
             daily_by_date[date_str]['estimated_cost_usd'] += cost_usd
-            daily_by_date[date_str]['by_app'][app_name] = round(cost_usd, 4)
+            daily_by_date[date_str]['by_app'][app_name] = round(
+                daily_by_date[date_str]['by_app'].get(app_name, 0) + cost_usd, 4)
         
         # Convert to list and round values
         daily_costs = []
@@ -208,12 +232,14 @@ def get_cost_summary(days: int = 30, project_id: str = None, skip_cache: bool = 
         
         result = {
             'period_days': days,
+            'env': env,
             'total_bytes_processed': total_bytes,
             'total_tb_processed': round(total_tb, 4),
             'estimated_cost_usd': round(total_cost, 2),
             'query_count': total_queries,
             'cost_per_tb_usd': COST_PER_TB,
             'cost_by_app': cost_by_app,
+            'cost_by_env': cost_by_env,
             'daily_costs': daily_costs
         }
         
@@ -227,6 +253,7 @@ def get_cost_summary(days: int = 30, project_id: str = None, skip_cache: bool = 
         return {
             'error': str(e),
             'period_days': days,
+            'env': env,
             'total_bytes_processed': 0,
             'total_tb_processed': 0,
             'estimated_cost_usd': 0,

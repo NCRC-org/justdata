@@ -1,6 +1,13 @@
 """
 Daily HubSpot → BigQuery sync for CRM cache (companies, contacts).
-Optional: create HubSpot contacts for JustData users not yet in HubSpot.
+
+Read-only on the HubSpot side: it never creates or changes a HubSpot record. A step that added
+JustData users to HubSpot was removed 2026-12-17 (Jay): a person is in HubSpot before they can
+become a user, so it had nothing to do, and it would bypass staff review of access requests.
+
+Each table is replaced in one step (a single load job with WRITE_TRUNCATE), so readers
+never see it empty or half filled. A copy with no rows, or under 80% of the rows now in
+the table, is refused: the old table stays and the job exits with an error.
 
 Cloud Run Job entrypoint: HubSpotDailySync().run()
 """
@@ -48,40 +55,46 @@ CONTACT_PROPERTIES = [
     "phone",
 ]
 
-# Disposable / personal domains to exclude when pushing new contacts (see migration 28)
-_DISPOSABLE_DOMAINS = (
-    "gmail.com",
-    "yahoo.com",
-    "hotmail.com",
-    "outlook.com",
-    "aol.com",
-    "icloud.com",
-    "me.com",
-    "mac.com",
-    "protonmail.com",
-    "proton.me",
-    "live.com",
-    "msn.com",
-    "comcast.net",
-    "verizon.net",
-    "att.net",
-    "sbcglobal.net",
-    "ymail.com",
-    "rocketmail.com",
-    "mail.com",
-    "zoho.com",
-    "fastmail.com",
-    "tutanota.com",
-    "hey.com",
-    "pm.me",
-    "googlemail.com",
-    "earthlink.net",
-    "cox.net",
-    "charter.net",
-    "optonline.net",
-    "frontier.com",
-    "windstream.net",
-)
+# A new copy smaller than this share of the current table is treated as a failed pull.
+MIN_ROW_FRACTION = 0.8
+
+# Explicit schemas, same names, types and modes as scripts/migration/28_create_hubspot_tables.sql
+# and 29_hubspot_companies_address_geo.sql. Never autodetect: a load must not change them.
+COMPANIES_SCHEMA = [
+    # Column order is the live table's (migration 29 added the last five after the rest).
+    ("hubspot_company_id", "STRING", "REQUIRED"),
+    ("name", "STRING", "NULLABLE"),
+    ("domain", "STRING", "NULLABLE"),
+    ("membership_status", "STRING", "NULLABLE"),
+    ("current_membership_status", "STRING", "NULLABLE"),
+    ("city", "STRING", "NULLABLE"),
+    ("state", "STRING", "NULLABLE"),
+    ("country", "STRING", "NULLABLE"),
+    ("industry", "STRING", "NULLABLE"),
+    ("phone", "STRING", "NULLABLE"),
+    ("synced_at", "TIMESTAMP", "REQUIRED"),
+    ("street_address", "STRING", "NULLABLE"),
+    ("street_address_2", "STRING", "NULLABLE"),
+    ("postal_code", "STRING", "NULLABLE"),
+    ("latitude", "FLOAT", "NULLABLE"),
+    ("longitude", "FLOAT", "NULLABLE"),
+]
+CONTACTS_SCHEMA = [
+    ("hubspot_contact_id", "STRING", "REQUIRED"),
+    ("email", "STRING", "NULLABLE"),
+    ("firstname", "STRING", "NULLABLE"),
+    ("lastname", "STRING", "NULLABLE"),
+    ("company_name", "STRING", "NULLABLE"),
+    ("hubspot_company_id", "STRING", "NULLABLE"),
+    ("membership_status", "STRING", "NULLABLE"),
+    ("jobtitle", "STRING", "NULLABLE"),
+    ("phone", "STRING", "NULLABLE"),
+    ("synced_at", "TIMESTAMP", "REQUIRED"),
+]
+
+
+class SyncRefused(RuntimeError):
+    """The new copy looks wrong, so the existing table was left untouched."""
 
 
 def _configure_logging() -> None:
@@ -119,7 +132,6 @@ class HubSpotDailySync:
         self.errors: List[str] = []
         self._companies_synced = 0
         self._contacts_synced = 0
-        self._pushed = 0
 
     def run(self) -> None:
         started = time.perf_counter()
@@ -155,28 +167,17 @@ class HubSpotDailySync:
                 company_rows.append(self._company_to_bq_row(c, synced, geo))
                 if (i + 1) % 2000 == 0:
                     logger.info("  Geocoded %s / %s companies...", i + 1, len(companies))
-            self._truncate_and_insert(
-                bq,
-                f"{self.project_id}.hubspot.companies",
-                company_rows,
-                "companies",
+            self._companies_synced = self._replace_table_guarded(
+                bq, f"{self.project_id}.hubspot.companies", company_rows, "companies", COMPANIES_SCHEMA
             )
-            self._companies_synced = len(company_rows)
 
             logger.info("Phase 1b: Pulling contacts from HubSpot...")
             contacts = self._fetch_all_contacts(client, headers)
             logger.info("  Fetched %s contacts from HubSpot", len(contacts))
             contact_rows = [self._contact_to_bq_row(c, synced) for c in contacts]
-            self._truncate_and_insert(
-                bq,
-                f"{self.project_id}.hubspot.contacts",
-                contact_rows,
-                "contacts",
+            self._contacts_synced = self._replace_table_guarded(
+                bq, f"{self.project_id}.hubspot.contacts", contact_rows, "contacts", CONTACTS_SCHEMA
             )
-            self._contacts_synced = len(contact_rows)
-
-            logger.info("Phase 2: Finding JustData users not in HubSpot...")
-            self._phase2_push_new_users(client, headers, bq)
 
         elapsed = time.perf_counter() - started
         logger.info("=" * 60)
@@ -184,7 +185,6 @@ class HubSpotDailySync:
         logger.info("Duration: %.1fs", elapsed)
         logger.info("Companies synced: %s", self._companies_synced)
         logger.info("Contacts synced: %s", self._contacts_synced)
-        logger.info("New users pushed to HubSpot: %s", self._pushed)
         if self.errors:
             logger.warning("Errors: %s", len(self.errors))
             for e in self.errors:
@@ -192,6 +192,8 @@ class HubSpotDailySync:
         else:
             logger.info("Errors: 0")
         logger.info("=" * 60)
+        if self.errors:
+            raise RuntimeError("HubSpot sync failed: " + "; ".join(self.errors))
 
     def _fetch_all_companies(
         self, client: httpx.Client, headers: Dict[str, str]
@@ -321,81 +323,45 @@ class HubSpotDailySync:
             "synced_at": synced,
         }
 
-    def _truncate_and_insert(
+    def _replace_table_guarded(
+        self, bq: Any, table_id: str, rows: List[Dict[str, Any]], label: str, schema: list
+    ) -> int:
+        """Replace one table. On refusal or failure keep the old table, record the error, return 0."""
+        try:
+            self._replace_table(bq, table_id, rows, label, schema)
+            return len(rows)
+        except Exception as exc:
+            kind = "refused" if isinstance(exc, SyncRefused) else "failed"
+            logger.error("  %s replace %s, old table kept: %s", label, kind, exc)
+            self.errors.append(f"{label} {kind}: {exc}")
+            return 0
+
+    def _replace_table(
         self,
         bq: Any,
         table_id: str,
         rows: List[Dict[str, Any]],
         label: str,
+        schema: list,
     ) -> None:
-        logger.info("  Truncating %s...", table_id)
-        bq.query(f"TRUNCATE TABLE `{table_id}`").result()
-        if not rows:
-            logger.info("  No rows to insert for %s", label)
-            return
-        batch_size = 5000
-        for i in range(0, len(rows), batch_size):
-            chunk = rows[i : i + batch_size]
-            errors = bq.insert_rows_json(table_id, chunk)
-            if errors:
-                raise RuntimeError(f"BigQuery insert failed: {errors}")
-            logger.info(
-                "  Inserted %s batch %s (%s rows)",
-                label,
-                (i // batch_size) + 1,
-                len(chunk),
+        """Swap in the new rows with one load job (WRITE_TRUNCATE): all or nothing."""
+        from google.cloud import bigquery
+
+        new_count = len(rows)
+        if new_count == 0:
+            raise SyncRefused(f"new {label} copy has 0 rows")
+        current = list(bq.query(f"SELECT COUNT(*) AS n FROM `{table_id}`").result())
+        current_count = int(current[0]["n"]) if current else 0
+        if current_count and new_count < MIN_ROW_FRACTION * current_count:
+            raise SyncRefused(
+                f"new {label} copy has {new_count} rows, under {int(MIN_ROW_FRACTION * 100)}% of the {current_count} now in the table"
             )
-        logger.info("  Wrote %s %s to BigQuery", len(rows), label)
-
-    def _phase2_push_new_users(
-        self, client: httpx.Client, headers: Dict[str, str], bq: Any
-    ) -> None:
-        """Emails from usage_log that are not in hubspot.contacts (work emails only)."""
-        domain_list = ", ".join(f"'{d}'" for d in _DISPOSABLE_DOMAINS)
-        sql = f"""
-        SELECT DISTINCT user_email
-        FROM `{self.project_id}.cache.usage_log` u
-        LEFT JOIN `{self.project_id}.hubspot.contacts` h
-          ON LOWER(TRIM(u.user_email)) = LOWER(TRIM(h.email))
-        WHERE h.email IS NULL
-          AND u.user_email IS NOT NULL
-          AND u.error_message IS NULL
-          AND LOWER(SPLIT(u.user_email, '@')[OFFSET(1)]) NOT IN ({domain_list})
-        """
-        try:
-            emails = []
-            for r in bq.query(sql).result():
-                v = r["user_email"]
-                if v:
-                    emails.append(str(v))
-        except Exception as e:
-            msg = f"Phase 2 query failed: {e}"
-            logger.warning(msg)
-            self.errors.append(msg)
-            return
-
-        logger.info("  Found %s new users to push to HubSpot", len(emails))
-        if not emails:
-            return
-
-        url = f"{HUBSPOT_API}/crm/v3/objects/contacts/batch/create"
-        batch_size = 100
-        for i in range(0, len(emails), batch_size):
-            chunk = emails[i : i + batch_size]
-            payload = {
-                "inputs": [{"properties": {"email": em}} for em in chunk],
-            }
-            r = client.post(url, headers=headers, json=payload)
-            if r.status_code == 409:
-                err = f"Batch create failed (HTTP 409): {r.text[:500]}"
-                logger.error("  %s", err)
-                self.errors.append(err)
-                continue
-            if r.status_code >= 400:
-                err = f"Batch create failed (HTTP {r.status_code}): {r.text[:500]}"
-                logger.error("  %s", err)
-                self.errors.append(err)
-                continue
-            self._pushed += len(chunk)
-
-        logger.info("  Total new contacts created in HubSpot: %s", self._pushed)
+        job_config = bigquery.LoadJobConfig(
+            schema=[bigquery.SchemaField(n, t, mode=m) for n, t, m in schema],
+            source_format=bigquery.SourceFormat.NEWLINE_DELIMITED_JSON,
+            write_disposition=bigquery.WriteDisposition.WRITE_TRUNCATE,
+            create_disposition=bigquery.CreateDisposition.CREATE_NEVER,
+            autodetect=False,
+        )
+        bq.load_table_from_json(rows, table_id, job_config=job_config).result()
+        logger.info("  Replaced %s with %s rows (was %s)", table_id, new_count, current_count)

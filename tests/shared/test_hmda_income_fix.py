@@ -19,7 +19,14 @@ def test_subquery_keeps_every_column_and_redoes_the_flags():
     for col in ("is_low_income_borrower", "is_moderate_income_borrower", "is_middle_income_borrower",
                 "is_upper_income_borrower", "is_lmib"):
         assert f"AS {col}" in sql
-    assert "< 50" in sql and ">= 50" in sql and "< 80" in sql and ">= 120" in sql
+    assert "<= 50" in sql and "> 50 AND" in sql and "<= 80" in sql and "> 120" in sql
+
+
+def test_lendsight_template_reads_the_corrected_table():
+    from justdata.apps.lendsight.core import load_sql_template
+    sql = load_sql_template()
+    assert "FROM (SELECT * REPLACE(" in sql and NOVA in sql
+    assert "FROM `justdata-ncrc.dataexplorer.de_hmda` h" not in sql
 
 
 def test_use_corrected_hmda_replaces_only_the_named_table():

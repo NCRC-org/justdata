@@ -47,6 +47,7 @@ def process_hmda_area_analysis(
             construction=filters.get('construction'),
             property_type=filters.get('property_type'),
             exclude_reverse_mortgages=filters.get('exclude_reverse_mortgages', True),
+            lien_status=filters.get('lien_status', 'first'),
             min_loan_amount=filters.get('min_loan_amount'),
             max_loan_amount=filters.get('max_loan_amount')
         )

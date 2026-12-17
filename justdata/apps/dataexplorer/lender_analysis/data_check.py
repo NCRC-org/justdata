@@ -6,7 +6,8 @@ import pandas as pd
 
 from justdata.apps.dataexplorer.config import PROJECT_ID
 from justdata.apps.dataexplorer.data_utils import validate_years
-from justdata.apps.dataexplorer.lender_analysis.filters import parse_lender_wizard_parameters
+from justdata.apps.dataexplorer.shared.filters import lien_status_clause
+from justdata.apps.dataexplorer.lender_analysis.filters import loan_purpose_clause, parse_lender_wizard_parameters
 from justdata.shared.utils.bigquery_client import escape_sql_string, execute_query, get_bigquery_client
 
 logger = logging.getLogger(__name__)
@@ -85,7 +86,7 @@ def check_lender_has_data(
 
         total_units = query_filters.get('total_units', ['1', '2', '3', '4'])
         if total_units == ['5+']:
-            total_units_clause = "(h.total_units IS NOT NULL AND h.total_units NOT IN ('1','2','3','4'))"
+            total_units_clause = "(h.total_units IN ('5-24','25-49','50-99','100-149','>149'))"
         elif len(total_units) == 1:
             total_units_clause = f"h.total_units = '{total_units[0]}'"
         else:
@@ -111,6 +112,7 @@ def check_lender_has_data(
             reverse_clause = "(h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')"
         else:
             reverse_clause = "1=1"
+        lien_clause = lien_status_clause(query_filters)
 
         # Determine county count based on geography scope
         county_count = 0
@@ -138,12 +140,14 @@ def check_lender_has_data(
             WHERE h.lei = '{escape_sql_string(subject_lei)}'
               AND h.activity_year IN ({years_int_str})
               AND CAST(h.county_code AS STRING) IN ('{geoids_str}')
+              AND {loan_purpose_clause(query_filters.get('loan_purpose'))}
               AND {action_taken_clause}
               AND {occupancy_clause}
               AND {total_units_clause}
               AND {construction_clause}
               AND {loan_type_clause}
               AND {reverse_clause}
+              AND {lien_clause}
             LIMIT 1
             """
         else:
@@ -160,6 +164,8 @@ def check_lender_has_data(
               AND {construction_clause}
               AND {loan_type_clause}
               AND {reverse_clause}
+              AND {lien_clause}
+              AND {loan_purpose_clause(query_filters.get('loan_purpose'))}
               AND h.county_code IS NOT NULL
             LIMIT 1
             """

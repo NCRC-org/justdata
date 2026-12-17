@@ -29,6 +29,16 @@ else:
 _hud_cache: Optional[Dict[str, Dict[str, float]]] = None
 
 
+def _ct_region_totals(df: pd.DataFrame, cols: List[str]) -> pd.DataFrame:
+    """HUD low-mod totals for Connecticut planning regions, from town rows."""
+    from justdata.shared.utils.ct_geography import town_region
+    ct = df[df['geoid5'].str.startswith('09')].copy()
+    if ct.empty:
+        return pd.DataFrame(columns=['geoid5'] + cols)
+    ct['geoid5'] = ct['Geoname'].astype(str).str.split(',').str[0].map(town_region)
+    return ct.dropna(subset=['geoid5']).groupby('geoid5')[cols].sum().reset_index()
+
+
 def load_hud_data() -> Dict[str, Dict[str, float]]:
     """
     Load and process HUD Low-Mod Excel file.
@@ -79,6 +89,9 @@ def load_hud_data() -> Dict[str, Dict[str, float]]:
     # Aggregate by county (sum sub-county areas)
     county_cols = ['Total Persons', 'Low Income', 'Moderate Income', 'Middle Income', 'Upper Income']
     county_totals = df.groupby('geoid5')[county_cols].sum().reset_index()
+    # The file is by Connecticut old county; its rows are towns, and every town
+    # lies in one planning region, so the regions are sums of their towns.
+    county_totals = pd.concat([county_totals, _ct_region_totals(df, county_cols)], ignore_index=True)
     
     # Calculate percentages for each county
     _hud_cache = {}
@@ -90,7 +103,12 @@ def load_hud_data() -> Dict[str, Dict[str, float]]:
             _hud_cache[geoid5] = {
                 'low_income_pct': (row['Low Income'] / total_persons) * 100,
                 'moderate_income_pct': (row['Moderate Income'] / total_persons) * 100,
-                'middle_income_pct': (row['Middle Income'] / total_persons) * 100,
+                # The file's "Middle Income" column is persons from 50% to 120% of AMFI,
+                # so it already contains the moderate band: in every row, Low + Middle +
+                # Upper equals Total Persons. Middle income (80% to 120%) is Middle minus
+                # Moderate. Before this fix the four shares added to about 117% (Atlanta
+                # metro, 2026-12-03).
+                'middle_income_pct': (max(row['Middle Income'] - row['Moderate Income'], 0) / total_persons) * 100,
                 'upper_income_pct': (row['Upper Income'] / total_persons) * 100,
                 'low_mod_income_pct': ((row['Low Income'] + row['Moderate Income']) / total_persons) * 100,
                 'total_persons': int(total_persons)

@@ -22,3 +22,18 @@ collect_ignore = [
     "test_mortgage_template.py",
     "test_simple_count.py",
 ]
+
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _isolated_bracket_cache(tmp_path, monkeypatch):
+    """Bracket counts and the newest ACS year are remembered (cache_utils). Each test gets
+    an empty memory and its own folder, so no test reads another's answers or writes to the
+    real cache folder."""
+    from justdata.apps.dataexplorer import cache_utils
+    monkeypatch.setattr(cache_utils, 'CACHE_DIR', tmp_path)
+    cache_utils.reset_bracket_memory()
+    yield
+    cache_utils.reset_bracket_memory()

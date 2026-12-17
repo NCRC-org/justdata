@@ -6,19 +6,31 @@ Includes input validation, deterministic queries, and proper error handling.
 
 from typing import List, Dict, Any, Optional
 from justdata.shared.utils.bigquery_client import get_bigquery_client, escape_sql_string, execute_query
+from justdata.shared.core.sod_years import sod_all_years
+from justdata.apps.dataexplorer.ct_branch_geo import sod_region_geoid5_sql
 from justdata.apps.dataexplorer.config import (
     PROJECT_ID, MAX_YEARS, MAX_GEOIDS, MAX_LENDERS
 )
 from justdata.apps.dataexplorer.query_builders import (
     build_hmda_query, build_sb_query, build_branch_query, build_lender_lookup_query
 )
+from justdata.apps.dataexplorer.shared.filters import (
+    INCLUDED_PURPOSE_CODES,
+    apply_lien_to_template,
+    loan_purpose_param as _shared_loan_purpose_param,
+    loan_type_clause as _shared_loan_type_clause,
+)
 import logging
+import re
 import time
 
 logger = logging.getLogger(__name__)
 
 # App name for per-app credential support
 APP_NAME = 'DATAEXPLORER'
+
+# SQL list of the loan purpose codes every count uses (code 5, not applicable, is left out)
+_INCLUDED_PURPOSES_SQL = ", ".join(f"'{c}'" for c in INCLUDED_PURPOSE_CODES)
 
 # Cache for lenders list (with LAR count)
 _lenders_cache = None
@@ -258,11 +270,11 @@ def get_lender_target_counties(
         # Note: SOD25 uses 'geoid5' as the column name, not 'county_code'
         query = f"""
         SELECT DISTINCT
-            geoid5 as geoid
-        FROM `{PROJECT_ID}.branchsight.sod`
+            {sod_region_geoid5_sql('')} as geoid
+        FROM {sod_all_years(PROJECT_ID)}
         WHERE (rssd = '{escaped_rssd_unpadded}' OR rssd = '{escaped_rssd_padded}')
           AND CAST(year AS STRING) = '{validated_year}'
-        ORDER BY geoid5
+        ORDER BY geoid
         """
         
         # Execute query
@@ -270,7 +282,8 @@ def get_lender_target_counties(
         results = execute_query(client, query)
         
         # Extract GEOIDs
-        geoids = [row['geoid'] for row in results]
+        # A Connecticut branch with no usable tract has no planning region: skip it.
+        geoids = [row['geoid'] for row in results if row.get('geoid')]
         
         logger.info(f"Found {len(geoids)} target counties for lender {lender_id} in year {validated_year}")
         
@@ -323,6 +336,7 @@ def load_all_lenders18() -> List[Dict[str, Any]]:
             ON l.lei = g.lei
         LEFT JOIN `{PROJECT_ID}.shared.de_hmda` h
             ON l.lei = h.lei
+            AND h.loan_purpose IN ({_INCLUDED_PURPOSES_SQL})
         WHERE l.respondent_name IS NOT NULL
           AND l.lei IS NOT NULL
         GROUP BY
@@ -1007,6 +1021,7 @@ def get_peer_lenders(
                 ON h.lei = l.lei
             WHERE h.lei != '{escaped_lender_id}'
               AND h.action_taken = '1'
+              AND h.loan_purpose IN ({_INCLUDED_PURPOSES_SQL})
             GROUP BY h.lei, l.respondent_name
             HAVING SUM(h.loan_amount) >= {min_volume}
                AND SUM(h.loan_amount) <= {max_volume}
@@ -1088,6 +1103,86 @@ def get_county_names_from_geoids(geoids: List[str]) -> List[str]:
         return []
 
 
+def _apply_mortgage_filters(
+    sql: str,
+    action_taken: list = None,
+    occupancy: list = None,
+    total_units: list = None,
+    construction: list = None,
+    exclude_reverse_mortgages: bool = True,
+    loan_type: list = None,
+    lien_status: str = 'first'
+) -> str:
+    """Swap the wizard filters into the hardcoded clauses of the LendSight SQL template."""
+    # Loan type: the template has no loan type line, so add one after the construction
+    # line (before that line is swapped below, which keeps the same anchor text).
+    loan_type_sql = _shared_loan_type_clause(loan_type)
+    if loan_type_sql:
+        anchor = "h.construction_method = '1'  -- Site-built"
+        if anchor not in sql:
+            raise ValueError("SQL template no longer has the construction line to add the loan type filter after")
+        sql = sql.replace(anchor, f"{anchor}\n    AND {loan_type_sql}  -- Loan type filter", 1)
+
+    # Apply action_taken filter (replace hardcoded '1' with filter)
+    if action_taken:
+        if len(action_taken) == 1:
+            action_taken_clause = f"h.action_taken = '{action_taken[0]}'"
+        else:
+            action_taken_values = "', '".join(action_taken)
+            action_taken_clause = f"h.action_taken IN ('{action_taken_values}')"
+    else:
+        # Default to originations only
+        action_taken_clause = "h.action_taken = '1'"
+
+    # Replace hardcoded action_taken filter
+    sql = sql.replace("h.action_taken = '1'  -- Originated loans only", f"{action_taken_clause}  -- Action taken filter")
+
+    # Apply occupancy filter
+    if occupancy:
+        if len(occupancy) == 1:
+            occupancy_clause = f"h.occupancy_type = '{occupancy[0]}'"
+        else:
+            occupancy_values = "', '".join(occupancy)
+            occupancy_clause = f"h.occupancy_type IN ('{occupancy_values}')"
+        sql = sql.replace("h.occupancy_type = '1'  -- Owner-occupied", f"{occupancy_clause}  -- Occupancy filter")
+
+    # Apply total_units filter
+    if total_units:
+        # Check if this is the special "5+" marker
+        if total_units == ['5+']:
+            # Handle 5+ units: the HMDA range strings only (a stray '0' is not 5+)
+            # Since total_units is stored as STRING in HMDA data:
+            # - '1', '2', '3', '4' are 1-4 units
+            # - Anything else ('5', '6', '7', '8', '9', '10', etc.) is 5+ units
+            # Exclude NULL values to avoid including missing data
+            total_units_clause = "(h.total_units IN ('5-24','25-49','50-99','100-149','>149'))  -- 5+ units (anything other than 1-4)"
+        elif len(total_units) == 1:
+            total_units_clause = f"h.total_units = '{total_units[0]}'"
+        else:
+            total_units_values = "', '".join(total_units)
+            total_units_clause = f"h.total_units IN ('{total_units_values}')"
+        # Replace hardcoded 1-4 units filter
+        sql = sql.replace("h.total_units IN ('1','2','3','4')  -- 1-4 units", f"{total_units_clause}  -- Total units filter")
+
+    # Apply construction filter
+    if construction:
+        if len(construction) == 1:
+            construction_clause = f"h.construction_method = '{construction[0]}'"
+        else:
+            construction_values = "', '".join(construction)
+            construction_clause = f"h.construction_method IN ('{construction_values}')"
+        sql = sql.replace("h.construction_method = '1'  -- Site-built", f"{construction_clause}  -- Construction filter")
+
+    # Apply reverse mortgage filter
+    if exclude_reverse_mortgages:
+        reverse_clause = "(h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')  -- Not reverse mortgages"
+    else:
+        reverse_clause = "1=1  -- Include reverse mortgages"
+    sql = sql.replace("(h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')  -- Not reverse mortgages", reverse_clause)
+    sql = apply_lien_to_template(sql, lien_status)
+    return sql
+
+
 def execute_mortgage_query_with_filters(
     sql_template: str,
     county: str,
@@ -1098,7 +1193,8 @@ def execute_mortgage_query_with_filters(
     total_units: list = None,
     construction: list = None,
     loan_type: list = None,
-    exclude_reverse_mortgages: bool = True
+    exclude_reverse_mortgages: bool = True,
+    lien_status: str = 'first'
 ) -> List[dict]:
     """
     Execute a BigQuery SQL query for mortgage data with parameter substitution and filter application.
@@ -1117,6 +1213,7 @@ def execute_mortgage_query_with_filters(
         construction: List of construction codes (['1'] for site-built, ['2'] for manufactured)
         loan_type: List of loan type codes (['1'] for conventional, ['2'] for FHA, etc.)
         exclude_reverse_mortgages: Whether to exclude reverse mortgages (default True)
+        lien_status: 'first' (default) or 'all'. First lien never applies to home equity.
         
     Returns:
         List of dictionaries containing query results
@@ -1141,11 +1238,9 @@ def execute_mortgage_query_with_filters(
         # Escape apostrophes in county name for SQL (double them)
         escaped_county = ls_escape_sql_string(exact_county)
         
-        # Convert loan_purpose list to comma-separated string for SQL
-        if loan_purpose is None or len(loan_purpose) == 0 or set(loan_purpose) == {'purchase', 'refinance', 'equity'}:
-            loan_purpose_str = 'all'
-        else:
-            loan_purpose_str = ','.join(sorted(loan_purpose))
+        # Name the chosen purposes (all three when none or all are chosen), so loan
+        # purpose 5 is never counted
+        loan_purpose_str = _shared_loan_purpose_param(loan_purpose)
         
         # Start with base SQL template
         sql = sql_template
@@ -1162,62 +1257,9 @@ def execute_mortgage_query_with_filters(
         sql = sql.replace('@year', str(year))
         sql = sql.replace('@loan_purpose', f"'{loan_purpose_str}'")
         
-        # Apply action_taken filter (replace hardcoded '1' with filter)
-        if action_taken:
-            if len(action_taken) == 1:
-                action_taken_clause = f"h.action_taken = '{action_taken[0]}'"
-            else:
-                action_taken_values = "', '".join(action_taken)
-                action_taken_clause = f"h.action_taken IN ('{action_taken_values}')"
-        else:
-            # Default to originations only
-            action_taken_clause = "h.action_taken = '1'"
-        
-        # Replace hardcoded action_taken filter
-        sql = sql.replace("h.action_taken = '1'  -- Originated loans only", f"{action_taken_clause}  -- Action taken filter")
-        
-        # Apply occupancy filter
-        if occupancy:
-            if len(occupancy) == 1:
-                occupancy_clause = f"h.occupancy_type = '{occupancy[0]}'"
-            else:
-                occupancy_values = "', '".join(occupancy)
-                occupancy_clause = f"h.occupancy_type IN ('{occupancy_values}')"
-            sql = sql.replace("h.occupancy_type = '1'  -- Owner-occupied", f"{occupancy_clause}  -- Occupancy filter")
-        
-        # Apply total_units filter
-        if total_units:
-            # Check if this is the special "5+" marker
-            if total_units == ['5+']:
-                # Handle 5+ units: anything that's not '1', '2', '3', or '4' (as strings)
-                # Since total_units is stored as STRING in HMDA data:
-                # - '1', '2', '3', '4' are 1-4 units
-                # - Anything else ('5', '6', '7', '8', '9', '10', etc.) is 5+ units
-                # Exclude NULL values to avoid including missing data
-                total_units_clause = "(h.total_units IS NOT NULL AND h.total_units NOT IN ('1','2','3','4'))  -- 5+ units (anything other than 1-4)"
-            elif len(total_units) == 1:
-                total_units_clause = f"h.total_units = '{total_units[0]}'"
-            else:
-                total_units_values = "', '".join(total_units)
-                total_units_clause = f"h.total_units IN ('{total_units_values}')"
-            # Replace hardcoded 1-4 units filter
-            sql = sql.replace("h.total_units IN ('1','2','3','4')  -- 1-4 units", f"{total_units_clause}  -- Total units filter")
-        
-        # Apply construction filter
-        if construction:
-            if len(construction) == 1:
-                construction_clause = f"h.construction_method = '{construction[0]}'"
-            else:
-                construction_values = "', '".join(construction)
-                construction_clause = f"h.construction_method IN ('{construction_values}')"
-            sql = sql.replace("h.construction_method = '1'  -- Site-built", f"{construction_clause}  -- Construction filter")
-        
-        # Apply reverse mortgage filter
-        if exclude_reverse_mortgages:
-            reverse_clause = "(h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')  -- Not reverse mortgages"
-        else:
-            reverse_clause = "1=1  -- Include reverse mortgages"
-        sql = sql.replace("(h.reverse_mortgage IS NULL OR h.reverse_mortgage != '1')  -- Not reverse mortgages", reverse_clause)
+        sql = _apply_mortgage_filters(
+            sql, action_taken, occupancy, total_units, construction, exclude_reverse_mortgages,
+            loan_type, lien_status)
         
         # Execute query
         return execute_query(client, sql)
@@ -1225,6 +1267,150 @@ def execute_mortgage_query_with_filters(
     except Exception as e:
         raise Exception(f"Error executing BigQuery query for {county} {year}: {e}")
 
+
+def resolve_county_states(county_names: List[str]) -> List[str]:
+    """Resolve "County, State" names to shared.cbsa_to_county.county_state in ONE query.
+
+    Same outcome as calling find_exact_county_match once per name: an exact match
+    wins, then a case-insensitive match (lowest geoid5), then the name as given.
+    A failed lookup also falls back to the names as given.
+    """
+    names = list(county_names)
+    if not names:
+        return []
+    try:
+        from google.cloud import bigquery
+        from justdata.shared.utils.bigquery_client import get_bigquery_client, run_query
+        from justdata.apps.dataexplorer.config import PROJECT_ID
+
+        client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
+        sql = f"""
+            SELECT DISTINCT county_state, geoid5
+            FROM `{PROJECT_ID}.shared.cbsa_to_county`
+            WHERE county_state IN UNNEST(@names) OR LOWER(county_state) IN UNNEST(@lowered)
+            ORDER BY geoid5
+        """
+        rows = run_query(client, sql, params=[
+            bigquery.ArrayQueryParameter('names', 'STRING', names),
+            bigquery.ArrayQueryParameter('lowered', 'STRING', [n.lower() for n in names]),
+        ], timeout=60)
+    except Exception as e:
+        logger.warning(f"County name lookup failed, using names as given: {e}")
+        return names
+
+    known = [r['county_state'] for r in rows]  # already in geoid5 order
+    known_set = set(known)
+    resolved = []
+    for name in names:
+        if name in known_set:
+            resolved.append(name)
+            continue
+        ci = next((k for k in known if k.lower() == name.lower()), None)
+        resolved.append(ci if ci is not None else name)
+    return resolved
+
+
+def build_area_mortgage_query(
+    sql_template: str,
+    county_states: List[str],
+    years: List[int],
+    loan_purpose: list = None,
+    action_taken: list = None,
+    occupancy: list = None,
+    total_units: list = None,
+    construction: list = None,
+    exclude_reverse_mortgages: bool = True,
+    loan_type: list = None,
+    lien_status: str = 'first'
+):
+    """The LendSight mortgage template for ALL counties and years in one statement.
+
+    Returns (sql, params). Counties and years go in as BigQuery array parameters
+    (@counties, @years), so apostrophes and commas in county names need no escaping.
+    The rest is built exactly as execute_mortgage_query_with_filters builds it.
+    """
+    from google.cloud import bigquery
+
+    county_clause = "h.county_state = @county"
+    year_clause = "h.activity_year = @year"
+    if county_clause not in sql_template or year_clause not in sql_template:
+        raise ValueError("SQL template no longer has the per-county and per-year filters")
+    if not county_states or not years:
+        raise ValueError("At least one county and one year are required")
+
+    # Name the chosen purposes (all three when none or all are chosen), so loan
+    # purpose 5 is never counted
+    loan_purpose_str = _shared_loan_purpose_param(loan_purpose)
+
+    sql = sql_template.replace(county_clause, "h.county_state IN UNNEST(@counties)")
+    sql = sql.replace(year_clause, "h.activity_year IN UNNEST(@years)")
+    sql = sql.replace('@loan_purpose', f"'{loan_purpose_str}'")
+    sql = _apply_mortgage_filters(
+        sql, action_taken, occupancy, total_units, construction, exclude_reverse_mortgages,
+        loan_type, lien_status)
+    params = [
+        bigquery.ArrayQueryParameter('counties', 'STRING', list(county_states)),
+        bigquery.ArrayQueryParameter('years', 'INT64', [int(y) for y in years]),
+    ]
+    return sql, params
+
+
+def execute_area_mortgage_query(
+    sql_template: str,
+    county_names: List[str],
+    years: List[int],
+    loan_purpose: list = None,
+    action_taken: list = None,
+    occupancy: list = None,
+    total_units: list = None,
+    construction: list = None,
+    exclude_reverse_mortgages: bool = True,
+    timeout: int = 300,
+    loan_type: list = None,
+    lien_status: str = 'first'
+) -> List[dict]:
+    """Run the Area Report's HMDA query once for all counties and years.
+
+    Returns the rows the old per-county, per-year loop returned, concatenated
+    in the same order: by county (as listed in county_names), then by year (as
+    listed in years), then the template's ORDER BY.
+    """
+    from justdata.shared.utils.bigquery_client import get_bigquery_client, run_query
+    from justdata.apps.dataexplorer.config import PROJECT_ID
+
+    county_states = resolve_county_states(county_names)
+    sql, params = build_area_mortgage_query(
+        sql_template, county_states, years, loan_purpose, action_taken, occupancy,
+        total_units, construction, exclude_reverse_mortgages, loan_type, lien_status)
+    client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
+    rows = run_query(client, sql, params=params, timeout=timeout)
+
+    county_rank = {}
+    for i, c in enumerate(county_states):
+        county_rank.setdefault(c, i)
+    year_rank = {int(y): i for i, y in reversed(list(enumerate(years)))}
+    rows.sort(key=lambda r: (county_rank.get(r.get('county_state'), len(county_rank)),
+                             year_rank.get(int(r['year']), len(year_rank))))
+    return rows
+
+
+
+def _display_names(rows):
+    """Picker rows with place names as people should read them: Mac Roman mojibake
+    undone ("Bayam—n" -> "Bayamón"). Codes and GEOIDs, which the page sends back, are
+    unchanged."""
+    from justdata.shared.utils.geo_data import place_label
+    from justdata.shared.utils.mojibake import repair_place_name
+    for r in rows or []:
+        if not isinstance(r, dict):
+            continue
+        # State names stay as they are ("District of Columbia" is the state);
+        # county and metro names get the display label ("Washington, DC").
+        states = r.get('state_name') is None and 'cbsa_name' not in r and 'geoid' not in r and 'fips' not in r
+        for k in ('name', 'cbsa_name', 'state_name'):
+            if isinstance(r.get(k), str):
+                r[k] = repair_place_name(r[k]) if (k == 'state_name' or states) else place_label(r[k])
+    return rows
 
 def get_states() -> List[Dict[str, Any]]:
     """
@@ -1247,7 +1433,7 @@ def get_states() -> List[Dict[str, Any]]:
         """
 
         results = execute_query(client, query)
-        return results
+        return _display_names(results)
 
     except Exception as e:
         logger.error(f"Error fetching states: {e}", exc_info=True)
@@ -1311,11 +1497,44 @@ def get_metros() -> List[Dict[str, Any]]:
         """
 
         results = execute_query(client, query)
-        return results
+        return _display_names(results) + get_rural_areas(client)
 
     except Exception as e:
         logger.error(f"Error fetching metros: {e}", exc_info=True)
         raise
+
+
+# "[State] Rural" (Jay, 2026-12-14): the counties of one state that are in no metro area (CBSA code 99999 in
+# shared.cbsa_to_county), offered beside the metros in the Area Report and the Lender Report's "One metro" list. The
+# code is '99999-<state FIPS>', the convention panel_data and the Lender Report already use for non-metro counties.
+RURAL_CODE_RE = re.compile(r'^99999-(\d{2})$')
+
+
+def rural_state_fips(code: Any) -> Optional[str]:
+    """The state FIPS of a '99999-<state FIPS>' code, or None for any other code."""
+    m = RURAL_CODE_RE.match(str(code or '').strip())
+    return m.group(1) if m else None
+
+
+def get_rural_areas(client=None) -> List[Dict[str, Any]]:
+    """One "<State> Rural" entry for each state that has counties outside any metro, as {'code', 'name'}.
+    A failed lookup returns none, so the metros still load."""
+    try:
+        client = client or get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
+        rows = execute_query(client, f"""
+        SELECT DISTINCT
+            SUBSTR(LPAD(CAST(geoid5 AS STRING), 5, '0'), 1, 2) AS code,
+            State AS name
+        FROM `{PROJECT_ID}.shared.cbsa_to_county`
+        WHERE CAST(cbsa_code AS STRING) = '99999'
+          AND geoid5 IS NOT NULL AND State IS NOT NULL
+          AND NOT (LPAD(CAST(geoid5 AS STRING), 5, '0') BETWEEN '09001' AND '09015')
+        ORDER BY State
+        """)
+        return [{'code': f"99999-{r['code']}", 'name': f"{r['name']} Rural"} for r in _display_names(rows)]
+    except Exception as e:
+        logger.error(f"Error fetching rural areas: {e}", exc_info=True)
+        return []
 
 
 def get_counties_for_state(state_fips: str) -> List[Dict[str, Any]]:
@@ -1356,7 +1575,7 @@ def get_counties_for_state(state_fips: str) -> List[Dict[str, Any]]:
         """
 
         results = execute_query(client, query)
-        return results
+        return _display_names(results)
 
     except Exception as e:
         logger.error(f"Error fetching counties for state {state_fips}: {e}", exc_info=True)
@@ -1379,6 +1598,10 @@ def get_counties_for_metro(cbsa_code: str) -> List[Dict[str, Any]]:
 
         client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
         escaped_cbsa = escape_sql_string(cbsa_code)
+        # "<State> Rural": the state's counties outside any metro (code '99999-<state FIPS>').
+        rural_state = rural_state_fips(cbsa_code)
+        which = (f"CAST(cbsa_code AS STRING) = '99999' AND SUBSTR(LPAD(CAST(geoid5 AS STRING), 5, '0'), 1, 2) = '{rural_state}'"
+                 if rural_state else f"CAST(cbsa_code AS STRING) = '{escaped_cbsa}'")
 
         query = f"""
         SELECT DISTINCT
@@ -1390,7 +1613,7 @@ def get_counties_for_metro(cbsa_code: str) -> List[Dict[str, Any]]:
             CAST(cbsa_code AS STRING) as cbsa,
             CBSA as cbsa_name
         FROM `{PROJECT_ID}.shared.cbsa_to_county`
-        WHERE CAST(cbsa_code AS STRING) = '{escaped_cbsa}'
+        WHERE {which}
           AND geoid5 IS NOT NULL
           AND County IS NOT NULL
           -- For Connecticut (state code 09): exclude old county codes (09001-09015), only include planning regions (09110-09190)
@@ -1403,7 +1626,7 @@ def get_counties_for_metro(cbsa_code: str) -> List[Dict[str, Any]]:
         """
 
         results = execute_query(client, query)
-        return results
+        return _display_names(results)
 
     except Exception as e:
         logger.error(f"Error fetching counties for metro {cbsa_code}: {e}", exc_info=True)

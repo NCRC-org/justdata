@@ -4,6 +4,10 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
 import numpy as np
+from justdata.shared.utils.no_data import fmt_share
+from justdata.apps.lendsight.report_builder.formatting import lender_key
+from justdata.apps.lendsight.report_builder.income_base import income_base
+from justdata.shared.utils.geo_data import place_label
 
 def create_mortgage_summary_table(df: pd.DataFrame, counties: List[str], years: List[int]) -> pd.DataFrame:
     """
@@ -83,13 +87,11 @@ def create_lender_summary(df: pd.DataFrame, years: List[int] = None) -> pd.DataF
     
     lender_data = []
     
-    # Get all unique lenders
-    all_lenders = latest_year_df['lender_name'].unique()
-    
-    for lender_name in all_lenders:
-        # Latest year data for this lender
-        lender_latest = latest_year_df[latest_year_df['lender_name'] == lender_name]
-        lender_first = first_year_df[first_year_df['lender_name'] == lender_name] if first_year != latest_year else lender_latest
+    # One row per lender, keyed by LEI (the name is only for display)
+    key = lender_key(latest_year_df)
+    for lender_id, lender_latest in latest_year_df.groupby(key, sort=False):
+        lender_name = lender_latest['lender_name'].iloc[0]
+        lender_first = first_year_df[first_year_df[key] == lender_id] if first_year != latest_year else lender_latest
         
         # Sum originations
         total_originations_latest = int(lender_latest['total_originations'].sum())
@@ -101,7 +103,9 @@ def create_lender_summary(df: pd.DataFrame, years: List[int] = None) -> pd.DataF
         both_latest = int(lender_latest[(lender_latest['lmib_originations'] > 0) & (lender_latest['mmct_originations'] > 0)]['total_originations'].sum())
         
         # Calculate percentages
-        lmib_pct = round((lmib_latest / total_originations_latest * 100), 1) if total_originations_latest > 0 else 0.0
+        # LMI borrower share over loans with reported income (2026-12-07).
+        base_latest = income_base(lender_latest)
+        lmib_pct = round((lmib_latest / base_latest * 100), 1) if base_latest > 0 else 0.0
         mmct_pct = round((mmct_latest / total_originations_latest * 100), 1) if total_originations_latest > 0 else 0.0
         both_pct = round((both_latest / total_originations_latest * 100), 1) if total_originations_latest > 0 else 0.0
         
@@ -109,7 +113,7 @@ def create_lender_summary(df: pd.DataFrame, years: List[int] = None) -> pd.DataF
         net_change = total_originations_latest - total_originations_first
         
         lender_data.append({
-            'Lender Name': lender_name,  # Already uppercase from clean_mortgage_data
+            'Lender Name': lender_name,  # Proper case from clean_mortgage_data
             'Total Originations': total_originations_latest,
             'LMI Borrower Only Originations': f"{lmib_latest} ({lmib_pct}%)",
             'MMCT Only Originations': f"{mmct_latest} ({mmct_pct}%)",
@@ -165,19 +169,20 @@ def create_mortgage_county_summary(df: pd.DataFrame, counties: List[str] = None,
         both = int(county_df[(county_df['lmib_originations'] > 0) & (county_df['mmct_originations'] > 0)]['total_originations'].sum())
         
         # Count unique lenders
-        num_lenders = county_df['lender_name'].nunique()
+        num_lenders = county_df[lender_key(county_df)].nunique()
         
         # Calculate percentages
-        lmib_pct = round((lmib / total_originations * 100), 1) if total_originations > 0 else 0.0
-        mmct_pct = round((mmct / total_originations * 100), 1) if total_originations > 0 else 0.0
-        both_pct = round((both / total_originations * 100), 1) if total_originations > 0 else 0.0
+        base = income_base(county_df)
+        lmib_pct = round((lmib / base * 100), 1) if base > 0 else None
+        mmct_pct = round((mmct / total_originations * 100), 1) if total_originations > 0 else None
+        both_pct = round((both / total_originations * 100), 1) if total_originations > 0 else None
         
         county_data.append({
-            'County': county,
+            'County': place_label(county),  # display name; county_state stays the grouping key
             'Total Originations': total_originations,
-            'LMI Borrower Only Originations': f"{lmib} ({lmib_pct}%)",
-            'MMCT Only Originations': f"{mmct} ({mmct_pct}%)",
-            'Both LMICT/MMCT Originations': f"{both} ({both_pct}%)",
+            'LMI Borrower Only Originations': f"{lmib} ({fmt_share(lmib_pct)})",
+            'MMCT Only Originations': f"{mmct} ({fmt_share(mmct_pct)})",
+            'Both LMICT/MMCT Originations': f"{both} ({fmt_share(both_pct)})",
             'Number of Lenders': num_lenders
         })
     

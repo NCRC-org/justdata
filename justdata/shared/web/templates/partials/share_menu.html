@@ -1,0 +1,19 @@
+{# Share menu for a finished report (admins only for now; the server checks the role
+   again on every create and revoke). Variables: share_app (registry key), share_job_id
+   (the stored job id, or None to read ?job_id= from the address, as the Sight pages do).
+   Driven by static/js/share.js, which base_app.html loads when share_admin is set. #}
+{% if share_admin and not public_share and share_app in ('dataexplorer', 'lendsight', 'bizsight', 'branchsight') %}
+<div class="share-menu" data-share-app="{{ share_app }}"{% if share_job_id %} data-share-job="{{ share_job_id }}"{% endif %}>
+  <button type="button" class="btn btn-ghost btn-sm" data-share-toggle aria-haspopup="true" aria-expanded="false">Share</button>
+  <div class="share-menu-panel" role="menu" aria-label="Share this report" hidden>
+    <p class="share-menu-note">Anyone with the link can open a read-only copy of this report.</p>
+    <button type="button" class="share-menu-item" role="menuitem" data-share-channel="copy" disabled>Copy link</button>
+    <a class="share-menu-item" role="menuitem" data-share-channel="linkedin" target="_blank" rel="noopener noreferrer" aria-disabled="true">LinkedIn</a>
+    <a class="share-menu-item" role="menuitem" data-share-channel="bluesky" target="_blank" rel="noopener noreferrer" aria-disabled="true">Bluesky</a>
+    <a class="share-menu-item" role="menuitem" data-share-channel="facebook" target="_blank" rel="noopener noreferrer" aria-disabled="true">Facebook</a>
+    <a class="share-menu-item" role="menuitem" data-share-channel="x" target="_blank" rel="noopener noreferrer" aria-disabled="true">X (Twitter)</a>
+    <button type="button" class="share-menu-item share-menu-stop" role="menuitem" data-share-revoke>Stop sharing</button>
+    <p class="share-menu-status" role="status" aria-live="polite"></p>
+  </div>
+</div>
+{% endif %}

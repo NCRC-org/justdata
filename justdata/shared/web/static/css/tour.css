@@ -1,0 +1,107 @@
+/* JustData tours: the offer card, the Tour link and the driver.js popover theme (js/tour.js).
+   Tokens only (css/tokens.css). Testing deploy, signed-in users. */
+
+.tour-link {
+    font: inherit;
+    font-size: var(--fs-body-sm);
+    font-weight: var(--fw-semibold);
+    color: var(--color-fg-on-dark);
+    background: none;
+    border: 1px solid var(--color-overlay-border);
+    border-radius: var(--r-sm);
+    padding: var(--s-1) var(--s-3);
+    margin-right: var(--s-3);
+    cursor: pointer;
+}
+.tour-link[hidden] { display: none; }
+.tour-link:hover { background: var(--color-overlay-hover); }
+.tour-link:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
+
+/* The offer card: a corner card, no dimming, the page behind it keeps working. */
+.jd-tour-offer {
+    position: fixed;
+    right: var(--s-4);
+    bottom: var(--s-4);
+    z-index: 1002;
+    width: min(320px, calc(100vw - 2 * var(--s-4)));
+    box-sizing: border-box;
+    background: var(--color-bg);
+    color: var(--color-fg);
+    border: 1px solid var(--color-border);
+    border-top: 4px solid var(--ncrc-gold);
+    border-radius: var(--r-md);
+    box-shadow: var(--sh-3);
+    padding: var(--s-4);
+    font-size: var(--fs-body-sm);
+    line-height: var(--lh-normal);
+}
+.jd-tour-offer h2 { margin: 0 0 var(--s-1); font-family: var(--font-display); font-size: var(--fs-h4); color: var(--ncrc-blue-500); }
+.jd-tour-offer p { margin: 0 0 var(--s-3); }
+.jd-tour-offer-row { display: flex; gap: var(--s-3); flex-wrap: wrap; }
+.jd-tour-btn {
+    font: inherit;
+    font-weight: var(--fw-semibold);
+    min-height: 36px;
+    padding: var(--s-1) var(--s-4);
+    border-radius: var(--r-sm);
+    border: 1px solid var(--ncrc-blue-500);
+    background: var(--color-bg);
+    color: var(--ncrc-blue-500);
+    cursor: pointer;
+}
+.jd-tour-btn--primary { background: var(--ncrc-blue-500); color: var(--color-fg-on-dark); }
+.jd-tour-btn:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
+.jd-tour-opt { display: flex; align-items: center; gap: var(--s-2); margin-top: var(--s-3); color: var(--color-fg-muted); font-size: var(--fs-body-sm); cursor: pointer; }
+.jd-tour-opt input { width: 16px; height: 16px; }
+
+/* driver.js popover, themed to match. */
+.driver-popover.jd-tour {
+    background: var(--color-bg);
+    color: var(--color-fg);
+    border-top: 4px solid var(--ncrc-gold);
+    border-radius: var(--r-md);
+    box-shadow: var(--sh-3);
+    font-family: var(--font-body);
+    max-width: min(340px, calc(100vw - 2 * var(--s-4)));
+}
+.driver-popover.jd-tour .driver-popover-title { font-family: var(--font-display); font-size: var(--fs-h4); color: var(--ncrc-blue-500); }
+.driver-popover.jd-tour .driver-popover-description { font-size: var(--fs-body-sm); line-height: var(--lh-normal); color: var(--color-fg); }
+.driver-popover.jd-tour .driver-popover-progress-text { color: var(--color-fg-muted); font-size: var(--fs-caption); }
+.driver-popover.jd-tour .driver-popover-footer button {
+    font-family: var(--font-body);
+    font-weight: var(--fw-semibold);
+    border-radius: var(--r-sm);
+    border: 1px solid var(--ncrc-blue-500);
+    background: var(--color-bg);
+    color: var(--ncrc-blue-500);
+    text-shadow: none;
+}
+.driver-popover.jd-tour .driver-popover-next-btn { background: var(--ncrc-blue-500); color: var(--color-fg-on-dark); }
+.driver-popover.jd-tour .driver-popover-footer button:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
+.driver-popover.jd-tour .jd-tour-opt { margin: var(--s-2) 0 var(--s-3); }
+.driver-popover.jd-tour .driver-popover-close-btn { color: var(--color-fg-muted); }
+@media (prefers-reduced-motion: reduce) {
+    .driver-popover.jd-tour, .driver-overlay, .driver-popover-arrow { transition: none; animation: none; }
+}
+
+/* The Tour item in the account menu shows only where the header button is hidden (narrow screens). */
+.tour-menu-item { display: none; width: 100%; text-align: left; }
+.tour-menu-item[hidden] { display: none; }
+@media (max-width: 560px) {
+    .tour-link { display: none; }
+    .tour-menu-item:not([hidden]) { display: flex; }
+}
+
+/* Touch screens: 44 px targets for the offer card, the tour card and the Tour control. */
+@media (pointer: coarse) {
+    .tour-link { min-height: 44px; min-width: 44px; }
+    .jd-tour-offer .btn, .driver-popover .driver-popover-footer button { min-height: 44px; min-width: 44px; }
+    .driver-popover .driver-popover-close-btn { min-width: 44px; min-height: 44px; }
+    .jd-tour-opt { min-height: 44px; display: flex; align-items: center; gap: var(--s-2); }
+    .jd-tour-opt input { width: 24px; height: 24px; }
+}
+/* Small screens: keep the tour card inside the screen and never taller than it, so the page can still be reached. */
+@media (max-width: 560px) {
+    .driver-popover.jd-tour { max-width: calc(100vw - 2 * var(--s-4)); max-height: 60vh; max-height: 60dvh; overflow-y: auto; }
+    .jd-tour-offer { left: var(--s-3); right: var(--s-3); bottom: calc(var(--s-3) + env(safe-area-inset-bottom, 0px)); width: auto; max-width: none; }
+}

@@ -9,8 +9,11 @@ BIZSIGHT_CREDENTIALS_JSON / BIZSIGHT_BIGQUERY_CREDENTIALS_JSON are
 honored via the shared client's VALID_APP_NAMES list).
 """
 
+from justdata.shared.reporting.area_comparison import METRO_SELECT, metro_ctes
 import os
 import logging
+
+from justdata.apps.bizsight.config import BizSightConfig
 from typing import List
 
 from justdata.shared.utils.bigquery_client import (
@@ -19,6 +22,17 @@ from justdata.shared.utils.bigquery_client import (
 
 logger = logging.getLogger(__name__)
 
+
+
+# A lender is agency code plus respondent ID: an ID is unique only within its
+# agency, and eight IDs belong to two lenders each (2026-12-01). Each lender's
+# name and headquarters come from its latest roster row for that agency and ID.
+LATEST_ROSTER_SQL = """
+            SELECT sb_resid, sb_agency, sb_lender, sb_lender_city, sb_lender_state
+            FROM `{project_id}.bizsight.sb_lenders`
+            WHERE TRUE
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY sb_agency, sb_resid ORDER BY sb_year DESC) = 1
+"""
 
 class BigQueryClient:
     """Wrapper class for BigQuery operations."""
@@ -184,16 +198,16 @@ class BigQueryClient:
         sql = f"""
         SELECT
             d.* EXCEPT(lender_name),
+            CONCAT(d.agency_code, '-', d.respondent_id) as lender_key,
             l.sb_lender as lender_name,
+            l.sb_lender_city as hq_city,
+            l.sb_lender_state as hq_state,
             g.county_state,
             g.county as county_name,
             g.state as state_name
         FROM `{self.project_id}.bizsight.sb_county_summary` d
-        JOIN (
-            SELECT sb_resid, sb_lender,
-            ROW_NUMBER() OVER (PARTITION BY sb_resid ORDER BY sb_year DESC) as rn
-            FROM `{self.project_id}.bizsight.sb_lenders`
-        ) l ON d.respondent_id = l.sb_resid AND l.rn = 1
+        LEFT JOIN ({LATEST_ROSTER_SQL.format(project_id=self.project_id)}) l
+            ON d.respondent_id = l.sb_resid AND d.agency_code = l.sb_agency
         JOIN `{self.project_id}.shared.cbsa_to_county` g
             ON LPAD(CAST(d.geoid5 AS STRING), 5, '0') = LPAD(CAST(g.geoid5 AS STRING), 5, '0')
         WHERE LPAD(CAST(g.geoid5 AS STRING), 5, '0') = '{geoid5_padded}'
@@ -203,6 +217,43 @@ class BigQueryClient:
         
         return self.query(sql)
     
+    def get_state_lender_amounts(self, state_fips: str, years: list):
+        """Lender loan amounts summed across a state, by year, for the
+        statewide HHI (Workflow 13277160986). Same tables and joins as
+        get_disclosure_data; one row per lender (agency code plus respondent
+        ID) per county per year before summing."""
+        from google.cloud.bigquery import ArrayQueryParameter, QueryJobConfig, ScalarQueryParameter
+        sql = f"""
+        WITH d AS (
+            SELECT
+                CAST(d.year AS INT64) AS year,
+                CONCAT(d.agency_code, '-', d.respondent_id) AS lender_key,
+                l.sb_lender AS lender_name,
+                l.sb_lender_city AS hq_city,
+                l.sb_lender_state AS hq_state,
+                COALESCE(d.amt_under_100k, 0) + COALESCE(d.amt_100k_250k, 0) + COALESCE(d.amt_250k_1m, 0) AS amt,
+                ROW_NUMBER() OVER (
+                    PARTITION BY d.year, d.agency_code, d.respondent_id, LPAD(CAST(d.geoid5 AS STRING), 5, '0')
+                    ORDER BY l.sb_lender) AS rn
+            FROM `{self.project_id}.bizsight.sb_county_summary` d
+            LEFT JOIN ({LATEST_ROSTER_SQL.format(project_id=self.project_id)}) l
+                ON d.respondent_id = l.sb_resid AND d.agency_code = l.sb_agency
+            JOIN `{self.project_id}.shared.cbsa_to_county` g
+                ON LPAD(CAST(d.geoid5 AS STRING), 5, '0') = LPAD(CAST(g.geoid5 AS STRING), 5, '0')
+            WHERE SUBSTR(LPAD(CAST(g.geoid5 AS STRING), 5, '0'), 1, 2) = @state_fips
+                AND CAST(d.year AS INT64) IN UNNEST(@years)
+        )
+        SELECT year, lender_key, ANY_VALUE(lender_name) AS lender_name,
+               ANY_VALUE(hq_city) AS hq_city, ANY_VALUE(hq_state) AS hq_state, SUM(amt) AS amt
+        FROM d WHERE rn = 1
+        GROUP BY year, lender_key
+        """
+        job_config = QueryJobConfig(query_parameters=[
+            ScalarQueryParameter('state_fips', 'STRING', str(state_fips).zfill(2)),
+            ArrayQueryParameter('years', 'INT64', [int(y) for y in years]),
+        ])
+        return self.query(sql, job_config=job_config)
+
     def get_county_summary_stats(self, geoid5: str, years: list = None):
         """
         Get summary statistics for a county including LMI metrics.
@@ -273,6 +324,14 @@ class BigQueryClient:
             Query job result with county-level minority percentage
         """
         geoid5_padded = str(geoid5).zfill(5)
+        # shared.census codes Connecticut tracts by planning region only, so an
+        # old county takes its tracts from the Connecticut tract lookup.
+        from justdata.shared.utils import ct_geography
+        if ct_geography.is_old_county(geoid5_padded):
+            tracts = ', '.join(f"'{t}'" for t in ct_geography.tracts_in(geoid5_padded))
+            tract_filter = f"LPAD(CAST(c.geoid AS STRING), 11, '0') IN ({tracts})"
+        else:
+            tract_filter = f"SUBSTR(c.geoid, 1, 5) = '{geoid5_padded}'"
         
         sql = f"""
         SELECT 
@@ -285,9 +344,9 @@ class BigQueryClient:
                 NULLIF(COALESCE(c.total_persons, 0), 0)
             ) * 100, 0.5) OVER() as county_median_minority_pct
         FROM `{self.project_id}.shared.census` c
-        JOIN `{self.project_id}.shared.cbsa_to_county` g 
-            ON SUBSTR(c.geoid, 1, 5) = LPAD(CAST(g.geoid5 AS STRING), 5, '0')
-        WHERE LPAD(CAST(g.geoid5 AS STRING), 5, '0') = '{geoid5_padded}'
+        WHERE {tract_filter}
+            -- FFIEC county summary row (tract 999999) is not a tract
+            AND NOT ENDS_WITH(LPAD(CAST(c.geoid AS STRING), 11, '0'), '999999')
         LIMIT 1
         """
         
@@ -353,7 +412,7 @@ class BigQueryClient:
         Get the last 5 years dynamically from SB disclosure data (bizsight.sb_county_summary).
         
         Returns:
-            List of the 5 most recent years available, sorted descending (e.g., [2024, 2023, 2022, 2021, 2020])
+            List of the 5 most recent years available, sorted descending
         """
         try:
             query = f"""
@@ -372,11 +431,11 @@ class BigQueryClient:
             else:
                 # Fallback to recent years
                 print("[WARN]  No SB disclosure years found, using fallback")
-                return list(range(2020, 2025))  # 2020-2024
+                return list(BizSightConfig.SB_YEARS)
         except Exception as e:
             print(f"Error fetching SB disclosure years: {e}")
             # Fallback to recent years
-            return list(range(2020, 2025))  # 2020-2024
+            return list(BizSightConfig.SB_YEARS)
     
     def get_available_years(self):
         """Get list of available years from disclosure data."""
@@ -390,13 +449,13 @@ class BigQueryClient:
         result = self.query(sql)
         return [row.year for row in result]
     
-    def get_state_benchmarks(self, state_fips: str, year: int = 2024):
+    def get_state_benchmarks(self, state_fips: str, year: int):
         """
         Get state-level benchmark statistics for comparison.
 
         Args:
             state_fips: 2-digit state FIPS code
-            year: Year to get benchmarks for (default 2024)
+            year: Year to get benchmarks for (the report's latest year)
 
         Returns:
             Query job result with state-level statistics
@@ -425,6 +484,7 @@ class BigQueryClient:
             SUM(COALESCE(a.num_100k_250k, 0)) as num_100k_250k,
             SUM(COALESCE(a.num_250k_1m, 0)) as num_250k_1m,
             SUM(COALESCE(a.amt_under_100k, 0)) as amt_under_100k,
+            SUM(COALESCE(a.amt_100k_250k, 0)) as amt_100k_250k,
             SUM(COALESCE(a.amt_250k_1m, 0)) as amt_250k_1m,
             SUM(COALESCE(a.numsbrev_under_1m, 0)) as numsb_under_1m,
             SUM(COALESCE(a.amtsbrev_under_1m, 0)) as amtsb_under_1m,
@@ -439,12 +499,45 @@ class BigQueryClient:
 
         return self.query(sql)
 
-    def get_national_benchmarks(self, year: int = 2024):
+    def get_metro_benchmarks(self, geoid5: str, year: int):
+        """Benchmark sums for the rest of the county's metro or micro area
+        (Jay, 2026-12-10): every other county in its CBSA, summed in BigQuery.
+        Counties outside a CBSA (code 99999) return no row. Connecticut old
+        counties and planning regions are kept apart (same `antiquated` flag
+        as the subject county), so no area is counted twice."""
+        sql = metro_ctes(self.project_id, geoid5) + f"""
+        SELECT{METRO_SELECT},
+            SUM(COALESCE(a.num_under_100k, 0) + COALESCE(a.num_100k_250k, 0) + COALESCE(a.num_250k_1m, 0)) as total_loans,
+            SUM(COALESCE(a.amt_under_100k, 0) + COALESCE(a.amt_100k_250k, 0) + COALESCE(a.amt_250k_1m, 0)) as total_amount,
+            SUM(COALESCE(a.low_income_loans, 0) + COALESCE(a.moderate_income_loans, 0)) as lmi_tract_loans,
+            SUM(COALESCE(a.low_income_loans, 0)) as low_income_loans,
+            SUM(COALESCE(a.moderate_income_loans, 0)) as moderate_income_loans,
+            SUM(COALESCE(a.midu_income_loans, 0)) as upper_income_loans,
+            SUM(COALESCE(a.low_income_amount, 0)) as low_income_amount,
+            SUM(COALESCE(a.moderate_income_amount, 0)) as moderate_income_amount,
+            SUM(COALESCE(a.midu_income_amount, 0)) as upper_income_amount,
+            SUM(COALESCE(a.num_under_100k, 0)) as num_under_100k,
+            SUM(COALESCE(a.num_100k_250k, 0)) as num_100k_250k,
+            SUM(COALESCE(a.num_250k_1m, 0)) as num_250k_1m,
+            SUM(COALESCE(a.amt_under_100k, 0)) as amt_under_100k,
+            SUM(COALESCE(a.amt_100k_250k, 0)) as amt_100k_250k,
+            SUM(COALESCE(a.amt_250k_1m, 0)) as amt_250k_1m,
+            SUM(COALESCE(a.numsbrev_under_1m, 0)) as numsb_under_1m,
+            SUM(COALESCE(a.amtsbrev_under_1m, 0)) as amtsb_under_1m
+        FROM members m
+        CROSS JOIN subject s
+        JOIN `{self.project_id}.bizsight.sb_county_summary` a
+          ON LPAD(CAST(a.geoid5 AS STRING), 5, '0') = m.geoid5
+        WHERE CAST(a.year AS INT64) = {year}
+        """
+        return self.query(sql)
+
+    def get_national_benchmarks(self, year: int):
         """
         Get national-level benchmark statistics for comparison.
 
         Args:
-            year: Year to get benchmarks for (default 2024)
+            year: Year to get benchmarks for (the report's latest year)
 
         Returns:
             Query job result with national-level statistics
@@ -470,6 +563,7 @@ class BigQueryClient:
             SUM(COALESCE(a.num_100k_250k, 0)) as num_100k_250k,
             SUM(COALESCE(a.num_250k_1m, 0)) as num_250k_1m,
             SUM(COALESCE(a.amt_under_100k, 0)) as amt_under_100k,
+            SUM(COALESCE(a.amt_100k_250k, 0)) as amt_100k_250k,
             SUM(COALESCE(a.amt_250k_1m, 0)) as amt_250k_1m,
             SUM(COALESCE(a.numsbrev_under_1m, 0)) as numsb_under_1m,
             SUM(COALESCE(a.amtsbrev_under_1m, 0)) as amtsb_under_1m,

@@ -95,6 +95,8 @@ def load_shared_env(verbose: bool = False) -> bool:
         try:
             from dotenv import load_dotenv
             load_dotenv(env_path, override=False)  # Don't override existing env vars
+            from justdata.shared.utils.env_utils import scrub_ai_keys
+            scrub_ai_keys()
             if verbose:
                 print(f"[UNIFIED_ENV] Loaded shared .env file from: {env_path}")
             return True
@@ -188,6 +190,22 @@ def get_unified_config(load_env: bool = True, verbose: bool = False) -> Dict[str
         'LOG_LEVEL': os.getenv('LOG_LEVEL', 'INFO'),
         'SECRET_KEY': os.getenv('SECRET_KEY', 'change-this-secret'),
         'FLASK_DEBUG': os.getenv('FLASK_DEBUG', 'false').lower() == 'true',
+
+        # Support chat (main/support/config.py reads these at call time; it turns on
+        # when real values are present, and empty or 'unset' values read as off)
+        'SUPPORT_SLACK_CHANNEL': os.getenv('SUPPORT_SLACK_CHANNEL', 'C0AAHCK98A0'),
+        'SLACK_BOT_TOKEN': os.getenv('SLACK_BOT_TOKEN'),
+        'SLACK_SIGNING_SECRET': os.getenv('SLACK_SIGNING_SECRET'),
+        'SUPPORT_MAILBOX': os.getenv('SUPPORT_MAILBOX', 'research-notifications@ncrc.org'),
+        'SUPPORT_FROM_ADDRESS': os.getenv('SUPPORT_FROM_ADDRESS'),
+        'GRAPH_TENANT_ID': os.getenv('GRAPH_TENANT_ID'),
+        'GRAPH_CLIENT_ID': os.getenv('GRAPH_CLIENT_ID'),
+        'GRAPH_CERT_THUMBPRINT': os.getenv('GRAPH_CERT_THUMBPRINT'),
+        'GRAPH_PRIVATE_KEY': os.getenv('GRAPH_PRIVATE_KEY'),
+        'GRAPH_CLIENT_SECRET': os.getenv('GRAPH_CLIENT_SECRET'),  # fallback only
+        # Contact doors that email #justdata-support (main/support/contact.py)
+        'SUPPORT_CHANNEL_EMAIL': os.getenv('SUPPORT_CHANNEL_EMAIL'),
+        'SUPPORT_FALLBACK_EMAIL': os.getenv('SUPPORT_FALLBACK_EMAIL'),
 
         # Environment info
         'IS_LOCAL': is_local_development(),

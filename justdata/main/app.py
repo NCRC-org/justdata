@@ -3,29 +3,64 @@ Main Flask application for JustData.
 Serves as the central entry point with all sub-apps as blueprints.
 """
 
-from flask import Flask, render_template, session, request, jsonify, send_from_directory, redirect, make_response
+from flask import Flask, g, render_template, session, request, jsonify, send_from_directory, redirect
+from werkzeug.middleware.proxy_fix import ProxyFix
 from justdata.main.auth import (
-    get_user_type, set_user_type, get_app_access, get_user_permissions,
+    get_user_type, set_user_type, get_app_access, get_access_row, get_user_permissions,
     auth_bp, init_firebase, get_current_user, is_authenticated, is_privileged_user,
     login_required, admin_required
 )
+from justdata.main.auth.access_overlay import is_tester, is_early_access_site, testing_gate_admits
 from justdata.main.config import MainConfig
-from jinja2 import Environment, FileSystemLoader, select_autoescape
 from justdata.shared.web.app_factory import resolve_secret_key
 import os
+import re
 
 
 # Paths that don't require privileged access
 EXEMPT_PATHS = [
     '/health',
     '/favicon.ico',
+    '/robots.txt',  # Crawl rules (main/crawl_rules.py); public on every deploy
+    '/sitemap.xml',
     '/static/',
     '/shared/',
     '/api/auth/',  # Auth routes for login/logout
+    '/verify-email',  # An unverified password account has no session yet (spec 08)
     '/api/platform-stats',  # Public homepage stats (no auth; avoids 127.0.0.1 vs localhost cookie mismatch)
     '/mergermeter/api/generate',  # API key auth, not Firebase — used by codebot
     '/mergermeter/api/search-banks-ext',  # API key auth — used by codebot for entity resolution
+    '/s/',  # Public share links: read-only stored reports (shared/sharing/blueprint.py), no sign-in
+    # Support chat (main/support). On only when real Slack credentials are present. The chat routes
+    # require a signed-in user of any role themselves; /support/slack/events is
+    # authenticated by Slack's request signature, not a session.
+    '/support/',
+    # Cloud Tasks follow-up for an emailed DataExplorer report: authenticated by a header
+    # signed with the site's key, not a session (apps/dataexplorer/report_email.py).
+    '/dataexplorer/internal/follow-report',
+    # Cloud Scheduler's daily access grants job: authenticated by its own token header, not a session
+    # (main/access_grants/blueprint.py).
+    '/internal/access-grants/',
 ]
+
+
+# Error references are 8 hex characters (shared/utils/error_ref.py); job ids
+# can also be passed. Anything else is ignored rather than echoed.
+
+
+# Role text in the header account menu. Keep in step with typeLabels in
+# shared/web/static/js/auth.js (updateAuthUI), which fills the same element.
+HEADER_ROLE_LABELS = {
+    'admin': 'Administrator',
+    'senior_executive': 'Executive',
+    'staff': 'Staff',
+    'member': 'Member',
+    'member_premium': 'Premium Member',
+    'non_member_org': 'Institutional',
+    'tester': 'Early access user',
+    'public_registered': 'Registered',
+    'public_anonymous': 'Guest',
+}
 
 
 def create_app():
@@ -38,6 +73,13 @@ def create_app():
         template_folder=MainConfig.TEMPLATES_DIR,  # Shared templates folder
         static_folder=MainConfig.STATIC_DIR
     )
+
+    # Cloud Run terminates TLS and forwards plain HTTP with X-Forwarded-Proto.
+    # Without this, Flask builds absolute URLs (e.g. the 308 from /analytics
+    # to /analytics/) as http://. Trust the scheme from exactly one hop. Only
+    # the scheme: x_for stays 0 so request.remote_addr (written to the usage
+    # log) is unchanged. Found during the spec 03 gate check.
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=0, x_proto=1)
     
     # Configuration
     app.secret_key = resolve_secret_key()  # refuses to start without a private key
@@ -64,16 +106,119 @@ def create_app():
 
     # Register authentication blueprint
     app.register_blueprint(auth_bp)
+    from justdata.main.account import account_bp
+    app.register_blueprint(account_bp)
+    # Admin share links and the public /s/<token> view (shared/sharing)
+    from justdata.shared.sharing.blueprint import share_bp
+    app.register_blueprint(share_bp)
+    # Support chat with NCRC staff through Slack (main/support)
+    from justdata.main.support import contact_bp, support_bp
+    from justdata.main.support.contact import contact_enabled
+    app.register_blueprint(support_bp)
+    # Contact doors that email #justdata-support: the Contact page form and Send feedback.
+    # The footer and the sign-in pages show "Contact JustData" instead of the research
+    # address while this is on.
+    app.register_blueprint(contact_bp)
+    app.jinja_env.globals['support_contact_enabled'] = contact_enabled
+    # Public access request flow (/request-access). Every route answers only when
+    # access_request.config.enabled() (switch on and every needed setting present); the gate below reads the same.
+    from justdata.main.access_request.blueprint import access_request_bp
+    app.register_blueprint(access_request_bp)
+    # Staff review page and its actions (/admin/access-requests); 404s while the flow is off.
+    from justdata.main.access_request.review import review_bp
+    app.register_blueprint(review_bp)
+    # Access grants: the "access ended" page, the daily job and the staff changes on /admin/users.
+    from justdata.main.access_grants.admin import grants_admin_bp
+    from justdata.main.access_grants.blueprint import grants_bp
+    app.register_blueprint(grants_bp)
+    app.register_blueprint(grants_admin_bp)
+    # Holidays and temporary closures for the chat window's hours notice (main/support/hours.py).
+    from justdata.main.support.hours import closures_json
+    app.jinja_env.globals['support_closures_json'] = closures_json
+    # The early access note and badge (shared/web/static/js/early-access.js) show on the
+    # testing deploy only.
+    from justdata.main.auth.access_overlay import is_early_access_site
+    app.jinja_env.globals['early_access_enabled'] = is_early_access_site
     print("[INFO] Auth blueprint registered at /api/auth")
+
+    # NCRC report links for templates, from the one shared list
+    from justdata.shared.ncrc_reports import ncrc_report_url
+    app.jinja_env.globals['ncrc_report_url'] = ncrc_report_url
+    from justdata.shared.ncrc_reports import latest_publication
+    app.jinja_env.globals['latest_ncrc_publication'] = latest_publication
+    # NCRC contact details for the footers and the contact page, from one place
+    from justdata.shared.contact import NCRC_CONTACT
+    app.jinja_env.globals['ncrc_contact'] = NCRC_CONTACT
 
     # Context processor to make auth info available in all templates
     @app.context_processor
     def inject_auth():
         """Make authentication info available to all templates."""
+        from justdata.main.support.config import chat_enabled
+        signed_in = is_authenticated()
         return {
             'current_user': get_current_user(),
-            'is_authenticated': is_authenticated(),
-            'user_type': get_user_type()
+            'is_authenticated': signed_in,
+            'user_type': get_user_type(),
+            # Support chat button: feature on and someone signed in
+            'support_chat_enabled': chat_enabled() and signed_in,
+        }
+
+    # Context processor for the shared shell (nav drawer, footer, version).
+    # nav_groups/secondary_pages come from shared/web/registry.py. visible_apps
+    # is kept as-is, though no shipped template reads it any more.
+    # App-wide, so every blueprint's templates get the shell context --
+    # including the ones still using the legacy shared_header.html include
+    # directly rather than extending base_app.html (see the step 2 PR/L5 log
+    # for why shared_header.html itself was kept rather than deleted).
+    @app.context_processor
+    def inject_shell():
+        """Make the platform-shell nav list and version available to templates."""
+        from justdata.main.auth import get_access_row
+        from justdata.shared.utils.versions import get_version
+        from justdata.shared.web.registry import SECONDARY_PAGES, resolve_registry
+
+        shell_user_type = get_user_type()
+        shell_app_order = [
+            ('lendsight', 'LendSight', '/lendsight'),
+            ('bizsight', 'BizSight', '/bizsight'),
+            ('branchsight', 'BranchSight', '/branchsight'),
+            ('branchmapper', 'BranchMapper', '/branchmapper'),
+            ('mergermeter', 'MergerMeter', '/mergermeter'),
+            ('dataexplorer', 'DataExplorer', '/dataexplorer'),
+            ('analytics', 'Analytics', '/analytics'),
+            ('admin', 'Administration', '/admin/users'),
+        ]
+        visible_apps = []
+        for shell_key, shell_name, shell_url in shell_app_order:
+            shell_access = get_app_access(shell_key, shell_user_type)
+            if shell_access == 'hidden':
+                continue
+            visible_apps.append({
+                'key': shell_key,
+                'name': shell_name,
+                'url': shell_url,
+                'access': shell_access,
+            })
+
+        # Header account state, drawn on the server so a signed-in user never sees
+        # "Sign in" while the page scripts load. Same labels as auth.js updateAuthUI().
+        shell_header_user = None
+        shell_current_user = get_current_user()
+        if shell_current_user:
+            shell_header_user = {
+                'email': shell_current_user.get('email') or '',
+                'role_label': HEADER_ROLE_LABELS.get(shell_user_type, shell_user_type or ''),
+                'picture': shell_current_user.get('picture') or '',
+            }
+
+        return {
+            'shell_header_user': shell_header_user,
+            'visible_apps': visible_apps,
+            'nav_groups': resolve_registry(get_access_row, shell_user_type,
+                                           is_staff=is_privileged_user(shell_user_type)),
+            'secondary_pages': SECONDARY_PAGES,
+            'platform_version': get_version('platform'),
         }
 
     # Daily analytics aggregation trigger
@@ -87,7 +232,12 @@ def create_app():
         once per day and doesn't affect the user's request.
         """
         # Only check on HTML page requests (not API, static files, etc.)
-        if request.endpoint and not request.path.startswith(('/api/', '/static/', '/favicon')):
+        # Public share links (/s/) never start it: a visitor must not cause a BigQuery job.
+        # It writes justdata.org's summary, so testing and staging never run it.
+        from justdata.shared.core.environment import site_name
+        if site_name() in ("testing", "staging"):
+            return
+        if request.endpoint and not request.path.startswith(('/api/', '/static/', '/favicon', '/s/')):
             try:
                 from justdata.shared.services.analytics_aggregator import check_and_trigger_aggregation
                 check_and_trigger_aggregation()
@@ -101,12 +251,35 @@ def create_app():
         """
         Check if user has privileged access (staff, senior_executive, or admin).
         Non-privileged users see a restricted view with only header, footer, and NCRC logo.
+        On the testing deploy, tester roles and the exact public paths also pass.
         """
         # Skip check for exempt paths (static files, health check, auth routes)
         path = request.path
         for exempt in EXEMPT_PATHS:
             if path.startswith(exempt):
                 return None
+
+        # The request flow's public paths (exact /request-access and /request-access/...), in every
+        # environment, only while ACCESS_REQUEST_ENABLED is on. Off, this changes nothing.
+        from justdata.main.access_request.config import gate_admits
+        if gate_admits(path):
+            return None
+
+        # Settle the session first: a grant that has ended signs the person out here, before the role is read.
+        get_current_user()
+
+        # Testing deploy only: tester roles, anyone on the exact public paths
+        # (/, /about, /contact), and a signed-in public_registered user on
+        # /apps. See main/auth/access_overlay.py.
+        if testing_gate_admits(path, get_user_type(), signed_in=is_authenticated()):
+            return None
+
+        # Access ended during this request (a grant ran out): send a browser to the page that says so.
+        if g.get('access_ended'):
+            if request.is_json or path.startswith('/api/'):
+                return jsonify({'error': 'Your access has ended', 'code': 'access_ended',
+                                'redirect': '/access-ended'}), 401
+            return redirect('/access-ended')
 
         # Check if user is privileged
         if not is_privileged_user():
@@ -118,18 +291,19 @@ def create_app():
                     'user_type': get_user_type()
                 }), 403
 
-            # For regular requests, render the restricted access page
-            from flask import url_for
-            env = Environment(
-                loader=FileSystemLoader(MainConfig.TEMPLATES_DIR),
-                autoescape=select_autoescape(['html', 'xml'])
-            )
-            env.globals['url_for'] = url_for
-
-            template = env.get_template('access_restricted.html')
-            return make_response(template.render(user_type=get_user_type())), 200
+            # For regular requests, render the restricted access page. Signed-out
+            # visitors get 401 so crawlers and monitors see a closed page, not content;
+            # signed-in people without access keep 200.
+            return render_template(
+                'access_restricted.html',
+                app_description='JustData - NCRC Data Analysis Platform',
+            ), (200 if is_authenticated() else 401)
 
         return None
+
+    # robots.txt, sitemap.xml and the X-Robots-Tag header
+    from justdata.main.crawl_rules import register_crawl_rules
+    register_crawl_rules(app)
 
     # Favicon route
     @app.route('/favicon.ico')
@@ -154,73 +328,119 @@ def create_app():
     # Main landing page route
     @app.route('/')
     def landing():
-        """Main landing page with app selection."""
-        from jinja2 import Environment, FileSystemLoader, select_autoescape
-        from flask import url_for
-        
+        """Public landing page (spec 02): what JustData is, what is in it,
+        who it is for and where to go next. Facts come from
+        main/landing_content.py; the roster renders from nav_groups.
+
+        hero_cta picks the call to action:
+          "apps"    staff, and tester roles on the testing deploy (can open apps);
+                    the app cards carry the call to action, the hero has none
+          "request" signed in but without app access (public_registered)
+          "signin"  signed out
+        """
+        from justdata.main import landing_content as lc
+        from justdata.main.landing_content import DATA_INVENTORY, citation_text, count_words
+        from justdata.main.access_request import config as access_config
+
+        # The request address shows only when the request flow is on.
+        base_url = access_config.public_base_url()
+        request_url = (base_url + access_config.REQUEST_PATH) if access_config.enabled() else ''
+
         user_type = get_user_type()
-        permissions = get_user_permissions(user_type)
-        
-        # Create Jinja2 environment with Flask's url_for function
-        env = Environment(
-            loader=FileSystemLoader(MainConfig.TEMPLATES_DIR),
-            autoescape=select_autoescape(['html', 'xml'])
+        if is_privileged_user(user_type) or is_tester(user_type):
+            hero_cta = 'apps'
+        elif is_authenticated():
+            hero_cta = 'request'
+        else:
+            hero_cta = 'signin'
+
+        return render_template(
+            'home.html',
+            app_name='JustData',
+            app_description=lc.META_DESCRIPTION,
+            page_title=lc.PAGE_TITLE,
+            canonical_url=base_url + '/',
+            json_ld=lc.json_ld(base_url, request_url),
+            site_summary=lc.SITE_SUMMARY,
+            tools=lc.public_tools(),
+            data_sentence=lc.data_sentence(),
+            access_statement=lc.ACCESS_STATEMENT,
+            request_url=request_url,
+            data_inventory=DATA_INVENTORY,
+            citation=citation_text(),
+            hero_cta=hero_cta,
+            count_words=count_words,
         )
-        
-        # Add Flask's url_for to the template globals
-        env.globals['url_for'] = url_for
-        
-        template = env.get_template('justdata_landing_page.html')
-        from justdata.shared.utils.versions import get_version
-        return template.render(
-            user_type=user_type,
-            permissions=permissions,
-            platform_version=get_version('platform')
+
+    # App launcher (spec 03): grouped cards from the nav registry.
+    @app.route('/apps')
+    def apps_index():
+        """App launcher. Groups, order and each tool's state come from the nav
+        registry (nav_groups, resolved against ACCESS_MATRIX plus the testing
+        overlay), so the launcher, drawer and landing roster always agree.
+
+        Staff-only registry groups (Admin tools, tools in consolidation) render
+        as compact rows. access_level: "staff" (staff roles), "tester" (tester roles on the
+        testing deploy) or "free" (a signed-in public_registered user on the
+        testing deploy, who sees every tool locked plus the request panel).
+        """
+        from justdata.main.auth.services.membership import member_request_status
+        from justdata.main.landing_content import count_words
+        from justdata.main.launcher_content import ANALYSIS_YEARS, APP_DESCRIPTIONS, HEADER_LINES
+        from justdata.shared.web.registry import resolve_registry
+
+        user_type = get_user_type()
+        if is_privileged_user(user_type):
+            access_level = 'staff'
+        elif is_tester(user_type):
+            access_level = 'tester'
+        else:
+            access_level = 'free'
+
+        groups = resolve_registry(get_access_row, user_type, is_staff=(access_level == 'staff'))
+        any_locked = any(item['state'] == 'locked' for g in groups for item in g['items'])
+        request_status = None
+        if any_locked:
+            user = get_current_user()
+            request_status, _ = member_request_status(user.get('uid') if user else None)
+
+        return render_template(
+            'apps.html',
+            app_name='Apps',
+            app_description='Open a JustData tool, or see what each one does.',
+            header_line=HEADER_LINES[access_level],
+            app_descriptions=APP_DESCRIPTIONS,
+            analysis_years=ANALYSIS_YEARS,
+            any_locked=any_locked,
+            request_pending=(request_status == 'pending'),
+            count_words=count_words,
         )
-    
+
     # About page route
     @app.route('/about')
     def about():
         """About page."""
-        from jinja2 import Environment, FileSystemLoader, select_autoescape
-        from flask import url_for
-        
-        user_type = get_user_type()
-        permissions = get_user_permissions(user_type)
-        
-        # Create Jinja2 environment with Flask's url_for function
-        env = Environment(
-            loader=FileSystemLoader(MainConfig.TEMPLATES_DIR),
-            autoescape=select_autoescape(['html', 'xml'])
+        return render_template(
+            'about.html',
+            app_description=(
+                "Learn about JustData, NCRC's comprehensive data analysis platform "
+                "providing insights across banking, mortgage, small business, and "
+                "member management."
+            ),
         )
-        
-        # Add Flask's url_for to the template globals
-        env.globals['url_for'] = url_for
-        
-        template = env.get_template('about.html')
-        return template.render(user_type=user_type, permissions=permissions)
-    
+
     # Contact page route
     @app.route('/contact')
     def contact():
-        """Contact Us page."""
-        from jinja2 import Environment, FileSystemLoader, select_autoescape
-        from flask import url_for
-
-        user_type = get_user_type()
-        permissions = get_user_permissions(user_type)
-
-        # Create Jinja2 environment with Flask's url_for function
-        env = Environment(
-            loader=FileSystemLoader(MainConfig.TEMPLATES_DIR),
-            autoescape=select_autoescape(['html', 'xml'])
+        """Contact Us page: NCRC's address, phone and website. No message form;
+        feedback goes through Send feedback (main/support/contact.py)."""
+        return render_template(
+            'contact.html',
+            app_description=(
+                'Contact JustData and the National Community Reinvestment Coalition '
+                'for questions, support, or partnership opportunities.'
+            ),
         )
-
-        # Add Flask's url_for to the template globals
-        env.globals['url_for'] = url_for
-
-        template = env.get_template('contact.html')
-        return template.render(user_type=user_type, permissions=permissions)
 
     # Email verified landing page
     @app.route('/email-verified')
@@ -229,24 +449,38 @@ def create_app():
         Landing page after user clicks email verification link.
         Firebase handles the actual verification - this page just
         prompts the user to refresh their session.
+        On the testing site the link lands on the verify page instead, which
+        signs the user in once Firebase reports the email verified (spec 08).
         """
-        from jinja2 import Environment, FileSystemLoader, select_autoescape
-        from flask import url_for
-
-        user_type = get_user_type()
-        permissions = get_user_permissions(user_type)
-
-        # Create Jinja2 environment with Flask's url_for function
-        env = Environment(
-            loader=FileSystemLoader(MainConfig.TEMPLATES_DIR),
-            autoescape=select_autoescape(['html', 'xml'])
+        if is_early_access_site():
+            return verify_email()
+        return render_template(
+            'email_verified.html',
+            app_description='Email verification confirmation for JustData',
         )
 
-        # Add Flask's url_for to the template globals
-        env.globals['url_for'] = url_for
+    # Where an unverified password account waits (spec 08; see auth_login)
+    @app.route('/verify-email')
+    def verify_email():
+        return render_template(
+            'verify_email.html',
+            app_description='Verify your email to sign in to JustData.',
+        )
 
-        template = env.get_template('email_verified.html')
-        return template.render(user_type=user_type, permissions=permissions)
+    # Where a refused testing-site sign-in lands (spec 08)
+    @app.route('/access-refused')
+    def access_refused():
+        """?reason=unavailable when HubSpot could not be checked; anything else
+        reads as not on the tester list. Says nothing about the account."""
+        reason = 'unavailable' if request.args.get('reason') == 'unavailable' else 'not_listed'
+        # ?who=staff: the sign-in was an ncrc.org address (spec 08 addendum).
+        staff = request.args.get('who') == 'staff'
+        return render_template(
+            'access_refused.html',
+            reason=reason,
+            staff=staff,
+            app_description='JustData is open to invited early access users.',
+        )
 
     # Register blueprints
     register_blueprints(app)
@@ -254,6 +488,10 @@ def create_app():
     # Register dashboard routes (after landing route to avoid conflicts)
     from justdata.shared.web.dashboard_routes import register_dashboard_routes
     register_dashboard_routes(app)
+
+    # /dev/app-states (spec 04): registered only when debug is on
+    from justdata.shared.web.dev_routes import register_dev_routes
+    register_dev_routes(app)
     
     # API endpoint to set user type (for testing/demo)
     @app.route('/api/set-user-type', methods=['POST'])
@@ -426,26 +664,77 @@ def create_app():
     def admin_users():
         """Admin user management page - requires admin access."""
         from justdata.main.auth import VALID_USER_TYPES
-        from jinja2 import Environment, FileSystemLoader, select_autoescape
-        from flask import url_for
 
         user_type = get_user_type()
+        # render_template, not a bare Jinja Environment: the bare one had no
+        # app globals, so the shell footer's `ncrc_contact` (added in #217)
+        # was undefined and the page returned 500 (Jay round 2 #1).
+        from justdata.main.auth.services.tester_access import REASON_LABELS
+        from justdata.main.access_request.config import staff_pages_on
+        from justdata.main.access_grants import levels as grant_levels, rules as grant_rules
 
-        permissions = get_user_permissions(user_type)
-
-        # Create Jinja2 environment with Flask's url_for function
-        env = Environment(
-            loader=FileSystemLoader(MainConfig.TEMPLATES_DIR),
-            autoescape=select_autoescape(['html', 'xml'])
-        )
-        env.globals['url_for'] = url_for
-
-        template = env.get_template('admin-users.html')
-        return template.render(
+        return render_template(
+            'admin-users.html',
             user_type=user_type,
-            permissions=permissions,
+            permissions=get_user_permissions(user_type),
             valid_user_types=VALID_USER_TYPES,
-            current_user=get_current_user()
+            tester_reason_labels=REASON_LABELS,
+            current_user=get_current_user(),
+            access_review_link=staff_pages_on(),
+            grant_levels=grant_levels.options(),
+            grant_lengths=grant_rules.LENGTH_CHOICES,
+        )
+
+    # Refused testing-site sign-ins (spec 08): UID, time and reason, no email
+    @app.route('/admin/sign-in-refusals')
+    @login_required
+    @admin_required
+    def admin_signin_refusals():
+        from justdata.main.auth.services.tester_access import (
+            REASON_LABELS, REFUSALS_SHOWN, recent_refusals,
+        )
+        return render_template(
+            'admin-refusals.html',
+            refusals=recent_refusals(),
+            reason_labels=REASON_LABELS,
+            limit=REFUSALS_SHOWN,
+            app_description='Refused sign-ins on this site',
+        )
+
+    # Staff: confirmed access requests not yet posted to Slack (every environment), and, on the testing
+    # deploy only, confirmation emails for .example and .test addresses, which are stored, not sent
+    @app.route('/admin/access-request-outbox')
+    @login_required
+    @admin_required
+    def admin_access_request_outbox():
+        from justdata.main.access_request import config as access_config, store as access_store
+        # Unposted confirmed requests show in every environment. The stored emails exist on testing only.
+        testing = access_config.is_testing()
+        rows, unposted = [], []
+        if testing:
+            try:
+                rows = access_store.get_outbox().recent()
+            except Exception as e:
+                print(f"[WARN] Access request outbox not read: {type(e).__name__}")
+        try:
+            unposted = access_store.get_store().unposted()
+        except Exception as e:
+            print(f"[WARN] Unposted access requests not read: {type(e).__name__}")
+        # For checking the network limiter on the deployed site: the address it would count for this viewer,
+        # and how many entries the X-Forwarded-For header holds. Admin only; the header itself is not shown.
+        from justdata.main.support.contact import client_ip
+        forwarded = [p for p in (request.headers.get('X-Forwarded-For') or '').split(',') if p.strip()]
+        viewer_ip = client_ip()
+        return render_template(
+            'request_access_outbox.html',
+            viewer_ip=viewer_ip,
+            viewer_key=access_config.network_key(viewer_ip),
+            forwarded_count=len(forwarded),
+            rows=rows,
+            testing=testing,
+            unposted=unposted,
+            limit=access_store.OUTBOX_SHOWN,
+            app_description='Access request confirmation emails stored on the testing site',
         )
 
     return app

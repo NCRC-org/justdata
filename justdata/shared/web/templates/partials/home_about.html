@@ -1,0 +1,18 @@
+{# What each tool shows, as plain text for readers, search engines and AI assistants.
+   The words come from main/landing_content.py and the nav registry; the JSON-LD in home.html reads the same data.
+   Expects: site_summary, tools, data_sentence. #}
+<section id="about" class="home-band home-band--muted home-about" aria-labelledby="home-about-h">
+    <div class="home-container">
+        <h2 id="home-about-h" class="home-h2">What JustData shows</h2>
+        <p class="home-about-lead">{{ site_summary }}</p>
+        <div class="home-about-grid">
+            {% for tool in tools %}
+            <div class="home-about-tool" data-about="{{ tool.key }}">
+                <h3>{{ tool.name }}</h3>
+                <p>{{ tool.sentence }}</p>
+            </div>
+            {% endfor %}
+        </div>
+        <p class="home-about-data">{{ data_sentence }}</p>
+    </div>
+</section>

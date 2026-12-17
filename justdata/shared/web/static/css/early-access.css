@@ -1,0 +1,187 @@
+/* Early access note, header badge and the FAQ and feedback dialogs (early-access.js).
+   Tokens only (css/tokens.css). Testing deploy only. */
+
+.ea-badge {
+    font: inherit;
+    font-size: var(--fs-caption);
+    font-weight: var(--fw-bold);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    background: var(--ncrc-gold);
+    color: var(--color-fg-on-accent);
+    border: 0;
+    border-radius: var(--r-sm);
+    padding: var(--s-1) var(--s-3);
+    min-height: 28px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.ea-badge:hover { background: var(--ncrc-cyan-100); }
+.ea-badge:focus-visible,
+.ea-link:focus-visible,
+.ea-close:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
+
+/* The note: a card under the header on every page; on the home page it moves into the hero. */
+.ea-note {
+    position: fixed;
+    top: calc(var(--header-h) + var(--s-2));
+    left: var(--s-4);
+    z-index: 1002;
+    width: min(440px, calc(100vw - 2 * var(--s-4)));
+    box-sizing: border-box;
+    background: var(--color-bg);
+    color: var(--color-fg);
+    border: 1px solid var(--color-border);
+    border-top: 4px solid var(--ncrc-gold);
+    border-radius: var(--r-md);
+    box-shadow: var(--sh-3);
+    padding: var(--s-4) var(--s-5);
+    font-size: var(--fs-body-sm);
+    line-height: var(--lh-normal);
+}
+.ea-note[hidden] { display: none; }
+.ea-note p { margin: 0 0 var(--s-2); }
+.ea-note-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-3); }
+.ea-note-h {
+    margin: 0 0 var(--s-2);
+    font-family: var(--font-display);
+    font-size: var(--fs-h4);
+    font-weight: var(--fw-bold);
+    color: var(--ncrc-blue-500);
+}
+.ea-note-links { display: flex; flex-wrap: wrap; gap: var(--s-4); margin: var(--s-2) 0 0; }
+.ea-link {
+    font: inherit;
+    font-weight: var(--fw-semibold);
+    color: var(--color-link);
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    text-decoration: underline;
+}
+.ea-link:hover { color: var(--color-link-hover); }
+.ea-close {
+    font: inherit;
+    font-size: var(--fs-h4);
+    line-height: 1;
+    color: var(--color-fg-muted);
+    background: none;
+    border: 0;
+    min-width: 36px;
+    min-height: 36px;
+    margin: calc(-1 * var(--s-2)) calc(-1 * var(--s-3)) 0 0;
+    cursor: pointer;
+}
+.ea-close:hover { color: var(--color-fg); }
+
+/* Home page: while the note is open it takes the place of the lead line in the hero's side column
+   (.home-hero-side, home.css), beside the headline and above the DataExplorer card. */
+.ea-note--hero { position: static; width: auto; box-shadow: var(--sh-2); margin: 0; padding: var(--s-3) var(--s-4); line-height: var(--lh-snug); }
+.ea-note--hero .ea-note-h { margin-bottom: var(--s-1); }
+.ea-note--hero p { margin-bottom: var(--s-1); }
+.home-hero-side.has-note .home-lead { display: none; }
+/* From 1100px up the note starts a little above the headline's row and ends above the gold Premium tab. */
+@media (min-width: 1100px) {
+    .home-hero-side.has-note { top: calc(-1 * var(--s-4)); align-items: flex-start; }
+}
+
+/* Dialogs (native <dialog>: focus stays inside, Esc closes) */
+.ea-dialog {
+    /* The site's reset zeroes margins, which un-centers a modal dialog; center it again. */
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: min(640px, calc(100vw - 2 * var(--s-4)));
+    max-height: calc(100vh - 2 * var(--s-6));
+    padding: 0;
+    border: 1px solid var(--color-border);
+    border-top: 4px solid var(--ncrc-gold);
+    border-radius: var(--r-md);
+    box-shadow: var(--sh-3);
+    color: var(--color-fg);
+    background: var(--color-bg);
+    overflow: auto;
+}
+.ea-dialog--narrow { width: min(520px, calc(100vw - 2 * var(--s-4))); }
+.ea-dialog::backdrop { background: rgba(13, 14, 16, 0.5); }
+.ea-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-3); padding: var(--s-5) var(--s-5) 0; }
+.ea-dialog-head h2 { margin: 0; font-family: var(--font-display); font-size: var(--fs-h4); color: var(--ncrc-blue-500); }
+.ea-dialog-body { padding: var(--s-3) var(--s-5); font-size: var(--fs-body-sm); line-height: var(--lh-normal); }
+.ea-dialog-body h3 { margin: var(--s-4) 0 var(--s-2); font-size: var(--fs-body-sm); text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-fg-muted); }
+.ea-dialog-body details { border-top: 1px solid var(--color-border); padding: var(--s-2) 0; }
+.ea-dialog-body summary { cursor: pointer; font-weight: var(--fw-semibold); }
+.ea-dialog-body summary:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
+.ea-dialog-body details p { margin: var(--s-2) 0 0; }
+.ea-dialog-foot { display: flex; gap: var(--s-3); justify-content: flex-end; padding: 0 var(--s-5) var(--s-5); }
+.ea-dialog textarea { width: 100%; box-sizing: border-box; font: inherit; padding: var(--s-2); border: 1px solid var(--color-border-strong); border-radius: var(--r-sm); margin-top: var(--s-2); }
+.ea-hint { margin: var(--s-2) 0 0; color: var(--color-fg-muted); }
+.ea-status { margin: var(--s-3) 0 0; font-weight: var(--fw-semibold); }
+.ea-trap { position: absolute; left: -9999px; }
+
+@media (prefers-reduced-motion: no-preference) {
+    .ea-note { animation: ea-in 160ms ease-out; }
+    @keyframes ea-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+}
+
+/* Question-mark hints beside things in a report (js/hints.js). The card is positioned in the viewport by the script. */
+.jd-hint-wrap { display: inline-block; margin-left: var(--s-2); vertical-align: middle; font-family: var(--font-body); font-weight: var(--fw-regular); letter-spacing: normal; text-transform: none; }
+.jd-hint {
+    font: inherit;
+    font-size: var(--fs-caption);
+    font-weight: var(--fw-bold);
+    line-height: 1;
+    color: var(--ncrc-blue-500);
+    background: var(--color-bg);
+    border: 1.5px solid var(--ncrc-blue-500);
+    border-radius: 50%;
+    min-width: 24px;
+    min-height: 24px;
+    padding: 0;
+    cursor: pointer;
+}
+.jd-hint:hover, .jd-hint[aria-expanded="true"] { background: var(--ncrc-blue-500); color: var(--color-fg-on-dark); }
+.jd-hint:focus-visible, .jd-hint-more:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
+.jd-hint-pop {
+    position: fixed;
+    z-index: 1003;
+    width: min(300px, calc(100vw - 2 * var(--s-4)));
+    box-sizing: border-box;
+    background: var(--color-bg);
+    color: var(--color-fg);
+    border: 1px solid var(--color-border);
+    border-top: 3px solid var(--ncrc-gold);
+    border-radius: var(--r-md);
+    box-shadow: var(--sh-3);
+    padding: var(--s-3);
+    font-size: var(--fs-body-sm);
+    line-height: var(--lh-normal);
+    text-align: left;
+    max-height: 70vh;
+    max-height: 70dvh;
+    overflow-y: auto;
+}
+.jd-hint-pop[hidden] { display: none; }
+.jd-hint-more { display: block; margin-top: var(--s-2); font: inherit; font-weight: var(--fw-semibold); color: var(--color-link); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-align: left; }
+.jd-hint-more[hidden] { display: none; }
+
+/* Narrow screens: keep the logo whole and make the badge smaller so the header does not crowd. */
+.shell-brand { flex-shrink: 0; }
+@media (max-width: 560px) {
+    .ea-badge { font-size: 10px; padding: 2px var(--s-2); min-height: 24px; }
+}
+
+/* Touch screens (pointer: coarse): larger targets, per WCAG 2.5.8 (24 px floor) and the 44 to 48 px that Apple, Google and
+   WCAG 2.5.5 recommend for important controls. Text boxes use 16 px so iPhones do not zoom in when one gets focus. */
+@media (pointer: coarse) {
+    .jd-hint { min-width: 44px; min-height: 44px; font-size: var(--fs-body-sm); }
+    .jd-hint-wrap { margin-left: 0; }
+    .jd-hint-more { min-height: 44px; display: flex; align-items: center; }
+    .ea-badge { min-height: 44px; display: inline-flex; align-items: center; }
+    .ea-close { min-width: 44px; min-height: 44px; }
+    .ea-dialog .btn, .ea-note .ea-link, .ea-note-links a, .ea-note-links button { min-height: 44px; }
+    .ea-dialog summary { min-height: 44px; display: flex; align-items: center; }
+}
+@media (max-width: 640px) {
+    .ea-dialog textarea, .ea-dialog input, #message, .contact-form input, .contact-form textarea { font-size: 16px; }
+}

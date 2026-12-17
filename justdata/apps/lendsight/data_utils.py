@@ -8,6 +8,8 @@ import os
 from justdata.shared.utils.bigquery_client import get_bigquery_client, execute_query, escape_sql_string
 from typing import List, Optional, Dict, Any
 from justdata.apps.lendsight.config import PROJECT_ID
+from justdata.apps.lendsight import ct_queries
+from justdata.shared.utils import ct_geography
 
 # App name for per-app credential support
 APP_NAME = 'LENDSIGHT'
@@ -393,7 +395,9 @@ def execute_mortgage_query(sql_template: str, county: str, year: int, loan_purpo
 
 # Configuration for summary tables - can switch between old and new project
 SUMMARY_PROJECT_ID = os.environ.get('JUSTDATA_PROJECT_ID', 'justdata-ncrc')
-USE_SUMMARY_TABLES = os.environ.get('USE_SUMMARY_TABLES', 'true').lower() == 'true'
+# Default is false to match config.py and the deploy workflow. The summary path
+# lacks the reported-income counts and the tract rows, so it must stay opt-in.
+USE_SUMMARY_TABLES = os.environ.get('USE_SUMMARY_TABLES', 'false').lower() == 'true'
 
 
 def execute_county_summary_query(county: str, year: int, loan_purpose: list = None) -> List[dict]:
@@ -430,7 +434,7 @@ def execute_county_summary_query(county: str, year: int, loan_purpose: list = No
         
         # Build loan purpose filter
         if loan_purpose_str == 'all':
-            purpose_filter = "1=1"  # No filter
+            purpose_filter = "loan_purpose IN ('1','31','32','2','4')"  # all three groups, no code 5
         else:
             purpose_conditions = []
             if 'purchase' in loan_purpose_str:
@@ -478,6 +482,12 @@ def execute_county_summary_query(county: str, year: int, loan_purpose: list = No
         ORDER BY lender_name, year
         """
         
+        # A Connecticut old county is not in the summaries (keyed by planning
+        # region); build the same rows from de_hmda by tract.
+        ct_geo = ct_geography.geoid5_for_county_state(exact_county)
+        if ct_geography.is_old_county(ct_geo):
+            sql = ct_queries.county_summary_sql(ct_geo, year, purpose_filter)
+
         return execute_query(client, sql)
         
     except Exception as e:
@@ -522,7 +532,7 @@ def execute_tract_summary_query(county: str, year: int, loan_purpose: list = Non
         
         # Build loan purpose filter
         if loan_purpose_str == 'all':
-            purpose_filter = "1=1"
+            purpose_filter = "loan_purpose IN ('1','31','32','2','4')"
         else:
             purpose_conditions = []
             if 'purchase' in loan_purpose_str:
@@ -583,6 +593,12 @@ def execute_tract_summary_query(county: str, year: int, loan_purpose: list = Non
         ORDER BY lender_name, tract_code, year
         """
         
+        # A Connecticut old county is not in the summaries (keyed by planning
+        # region); build the same rows from de_hmda by tract.
+        ct_geo = ct_geography.geoid5_for_county_state(exact_county)
+        if ct_geography.is_old_county(ct_geo):
+            sql = ct_queries.tract_summary_sql(ct_geo, year, purpose_filter)
+
         return execute_query(client, sql)
         
     except Exception as e:
@@ -630,3 +646,123 @@ def execute_tiered_queries(county: str, years: List[int], loan_purpose: list = N
         'tract_data': tract_results
     }
 
+
+
+def loan_purpose_param(loan_purpose: list = None) -> str:
+    """The @loan_purpose value mortgage_report.sql expects."""
+    if loan_purpose is None or len(loan_purpose) == 0 or set(loan_purpose) == {'purchase', 'refinance', 'equity'}:
+        return 'all'
+    return ','.join(sorted(loan_purpose))
+
+
+def statewide_lender_amounts(state_fips: str, years: List[int], loan_purpose: list = None) -> List[dict]:
+    """Lender loan amounts across a whole state, by year and loan purpose, on
+    the county report's filters (sql_templates/state_hhi_lender_amounts.sql).
+    One parameterised BigQuery job."""
+    from google.cloud.bigquery import ArrayQueryParameter, QueryJobConfig, ScalarQueryParameter
+    sql_path = os.path.join(os.path.dirname(__file__), 'sql_templates', 'state_hhi_lender_amounts.sql')
+    with open(sql_path) as f:
+        sql = f.read()
+    job_config = QueryJobConfig(query_parameters=[
+        ScalarQueryParameter('state_fips', 'STRING', str(state_fips).zfill(2)),
+        ArrayQueryParameter('years', 'INT64', [int(y) for y in years]),
+        ScalarQueryParameter('loan_purpose', 'STRING', loan_purpose_param(loan_purpose)),
+    ])
+    client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
+    return [dict(row) for row in client.query(sql, job_config=job_config).result()]
+
+
+_HQ_CACHE: Dict[str, str] = {}
+
+
+def lender_headquarters(leis) -> Dict[str, str]:
+    """{lei: "City, ST"} from the HMDA panel (lendsight.lenders18, the
+    app's copy of hmda.lenders18), for telling same-named lenders apart.
+    A failed lookup returns what is cached; the report then shows the LEI."""
+    from google.cloud.bigquery import ArrayQueryParameter, QueryJobConfig
+    from justdata.shared.reporting.lender_identity import place
+    wanted = sorted({str(l) for l in leis if l and str(l) != 'nan'})
+    missing = [l for l in wanted if l not in _HQ_CACHE]
+    if missing:
+        sql = """
+        SELECT lei,
+            ANY_VALUE(respondent_city HAVING MAX activity_year) AS city,
+            ANY_VALUE(respondent_state HAVING MAX activity_year) AS state
+        FROM `justdata-ncrc.lendsight.lenders18`
+        WHERE lei IN UNNEST(@leis)
+        GROUP BY lei
+        """
+        try:
+            client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
+            job_config = QueryJobConfig(query_parameters=[ArrayQueryParameter('leis', 'STRING', missing)])
+            for row in client.query(sql, job_config=job_config).result():
+                where = place(row['city'], row['state'])
+                if where:
+                    _HQ_CACHE[str(row['lei'])] = where
+        except Exception as e:
+            print(f"[WARNING] Lender headquarters lookup failed for {len(missing)} LEIs: {type(e).__name__}")
+    return {l: _HQ_CACHE[l] for l in wanted if l in _HQ_CACHE}
+
+
+# ---- Section 3: county, metro, state and national comparison (Jay, 2026-12-10)
+
+# The template columns the comparison sums for each area (report_sql.measures).
+COMPARISON_MEASURES = (
+    'hispanic_originations', 'black_originations', 'asian_originations', 'white_originations',
+    'native_american_originations', 'hopi_originations', 'multi_racial_originations',
+    'loans_with_demographic_data',
+    'income_reported_originations', 'low_income_borrower_reported_originations',
+    'moderate_income_borrower_reported_originations',
+    'low_income_tract_originations', 'moderate_income_tract_originations', 'mmct_originations',
+)
+COMPARISON_AREAS = ('county', 'metro', 'state', 'national')
+
+
+def comparison_sql(county_state: str, geoid5: str, year: int, loan_purpose: list = None) -> str:
+    """One query, one scan of the latest year: loan counts for the county,
+    the rest of its metro or micro area, its state and the nation, each a
+    conditional sum over the same loans and with the same conditions as
+    mortgage_report.sql (report_sql), so the county column is Sections 1 and
+    2's latest year. Metro members come from the shared metro_ctes; the
+    METRO_SELECT columns feed the shared metro_info()."""
+    from justdata.apps.lendsight import report_sql
+    from justdata.shared.reporting.area_comparison import METRO_SELECT, metro_ctes
+    template = report_sql.report_template()
+    conds = report_sql.measures(template)
+    g5 = str(geoid5).zfill(5)
+    from justdata.shared.utils import ct_geography
+    # The report's own county condition (mortgage_report.sql: county_state = @county).
+    # A Connecticut old county is not a de_hmda county_state (HMDA rows carry the
+    # planning region), so Connecticut uses the same tract predicate as the main
+    # queries (ct_queries): old counties by tract, planning regions by geoid5.
+    if ct_geography.is_ct(g5):
+        county_cond = ct_geography.hmda_geoid_predicate([g5], 'h')
+    else:
+        county_cond = f"h.county_state = '{escape_sql_string(county_state)}'"
+    areas = {
+        'county': county_cond,
+        'metro': 'm.geoid5 IS NOT NULL',
+        # The state as the statewide HHI takes it (state_hhi_lender_amounts.sql).
+        'state': f"SUBSTR(h.geoid5, 1, 2) = '{g5[:2]}'",
+        'national': 'TRUE',
+    }
+    cols = []
+    for area, where in areas.items():
+        cols.append(f"COUNTIF({where}) AS {area}_total")
+        cols += [f"COUNTIF(({where}) AND ({conds[alias]})) AS {area}_{alias}" for alias in COMPARISON_MEASURES]
+    body = ',\n            '.join(cols)
+    return metro_ctes(PROJECT_ID, g5) + f"""
+        SELECT{METRO_SELECT},
+            {body}
+        FROM {report_sql.source(template)}
+        LEFT JOIN members m ON h.geoid5 = m.geoid5
+        LEFT JOIN subject s ON TRUE
+        WHERE {report_sql.loan_filter(template, year, loan_purpose_param(loan_purpose))}
+        """
+
+
+def execute_comparison_query(county_state: str, geoid5: str, year: int, loan_purpose: list = None) -> Dict[str, Any]:
+    """The comparison sums as one dict (comparison_sql). One BigQuery job."""
+    client = get_bigquery_client(PROJECT_ID, app_name=APP_NAME)
+    rows = execute_query(client, comparison_sql(county_state, geoid5, year, loan_purpose))
+    return dict(rows[0]) if rows else {}

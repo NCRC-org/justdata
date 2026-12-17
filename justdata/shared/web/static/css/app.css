@@ -1,0 +1,217 @@
+/* ==========================================================================
+   JustData analysis-app standard (spec 04 Part A2)
+
+   Loaded by base_app.html after shell.css. Every selector is scoped under
+   .app-* so apps that have not migrated to app_page.html see no change; do
+   not add rules for .container or other legacy classes here.
+
+   Departures from the spec's CSS block, for contrast (WCAG AA, 4.5:1 for
+   text under 18px):
+   - .app-eyebrow on the blue band uses --ncrc-cyan-100 (6.1:1), not
+     --ncrc-cyan-300 (4.2:1).
+   - Small text (hints, step labels, notes, elapsed time) uses
+     --color-fg-muted (6.2:1), not --color-fg-subtle (3.8:1, large text only).
+   - .report-prose is not redefined; it lives in style.css.
+   ========================================================================== */
+
+.app-container { max-width: var(--container-max); margin: 0 auto; padding: 0 var(--container-pad); }
+
+/* app_page.html sets main_class "app-main" so the header band runs full
+   width; .app-container restores the content width (same as home.css). */
+.shell-main.app-main { max-width: none; padding: 0; }
+
+/* [hidden] must win over the display rules below */
+.app-header [hidden], .app-workbench [hidden] { display: none !important; }
+
+/* Header band */
+.app-header { background: var(--color-bg-dark); color: var(--color-fg-on-dark); padding: var(--s-7) 0; }
+.app-header-inner { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--s-6); flex-wrap: wrap; }
+.app-eyebrow { font-family: var(--font-display); font-size: var(--fs-eyebrow); letter-spacing: var(--ls-wider); text-transform: uppercase; color: var(--ncrc-cyan-100); margin: 0 0 var(--s-1); }
+.app-title { font-family: var(--font-display); font-size: var(--fs-h1); font-weight: var(--fw-black); text-transform: uppercase; letter-spacing: var(--ls-tight); line-height: var(--lh-tight); margin: 0 0 var(--s-2); color: inherit; }
+.app-purpose { font-size: var(--fs-body-lg); color: var(--color-fg-on-dark-muted); margin: 0; max-width: 60ch; }
+.app-header-meta { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
+.app-chip { font-size: 11px; font-weight: var(--fw-semibold); letter-spacing: var(--ls-wide); text-transform: uppercase; border: 1px solid var(--color-overlay-border-strong); padding: 2px 8px; border-radius: var(--r-pill); }
+.app-vintage { font-family: var(--font-mono); font-size: 12px; color: var(--color-fg-on-dark-muted); }
+.app-header-link { color: var(--color-fg-on-dark); font-weight: var(--fw-semibold); text-decoration: none; border-bottom: 1px solid currentColor; margin-left: var(--s-2); }
+.app-header-link:focus-visible { outline: 2px solid var(--color-fg-on-dark); outline-offset: 2px; }
+
+/* Workbench */
+.app-header-inner, .app-workbench { max-width: 1320px; }
+.app-workbench { display: grid; grid-template-columns: 360px 1fr; gap: var(--gutter); padding-top: var(--s-7); padding-bottom: var(--s-9); align-items: start; }
+@media (max-width: 1100px) { .app-workbench { grid-template-columns: 1fr; } }
+/* Two columns: the controls stick below the header and scroll inside
+   themselves (head and Run button stay in view), while the results scroll
+   the page. Stacked (1100px and below): no internal scroll. */
+.app-controls { position: sticky; top: calc(var(--header-h) + var(--s-4)); background: var(--color-bg); border: 1px solid var(--color-border);
+  max-height: calc(100vh - var(--header-h) - 2 * var(--s-4)); display: flex; flex-direction: column; overflow-y: auto; }
+.app-controls > form { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.app-controls-head, .app-controls-foot { flex-shrink: 0; }
+@media (max-width: 1100px) {
+  .app-controls { position: static; max-height: none; display: block; overflow: visible; }
+  .app-controls > form { overflow: visible; }
+}
+/* Text that only makes sense in the two-column layout ("on the left") */
+@media (max-width: 1100px) { .app-wide-only { display: none; } }
+.app-controls-head, .app-controls-foot { display: flex; justify-content: space-between; align-items: center; gap: var(--s-3); padding: var(--s-4) var(--s-5); }
+.app-controls-head { border-bottom: 1px solid var(--color-divider); }
+.app-controls-foot { border-top: 1px solid var(--color-divider); flex-direction: column; align-items: stretch; }
+.app-controls-foot .btn { width: 100%; }
+.app-controls-hint { margin: 0; font-size: var(--fs-caption); color: var(--color-fg-muted); min-height: 1.2em; }
+.app-section-h { font-family: var(--font-display); font-size: var(--fs-h4); font-weight: var(--fw-bold); text-transform: uppercase; letter-spacing: var(--ls-wide); margin: 0; }
+
+/* Controls: fieldsets are steps */
+.app-step { padding: var(--s-4) var(--s-5); border: 0; border-bottom: 1px solid var(--color-divider); margin: 0; min-width: 0; }
+.app-step:last-of-type { border-bottom: 0; }
+/* A legend straddles the fieldset's top edge; floating it puts it inside the padding */
+.app-step > legend { float: left; width: 100%; }
+/* A screen-reader-only legend keeps the 1px hidden box. Without this the full-width rule above
+   wins over .visually-hidden and the hidden legend overflows the controls column (scroll bar). */
+.app-step > legend.visually-hidden { float: none; width: 1px; margin: -1px; }
+.app-step > legend + * { clear: both; }
+.app-step legend, .app-step-label { font-family: var(--font-display); font-size: var(--fs-eyebrow); letter-spacing: var(--ls-wider); text-transform: uppercase; color: var(--color-fg-muted); margin: 0 0 var(--s-3); padding: 0; display: flex; gap: var(--s-2); align-items: center; }
+.app-step-n { display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center; background: var(--color-bg-dark); color: var(--color-fg-on-dark); font-weight: var(--fw-bold); font-size: 11px; }
+.app-step.is-complete .app-step-n { background: var(--color-bg-accent); color: var(--color-fg-on-accent); }
+.app-field { margin-bottom: var(--s-3); }
+.app-field label { display: block; font-size: var(--fs-body-sm); font-weight: var(--fw-semibold); margin-bottom: var(--s-1); }
+.app-field input, .app-field select { width: 100%; padding: var(--s-2) var(--s-3); border: 1px solid var(--ncrc-neutral-300); border-radius: var(--r-md); font: inherit; font-size: var(--fs-body); background: var(--color-bg); }
+.app-field input:focus-visible, .app-field select:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 1px; border-color: var(--color-bg-accent); }
+.app-field-hint { font-size: var(--fs-caption); color: var(--color-fg-muted); margin: var(--s-1) 0 0; }
+.app-field.is-invalid input, .app-field.is-invalid select { border-color: var(--color-danger); }
+.app-field-error { font-size: var(--fs-caption); color: var(--color-danger-text); margin: var(--s-1) 0 0; }
+.app-field-label { display: block; font-size: var(--fs-body-sm); font-weight: var(--fw-semibold); margin-bottom: var(--s-1); }
+/* Checkbox and radio rows: <label class="app-check"><input type="checkbox"> Text <span class="app-check-hint">…</span></label> */
+.app-check { display: flex; gap: var(--s-2); align-items: flex-start; font-size: var(--fs-body-sm); font-weight: var(--fw-regular); margin: 0 0 var(--s-2); cursor: pointer; }
+.app-field .app-check input, .app-check input { width: auto; margin: 3px 0 0; accent-color: var(--color-bg-dark); flex-shrink: 0; }
+.app-check-hint { display: block; font-size: var(--fs-caption); color: var(--color-fg-muted); }
+/* Disclosure for secondary information in the controls */
+.app-details { font-size: var(--fs-body-sm); margin: var(--s-2) 0 0; }
+.app-details summary { cursor: pointer; font-weight: var(--fw-semibold); color: var(--color-fg); }
+.app-details summary:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+.app-details ul { margin: var(--s-2) 0 0; padding-left: var(--s-5); color: var(--color-fg-muted); }
+/* Long option lists collapse to a one-line summary (app_choices.js) */
+.app-choices { border: 1px solid var(--color-border); margin: 0 0 var(--s-3); }
+.app-choices > summary { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-3); padding: var(--s-2) var(--s-3);
+  cursor: pointer; list-style: none; font-size: var(--fs-body-sm); }
+.app-choices > summary::-webkit-details-marker { display: none; }
+.app-choices > summary:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 1px; }
+.app-choices-text { min-width: 0; }
+.app-choices-change { flex-shrink: 0; font-weight: var(--fw-semibold); color: var(--color-link); white-space: nowrap; }
+.app-choices[open] > summary { border-bottom: 1px solid var(--color-divider); }
+.app-choices-body { padding: var(--s-3); }
+
+/* Results */
+.app-results { min-height: 480px; border: 1px solid var(--color-border); background: var(--color-bg); display: flex; flex-direction: column; min-width: 0; }
+.app-results-toolbar { display: flex; justify-content: space-between; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-5); border-bottom: 1px solid var(--color-divider); background: var(--color-bg-muted); flex-wrap: wrap; }
+.app-results-title { font-family: var(--font-display); font-size: var(--fs-h4); font-weight: var(--fw-bold); text-transform: uppercase; letter-spacing: var(--ls-wide); margin: 0; }
+.app-results-actions { display: flex; gap: var(--s-2); flex-wrap: wrap; }
+.app-results-body { padding: var(--s-5); flex: 1; }
+
+/* Summary strip inside results */
+.app-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--s-4); padding-bottom: var(--s-5); border-bottom: 2px solid var(--color-border-strong); margin-bottom: var(--s-5); }
+.app-summary--row { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-columns: none; gap: var(--s-3); }
+@media (max-width: 640px) { .app-summary--row { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.app-summary-figure { font-family: var(--font-display); font-size: var(--fs-h2); font-weight: var(--fw-black); line-height: 1; margin: 0 0 var(--s-1); }
+.app-summary-label { font-size: var(--fs-body-sm); font-weight: var(--fw-semibold); margin: 0; }
+.app-summary-note { font-size: var(--fs-caption); color: var(--color-fg-muted); margin: 2px 0 0; }
+
+/* Result sections */
+.app-result-section { padding: var(--s-5) 0; border-top: 1px solid var(--color-divider); }
+.app-result-section:first-of-type { border-top: 0; padding-top: 0; }
+.app-result-section h3 { font-family: var(--font-display); font-size: var(--fs-h3); font-weight: var(--fw-bold); text-transform: uppercase; letter-spacing: var(--ls-tight); margin: 0 0 var(--s-3); }
+.app-chart { width: 100%; min-height: 280px; }
+/* Report-body typography shared by every app's results (promoted from LendSight) */
+.app-figure { margin: 0; min-width: 0; }
+.app-figure-title { font-family: var(--font-display); font-size: var(--fs-eyebrow); letter-spacing: var(--ls-wider); text-transform: uppercase; color: var(--color-fg-muted); margin: 0 0 var(--s-2); }
+.app-chart { position: relative; height: 360px; }
+.app-empty { color: var(--color-fg-muted); font-size: var(--fs-body-sm); margin: var(--s-4) 0; }
+.app-table-title { font-family: var(--font-display); font-size: var(--fs-h4); font-weight: var(--fw-bold); letter-spacing: var(--ls-wide); text-transform: uppercase; margin: var(--s-6) 0 var(--s-2); }
+/* Table intros read as report text, as in the PDF (Jay, 2026-12-10). */
+.app-table-intro { font-family: var(--font-prose); font-size: var(--fs-prose); line-height: var(--lh-loose); color: var(--color-fg); margin: 0 0 var(--s-3); max-width: 72ch; }
+.app-caption, .app-hint { font-size: var(--fs-caption); color: var(--color-fg-muted); margin: var(--s-2) 0 0; }
+.app-table-tools { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--s-3); flex-wrap: wrap; margin-bottom: var(--s-2); }
+.app-inline-field { margin-bottom: 0; min-width: 220px; }
+.app-methods-body { font-size: var(--fs-body-sm); max-width: 80ch; }
+.app-methods-body h4 { font-family: var(--font-display); font-size: var(--fs-h4); font-weight: var(--fw-bold); text-transform: uppercase; letter-spacing: var(--ls-wide); margin: var(--s-5) 0 var(--s-2); }
+.app-methods-body h4:first-child { margin-top: 0; }
+.app-methods-body h5 { font-size: var(--fs-body); font-weight: var(--fw-semibold); margin: var(--s-4) 0 var(--s-1); }
+.app-methods-body ul, .app-methods-body ol { padding-left: var(--s-5); }
+/* Methods by topic (Jay, 2026-12-11): a contents list, a heading per topic, and links under each table that jump to it. */
+.app-methods-body [id] { scroll-margin-top: var(--s-12, 5rem); }
+.app-methods-toc { background: var(--color-bg-subtle, #f4f6fa); border-left: 3px solid var(--ncrc-blue-500); padding: var(--s-3) var(--s-4); margin: 0 0 var(--s-5); }
+.app-methods-toc-title { margin: 0 0 var(--s-2); font-weight: var(--fw-bold); }
+.app-methods-toc ul { margin: 0; padding-left: var(--s-5); }
+.app-methods-topic { margin: 0 0 var(--s-5); }
+.app-methods-body h6 { font-size: var(--fs-body-sm); font-weight: var(--fw-semibold); margin: var(--s-3) 0 var(--s-1); }
+.app-methods-link { margin: var(--s-2) 0 var(--s-4); font-size: var(--fs-body-sm); }
+.app-methods-link-label { font-weight: var(--fw-semibold); margin-right: var(--s-1); }
+@media (pointer: coarse) { .app-methods-link a, .app-methods-toc a { display: inline-block; min-height: 44px; line-height: 44px; } }
+/* "Back to ..." after a methods link (js/methods_links.js): bottom left, clear of the chat button and tour card on the right. */
+.app-methods-back { position: fixed; left: var(--s-4); bottom: calc(var(--s-4) + env(safe-area-inset-bottom, 0px)); z-index: 900; max-width: calc(100vw - 2 * var(--s-4)); box-sizing: border-box; padding: var(--s-2) var(--s-4); font: inherit; font-size: var(--fs-body-sm); font-weight: var(--fw-semibold); color: var(--color-fg-on-dark); background: var(--ncrc-blue-500); border: 0; border-radius: var(--r-md); box-shadow: var(--sh-3); cursor: pointer; text-align: left; }
+.app-methods-back[hidden] { display: none; }
+.app-methods-back:hover { background: var(--ncrc-blue-700, var(--ncrc-blue-500)); }
+.app-methods-back:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
+@media (pointer: coarse) { .app-methods-back { min-height: 44px; } }
+@media print { .app-methods-back { display: none; } }
+.app-formula { font-family: var(--font-mono); text-align: center; margin: var(--s-3) 0; }
+/* Narrative paragraphs inside results (font and measure come from .report-prose in style.css) */
+.app-results .report-prose p { margin: 0 0 1em; }
+.app-results .report-prose p:last-child { margin-bottom: 0; }
+.app-narrative-missing { font-size: var(--fs-body-sm); font-style: italic; color: var(--color-fg-muted); margin: 0; }
+/* Tables first, text after: a narrative still being written (app_report.js) */
+.app-narrative-pending { font-size: var(--fs-body-sm); font-style: italic; color: var(--color-fg-muted); margin: 0;
+  padding-left: var(--s-3); border-left: 3px solid var(--color-divider); animation: app-narrative-wait 2.4s ease-in-out infinite; }
+@keyframes app-narrative-wait { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .app-narrative-pending { animation: none; } }
+.app-narrative { margin-top: var(--s-4); }
+.app-ai-caption { font-size: var(--fs-caption); font-style: italic; color: var(--color-fg-muted); margin: var(--s-2) 0 0; }
+/* "What this means": the model's plain-words paragraph under code's sentences */
+.app-explain { margin-top: var(--s-3); padding: var(--s-3) var(--s-4); background: var(--color-bg-muted); border-left: 3px solid var(--color-divider); }
+.app-explain-label { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: var(--fs-caption); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: var(--ls-wide); color: var(--color-fg-muted); margin: 0 0 var(--s-1); }
+/* Row headers and sortable column headers in result tables (AppReport.sortableTable) */
+.app-table th[scope="row"] { text-align: left; font-family: var(--font-body); font-size: inherit; letter-spacing: 0; text-transform: none; font-weight: var(--fw-semibold); background: transparent; border-bottom: 1px solid var(--color-divider); white-space: nowrap; }
+.app-sort { all: unset; cursor: pointer; display: inline-flex; gap: var(--s-1); align-items: center; }
+.app-sort:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+.app-table th[aria-sort="ascending"] .app-sort::after { content: "\25B2"; font-size: 9px; }
+.app-table th[aria-sort="descending"] .app-sort::after { content: "\25BC"; font-size: 9px; }
+.app-table-wrap { overflow-x: auto; border: 1px solid var(--color-border); }
+.app-table { width: 100%; border-collapse: collapse; font-size: var(--fs-body-sm); }
+.app-table th { text-align: left; font-family: var(--font-display); font-size: var(--fs-eyebrow); letter-spacing: var(--ls-wide); text-transform: uppercase; background: var(--color-bg-muted); padding: var(--s-2) var(--s-3); border-bottom: 2px solid var(--color-border-strong); white-space: nowrap; }
+.app-table td { padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--color-divider); }
+.app-table td.num, .app-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.app-table tr:hover td { background: var(--color-bg-brand-soft); }
+/* County comparison (area_comparison.js; Jay, 2026-12-10): headings and
+   figures centered, as in the PDF; the metric names stay left. */
+.app-table.area-compare td.num, .app-table.area-compare th.num { text-align: center; }
+.app-table.area-compare td.area-change { white-space: nowrap; }
+.app-spark { vertical-align: middle; }
+.app-spark polyline { fill: none; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.app-spark.is-up polyline { stroke: var(--ncrc-blue-500); }
+.app-spark.is-up circle { fill: var(--ncrc-blue-500); }
+.app-spark.is-down polyline { stroke: var(--ncrc-red); }
+.app-spark.is-down circle { fill: var(--ncrc-red); }
+
+/* Disclaimer and sources */
+.app-note { border-left: 3px solid var(--color-bg-accent); background: var(--color-bg-accent-soft); padding: var(--s-3) var(--s-4); font-size: var(--fs-body-sm); color: var(--color-fg); margin: var(--s-4) 0 0; }
+.app-note--caution { border-left-color: var(--color-warning); background: var(--color-warning-bg); color: var(--color-warning-text); }
+.app-sources { padding: var(--s-4) var(--s-5); border-top: 1px solid var(--color-divider); background: var(--color-bg-muted); font-size: var(--fs-caption); color: var(--color-fg-muted); }
+.app-sources p { margin: 0; }
+.app-sources dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--s-1) var(--s-4); margin: var(--s-2) 0 0; }
+.app-sources dt { font-weight: var(--fw-semibold); }
+.app-sources dd { margin: 0; }
+
+/* States */
+.app-state { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; min-height: 360px; padding: var(--s-7); gap: var(--s-3); }
+.app-state h3 { font-family: var(--font-display); font-size: var(--fs-h3); font-weight: var(--fw-bold); text-transform: uppercase; margin: 0; }
+.app-state p { margin: 0; color: var(--color-fg-muted); max-width: 48ch; }
+.app-progress { width: 100%; max-width: 420px; height: 4px; background: var(--color-bg-alt); position: relative; overflow: hidden; }
+.app-progress::after { content: ""; position: absolute; inset: 0; width: 40%; background: var(--color-bg-accent); animation: app-progress 1.4s var(--ease) infinite; }
+@keyframes app-progress { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) { .app-progress::after { animation: none; width: 100%; opacity: .5; } }
+.app-state-elapsed { font-family: var(--font-mono); font-size: var(--fs-caption); color: var(--color-fg-muted); }
+.app-state--error { border-left: 4px solid var(--color-danger); align-items: flex-start; text-align: left; }
+.app-state--error h3 { color: var(--color-danger-text); }
+
+/* Peek (Jay, 2026-12-13): hovering a column turns its percentages into numbers. */
+.app-table [data-peek] { font-variant-numeric: tabular-nums; }
+.app-table [data-peek].is-peek { background: var(--ncrc-gold-100, #fbf1cf); font-weight: var(--fw-semibold); }
+.app-table th.is-peek-col { background: var(--ncrc-gold-100, #fbf1cf); }

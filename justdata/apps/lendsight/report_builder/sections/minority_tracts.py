@@ -3,18 +3,22 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
+from justdata.shared.reporting import loan_counts as LC
 import numpy as np
 
 from justdata.apps.lendsight.report_builder.sections.income_indicators import (
     calculate_minority_quartiles,
     classify_tract_minority_quartile,
 )
+from justdata.shared.utils.no_data import NO_DATA, fmt_pp_change, fmt_share
 from justdata.apps.lendsight.report_builder.sections.income_tracts import (
     get_tract_population_data_for_counties,
+    minority_population_shares,
 )
 
 def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
-                                  census_data: Dict = None) -> pd.DataFrame:
+                                  census_data: Dict = None,
+                                  quartiles: Optional[Dict[str, float]] = None) -> pd.DataFrame:
     """
     Create Table 3: Lending to Census Tracts by Minority Population.
     
@@ -29,6 +33,10 @@ def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
         df: DataFrame with loan data
         years: List of years
         census_data: Dictionary with census demographic data for population shares
+        quartiles: Optional quartile cutoffs to use instead of computing them from df.
+            DataExplorer's Excel download passes the web page's cutoffs so its extra
+            years are banded the same way as the years on the page. Left out (None),
+            the cutoffs are computed from df exactly as before.
     """
     # Check required columns
     required_cols = ['total_originations', 'mmct_originations', 
@@ -38,90 +46,35 @@ def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
         print(f"Warning: Missing columns for minority tracts table: {missing_cols}")
         return pd.DataFrame()
     
-    # Calculate minority quartiles
-    quartiles = calculate_minority_quartiles(df)
+    # Every populated tract of the area (the CBSA for LendSight), from the FFIEC tract file.
+    tract_pop_data = get_tract_population_data_for_counties(df)
+
+    # Minority quartiles: percentiles across ALL the area's tracts, loans or not
+    # (unless the caller fixed them). Falls back to the tracts in df only if the
+    # tract lookup returned nothing.
+    if quartiles is None:
+        quartiles = calculate_minority_quartiles(df, tract_pop_data)
     
     # Classify each row's tract into a quartile
     df['minority_quartile'] = df['tract_minority_population_percent'].apply(
         lambda x: classify_tract_minority_quartile(x, quartiles)
     )
     
-    # Get tract-level population data from Census API
-    tract_pop_data = get_tract_population_data_for_counties(df)
-    
-    # Calculate population shares based on actual population in tracts
-    unique_tracts = df[['tract_code', 'minority_quartile', 'tract_minority_population_percent']].drop_duplicates()
-    total_tracts = len(unique_tracts)
-    quartile_shares = {}
-    
-    # Calculate MMCT population share using actual population data
-    if tract_pop_data and len(tract_pop_data) > 0:
-        total_population = 0
-        mmct_population = 0
-        quartile_populations = {'low': 0, 'moderate': 0, 'middle': 0, 'high': 0}
-        
-        # Get state and county FIPS from dataframe to construct full tract codes
-        if 'state_fips' in df.columns and 'county_fips' in df.columns:
-            # Create a mapping of tract_code to state/county for constructing full GEOID
-            tract_to_fips = df[['tract_code', 'state_fips', 'county_fips']].drop_duplicates()
-            tract_fips_map = {}
-            for _, row in tract_to_fips.iterrows():
-                tract_code_short = str(row['tract_code']).zfill(6)  # 6-digit tract code
-                state_fips = str(int(row['state_fips'])).zfill(2)
-                county_fips = str(int(row['county_fips'])).zfill(3)
-                full_tract_code = f"{state_fips}{county_fips}{tract_code_short}"  # 11-digit GEOID
-                tract_fips_map[tract_code_short] = full_tract_code
-        
-        for _, tract_row in unique_tracts.iterrows():
-            tract_code_short = str(tract_row['tract_code']).zfill(6)  # 6-digit tract code
-            tract_minority_pct = tract_row['tract_minority_population_percent']
-            quartile = tract_row['minority_quartile']
-            
-            # Construct full 11-digit tract code for lookup
-            full_tract_code = tract_fips_map.get(tract_code_short) if 'tract_fips_map' in locals() else None
-            
-            if full_tract_code and full_tract_code in tract_pop_data:
-                pop = tract_pop_data[full_tract_code]['total_population']
-                total_population += pop
-                
-                # Check if MMCT (>= 50% minority)
-                if tract_minority_pct >= 50:
-                    mmct_population += pop
-                
-                # Add to quartile population
-                if quartile in quartile_populations:
-                    quartile_populations[quartile] += pop
-        
-        # Calculate population shares
-        if total_population > 0:
-            quartile_shares['mmct'] = (mmct_population / total_population) * 100
-            quartile_shares['low'] = (quartile_populations['low'] / total_population) * 100
-            quartile_shares['moderate'] = (quartile_populations['moderate'] / total_population) * 100
-            quartile_shares['middle'] = (quartile_populations['middle'] / total_population) * 100
-            quartile_shares['high'] = (quartile_populations['high'] / total_population) * 100
-        else:
-            # Fallback to tract distribution if no population data
-            if total_tracts > 0:
-                mmct_tracts = unique_tracts[unique_tracts['tract_minority_population_percent'] >= 50]
-                quartile_shares['mmct'] = (len(mmct_tracts) / total_tracts * 100) if total_tracts > 0 else 0
-                quartile_shares['low'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'low']) / total_tracts * 100
-                quartile_shares['moderate'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'moderate']) / total_tracts * 100
-                quartile_shares['middle'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'middle']) / total_tracts * 100
-                quartile_shares['high'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'high']) / total_tracts * 100
-    else:
-        # Fallback to tract distribution if Census API data not available
-        if total_tracts > 0:
-            mmct_tracts = unique_tracts[unique_tracts['tract_minority_population_percent'] >= 50]
-            quartile_shares['mmct'] = (len(mmct_tracts) / total_tracts * 100) if total_tracts > 0 else 0
-            quartile_shares['low'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'low']) / total_tracts * 100
-            quartile_shares['moderate'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'moderate']) / total_tracts * 100
-            quartile_shares['middle'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'middle']) / total_tracts * 100
-            quartile_shares['high'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'high']) / total_tracts * 100
-    
+    # Population Share: the share of the area's PEOPLE in each quartile, from FFIEC
+    # tract populations (shared.census), over every populated tract of the area
+    # whether or not it has loans, keyed on the full 11-digit tract GEOID. A tract
+    # without a population figure is not counted; there is no fallback to counting
+    # tracts (Jay, 2026-12-04).
+    quartile_shares = minority_population_shares(df, tract_pop_data, quartiles)
+
     # Aggregate by year
     yearly_data = []
     for year in sorted(years):
         year_df = df[df['year'] == year].copy()
+        if year_df.empty:
+            # No rows at all: the whole year is no data, an em dash, never 0
+            # (no-data decision, 2026-11-17).
+            continue
         
         total = int(year_df['total_originations'].sum())
         mmct = int(year_df['mmct_originations'].sum())
@@ -149,9 +102,8 @@ def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
     for year in sorted(years):
         result_data[str(year)] = []
     
-    # Add Population Share column (if quartile shares calculated)
-    if quartile_shares:
-        result_data['Population Share (%)'] = []
+    # Population Share column, always shown: a dash when no tract has a population figure.
+    result_data['Population Share (%)'] = []
     
     # Add change column
     if len(years) >= 2:
@@ -168,6 +120,8 @@ def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
     if 'tract_code' in df.columns and 'tract_minority_population_percent' in df.columns:
         unique_tracts = df[['tract_code', 'tract_minority_population_percent']].drop_duplicates()
         has_mmct_tracts = len(unique_tracts[unique_tracts['tract_minority_population_percent'] >= 50]) > 0
+    if not has_mmct_tracts and quartile_shares.get('mmct'):
+        has_mmct_tracts = True  # the area has majority-minority tracts, even with no loans in them
     
     # Define metrics in order
     metrics = [
@@ -178,6 +132,7 @@ def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
         ('high_minority', f'High Minority Census Tracts ({q75_str}-100%)', quartile_shares.get('high'), False),
     ]
     
+    _cnt = {}
     # Calculate for each metric
     for metric_key, metric_label, pop_share, needs_asterisk in metrics:
         # Add asterisk if this category doesn't exist
@@ -192,35 +147,26 @@ def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
                 count = year_data[metric_key]
                 total = year_data['total']
                 # Show percentage of loans
-                pct = (count / total * 100) if total > 0 else 0.0
-                result_data[str(year)].append(f"{pct:.1f}%")
+                pct = (count / total * 100) if total > 0 else None
+                result_data[str(year)].append(fmt_share(pct))
                 metric_changes.append((count, pct))
+                _cnt.setdefault(display_label, {})[year] = count
             else:
-                result_data[str(year)].append("0.0%")
-                metric_changes.append((0, 0.0))
+                result_data[str(year)].append(NO_DATA)
+                metric_changes.append((None, None))
         
         # Add Population Share column
-        if quartile_shares:
-            if pop_share is not None:
-                result_data['Population Share (%)'].append(f"{pop_share:.1f}%")
-            else:
-                result_data['Population Share (%)'].append("")
+        result_data['Population Share (%)'].append(f"{pop_share:.1f}%" if pop_share is not None else NO_DATA)
         
         # Calculate percentage change
         if len(years) >= 2 and len(metric_changes) >= 2:
             first_count, first_pct = metric_changes[0]
             last_count, last_pct = metric_changes[-1]
-            pct_change = last_pct - first_pct
-            if pct_change > 0:
-                change_str = f"+{pct_change:.1f}pp"
-            elif pct_change < 0:
-                change_str = f"{pct_change:.1f}pp"
-            else:
-                change_str = "0.0pp"
+            change_str = fmt_pp_change(first_pct, last_pct)
             result_data['Change'].append(change_str)
         else:
             if len(years) >= 2:
-                result_data['Change'].append("N/A")
+                result_data['Change'].append(NO_DATA)
     
     # Add "Total Loans" row as the first row (before all other metrics)
     total_loans_row = {'Metric': 'Total Loans'}
@@ -229,11 +175,10 @@ def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
         if year_data:
             total_loans_row[str(year)] = f"{year_data['total']:,}"
         else:
-            total_loans_row[str(year)] = "0"
+            total_loans_row[str(year)] = NO_DATA
     
     # Add Population Share column for Total Loans (empty)
-    if quartile_shares:
-        total_loans_row['Population Share (%)'] = ""
+    total_loans_row['Population Share (%)'] = ""
     
     # Add Change column for Total Loans (percentage change from first to last year)
     if len(years) >= 2:
@@ -251,14 +196,15 @@ def create_minority_tracts_table(df: pd.DataFrame, years: List[int],
                 else:
                     total_loans_row['Change'] = "0.0%"
             else:
-                total_loans_row['Change'] = "N/A"
+                total_loans_row['Change'] = NO_DATA
         else:
-            total_loans_row['Change'] = "N/A"
+            total_loans_row['Change'] = NO_DATA
     
     # Insert Total Loans row at the beginning
     result = pd.DataFrame(result_data)
     total_loans_df = pd.DataFrame([total_loans_row])
     result = pd.concat([total_loans_df, result], ignore_index=True)
+    LC.attach(result, LC.rows(years, {y: next((d['total'] for d in yearly_data if d['year'] == y), None) for y in years}, list(_cnt.items())))
     
     return result
 

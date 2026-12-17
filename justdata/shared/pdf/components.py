@@ -78,7 +78,7 @@ def render_pop_vs_lending_bars(pop_share, lending_share, width=100, height=26):
                     fillColor=HexColor('#E8883C'), strokeColor=None))
     if pop_share is not None:
         d.add(String(max(pop_w + 2, 0), height - bar_h - 1,
-                      f'{pop_share:.1f}', fontSize=5.5,
+                      f'{pop_share:.1f}', fontName='Georgia', fontSize=8.5,
                       fillColor=HexColor('#E8883C')))
 
     # Blue bar (lending) — bottom
@@ -88,7 +88,7 @@ def render_pop_vs_lending_bars(pop_share, lending_share, width=100, height=26):
                     fillColor=HexColor('#1a8fc9'), strokeColor=None))
     if lending_share is not None:
         d.add(String(max(lend_w + 2, 0), 3,
-                      f'{lending_share:.1f}', fontSize=5.5,
+                      f'{lending_share:.1f}', fontName='Georgia', fontSize=8.5,
                       fillColor=HexColor('#1a8fc9')))
 
     return d
@@ -426,3 +426,17 @@ def narrative_paragraphs(text, style=None):
             converted = converted.replace('\n', '<br/>')
             paragraphs.append(Paragraph(converted, style))
     return paragraphs
+
+
+def latest_year(years):
+    """The last year of a run, as text, for headings ('' if unknown).
+
+    Lender and bank tables cover only the most recent year of the run, and
+    each states it beside the table (Jay round 2 #11). `years` is the run
+    metadata's value: a list, a comma-separated string or one year.
+    """
+    if isinstance(years, str):
+        years = [y for y in years.split(',') if y.strip()]
+    elif not isinstance(years, (list, tuple)):
+        years = [years] if years else []
+    return max((str(y).strip() for y in years), default='')

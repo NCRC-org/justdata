@@ -13,6 +13,13 @@ import pytest
 from justdata.shared.analysis.ai_provider import AIAnalyzer, NCRC_STYLE_GUIDE
 
 
+@pytest.fixture(autouse=True)
+def _client_mocked(mocked_ai_client):
+    """These tests run the client code against a mocked Anthropic class
+    (conftest.mocked_ai_client turns the AI switch off only for them)."""
+    yield mocked_ai_client
+
+
 @pytest.fixture
 def captured_prompt(monkeypatch):
     """Capture the prompt text handed to the Anthropic client."""
@@ -22,11 +29,13 @@ def captured_prompt(monkeypatch):
     def _fake_anthropic(api_key=None):
         client = MagicMock()
 
-        def _create(model=None, max_tokens=None, messages=None):
+        def _create(model=None, max_tokens=None, messages=None, thinking=None):
             sent["prompt"] = messages[0]["content"]
             sent["model"] = model
             sent["max_tokens"] = max_tokens
+            sent["thinking"] = thinking
             block = MagicMock()
+            block.type = "text"  # real replies type each block (thinking, text)
             block.text = "narrative"
             response = MagicMock()
             response.content = [block]

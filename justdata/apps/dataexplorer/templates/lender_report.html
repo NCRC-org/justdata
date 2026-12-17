@@ -1,0 +1,132 @@
+{#
+  DataExplorer Lender Report on the shared JustData framework (base_app.html,
+  tokens.css, app.css, AppReport). Same report data as the former
+  lender_report_template.html; the page is drawn by static/js/de_lender_*.js.
+  Context from blueprint.show_report: report_data, metadata, job_id, app,
+  group_label, data_vintage.
+#}
+{% extends "base_app.html" %}
+
+{% block title %}Lender Report: {{ (metadata.lender or {}).name or 'Lender' }} - DataExplorer{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('dataexplorer.static', filename='css/de_report.css') }}">
+{% endblock %}
+
+{% block main_class %} app-main{% endblock %}
+
+{% block content %}
+{% include "partials/app_header.html" %}
+<div class="app-container de-report" id="deReport">
+  <div class="app-results-toolbar de-toolbar">
+    <h2 class="app-results-title" id="deTitle">Lender Report</h2>
+    <div class="app-results-actions">
+      <a class="btn btn-ghost btn-sm" href="#deMethods">Methods</a>
+      {# A public share page (public_share) is read-only: no new run, no download. The Excel
+         button stays in the page, hidden, because de_lender_report.js binds it (as it does the data download button). #}
+      {% if not public_share %}<a class="btn btn-ghost btn-sm" href="{{ url_for('dataexplorer.index') }}">New analysis</a>{% endif %}
+      <button type="button" class="btn btn-secondary btn-sm" id="deExportXlsx"{% if public_share %} hidden{% endif %}>Download Excel</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="deExportData"{% if public_share %} hidden{% endif %}>Download data (R, Stata)</button>
+      {% with share_app='dataexplorer', share_job_id=job_id %}{% include "partials/share_menu.html" %}{% endwith %}
+    </div>
+  </div>
+  <p class="de-status" id="deStatus" role="status" hidden></p>
+
+  <p class="app-caption de-summary-purpose" id="deSummaryPurpose"></p>
+  <div class="app-summary app-summary--row" id="deSummary" aria-label="Summary for the most recent year"></div>
+
+  <section class="app-result-section" id="deInfo">
+    <h3>Lender information</h3>
+    <dl class="de-facts" id="deFacts"></dl>
+    <details class="app-details de-markets" id="deMarketsDetails" hidden>
+      <summary id="deMarketsSummary">Markets analyzed</summary>
+      <ul class="de-market-list" id="deMarketsList"></ul>
+    </details>
+  </section>
+
+  {% include "partials/_de_lender_background.html" %}
+
+  <section class="app-result-section" id="deSection1">
+    <h3>Section 1: Lending over time</h3>
+    <div class="de-chart-pair">
+      <figure class="app-figure">
+        <figcaption class="app-figure-title" id="deCountChartTitle">Originations by loan purpose</figcaption>
+        <div class="app-chart de-chart"><canvas id="dePurposeChart" role="img" aria-label="Originations by loan purpose and year"></canvas></div>
+      </figure>
+      <figure class="app-figure">
+        <figcaption class="app-figure-title" id="deAmountChartTitle">Dollar volume by loan purpose</figcaption>
+        <div class="app-chart de-chart"><canvas id="deAmountChart" role="img" aria-label="Loan dollar volume by loan purpose and year"></canvas></div>
+      </figure>
+    </div>
+    <p class="app-caption" id="deSection1Caption"><strong>Source:</strong> HMDA, compiled and maintained in NCRC's curated databases. Loan counts and dollar volume by loan purpose, with the filters listed above.</p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-loan-data">Mortgage lending data</a> <span aria-hidden="true">&middot;</span> <a href="#methods-loan-purpose">Loan purpose categories</a> <span aria-hidden="true">&middot;</span> <a href="#methods-hmda-filters">HMDA filters applied</a></p>
+
+    <div id="deMetrosBlock">
+      <h4 class="app-table-title" id="deMetrosHeading">Where the lender lends</h4>
+      <div class="app-table-wrap"><table class="app-table" id="deMetrosTable"><thead></thead><tbody></tbody></table></div>
+      <p class="app-caption" id="deMetrosCaption"></p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-top-metros">How the top metros table is built</a> <span aria-hidden="true">&middot;</span> <a href="#methods-geography">Geographic selection</a></p>
+    </div>
+  </section>
+
+  <section class="app-result-section" id="deSection2">
+    <h3>Section 2: Lender compared with peers</h3>
+    <p class="app-table-intro" id="deSection2Intro"></p>
+    <p class="app-table-intro de-peer-note" id="deSection2PeerNote" role="status" hidden></p>
+    <div class="de-tabs" role="tablist" aria-label="Loan purpose">
+      <button type="button" role="tab" class="de-tab" data-purpose="purchase" aria-selected="true">Home purchase</button>
+      <button type="button" role="tab" class="de-tab" data-purpose="refinance" aria-selected="false">Refinance</button>
+      <button type="button" role="tab" class="de-tab" data-purpose="equity" aria-selected="false">Home equity</button>
+    </div>
+    <div id="deSection2Tables" role="tabpanel"></div>
+    {% if peer_list %}
+    <details class="app-details de-peers" id="dePeerList">
+      <summary>Who the peers are ({{ '{:,}'.format(peer_list.total) }} {{ 'lender' if peer_list.total == 1 else 'lenders' }}{% if metadata.peers_chosen_by_user %}, chosen by the user{% endif %})</summary>
+      <p class="de-peers-note">{% if metadata.peers_chosen_by_user %}You chose these peers. {% endif %}{% if peer_list.by_year %}Peers are chosen for each year and loan purpose, over the same geography and with the same filters, so a lender can be a peer in some years and not others. Loans are those the lender made in that year{% if peer_list.rows|selectattr('purpose')|list %} and loan purpose{% endif %}.{% else %}Loans are those counted in this report: the same counties, years and filters{% if peer_list.rows|selectattr('purpose')|list %}, in this loan purpose{% endif %}.{% endif %}{% if peer_list.total > peer_list.rows|length and not peer_list.by_year %} The {{ '{:,}'.format(peer_list.rows|length) }} largest are shown. The Excel download lists all {{ '{:,}'.format(peer_list.total) }}.{% endif %}{% if peer_list.by_year %} The Excel and R/Stata downloads list the peers for all five years.{% endif %}</p>
+      <div class="app-table-wrap"><table class="app-table de-peers-table" data-total="{{ peer_list.total }}">
+        <caption class="visually-hidden">Peer lenders with their LEI and loans in this report</caption>
+        <thead><tr><th scope="col">Lender</th><th scope="col">LEI</th>{% if peer_list.by_year %}<th scope="col">Year</th>{% endif %}<th scope="col" class="num">{{ 'Loans that year' if peer_list.by_year else 'Loans in this report' }}</th></tr></thead>
+        <tbody>{% for p in peer_list.rows %}<tr{% if p.purpose %} data-purpose="{{ p.purpose }}"{% endif %}{% if p.year %} data-year="{{ p.year }}"{% endif %}><th scope="row">{{ p.name }}</th><td class="de-nowrap">{{ p.lei }}</td>{% if peer_list.by_year %}<td>{{ p.year }}</td>{% endif %}<td class="num">{{ '{:,}'.format(p.loans) }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </details>
+    {% endif %}
+    <p class="de-y-note">On this screen size each table shows the most recent year. Earlier years are in the Excel download and on larger screens.</p>
+    <p class="de-legend"><span class="de-change is-up">&#9650; higher than peers</span> <span class="de-change is-down">&#9660; lower than peers</span> <span>* statistically significant difference from peers (chi-squared, p &lt; 0.05)</span> <span>&dagger; too few loans to test</span> {% with hint_text='An asterisk marks a share that differs from peers by more than chance would explain, given the number of loans. A dagger means there were too few loans to test.' %}{% include "partials/app_hint.html" %}{% endwith %}</p>
+    <p class="app-methods-link"><span class="app-methods-link-label">Methods:</span> <a href="#methods-peers">How peers are selected</a> <span aria-hidden="true">&middot;</span> <a href="#methods-significance">Statistical significance</a> <span aria-hidden="true">&middot;</span> <a href="#methods-peer-calcs">How percentages and differences are calculated</a> <span aria-hidden="true">&middot;</span> <a href="#methods-race-data">Race and ethnicity data</a> <span aria-hidden="true">&middot;</span> <a href="#methods-borrower-income">Borrower income</a> <span aria-hidden="true">&middot;</span> <a href="#methods-tract-income">Neighborhood income</a></p>
+  </section>
+
+  <section class="app-result-section de-methods" id="deMethods">
+    <h3>Methods and definitions</h3>
+    <div class="app-methods-body">
+      {% include "partials/_lender_report_methodology.html" %}
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="{{ url_for('static', filename='js/app_report.js') }}"></script>
+<script src="{{ url_for('static', filename='js/app_peek.js') }}"></script>
+<script>
+  window.DE_LENDER = {
+    reportData: {{ report_data | tojson }},
+    metadata: {{ metadata | tojson }},
+    jobId: {{ job_id | tojson }}
+  };
+</script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_units.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_counts.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_area_tables.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_lender_profile.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_lender_background.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_lender_tables.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_time.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_race_disclosure.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_lender_peers.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_lender_export.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_data_export.js') }}"></script>
+<script src="{{ url_for('dataexplorer.static', filename='js/de_lender_report.js') }}"></script>
+{% with tour_name='dataexplorer-report' %}{% include "partials/tour_script.html" %}{% endwith %}
+{% include "partials/methods_links_script.html" %}
+{% endblock %}

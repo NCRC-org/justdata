@@ -128,7 +128,7 @@ def test_data_and_download_need_the_job_id_in_the_url(platform_app, app_name, en
     client = platform_app.test_client()
     _as_user_a(client)
     # Patch the name each route calls, so a lookup of A's session job would show.
-    target = ("justdata.apps.mergermeter.mergermeter_ops.get_excel_filename"
+    target = ("justdata.apps.mergermeter.mergermeter_ops.ensure_local_excel"
               if app_name == "mergermeter"
               else f"justdata.apps.{app_name}.blueprint.get_analysis_result_by_job_id")
     # The progress lookup too: an old route could answer 400 "not complete"
@@ -146,6 +146,28 @@ def test_mergermeter_excel_data_needs_the_job_id_in_the_url(platform_app):
     client = platform_app.test_client()
     _as_user_a(client)
     assert client.get("/mergermeter/excel-data").status_code == 400
+
+
+@pytest.mark.parametrize("role", ("member", "member_premium", "non_member_org", "tester"))
+def test_testing_overlay_blocks_tester_roles_from_mergermeter_job_urls(platform_app, monkeypatch, role):
+    """BZ-015 stays a design question (any signed-in user with a job URL opens
+    that report), but tester roles still cannot open a MergerMeter job URL on
+    the testing deploy."""
+    monkeypatch.setenv("JUSTDATA_ENV", "testing")
+    client = platform_app.test_client()
+    with client.session_transaction() as s:
+        s["firebase_user"] = {"uid": "uid-t", "email": "t@example.org", "email_verified": True}
+        s["user_type"] = role
+    for path in (f"/mergermeter/report?job_id={A_JOB}",
+                 f"/mergermeter/report-data?job_id={A_JOB}",
+                 f"/mergermeter/excel-data?job_id={A_JOB}",
+                 f"/mergermeter/download?job_id={A_JOB}"):
+        resp = client.get(path)
+        body = resp.get_data(as_text=True)
+        blocked = resp.status_code in (302, 401, 403) or (
+            resp.status_code == 200 and 'alt="NCRC - National Community Reinvestment Coalition"' in body)
+        assert blocked, f"{role} {path} -> {resp.status_code}"
+        assert A_JOB not in body
 
 
 def test_every_session_key_the_code_writes_is_cleared():

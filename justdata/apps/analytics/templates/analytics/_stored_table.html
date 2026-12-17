@@ -1,0 +1,22 @@
+{# Stored reports table; the including template sets `rows`. #}
+<div class="tm-table-wrap">
+  <table class="tm-table">
+    <thead><tr><th>App</th><th>County</th><th>Years</th><th>Built</th><th>First built by</th><th class="num">Opened</th><th>Last opened</th><th>Version</th></tr></thead>
+    <tbody>
+      {% for k in rows %}
+      <tr>
+        <td class="tm-nowrap"><strong>{{ k.app }}</strong></td>
+        <td>{{ k.county }}</td>
+        <td class="tm-nowrap">{{ k.years }}</td>
+        <td class="tm-muted tm-nowrap">{{ k.built }}</td>
+        <td>{{ k.by }}</td>
+        <td class="num">{{ k.opens }}</td>
+        <td class="tm-muted tm-nowrap">{{ k.last }}</td>
+        <td><span class="tm-badge {{ k.state_class }}">{{ k.state }}</span></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="8" class="tm-empty">Nothing stored.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

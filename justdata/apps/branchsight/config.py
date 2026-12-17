@@ -46,7 +46,13 @@ DATASET_ID = "branchsight"
 TABLE_ID = "sod"
 
 # Report Configuration
-DEFAULT_YEARS = list(range(2021, 2026))  # 2021-2025 (most recent 5 years)
+# FDIC Summary of Deposits years the analysis runs, from the platform-wide
+# setting (justdata/shared/core/sod_years.py): the latest year is in
+# branchsight.sod, earlier years in branchsight.sod_legacy.
+# The page, header vintage, request and cache key all read SOD_YEARS.
+from justdata.shared.core.sod_years import SOD_LATEST_YEAR, sod_analysis_years
+SOD_YEARS = sod_analysis_years()
+DEFAULT_YEARS = SOD_YEARS
 MAX_BANKS_DISPLAY = 10
 
 # API Keys

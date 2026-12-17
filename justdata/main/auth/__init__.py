@@ -3,12 +3,13 @@ Access control system for JustData applications.
 Implements user type-based access control based on the access matrix.
 Integrates Firebase Authentication and Firestore for user management.
 
-User Types (8 tiers):
+User Types (9 tiers):
 - public_anonymous: No account, not logged in
 - public_registered: Google sign-in, basic access
 - member: NCRC Member ($900/yr)
 - member_premium: Member Plus tier
 - non_member_org: Institutional/organizational access
+- tester: External tester (spec 08); public_registered access except on the testing site
 - staff: NCRC Staff (@ncrc.org domain)
 - senior_executive: NCRC Senior Executives (additional tools access)
 - admin: Administrator
@@ -31,7 +32,9 @@ from typing import Optional, Literal, Dict, List, TYPE_CHECKING
 import firebase_admin
 from firebase_admin import credentials, auth as firebase_auth, firestore
 
+from justdata.main.auth.access_overlay import is_early_access_site, overlay_row, testing_session_ok
 from justdata.main.auth.session_keys import clear_app_session
+from justdata.main.auth.session_revocation import is_revoked
 
 # Firebase client wrappers (extracted into services module)
 from justdata.main.auth.services.firebase_client import (
@@ -56,28 +59,18 @@ ADMIN_EMAILS = [
     'jedlebi@ncrc.org'
 ]
 
-# Senior Executive users (above staff, below admin)
-SENIOR_EXECUTIVE_EMAILS = [
-    'jvantol@ncrc.org',      # Jesse Van Tol
-    'eforsythe@ncrc.org',    # Eden Forsythe
-    'gdyson@ncrc.org',       # Gregory Dyson
-    'crountree@ncrc.org',    # Caitie Rountree
-    'mmathis@ncrc.org',      # Michael Mathis
-    'sterry@ncrc.org',       # Sabrina Terry
-    'tflynn@ncrc.org',       # Tara Flynn
-    'jmatthews@ncrc.org',    # Jacelyn Matthews
-    'awiltse@ncrc.org',      # Alyssa Wiltse
-    'testexec@justdata.ncrc.org',  # Test Executive Account
-    'testsenior@justdata.ncrc.org',  # Test Senior Executive (working login)
-]
+# Senior executives (above staff, below admin) are set in Administration, not in
+# code (Jay, 2026-12-03). The hard-coded SENIOR_EXECUTIVE_EMAILS list was removed;
+# determine_user_type keeps the stored senior_executive role on a trusted sign-in.
 
-# User types matching the 8-tier system
+# User types matching the 9-tier system
 UserType = Literal[
     'public_anonymous',
     'public_registered',
     'member',
     'member_premium',
     'non_member_org',
+    'tester',
     'staff',
     'senior_executive',
     'admin'
@@ -93,6 +86,7 @@ VALID_USER_TYPES = [
     'member',
     'member_premium',
     'non_member_org',
+    'tester',
     'staff',
     'senior_executive',
     'admin'
@@ -106,7 +100,13 @@ GRACE_PERIOD_VALUES = ['GRACE PERIOD']
 PRIVILEGED_ROLES = ['staff', 'senior_executive', 'admin']
 
 # Access matrix matching the User Access Matrix
+# Admin-only since 2026-10-27 (Jad, spec 05 line 2): MergerMeter, Analytics,
+# Administration, BranchMapper, DotLender and DataExplorer are hidden from
+# staff and senior_executive. Routes read these rows through require_access.
 # Format: app_name: {user_type: access_level}
+# Who sees which app (Jay, 2026-12-01): everyone the three Sight apps; staff
+# and senior executives also MergerMeter and BranchMapper; every other app is
+# admin-only. tests/shared/test_app_access_rule.py pins this table.
 ACCESS_MATRIX = {
     # ========================================
     # AI-Driven Reports
@@ -142,23 +142,23 @@ ACCESS_MATRIX = {
         'admin': 'full'
     },
     'commentmaker': {
-        'public_anonymous': 'full',
-        'public_registered': 'full',
-        'member': 'full',
-        'member_premium': 'full',
-        'non_member_org': 'full',
-        'staff': 'full',
-        'senior_executive': 'full',
+        'public_anonymous': 'hidden',
+        'public_registered': 'hidden',
+        'member': 'hidden',
+        'member_premium': 'hidden',
+        'non_member_org': 'hidden',
+        'staff': 'hidden',
+        'senior_executive': 'hidden',
         'admin': 'full'
     },
     'justpolicy': {
-        'public_anonymous': 'full',
-        'public_registered': 'full',
-        'member': 'full',
-        'member_premium': 'full',
-        'non_member_org': 'full',
-        'staff': 'full',
-        'senior_executive': 'full',
+        'public_anonymous': 'hidden',
+        'public_registered': 'hidden',
+        'member': 'hidden',
+        'member_premium': 'hidden',
+        'non_member_org': 'hidden',
+        'staff': 'hidden',
+        'senior_executive': 'hidden',
         'admin': 'full'
     },
     'mergermeter': {
@@ -175,21 +175,23 @@ ACCESS_MATRIX = {
     # Interactive Tools
     # ========================================
     'branchmapper': {
-        'public_anonymous': 'locked',
-        'public_registered': 'locked',
-        'member': 'full',
-        'member_premium': 'full',
-        'non_member_org': 'full',
+        'public_anonymous': 'hidden',
+        'public_registered': 'hidden',
+        'member': 'hidden',
+        'member_premium': 'hidden',
+        'non_member_org': 'hidden',
         'staff': 'full',
         'senior_executive': 'full',
         'admin': 'full'
     },
+    # Staff, senior executives and admins (Jay, 2026-12-03), like MergerMeter and
+    # BranchMapper. Was admin-only (Jad, 2026-10-27, restated 2026-11-17).
     'dataexplorer': {
-        'public_anonymous': 'locked',
-        'public_registered': 'locked',
-        'member': 'locked',
-        'member_premium': 'full',
-        'non_member_org': 'full',
+        'public_anonymous': 'hidden',
+        'public_registered': 'hidden',
+        'member': 'hidden',
+        'member_premium': 'hidden',
+        'non_member_org': 'hidden',
         'staff': 'full',
         'senior_executive': 'full',
         'admin': 'full'
@@ -200,14 +202,16 @@ ACCESS_MATRIX = {
         'member': 'hidden',
         'member_premium': 'hidden',
         'non_member_org': 'hidden',
-        'staff': 'full',
-        'senior_executive': 'full',
+        'staff': 'hidden',
+        'senior_executive': 'hidden',
         'admin': 'full'
     },
 
     # ========================================
     # Administrative
     # ========================================
+    # Senior executives and admins (Jay, 2026-12-03). Admins mark senior leadership
+    # as senior_executive in Administration; determine_user_type keeps that role.
     'analytics': {
         'public_anonymous': 'hidden',
         'public_registered': 'hidden',
@@ -245,8 +249,8 @@ ACCESS_MATRIX = {
         'member': 'hidden',
         'member_premium': 'hidden',
         'non_member_org': 'hidden',
-        'staff': 'full',
-        'senior_executive': 'full',
+        'staff': 'hidden',
+        'senior_executive': 'hidden',
         'admin': 'full'
     },
 
@@ -259,11 +263,17 @@ ACCESS_MATRIX = {
         'member': 'hidden',
         'member_premium': 'hidden',
         'non_member_org': 'hidden',
-        'staff': 'full',
-        'senior_executive': 'full',
+        'staff': 'hidden',
+        'senior_executive': 'hidden',
         'admin': 'full'
     }
 }
+
+# External tester (spec 08). Firestore users is shared with production, so on
+# every deploy but testing a tester has exactly public_registered's access; the
+# testing overlay (access_overlay.py) opens the three Sight apps and DataExplorer.
+for _row in ACCESS_MATRIX.values():
+    _row['tester'] = _row['public_registered']
 
 # Feature permissions by user type
 FEATURE_PERMISSIONS = {
@@ -344,6 +354,18 @@ FEATURE_PERMISSIONS = {
     }
 }
 
+# Testers export like members: the tester agreement lets them share PDF and
+# Excel reports inside their own organization, and PowerPoint was added for
+# them on 2026-12-10 (Jay) so they can review the slides too. Outside the
+# testing site a tester opens no app (ACCESS_MATRIX above), so this flag has
+# no effect there.
+FEATURE_PERMISSIONS['tester'] = {
+    **FEATURE_PERMISSIONS['public_registered'],
+    'can_export': True,
+    'export_formats': ['excel', 'pdf', 'powerpoint'],
+    'description': 'External tester - the three Sight apps and DataExplorer on the testing site only',
+}
+
 # Tier pricing information
 TIER_PRICING = {
     'public_anonymous': {'price': 0, 'billing': 'free', 'label': 'Guest'},
@@ -351,6 +373,7 @@ TIER_PRICING = {
     'member': {'price': 900, 'billing': 'yearly', 'label': 'Member'},
     'member_premium': {'price_range': (500, 750), 'billing': 'yearly', 'label': 'Member Premium', 'addon': True},
     'non_member_org': {'price_range': (5000, 15000), 'billing': 'yearly', 'label': 'Institutional'},
+    'tester': {'price': 0, 'billing': 'free', 'label': 'Early access user'},
     'staff': {'price': 0, 'billing': 'free', 'label': 'Staff', 'internal': True},
     'senior_executive': {'price': 0, 'billing': 'free', 'label': 'Senior Executive', 'internal': True},
     'admin': {'price': 0, 'billing': 'free', 'label': 'Admin', 'internal': True}
@@ -539,6 +562,14 @@ def create_or_update_user_doc(uid: str, email: str, display_name: str = None,
         }
 
 
+def is_allowlisted_email(email: str) -> bool:
+    """True if the address is on the admin list."""
+    if not email:
+        return False
+    listed = {e.lower() for e in ADMIN_EMAILS}
+    return email.lower() in listed
+
+
 def determine_user_type(email: str, email_verified: bool = False,
                          current_type: str = None, auth_provider: str = None,
                          membership_result: 'MembershipLookupResult' = None) -> UserType:
@@ -560,7 +591,7 @@ def determine_user_type(email: str, email_verified: bool = False,
 
     email_lower = email.lower()
 
-    # The admin and senior executive lists grant a role by address alone, so
+    # The admin list grants a role by address alone, so
     # the address must be verified first (Google sign-in arrives verified).
     # An unverified account on a listed address falls through to the rules below.
     if email_verified:
@@ -568,12 +599,16 @@ def determine_user_type(email: str, email_verified: bool = False,
         if email_lower in [e.lower() for e in ADMIN_EMAILS]:
             return 'admin'
 
-        # Check senior executive list
-        if email_lower in [e.lower() for e in SENIOR_EXECUTIVE_EMAILS]:
-            return 'senior_executive'
 
     # Check NCRC domain
     if email_lower.endswith('@ncrc.org'):
+        trusted = auth_provider == 'google.com' or email_verified
+        # An admin marks senior leadership as senior_executive in Administration
+        # (Jay, 2026-12-03). Keep that role on a trusted sign-in; before, every
+        # sign-in reset @ncrc.org accounts to staff. Admin is never kept this way:
+        # it comes only from ADMIN_EMAILS.
+        if trusted and current_type == 'senior_executive':
+            return 'senior_executive'
         # Google sign-in with @ncrc.org domain = trusted, give staff access
         if auth_provider == 'google.com':
             return 'staff'
@@ -584,7 +619,7 @@ def determine_user_type(email: str, email_verified: bool = False,
         return 'public_registered'
 
     # If current type is set by admin, don't downgrade
-    if current_type and current_type in ['member', 'member_premium', 'non_member_org',
+    if current_type and current_type in ['member', 'member_premium', 'non_member_org', 'tester',
                                           'staff', 'senior_executive', 'admin']:
         return current_type
 
@@ -694,6 +729,9 @@ def get_current_user() -> Optional[dict]:
                 'email_verified': decoded.get('email_verified', False),
                 'provider': decoded.get('firebase', {}).get('sign_in_provider', 'unknown')
             }
+            # Sign out of all devices (spec 14): a token issued before the cutoff is refused.
+            if is_revoked(user['uid'], decoded.get('iat')):
+                user = None
 
     # Fall back to session-stored user
     if not user and 'firebase_user' in session:
@@ -701,6 +739,10 @@ def get_current_user() -> Optional[dict]:
         # Validate session user has required fields
         if user and not user.get('uid') and not user.get('email'):
             print(f"[AUTH WARN] Session user missing uid and email: {list(user.keys()) if user else 'None'}")
+        # A session opened before the user signed out of all devices is over.
+        if user and user.get('uid') and is_revoked(user['uid'], user.get('signed_in_at')):
+            clear_session_user()
+            user = None
 
     # Log when no user found for non-static requests (helps debug auth issues)
     if not user and request.endpoint and not request.path.startswith('/static'):
@@ -710,7 +752,36 @@ def get_current_user() -> Optional[dict]:
             print(f"[AUTH DEBUG] Has Authorization header: {bool(auth_header)}")
             print(f"[AUTH DEBUG] Has firebase_user in session: {'firebase_user' in session}")
 
+    # Testing site: the user must have a session stamped by the tester check
+    # (spec 08 addendum). A token arriving with no such session is not enough.
+    if user and not testing_session_ok(user, session.get('firebase_user')):
+        print(f"[auth] testing session without tester check uid={user.get('uid')}")
+        if session.get('firebase_user'):
+            clear_session_user()
+        user = None
+
+    # Testing site: a session opened by an access grant stops when the grant ends (access_grants/session_check.py).
+    if user and is_early_access_site() and session.get('firebase_user'):
+        user = _apply_grant_check(user)
+
     g.current_user = user
+    return user
+
+
+def _apply_grant_check(user: dict) -> Optional[dict]:
+    """Keep, refresh or end a grant session. Returns the user to keep, or None when access has ended."""
+    from justdata.main.access_grants import session_check
+    verdict = session_check.check(session['firebase_user'])
+    if verdict.ended:
+        clear_session_user()
+        session_check.remember_ended(session, verdict.ended_on)
+        g.access_ended = True
+        return None
+    if verdict.session_user is not None:
+        session['firebase_user'] = verdict.session_user
+        user = verdict.session_user
+    if verdict.user_type:
+        session['user_type'] = verdict.user_type
     return user
 
 
@@ -902,13 +973,22 @@ def can_force_refresh(user_type: Optional[UserType] = None) -> bool:
 # Access Control Functions
 # ========================================
 
+def get_access_row(app_name: str) -> Dict[str, AccessLevel]:
+    """ACCESS_MATRIX row for an app, with the testing-site overlay applied.
+
+    The single read path for app access: get_app_access() and the nav
+    registry both go through here (see access_overlay.py).
+    """
+    app_name = app_name.lower()
+    return overlay_row(app_name, ACCESS_MATRIX.get(app_name, {}), PRIVILEGED_ROLES)
+
+
 def get_app_access(app_name: str, user_type: Optional[UserType] = None) -> AccessLevel:
     """Get access level for an app based on user type."""
     if user_type is None:
         user_type = get_user_type()
 
-    app_name = app_name.lower()
-    return ACCESS_MATRIX.get(app_name, {}).get(user_type, 'hidden')
+    return get_access_row(app_name).get(user_type, 'hidden')
 
 
 def has_access(app_name: str, required_level: AccessLevel = 'full',
@@ -968,8 +1048,8 @@ def get_apps_by_access_level(access_level: AccessLevel, user_type: Optional[User
     if user_type is None:
         user_type = get_user_type()
 
-    return [app for app, levels in ACCESS_MATRIX.items()
-            if levels.get(user_type) == access_level]
+    return [app for app in ACCESS_MATRIX
+            if get_access_row(app).get(user_type) == access_level]
 
 
 def get_tier_info(user_type: Optional[UserType] = None) -> dict:

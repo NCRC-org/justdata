@@ -6,7 +6,7 @@ research activity maps, and coalition-building opportunities.
 """
 
 from flask import Blueprint, jsonify, request, render_template, Response
-from justdata.main.auth import login_required, admin_required, staff_required
+from justdata.main.auth import login_required, admin_required, require_access
 import io
 import os
 from datetime import datetime
@@ -59,11 +59,171 @@ def get_context(breadcrumb_items=None):
 # Page Routes
 # ============================================
 
+def _monitor_filters():
+    """since (date), groups, apps from the query string, with the page's defaults."""
+    from datetime import date as _date
+    from .monitor import DEFAULT_GROUPS, DEFAULT_SINCE, ROLE_GROUPS, SIGHT_APPS
+    try:
+        since = _date.fromisoformat(request.args.get('since', ''))
+    except ValueError:
+        since = DEFAULT_SINCE
+    groups = [g for g in request.args.getlist('who') if g in ROLE_GROUPS] or list(DEFAULT_GROUPS)
+    app = request.args.get('app', '')
+    apps = [app] if app in SIGHT_APPS else list(SIGHT_APPS)
+    return since, groups, apps, app if app in SIGHT_APPS else ''
+
+
 @analytics_bp.route('/')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def dashboard():
-    """Main analytics dashboard."""
+    """Tester Monitor (Jay, 2026-12-01): who pulls which county in which Sight
+    app, and which reports are stored. The former dashboard is at /legacy."""
+    from .monitor import APP_LABELS, ROLE_GROUPS, load_monitor
+    since, groups, apps, app = _monitor_filters()
+    error = None
+    try:
+        data = load_monitor(since, groups, apps)
+    except Exception as e:  # BigQuery unavailable: show the page with the error
+        print(f"[WARN] Tester Monitor: {e}")
+        data, error = None, 'The usage data could not be loaded. Try Refresh in a minute.'
+    breadcrumbs = [{'name': 'Analytics', 'url': '/analytics'}]
+    return render_template('analytics/monitor.html', data=data, error=error, since=since.isoformat(),
+                           groups=groups, app=app, app_labels=APP_LABELS, group_names=list(ROLE_GROUPS),
+                           **get_context(breadcrumbs))
+
+
+@analytics_bp.route('/monitor.csv')
+@login_required
+@require_access('analytics', 'full')
+def monitor_csv():
+    """The report feed as CSV, with the page's filters."""
+    import csv as _csv
+    from .monitor import load_monitor
+    since, groups, apps, _ = _monitor_filters()
+    data = load_monitor(since, groups, apps)
+    out = io.StringIO()
+    writer = _csv.writer(out)
+    writer.writerow(['Time (ET)', 'Email', 'Role', 'App', 'County', 'Years', 'Result', 'Load time', 'Note'])
+    for r in data['feed']:
+        writer.writerow([r['when'], r['email'], r['role'], r['app'], r['county'], r['years'],
+                         r['result'], r['load'], r['note']])
+    return Response(out.getvalue(), mimetype='text/csv',
+                    headers={'Content-Disposition': f'attachment; filename=tester_monitor_{since.isoformat()}.csv'})
+
+
+def _stored_filters():
+    """apps, app, q, version, page from the query string for the stored-reports pages."""
+    from .monitor import SIGHT_APPS
+    from .stored_reports import VERSIONS
+    app = request.args.get('app', '')
+    app = app if app in SIGHT_APPS else ''
+    version = request.args.get('version', 'all')
+    return (([app] if app else list(SIGHT_APPS)), app, request.args.get('q', '').strip()[:80],
+            version if version in VERSIONS else 'all', max(request.args.get('page', 1, type=int) or 1, 1))
+
+
+@analytics_bp.route('/stored-reports')
+@login_required
+@require_access('analytics', 'full')
+def stored_reports():
+    """Search, filter and page through the report cache (Tester Monitor, option 3 and 4)."""
+    from . import stored_reports as sr
+    from .bq.client import get_bigquery_client
+    from .monitor import APP_LABELS, dataset
+    apps, app, q, version, page_no = _stored_filters()
+    page, rows, error = None, [], None
+    try:
+        page = sr.load_page(get_bigquery_client(), f"justdata-ncrc.{dataset()}", apps, q, version, page_no)
+        rows = sr.rows_of(page)
+    except Exception as e:
+        print(f"[WARN] Stored reports: {e}")
+        error = 'The stored reports could not be loaded. Try again in a minute.'
+    breadcrumbs = [{'name': 'Analytics', 'url': '/analytics'},
+                   {'name': 'Stored reports', 'url': '/analytics/stored-reports'}]
+    return render_template('analytics/stored_reports.html', page=page, rows=rows, error=error, app=app, q=q,
+                           version=version, app_labels=APP_LABELS, csv_max=sr.CSV_MAX, **get_context(breadcrumbs))
+
+
+@analytics_bp.route('/stored-reports.csv')
+@login_required
+@require_access('analytics', 'full')
+def stored_reports_csv():
+    """The filtered stored reports as CSV, up to CSV_MAX rows."""
+    import csv as _csv
+    from . import stored_reports as sr
+    from .bq.client import get_bigquery_client
+    from .monitor import dataset
+    apps, _, q, version, _ = _stored_filters()
+    page = sr.load_page(get_bigquery_client(), f"justdata-ncrc.{dataset()}", apps, q, version, 1, sr.CSV_MAX)
+    out = io.StringIO()
+    writer = _csv.writer(out)
+    writer.writerow(['App', 'County', 'Years', 'Built (ET)', 'First built by', 'Opened', 'Last opened (ET)', 'Version'])
+    for r in sr.rows_of(page):
+        writer.writerow([r['app'], r['county'], r['years'], r['built'], r['by'], r['opens'], r['last'], r['state']])
+    return Response(out.getvalue(), mimetype='text/csv',
+                    headers={'Content-Disposition': 'attachment; filename=stored_reports.csv'})
+
+
+def _de_filters():
+    """since, groups, org from the query string for the DataExplorer page."""
+    from datetime import date as _date
+    from .dataexplorer_usage import DEFAULT_GROUPS, DEFAULT_SINCE
+    from .monitor import ROLE_GROUPS
+    try:
+        since = _date.fromisoformat(request.args.get('since', ''))
+    except ValueError:
+        since = DEFAULT_SINCE
+    groups = [g for g in request.args.getlist('who') if g in ROLE_GROUPS] or list(DEFAULT_GROUPS)
+    return since, groups, request.args.get('org', '').strip()[:200]
+
+
+@analytics_bp.route('/dataexplorer')
+@login_required
+@require_access('analytics', 'full')
+def dataexplorer_usage():
+    """Analytics > DataExplorer (Jay, 2026-12-04): who pulls which lender and
+    which place, with which filters, and where organizations overlap."""
+    from . import dataexplorer_usage as deu
+    from .monitor import ROLE_GROUPS
+    since, groups, org = _de_filters()
+    data, error = None, None
+    try:
+        data = deu.load(since, groups, org)
+    except Exception as e:
+        print(f"[WARN] DataExplorer usage: {e}")
+        error = 'The DataExplorer usage could not be loaded. Try Refresh in a minute.'
+    breadcrumbs = [{'name': 'Analytics', 'url': '/analytics'},
+                   {'name': 'DataExplorer', 'url': '/analytics/dataexplorer'}]
+    return render_template('analytics/dataexplorer_usage.html', data=data, error=error, since=since.isoformat(),
+                           groups=groups, org=org, group_names=list(ROLE_GROUPS), **get_context(breadcrumbs))
+
+
+@analytics_bp.route('/dataexplorer.csv')
+@login_required
+@require_access('analytics', 'full')
+def dataexplorer_usage_csv():
+    """Every DataExplorer report request with the page's filters, as CSV."""
+    import csv as _csv
+    from . import dataexplorer_usage as deu
+    since, groups, org = _de_filters()
+    data = deu.load(since, groups, org)
+    out = io.StringIO()
+    writer = _csv.writer(out)
+    writer.writerow(['Time (ET)', 'Email', 'Organization', 'Role', 'Report', 'Lender or place', 'Detail',
+                     'Filters', 'Result'])
+    for r in data['feed']:
+        writer.writerow([r['when'], r['email'], r['org'], r['role'], r['type'], r['subject'], r['sub'],
+                         '; '.join(r['tags']), r['result']])
+    return Response(out.getvalue(), mimetype='text/csv',
+                    headers={'Content-Disposition': f'attachment; filename=dataexplorer_usage_{since.isoformat()}.csv'})
+
+
+@analytics_bp.route('/legacy')
+@login_required
+@require_access('analytics', 'full')
+def legacy_dashboard():
+    """The former analytics dashboard (GA4 and production usage), kept for reference."""
     # Trigger incremental sync on dashboard load (rate-limited to once per hour)
     try:
         sync_result = sync_new_events()
@@ -78,7 +238,7 @@ def dashboard():
 
 @analytics_bp.route('/user-map')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def user_map():
     """User locations map view."""
     breadcrumbs = [
@@ -90,7 +250,7 @@ def user_map():
 
 @analytics_bp.route('/research-map')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def research_map():
     """Research activity map view."""
     breadcrumbs = [
@@ -102,7 +262,7 @@ def research_map():
 
 @analytics_bp.route('/lender-map')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def lender_map():
     """Lender interest map view."""
     breadcrumbs = [
@@ -114,7 +274,7 @@ def lender_map():
 
 @analytics_bp.route('/coalitions')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def coalitions():
     """Coalition opportunities table view."""
     breadcrumbs = [
@@ -126,7 +286,7 @@ def coalitions():
 
 @analytics_bp.route('/users')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def users():
     """Users tab view."""
     breadcrumbs = [
@@ -138,7 +298,7 @@ def users():
 
 @analytics_bp.route('/costs')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def costs():
     """BigQuery costs monitoring view."""
     breadcrumbs = [
@@ -154,7 +314,7 @@ def costs():
 
 @analytics_bp.route('/api/summary')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def api_summary():
     """Get summary metrics for dashboard."""
     try:
@@ -167,7 +327,7 @@ def api_summary():
 
 @analytics_bp.route('/api/user-locations')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def api_user_locations():
     """Get user location clusters."""
     try:
@@ -189,7 +349,7 @@ def api_user_locations():
 
 @analytics_bp.route('/api/research-activity')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def api_research_activity():
     """Get research activity by county."""
     try:
@@ -213,7 +373,7 @@ def api_research_activity():
 
 @analytics_bp.route('/api/lender-interest')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def api_lender_interest():
     """Get lender interest data."""
     try:
@@ -235,7 +395,7 @@ def api_lender_interest():
 
 @analytics_bp.route('/api/coalition-opportunities')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def api_coalition_opportunities():
     """Get coalition-building opportunities."""
     try:
@@ -256,7 +416,7 @@ def api_coalition_opportunities():
 
 @analytics_bp.route('/api/entity-users')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def api_entity_users():
     """Get users researching a specific entity (county or lender)."""
     try:
@@ -280,7 +440,7 @@ def api_entity_users():
 
 @analytics_bp.route('/api/timeline')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def api_timeline():
     """Get activity timeline data."""
     try:
@@ -293,7 +453,7 @@ def api_timeline():
 
 @analytics_bp.route('/lender-interest/<lender_id>')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def lender_detail(lender_id):
     """Lender detail page showing reports and researchers for a specific lender."""
     breadcrumbs = [
@@ -306,7 +466,7 @@ def lender_detail(lender_id):
 
 @analytics_bp.route('/api/lender-detail/<lender_id>')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def api_lender_detail(lender_id):
     """Get detailed data for a specific lender including reports and researchers."""
     try:
@@ -320,7 +480,7 @@ def api_lender_detail(lender_id):
 
 @analytics_bp.route('/api/users')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def api_users():
     """Get list of users with activity summary."""
     try:
@@ -335,7 +495,7 @@ def api_users():
 
 @analytics_bp.route('/api/users/<user_id>/activity')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def api_user_activity(user_id):
     """Get detailed activity for a specific user."""
     try:
@@ -349,7 +509,7 @@ def api_user_activity(user_id):
 
 @analytics_bp.route('/api/user-types')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def api_user_types():
     """Get list of distinct user types for filtering."""
     try:
@@ -377,13 +537,14 @@ def health():
 
 @analytics_bp.route('/api/costs')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def api_costs():
     """
     Get BigQuery cost summary for the cost monitoring dashboard.
 
     Query params:
         days: Number of days to look back (default 30)
+        env: all (default) or an env label (production, testing, local)
 
     Returns:
         JSON with cost breakdown by app, daily costs, and totals.
@@ -392,7 +553,8 @@ def api_costs():
         from .bq import get_cost_summary
         days = request.args.get('days', 30, type=int)
         skip_cache = request.args.get('refresh', '').strip() == '1'
-        data = get_cost_summary(days=days, skip_cache=skip_cache)
+        env = request.args.get('env', 'all')
+        data = get_cost_summary(days=days, skip_cache=skip_cache, env=env)
         return jsonify({'success': True, 'data': data})
     except Exception as e:
         import traceback
@@ -402,7 +564,7 @@ def api_costs():
 
 @analytics_bp.route('/api/ai-costs')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def api_ai_costs():
     """
     Get AI API cost summary (Claude usage).
@@ -457,7 +619,7 @@ def api_force_sync():
 
 @analytics_bp.route('/api/lookup-county-fips')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def api_lookup_county_fips():
     """
     Look up county FIPS code from county name and state.
@@ -506,7 +668,7 @@ def api_lookup_county_fips():
 
 @analytics_bp.route('/api/export')
 @login_required
-@staff_required
+@require_access('analytics', 'full')
 def api_export():
     """
     Export analytics data to Excel with multiple joinable sheets.
@@ -815,3 +977,7 @@ def api_export():
         import traceback
         traceback.print_exc()
         return jsonify({'success': False, 'error': str(e)}), 500
+
+
+from .pricing_routes import register_pricing_routes  # noqa: E402  (the Pricing tab routes live in their own module)
+register_pricing_routes(analytics_bp, get_context)

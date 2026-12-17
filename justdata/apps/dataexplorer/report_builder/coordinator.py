@@ -2,8 +2,9 @@
 
 The build_area_report orchestrator contains inline shared state (e.g.,
 fixed_quartile_shares used across multiple sections) and runs the table
-builders from sections/. It is intentionally kept monolithic rather
-than further refactored — this PR only splits the file, not the function.
+builders from sections/. Section 1 year charts and the Section 2 tables are
+built by sections/section2.py, so the same code serves the page's years and the
+Excel download's longer run of years (build_area_excel_years, excel_years.py).
 """
 import gc
 import logging
@@ -13,7 +14,9 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import pandas as pd
 
-from justdata.apps.dataexplorer.report_builder.queries import fetch_acs_housing_data
+from justdata.apps.dataexplorer.report_builder.housing_fetch import (
+    fetch_acs_housing_data_parallel as fetch_acs_housing_data,
+)
 from justdata.apps.dataexplorer.report_builder.sections.housing_costs import (
     create_housing_costs_table,
 )
@@ -31,37 +34,86 @@ from justdata.apps.dataexplorer.report_builder.sections.lender_neighborhood_inco
 )
 from justdata.apps.dataexplorer.report_builder.sections.lender_race_ethnicity import (
     create_lender_race_ethnicity_table,
+    population_race_groups,
+    shown_race_groups,
 )
 from justdata.apps.dataexplorer.report_builder.sections.loan_costs import (
     create_lender_loan_costs_table,
-    create_loan_costs_table,
 )
 from justdata.apps.dataexplorer.report_builder.sections.owner_occupancy import (
     create_owner_occupancy_table,
 )
-from justdata.apps.dataexplorer.shared.filters import filter_df_by_loan_purpose
+from justdata.apps.dataexplorer.report_builder.sections.section2 import (
+    build_section2_tables,
+    purpose_over_time,
+)
+from justdata.apps.dataexplorer.report_builder.income_switch import period_note
+from justdata.apps.dataexplorer.report_builder.top_lenders import (
+    S3_DEFAULT, S3_MAX, add_rank, names_for_size, size_keys, top_lender_names as top_lender_names_for,
+)
+from justdata.apps.dataexplorer.excel_years import EXCEL_KEY, page_rows_frame
+from justdata.shared.utils.race_disclosure import disclosure as race_disclosure, year_rows as race_year_rows
+from justdata.apps.dataexplorer.shared.filters import filter_df_by_loan_purpose, purpose_views
 
 # Import LendSight's proven table building functions
-from justdata.apps.lendsight.report_builder import (
-    create_demographic_overview_table,
-    create_income_borrowers_table,
-    create_income_tracts_table,
-    create_minority_tracts_table,
-    calculate_mortgage_hhi_for_year,
-)
+from justdata.apps.lendsight.report_builder import calculate_mortgage_hhi_for_year
 from justdata.apps.lendsight.hud_processor import get_hud_data_for_counties
 
 logger = logging.getLogger(__name__)
 
 
-def build_area_report(
+# Each purpose groups its HMDA codes. (Looping code by code overwrote Refinance
+# with cash-out refinance only (32) and Home Equity with code 4 only.)
+HHI_PURPOSE_GROUPS = {
+    'Home Purchase': ['1'],
+    'Refinance': ['31', '32'],
+    'Home Equity': ['2', '4'],
+}
+
+
+def hhi_by_year_and_purpose(df: pd.DataFrame, years: List[int]) -> List[Dict[str, Any]]:
+    """[{'year', 'Home Purchase', 'Refinance', 'Home Equity'}]: HHI on loan dollar volume."""
+    out = []
+    for year in sorted(years):
+        year_df = df[df['year'] == year]
+        row = {'year': year}
+        for purpose_name, codes in HHI_PURPOSE_GROUPS.items():
+            purpose_df = year_df[year_df['loan_purpose'].astype(str).isin(codes)]
+            if purpose_df.empty:
+                row[purpose_name] = None
+                continue
+            res = calculate_mortgage_hhi_for_year(purpose_df, year)
+            row[purpose_name] = res['hhi'] if res['hhi'] is not None else None
+        out.append(row)
+    return out
+
+
+def build_area_report(hmda_data: List[Dict[str, Any]], geoids: List[str], years: List[int], *args, **kwargs) -> Dict[str, Any]:
+    """Build the Area Report (see _build_area_report for the arguments).
+
+    The tract universe for minority quartiles and population shares is the
+    selected counties (`geoids`), every census tract in them, loans or not.
+    """
+    from justdata.apps.lendsight.report_builder.sections.tract_universe import (
+        reset_tract_scope, set_tract_scope)
+    token = set_tract_scope(geoids, app_name='dataexplorer', expand_cbsa=False)
+    try:
+        return _build_area_report(hmda_data, geoids, years, *args, **kwargs)
+    finally:
+        reset_tract_scope(token)
+
+
+def _build_area_report(
     hmda_data: List[Dict[str, Any]],  # Changed: Now expects list of dicts, just like LendSight
     geoids: List[str],
     years: List[int],
     census_data: Dict = None,
     historical_census_data: Dict = None,
     progress_tracker=None,
-    action_taken: List[str] = None  # Track whether this is originations or applications
+    action_taken: List[str] = None,  # Track whether this is originations or applications
+    loan_purposes: List[str] = None,  # Chosen purposes ('purchase', 'refinance', 'equity'); None means all three
+    export_years: List[int] = None,  # Years for the Excel download (the page years and earlier ones); rows must hold them
+    housing_prefetch=None  # housing_overlap.HousingPrefetch started before the loan queries
 ) -> Dict[str, Any]:
     """
     Build area analysis report data structure.
@@ -98,6 +150,10 @@ def build_area_report(
         historical_census_data: Optional historical census data for chart
         progress_tracker: Optional progress tracker
         action_taken: Optional list of action_taken codes to track data type
+        loan_purposes: Optional chosen loan purposes; limits the purpose views that are built
+        export_years: Optional longer run of years for the Excel download. hmda_data then
+            holds these years; the page is built from `years` only and the extra
+            years go to report_data['excel_years'] (excel_years.py).
         
     Returns:
         Dictionary with report data organized by sections
@@ -113,20 +169,36 @@ def build_area_report(
     report_data['data_type'] = 'applications' if is_applications else 'originations'
     
     # Convert to DataFrame - exactly like LendSight does
-    # Memory optimization: Use more efficient dtypes where possible
-    df = pd.DataFrame(hmda_data)
-    
-    # Clean and prepare data - use LendSight's cleaning function
+    df_all = pd.DataFrame(hmda_data)
+
+    # Clean and prepare data - use LendSight's cleaning function (row by row)
     from justdata.apps.lendsight.report_builder import clean_mortgage_data
-    df = clean_mortgage_data(df)
-    
+    df_all = clean_mortgage_data(df_all)
+
+    # Borrower income shares count only loans that reported income above zero (as LendSight
+    # since 2026-12-07). Rows without the reported-income columns keep total loans as the base.
+    from justdata.apps.dataexplorer.report_builder.income_switch import use_reported_income
+    if 'total_originations' in df_all.columns and 'year' in df_all.columns:
+        df_all, _ = use_reported_income(df_all)
+
     # Split geoid5 into state_fips and county_fips for tract population data functions
     # geoid5 is a 5-digit code: first 2 digits = state FIPS, last 3 digits = county FIPS
-    if 'geoid5' in df.columns and ('state_fips' not in df.columns or 'county_fips' not in df.columns):
-        df['state_fips'] = df['geoid5'].astype(str).str[:2].astype(int)
-        df['county_fips'] = df['geoid5'].astype(str).str[2:].astype(int)
+    if 'geoid5' in df_all.columns and ('state_fips' not in df_all.columns or 'county_fips' not in df_all.columns):
+        df_all['state_fips'] = df_all['geoid5'].astype(str).str[:2].astype(int)
+        df_all['county_fips'] = df_all['geoid5'].astype(str).str[2:].astype(int)
         logger.info(f"[DEBUG] Split geoid5 into state_fips and county_fips")
-    
+
+    # The rows may hold more years than the page shows (the Excel download's extra
+    # years, excel_years.py). Everything on the page is built from the page years only.
+    df = page_rows_frame(df_all, years)
+
+    # One name and one type per LEI, so renamed lenders keep every year and a
+    # lender's type no longer depends on row order (lender_identity.py).
+    from justdata.apps.dataexplorer.report_builder.lender_identity import canonicalize_lenders
+    df = canonicalize_lenders(df)
+    if not export_years:
+        del df_all
+
     # Memory optimization: Delete original data after DataFrame creation
     del hmda_data
     import gc
@@ -181,105 +253,9 @@ def build_area_report(
         'geoids': geoids
     }
     
-    # Section 1: Table 2 - Loans by Loan Purpose Over Time
-    # Aggregate loans by year and loan purpose
-    if 'loan_purpose' in df.columns and not df.empty:
-        loan_purpose_data = []
-        for year in sorted(years):
-            year_df = df[df['year'] == year]
-            if not year_df.empty:
-                # Map loan purpose codes to readable names
-                # HMDA codes: 1=purchase, 31/32=refinance, 2/4=home equity
-                purpose_map = {
-                    '1': 'Home Purchase',
-                    '31': 'Refinance',  # HMDA code 31 is refinance
-                    '32': 'Refinance',  # HMDA code 32 is cash-out refinance
-                    'purchase': 'Home Purchase',
-                    'refinance': 'Refinance',
-                    '2': 'Home Equity',  # HMDA code 2 is home equity
-                    '4': 'Home Equity',  # HMDA code 4 is also home equity
-                    'equity': 'Home Equity',
-                    '3': 'Home Improvement',  # HMDA code 3 is home improvement
-                    '33': 'Home Improvement',
-                    '34': 'Home Improvement',
-                    '5': 'Other',
-                    '35': 'Other'
-                }
-                
-                # Group by loan purpose
-                purpose_totals = {}
-                for purpose_code in year_df['loan_purpose'].unique():
-                    purpose_df = year_df[year_df['loan_purpose'] == purpose_code]
-                    total = int(purpose_df['total_originations'].sum())
-                    purpose_name = purpose_map.get(str(purpose_code), 'Other')
-                    if purpose_name in purpose_totals:
-                        purpose_totals[purpose_name] += total
-                    else:
-                        purpose_totals[purpose_name] = total
-                
-                # Only include the three main purposes
-                loan_purpose_data.append({
-                    'year': year,
-                    'Home Purchase': purpose_totals.get('Home Purchase', 0),
-                    'Refinance': purpose_totals.get('Refinance', 0),
-                    'Home Equity': purpose_totals.get('Home Equity', 0)
-                })
-        
-        report_data['loan_purpose_over_time'] = loan_purpose_data
-    else:
-        report_data['loan_purpose_over_time'] = []
-    
-    # Section 1: Table 3 - Loan Amounts by Loan Purpose Over Time
-    # Aggregate loan amounts by year and loan purpose
-    if 'loan_purpose' in df.columns and 'total_loan_amount' in df.columns and not df.empty:
-        loan_amount_purpose_data = []
-        for year in sorted(years):
-            year_df = df[df['year'] == year]
-            if not year_df.empty:
-                # Map loan purpose codes to readable names (same as above)
-                purpose_map = {
-                    '1': 'Home Purchase',
-                    '31': 'Refinance',
-                    '32': 'Refinance',
-                    'purchase': 'Home Purchase',
-                    'refinance': 'Refinance',
-                    '2': 'Home Equity',
-                    '4': 'Home Equity',
-                    'equity': 'Home Equity',
-                    '3': 'Home Improvement',
-                    '33': 'Home Improvement',
-                    '34': 'Home Improvement',
-                    '5': 'Other',
-                    '35': 'Other'
-                }
-                
-                # Group by loan purpose and sum loan amounts
-                purpose_amounts = {}
-                for purpose_code in year_df['loan_purpose'].unique():
-                    purpose_df = year_df[year_df['loan_purpose'] == purpose_code]
-                    # Sum total_loan_amount (convert to int if needed)
-                    total_amount = purpose_df['total_loan_amount'].sum()
-                    if pd.notna(total_amount):
-                        total_amount = int(total_amount)
-                    else:
-                        total_amount = 0
-                    purpose_name = purpose_map.get(str(purpose_code), 'Other')
-                    if purpose_name in purpose_amounts:
-                        purpose_amounts[purpose_name] += total_amount
-                    else:
-                        purpose_amounts[purpose_name] = total_amount
-                
-                # Only include the three main purposes
-                loan_amount_purpose_data.append({
-                    'year': year,
-                    'Home Purchase': purpose_amounts.get('Home Purchase', 0),
-                    'Refinance': purpose_amounts.get('Refinance', 0),
-                    'Home Equity': purpose_amounts.get('Home Equity', 0)
-                })
-        
-        report_data['loan_amount_purpose_over_time'] = loan_amount_purpose_data
-    else:
-        report_data['loan_amount_purpose_over_time'] = []
+    # Section 1: Tables 2 and 3 - loans and loan dollars by loan purpose over time
+    report_data['loan_purpose_over_time'] = purpose_over_time(df, years, 'total_originations')
+    report_data['loan_amount_purpose_over_time'] = purpose_over_time(df, years, 'total_loan_amount')
     
     # Section 1: Tables 4-6 - Housing Data
     if progress_tracker:
@@ -287,7 +263,12 @@ def build_area_report(
     
     try:
         logger.info(f"[DEBUG] Starting housing data fetch for {len(geoids)} geoids: {geoids[:3]}...")
-        housing_data = fetch_acs_housing_data(geoids)
+        if housing_prefetch is not None and housing_prefetch.matches(geoids):
+            # Started before the loan queries; an empty result (failed fetch) leaves the
+            # housing tables at their blank values, as a Census table that does not answer.
+            housing_data = housing_prefetch.result()
+        else:
+            housing_data = fetch_acs_housing_data(geoids)
         logger.info(f"[DEBUG] Fetched housing data for {len(housing_data)} counties")
         logger.info(f"[DEBUG] Housing data keys: {list(housing_data.keys())}")
         if housing_data:
@@ -394,254 +375,48 @@ def build_area_report(
     from justdata.apps.lendsight.report_builder import (
         calculate_minority_quartiles, 
         classify_tract_minority_quartile,
-        get_tract_population_data_for_counties
+        get_tract_population_data_for_counties,
+        minority_population_shares,
+        tract_income_population_shares
     )
     
     fixed_quartile_shares = {}
     fixed_tract_income_shares = {}  # For Table 3
+    area_quartiles = None  # also used by Section 3 so both sections use the same tract bands
+    tract_pop_data = None
     if not recent_years_df.empty and 'tract_minority_population_percent' in recent_years_df.columns:
-        # Calculate quartiles from full dataset
-        quartiles = calculate_minority_quartiles(recent_years_df)
-        recent_years_df_copy = recent_years_df.copy()
-        recent_years_df_copy['minority_quartile'] = recent_years_df_copy['tract_minority_population_percent'].apply(
-            lambda x: classify_tract_minority_quartile(x, quartiles)
-        )
-        
-        # Get tract population data
-        tract_pop_data = get_tract_population_data_for_counties(recent_years_df_copy)
-        
-        # Calculate population shares from full dataset
-        unique_tracts = recent_years_df_copy[['tract_code', 'minority_quartile', 'tract_minority_population_percent']].drop_duplicates()
-        total_tracts = len(unique_tracts)
-        
-        if tract_pop_data and len(tract_pop_data) > 0:
-            total_population = 0
-            mmct_population = 0
-            quartile_populations = {'low': 0, 'moderate': 0, 'middle': 0, 'high': 0}
-            
-            if 'state_fips' in recent_years_df_copy.columns and 'county_fips' in recent_years_df_copy.columns:
-                tract_to_fips = recent_years_df_copy[['tract_code', 'state_fips', 'county_fips']].drop_duplicates()
-                tract_fips_map = {}
-                for _, row in tract_to_fips.iterrows():
-                    tract_code_short = str(row['tract_code']).zfill(6)
-                    state_fips = str(int(row['state_fips'])).zfill(2)
-                    county_fips = str(int(row['county_fips'])).zfill(3)
-                    full_tract_code = f"{state_fips}{county_fips}{tract_code_short}"
-                    tract_fips_map[tract_code_short] = full_tract_code
-                
-                for _, tract_row in unique_tracts.iterrows():
-                    tract_code_short = str(tract_row['tract_code']).zfill(6)
-                    tract_minority_pct = tract_row['tract_minority_population_percent']
-                    quartile = tract_row['minority_quartile']
-                    
-                    full_tract_code = tract_fips_map.get(tract_code_short)
-                    if full_tract_code and full_tract_code in tract_pop_data:
-                        pop = tract_pop_data[full_tract_code]['total_population']
-                        total_population += pop
-                        
-                        if tract_minority_pct >= 50:
-                            mmct_population += pop
-                        
-                        if quartile in quartile_populations:
-                            quartile_populations[quartile] += pop
-            
-            if total_population > 0:
-                fixed_quartile_shares['mmct'] = (mmct_population / total_population) * 100
-                fixed_quartile_shares['low'] = (quartile_populations['low'] / total_population) * 100
-                fixed_quartile_shares['moderate'] = (quartile_populations['moderate'] / total_population) * 100
-                fixed_quartile_shares['middle'] = (quartile_populations['middle'] / total_population) * 100
-                fixed_quartile_shares['high'] = (quartile_populations['high'] / total_population) * 100
-            elif total_tracts > 0:
-                # Fallback to tract distribution
-                mmct_tracts = unique_tracts[unique_tracts['tract_minority_population_percent'] >= 50]
-                fixed_quartile_shares['mmct'] = (len(mmct_tracts) / total_tracts * 100) if total_tracts > 0 else 0
-                fixed_quartile_shares['low'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'low']) / total_tracts * 100
-                fixed_quartile_shares['moderate'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'moderate']) / total_tracts * 100
-                fixed_quartile_shares['middle'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'middle']) / total_tracts * 100
-                fixed_quartile_shares['high'] = len(unique_tracts[unique_tracts['minority_quartile'] == 'high']) / total_tracts * 100
-        
+        # Every populated tract of the selected counties, from the FFIEC tract file
+        tract_pop_data = get_tract_population_data_for_counties(recent_years_df, app_name='dataexplorer')
+
+        # Quartile cutoffs: percentiles of the minority share across ALL tracts of the
+        # selected area, loans or not (the tracts in the loan rows only if the lookup failed)
+        quartiles = calculate_minority_quartiles(recent_years_df, tract_pop_data)
+        area_quartiles = quartiles
+
+        # Population shares: the share of the area's people in each quartile, over every
+        # populated tract keyed on the full 11-digit tract GEOID. A tract without a
+        # population figure is not counted; there is no fallback to counting tracts (Jay, 2026-12-04).
+        fixed_quartile_shares = minority_population_shares(recent_years_df, tract_pop_data, quartiles)
+
         logger.info(f"[DEBUG] Calculated fixed quartile shares from full dataset: {fixed_quartile_shares}")
     
-    # Calculate tract income shares once using full dataset (all loans) for Table 3
-    # This ensures Population Share doesn't change when switching loan purpose tabs
+    # Tract income shares once, from the full dataset (all loans), for Table 3, so the
+    # column doesn't change between loan purpose tabs. Population share by tract
+    # income band; tracts without a population figure are left out (Jay, 2026-12-04).
     if not recent_years_df.empty and 'tract_to_msa_income_percentage' in recent_years_df.columns:
-        # Get unique tracts with their income percentages
-        unique_tracts_income = recent_years_df[['tract_code', 'tract_to_msa_income_percentage']].drop_duplicates()
-        unique_tracts_income_clean = unique_tracts_income.dropna(subset=['tract_to_msa_income_percentage'])
-        total_valid_tracts = len(unique_tracts_income_clean)
-        
-        if total_valid_tracts > 0:
-            # Classify tracts by income level
-            low_tracts = len(unique_tracts_income_clean[unique_tracts_income_clean['tract_to_msa_income_percentage'] <= 50])
-            moderate_tracts = len(unique_tracts_income_clean[
-                (unique_tracts_income_clean['tract_to_msa_income_percentage'] > 50) &
-                (unique_tracts_income_clean['tract_to_msa_income_percentage'] <= 80)
-            ])
-            middle_tracts = len(unique_tracts_income_clean[
-                (unique_tracts_income_clean['tract_to_msa_income_percentage'] > 80) &
-                (unique_tracts_income_clean['tract_to_msa_income_percentage'] <= 120)
-            ])
-            upper_tracts = len(unique_tracts_income_clean[unique_tracts_income_clean['tract_to_msa_income_percentage'] > 120])
-            
-            # Calculate shares as percentage of total tracts
-            fixed_tract_income_shares['low'] = (low_tracts / total_valid_tracts * 100) if total_valid_tracts > 0 else 0
-            fixed_tract_income_shares['moderate'] = (moderate_tracts / total_valid_tracts * 100) if total_valid_tracts > 0 else 0
-            fixed_tract_income_shares['lmict'] = fixed_tract_income_shares['low'] + fixed_tract_income_shares['moderate']
-            fixed_tract_income_shares['middle'] = (middle_tracts / total_valid_tracts * 100) if total_valid_tracts > 0 else 0
-            fixed_tract_income_shares['upper'] = (upper_tracts / total_valid_tracts * 100) if total_valid_tracts > 0 else 0
-            
-            logger.info(f"[DEBUG] Calculated fixed tract income shares from full dataset: {fixed_tract_income_shares}")
-    
-    # Generate tables for each loan purpose: all, purchase, refinance, equity
-    loan_purposes = ['all', 'purchase', 'refinance', 'equity']
-    section2_tables = {}
-    
-    for purpose in loan_purposes:
-        logger.info(f"[DEBUG] Building Section 2 tables for loan purpose: {purpose}")
-        purpose_df = filter_df_by_loan_purpose(recent_years_df, purpose)
-        
-        if purpose_df.empty:
-            logger.warning(f"[DEBUG] No data for loan purpose: {purpose}")
-            section2_tables[purpose] = {
-                'loans_by_race_ethnicity': pd.DataFrame(),
-                'loans_by_borrower_income': pd.DataFrame(),
-                'loans_by_neighborhood_income': pd.DataFrame(),
-                'loans_by_neighborhood_demographics': pd.DataFrame()
-            }
-            continue
-        
-        # Table 1: Loans by Race and Ethnicity
-        race_columns = ['hispanic_originations', 'black_originations', 'white_originations', 
-                       'asian_originations', 'native_american_originations', 'hopi_originations',
-                       'multi_racial_originations']
-        missing_race = [col for col in race_columns if col not in purpose_df.columns]
-        if missing_race:
-            logger.error(f"[DEBUG] CANNOT create demographic table for {purpose} - missing columns: {missing_race}")
-            loans_by_race_ethnicity = pd.DataFrame()
-        else:
-            # Use historical_census_data if available, otherwise fall back to census_data
-            # Both formats are supported by create_demographic_overview_table
-            census_data_for_table = historical_census_data if historical_census_data else census_data
-            if not census_data_for_table:
-                logger.warning(f"[DEBUG] No census data available for demographic table (historical_census_data: {bool(historical_census_data)}, census_data: {bool(census_data)})")
-            
-            loans_by_race_ethnicity = create_demographic_overview_table(
-                purpose_df, 
-                recent_years, 
-                census_data=census_data_for_table
-            )
-        
-        # Table 2: Loans by Borrower Income
-        loans_by_borrower_income = create_income_borrowers_table(
-            purpose_df,
-            recent_years,
-            hud_data=hud_data
-        )
+        if tract_pop_data is None:
+            tract_pop_data = get_tract_population_data_for_counties(recent_years_df, app_name='dataexplorer')
+        fixed_tract_income_shares = tract_income_population_shares(recent_years_df, tract_pop_data)
+        logger.info(f"[DEBUG] Population shares by tract income band: {fixed_tract_income_shares}")
 
-        # Add income ranges to borrower income table labels
-        if isinstance(loans_by_borrower_income, pd.DataFrame) and not loans_by_borrower_income.empty and 'Metric' in loans_by_borrower_income.columns:
-            income_range_map = {
-                'Low Income Borrowers': 'Low Income Borrowers (≤50% of AMFI)',
-                'Moderate Income Borrowers': 'Moderate Income Borrowers (>50% and ≤80% of AMFI)',
-                'Middle Income Borrowers': 'Middle Income Borrowers (>80% and ≤120% of AMFI)',
-                'Upper Income Borrowers': 'Upper Income Borrowers (>120% of AMFI)',
-                'Low to Moderate Income Borrowers': 'Low to Moderate Income Borrowers (≤80% of AMFI)'
-            }
-            loans_by_borrower_income['Metric'] = loans_by_borrower_income['Metric'].replace(income_range_map)
-        
-        # Table 3: Loans by Neighborhood Income
-        loans_by_neighborhood_income = create_income_tracts_table(
-            purpose_df, 
-            recent_years, 
-            hud_data=hud_data,
-            census_data=census_data
-        )
-        
-        # Add income ranges to neighborhood income table labels
-        if isinstance(loans_by_neighborhood_income, pd.DataFrame) and not loans_by_neighborhood_income.empty and 'Metric' in loans_by_neighborhood_income.columns:
-            tract_income_range_map = {
-                'Low Income Census Tracts': 'Low Income Census Tracts (≤50% of AMFI)',
-                'Moderate Income Census Tracts': 'Moderate Income Census Tracts (>50% and ≤80% of AMFI)',
-                'Middle Income Census Tracts': 'Middle Income Census Tracts (>80% and ≤120% of AMFI)',
-                'Upper Income Census Tracts': 'Upper Income Census Tracts (>120% of AMFI)',
-                'Low to Moderate Income Census Tracts': 'Low to Moderate Income Census Tracts (≤80% of AMFI)'
-            }
-            loans_by_neighborhood_income['Metric'] = loans_by_neighborhood_income['Metric'].replace(tract_income_range_map)
-        
-        # Override Population Share column with fixed values from full dataset
-        # This ensures Population Share doesn't change when switching loan purpose tabs
-        if isinstance(loans_by_neighborhood_income, pd.DataFrame) and not loans_by_neighborhood_income.empty:
-            if 'Population Share (%)' in loans_by_neighborhood_income.columns and fixed_tract_income_shares:
-                # Map metric names to income share keys
-                for idx, row in loans_by_neighborhood_income.iterrows():
-                    metric = row['Metric']
-                    # Extract income category from metric label
-                    if 'Low to Moderate Income' in metric or 'LMI' in metric:
-                        share_key = 'lmict'
-                    elif 'Low Income' in metric and 'Moderate' not in metric:
-                        share_key = 'low'
-                    elif 'Moderate Income' in metric:
-                        share_key = 'moderate'
-                    elif 'Middle Income' in metric:
-                        share_key = 'middle'
-                    elif 'Upper Income' in metric:
-                        share_key = 'upper'
-                    else:
-                        share_key = None
-                    
-                    if share_key and share_key in fixed_tract_income_shares:
-                        loans_by_neighborhood_income.at[idx, 'Population Share (%)'] = f"{fixed_tract_income_shares[share_key]:.1f}%"
-        
-        # Table 4: Loans by Neighborhood Demographics
-        # Use historical_census_data if available, otherwise fall back to census_data
-        census_data_for_minority = historical_census_data if historical_census_data else census_data
-        loans_by_neighborhood_demographics = create_minority_tracts_table(
-            purpose_df, 
-            recent_years, 
-            census_data=census_data_for_minority
-        )
-        
-        # Override Population Share column with fixed values from full dataset
-        # This ensures Population Share doesn't change when switching loan purpose tabs
-        if isinstance(loans_by_neighborhood_demographics, pd.DataFrame) and not loans_by_neighborhood_demographics.empty:
-            if 'Population Share (%)' in loans_by_neighborhood_demographics.columns and fixed_quartile_shares:
-                logger.info(f"[DEBUG] Overriding Population Share for Table 4 with fixed values: {fixed_quartile_shares}")
-                # Map metric names to quartile share keys
-                # Get quartile ranges for labels (from the table itself)
-                for idx, row in loans_by_neighborhood_demographics.iterrows():
-                    metric = row['Metric']
-                    # Extract quartile from metric label (handle various formats)
-                    share_key = None
-                    if 'Low Minority' in metric:
-                        share_key = 'low'
-                    elif 'Moderate Minority' in metric:
-                        share_key = 'moderate'
-                    elif 'Middle Minority' in metric:
-                        share_key = 'middle'
-                    elif 'High Minority' in metric:
-                        share_key = 'high'
-                    elif 'Majority Minority' in metric:
-                        share_key = 'mmct'
-                    
-                    if share_key and share_key in fixed_quartile_shares:
-                        old_value = loans_by_neighborhood_demographics.at[idx, 'Population Share (%)']
-                        new_value = f"{fixed_quartile_shares[share_key]:.1f}%"
-                        loans_by_neighborhood_demographics.at[idx, 'Population Share (%)'] = new_value
-                        logger.info(f"[DEBUG] Overrode Population Share for '{metric}': {old_value} -> {new_value}")
-                    else:
-                        logger.warning(f"[DEBUG] Could not find share_key for metric '{metric}' or share_key '{share_key}' not in fixed_quartile_shares")
-        
-        # Table 5: Loan Costs (new)
-        loans_by_loan_costs = create_loan_costs_table(purpose_df, recent_years)
-        
-        section2_tables[purpose] = {
-            'loans_by_race_ethnicity': loans_by_race_ethnicity,
-            'loans_by_borrower_income': loans_by_borrower_income,
-            'loans_by_neighborhood_income': loans_by_neighborhood_income,
-            'loans_by_neighborhood_demographics': loans_by_neighborhood_demographics,
-            'loans_by_loan_costs': loans_by_loan_costs
-        }
-    
+    # Generate tables for each chosen loan purpose: purchase, refinance, equity. There is no combined view.
+    # Only the views the page will show (see purpose_views), so page, Excel and stored report agree
+    loan_purposes = purpose_views(loan_purposes)
+    section2_tables = build_section2_tables(
+        recent_years_df, recent_years, loan_purposes, census_data=census_data,
+        historical_census_data=historical_census_data, hud_data=hud_data,
+        fixed_tract_income_shares=fixed_tract_income_shares, fixed_quartile_shares=fixed_quartile_shares)
+
     report_data['section2'] = {
         'years': recent_years,
         'by_purpose': section2_tables
@@ -663,6 +438,7 @@ def build_area_report(
     latest_year = max(years)
     latest_year_df = df[df['year'] == latest_year].copy()
     
+    all_lenders_tables = {}  # every lender, for the Excel download only
     # Check if lender_name column exists
     lender_col = None
     if 'lender_name' in latest_year_df.columns:
@@ -686,7 +462,15 @@ def build_area_report(
             }
     else:
         section3_tables = {}
-        
+        # The race columns Section 3 shows are the same for every loan purpose: a group is a column when it is at
+        # least 1% of the area's population (Jay, 2026-12-13). With no census figures, the loans decide: a group
+        # that is at least 1% of the area's loans in any purpose view.
+        stable_race_groups = population_race_groups(historical_census_data if historical_census_data else census_data)
+        if stable_race_groups is None:
+            stable_race_groups = set()
+            for _p in loan_purposes:
+                stable_race_groups |= shown_race_groups(filter_df_by_loan_purpose(df, _p))
+
         for purpose in loan_purposes:
             logger.info(f"[DEBUG] Building Section 3 tables for loan purpose: {purpose}")
             
@@ -707,9 +491,11 @@ def build_area_report(
             
             # Get top 10 lenders for this loan purpose
             purpose_latest_df_clean = purpose_latest_df[purpose_latest_df[lender_col].notna()].copy()
-            lender_totals = purpose_latest_df_clean.groupby(lender_col)['total_originations'].sum().reset_index()
-            lender_totals = lender_totals.sort_values('total_originations', ascending=False)
-            top_lender_names = lender_totals.head(10)[lender_col].tolist()
+            # The web page's Show menu reads up to S3_MAX ranked lenders; the default view is the top 10.
+            ranked_names = top_lender_names_for(purpose_latest_df_clean, lender_col, n=S3_MAX)
+            lender_total = int(purpose_latest_df_clean[lender_col].nunique())
+            top_lender_names = ranked_names[:S3_DEFAULT]
+            race_by_size, income_by_size, costs_totals = {}, {}, {}
             logger.info(f"[DEBUG] Top {len(top_lender_names)} lenders for {purpose}: {top_lender_names[:3]}...")
             
             # Filter full DataFrame (all years) for these top lenders and this loan purpose
@@ -722,6 +508,8 @@ def build_area_report(
                     top_lenders_df = top_lenders_df.rename(columns={lender_col: 'lender_name'})
             
             # Create lender-focused tables
+            race_note_top = race_disclosure([], "these lenders' loans", 'in this table')
+            income_note_top = ''
             if top_lenders_df.empty:
                 loans_by_race_ethnicity_lenders = pd.DataFrame()
                 loans_by_borrower_income_lenders = pd.DataFrame()
@@ -732,17 +520,48 @@ def build_area_report(
                 # Use historical_census_data if available, otherwise fall back to census_data
                 census_data_for_lenders = historical_census_data if historical_census_data else census_data
                 loans_by_race_ethnicity_lenders = create_lender_race_ethnicity_table(
-                    top_lenders_df, years, census_data=census_data_for_lenders
+                    top_lenders_df, years, census_data=census_data_for_lenders, groups=stable_race_groups
                 )
+                race_note_top = race_disclosure(race_year_rows(top_lenders_df, years),
+                                                "these lenders' loans", 'in this table')
                 loans_by_borrower_income_lenders = create_lender_borrower_income_table(
                     top_lenders_df, years, hud_data=hud_data
                 )
+                income_note_top = period_note(top_lenders_df)
                 loans_by_neighborhood_income_lenders = create_lender_neighborhood_income_table(
                     top_lenders_df, years, hud_data=hud_data, census_data=census_data_for_lenders
                 )
                 loans_by_neighborhood_demographics_lenders = create_lender_neighborhood_demographics_table(
-                    top_lenders_df, years, census_data=census_data_for_lenders
+                    top_lenders_df, years, census_data=census_data_for_lenders, quartiles=area_quartiles
                 )
+
+                # Widen the four tables to the ranked list for the Show menu. Each lender's row is the
+                # same as before; the race columns stay the ones the top 10 picked (1% rule).
+                ranked_df = purpose_df[purpose_df[lender_col].isin(ranked_names)]
+                if lender_col != 'lender_name':
+                    ranked_df = ranked_df.rename(columns={lender_col: 'lender_name'})
+                if len(ranked_names) > len(top_lender_names):
+                    def _wide(top_table, wide_table):
+                        if top_table.empty or wide_table.empty:
+                            return top_table
+                        return wide_table[[c for c in top_table.columns if c in wide_table.columns]]
+                    loans_by_race_ethnicity_lenders = _wide(loans_by_race_ethnicity_lenders, create_lender_race_ethnicity_table(
+                        ranked_df, years, census_data=census_data_for_lenders, all_groups=True))
+                    loans_by_borrower_income_lenders = _wide(loans_by_borrower_income_lenders, create_lender_borrower_income_table(
+                        ranked_df, years, hud_data=hud_data))
+                    loans_by_neighborhood_income_lenders = _wide(loans_by_neighborhood_income_lenders, create_lender_neighborhood_income_table(
+                        ranked_df, years, hud_data=hud_data, census_data=census_data_for_lenders))
+                    loans_by_neighborhood_demographics_lenders = _wide(loans_by_neighborhood_demographics_lenders, create_lender_neighborhood_demographics_table(
+                        ranked_df, years, census_data=census_data_for_lenders, quartiles=area_quartiles))
+                # The notes about loans left out depend on which lenders are in view, so each menu size has its own.
+                for key in size_keys(len(ranked_names)):
+                    sub = ranked_df[ranked_df['lender_name'].isin(names_for_size(ranked_names, key))]
+                    race_by_size[key] = race_disclosure(race_year_rows(sub, years), "these lenders' loans", 'in this table')
+                    income_by_size[key] = period_note(sub)
+                loans_by_race_ethnicity_lenders = add_rank(loans_by_race_ethnicity_lenders, ranked_names)
+                loans_by_borrower_income_lenders = add_rank(loans_by_borrower_income_lenders, ranked_names)
+                loans_by_neighborhood_income_lenders = add_rank(loans_by_neighborhood_income_lenders, ranked_names)
+                loans_by_neighborhood_demographics_lenders = add_rank(loans_by_neighborhood_demographics_lenders, ranked_names)
                 
                 # Table 5: Loan Costs by lender type (new)
                 # Get top 10 lenders WITHIN each lender type for this loan purpose
@@ -772,15 +591,14 @@ def build_area_report(
                     # First, create "All Lenders" table with top 10 overall
                     purpose_latest_df = purpose_df_normalized[purpose_df_normalized['year'] == latest_year].copy()
                     if not purpose_latest_df.empty:
-                        all_lender_totals = purpose_latest_df.groupby('lender_name')['total_originations'].sum().reset_index()
-                        all_lender_totals = all_lender_totals.sort_values('total_originations', ascending=False)
-                        top_all_lender_names = all_lender_totals.head(10)['lender_name'].tolist()
+                        top_all_lender_names = top_lender_names_for(purpose_latest_df, n=S3_MAX)
+                        costs_totals['All'] = int(purpose_latest_df['lender_name'].nunique())
                         top_all_df = purpose_df_normalized[purpose_df_normalized['lender_name'].isin(top_all_lender_names)].copy()
                         # Drop normalized columns before passing to create_lender_loan_costs_table
                         top_all_df_clean = top_all_df.drop(columns=['lender_type_normalized', 'lender_type_display'], errors='ignore')
-                        loans_by_loan_costs_lenders['All'] = create_lender_loan_costs_table(
+                        loans_by_loan_costs_lenders['All'] = add_rank(create_lender_loan_costs_table(
                             top_all_df_clean, latest_year, lender_type=None
-                        )
+                        ), top_all_lender_names)
                     else:
                         loans_by_loan_costs_lenders['All'] = pd.DataFrame()
                     
@@ -793,9 +611,8 @@ def build_area_report(
                             # Get top 10 lenders within this type for this loan purpose
                             type_latest_df = type_df[type_df['year'] == latest_year].copy()
                             if not type_latest_df.empty:
-                                type_lender_totals = type_latest_df.groupby('lender_name')['total_originations'].sum().reset_index()
-                                type_lender_totals = type_lender_totals.sort_values('total_originations', ascending=False)
-                                top_type_lender_names = type_lender_totals.head(10)['lender_name'].tolist()
+                                top_type_lender_names = top_lender_names_for(type_latest_df, n=S3_MAX)
+                                costs_totals[lender_type_display] = int(type_latest_df['lender_name'].nunique())
                                 
                                 # Filter to top 10 lenders within this type
                                 top_type_df = type_df[type_df['lender_name'].isin(top_type_lender_names)].copy()
@@ -803,9 +620,9 @@ def build_area_report(
                                 top_type_df_clean = top_type_df.drop(columns=['lender_type_normalized', 'lender_type_display'], errors='ignore')
                                 
                                 # Create table with top 10 lenders within this type
-                                loans_by_loan_costs_lenders[lender_type_display] = create_lender_loan_costs_table(
+                                loans_by_loan_costs_lenders[lender_type_display] = add_rank(create_lender_loan_costs_table(
                                     top_type_df_clean, latest_year, lender_type=None  # Already filtered by type
-                                )
+                                ), top_type_lender_names)
                             else:
                                 loans_by_loan_costs_lenders[lender_type_display] = pd.DataFrame()
                         else:
@@ -815,60 +632,69 @@ def build_area_report(
                     if not purpose_df.empty:
                         purpose_latest_df = purpose_df[purpose_df['year'] == latest_year].copy()
                         if not purpose_latest_df.empty:
-                            lender_totals = purpose_latest_df.groupby('lender_name')['total_originations'].sum().reset_index()
-                            lender_totals = lender_totals.sort_values('total_originations', ascending=False)
-                            top_lender_names = lender_totals.head(10)['lender_name'].tolist()
-                            top_lenders_df = purpose_df[purpose_df['lender_name'].isin(top_lender_names)].copy()
-                            loans_by_loan_costs_lenders['All'] = create_lender_loan_costs_table(
+                            cost_names = top_lender_names_for(purpose_latest_df, n=S3_MAX)
+                            costs_totals['All'] = int(purpose_latest_df['lender_name'].nunique())
+                            top_lenders_df = purpose_df[purpose_df['lender_name'].isin(cost_names)].copy()
+                            loans_by_loan_costs_lenders['All'] = add_rank(create_lender_loan_costs_table(
                                 top_lenders_df, latest_year
-                            )
+                            ), cost_names)
                         else:
                             loans_by_loan_costs_lenders['All'] = pd.DataFrame()
                     else:
                         loans_by_loan_costs_lenders['All'] = pd.DataFrame()
             
+            # Every lender in the area for this loan purpose, for the Excel download
+            # (Jay, 2026-12-03). Stored with the result and served by
+            # /api/report/<id>/all-lenders; the report page does not embed it.
+            census_for_all = historical_census_data if historical_census_data else census_data
+            try:
+                all_lenders_tables[purpose] = {
+                    # Every race group, however small, for the Excel download.
+                    'loans_by_race_ethnicity': create_lender_race_ethnicity_table(purpose_df, years, census_data=census_for_all,
+                                                                                  all_groups=True),
+                    'race_disclosure': race_disclosure(race_year_rows(purpose_df, years), 'loans', 'in this table'),
+                    'loans_by_borrower_income': create_lender_borrower_income_table(purpose_df, years, hud_data=hud_data),
+                    'income_exclusion_note': period_note(purpose_df),
+                    'loans_by_neighborhood_income': create_lender_neighborhood_income_table(
+                        purpose_df, years, hud_data=hud_data, census_data=census_for_all),
+                    'loans_by_neighborhood_demographics': create_lender_neighborhood_demographics_table(
+                        purpose_df, years, census_data=census_for_all, quartiles=area_quartiles),
+                    'loans_by_loan_costs': create_lender_loan_costs_table(purpose_df, latest_year),
+                }
+            except Exception as e:  # the download falls back to the top 10
+                logger.warning(f"All-lender tables failed for {purpose}: {e}")
+
             section3_tables[purpose] = {
                 'top_lender_names': top_lender_names,
+                'race_disclosure': race_note_top,
                 'loans_by_race_ethnicity': loans_by_race_ethnicity_lenders,
                 'loans_by_borrower_income': loans_by_borrower_income_lenders,
+                'income_exclusion_note': income_note_top,
                 'loans_by_neighborhood_income': loans_by_neighborhood_income_lenders,
                 'loans_by_neighborhood_demographics': loans_by_neighborhood_demographics_lenders,
-                'loans_by_loan_costs': loans_by_loan_costs_lenders
+ 'loans_by_loan_costs': loans_by_loan_costs_lenders,
+                # The Show menu: how many lenders the area has, how many rows are carried (capped), and the notes for each size.
+                'lender_total': lender_total,
+                'lender_cap': S3_MAX,
+                'costs_lender_total': costs_totals,
+                'race_disclosure_by_size': race_by_size,
+                'income_exclusion_note_by_size': income_by_size,
             }
     
     report_data['section3'] = {
         'years': years,
         'by_purpose': section3_tables
     }
+    # Not embedded in the report page (it can run to megabytes); the blueprint strips
+    # it before rendering and serves it from /api/report/<id>/all-lenders.
+    report_data['section3_all_lenders'] = all_lenders_tables
     
     # Section 4: HHI Market Concentration by Loan Purpose
     # Calculate HHI separately for each loan purpose
     if progress_tracker:
         progress_tracker.update_progress('building_report', 90, 'Building Section 4 (HHI)...')
     
-    hhi_by_year_purpose = []
-    loan_purpose_map = {
-        '1': 'Home Purchase',
-        '31': 'Refinance',
-        '32': 'Refinance',
-        '2': 'Home Equity',
-        '4': 'Home Equity'
-    }
-    
-    for year in sorted(years):
-        year_df = df[df['year'] == year].copy()
-        year_data = {'year': year}
-        
-        # Calculate HHI for each loan purpose
-        for purpose_code, purpose_name in loan_purpose_map.items():
-            purpose_df = year_df[year_df['loan_purpose'] == purpose_code]
-            if not purpose_df.empty:
-                hhi_result = calculate_mortgage_hhi_for_year(purpose_df, year)
-                year_data[purpose_name] = hhi_result['hhi'] if hhi_result['hhi'] is not None else None
-            else:
-                year_data[purpose_name] = None
-        
-        hhi_by_year_purpose.append(year_data)
+    hhi_by_year_purpose = hhi_by_year_and_purpose(df, years)
     
     report_data['section4'] = {
         'hhi_by_year_purpose': hhi_by_year_purpose
@@ -877,7 +703,59 @@ def build_area_report(
     logger.info(f"[DEBUG] Created section4 with {len(hhi_by_year_purpose)} years of HHI data")
     logger.info(f"[DEBUG] Section4 keys: {list(report_data['section4'].keys())}")
     logger.info(f"[DEBUG] Sample HHI data: {hhi_by_year_purpose[0] if hhi_by_year_purpose else 'None'}")
-    
+
+    if export_years:
+        # The Excel download's years: the same tables over the longer run, with the
+        # page's population shares, HUD figures and minority quartile cutoffs.
+        try:
+            report_data[EXCEL_KEY] = build_area_excel_years(
+                df_all, years, export_years, loan_purposes, recent_years_df, census_data=census_data,
+                historical_census_data=historical_census_data, hud_data=hud_data,
+                fixed_tract_income_shares=fixed_tract_income_shares, fixed_quartile_shares=fixed_quartile_shares)
+            # The page shows every year the download holds, not only the last three (Jay, 2026-12-13): Section 2's
+            # tables take the longer run. Population shares, tract bands and cost exemptions are the page's own.
+            _long = (report_data.get(EXCEL_KEY) or {}).get('section2') or {}
+            if _long.get('by_purpose') and _long.get('years'):
+                report_data['section2'] = dict(report_data['section2'], years=_long['years'], by_purpose=_long['by_purpose'])
+        except Exception as e:  # the download falls back to the page years
+            logger.warning(f"Excel years tables failed: {e}", exc_info=True)
+
     return report_data
+
+
+def build_area_excel_years(df_all: pd.DataFrame, page_years: List[int], export_years: List[int],
+                           loan_purposes: List[str], page_recent_df: pd.DataFrame, census_data=None,
+                           historical_census_data=None, hud_data=None, fixed_tract_income_shares=None,
+                           fixed_quartile_shares=None) -> Dict[str, Any]:
+    """Section 1 year charts, Section 2 tables and Section 4 HHI for every export year.
+
+    Population shares, HUD figures and the minority quartile cutoffs are the page's,
+    so the workbook's 2023 to 2025 columns match the page and only years are added.
+    """
+    export_years = sorted(int(y) for y in export_years)
+    export_df = page_rows_frame(df_all, export_years)
+    quartiles = {}
+    if 'tract_minority_population_percent' in page_recent_df.columns:
+        from justdata.apps.lendsight.report_builder import (
+            calculate_minority_quartiles, get_tract_population_data_for_counties)
+        for purpose in loan_purposes:
+            purpose_df = filter_df_by_loan_purpose(page_recent_df, purpose)
+            if not purpose_df.empty:
+                quartiles[purpose] = calculate_minority_quartiles(
+                    purpose_df, get_tract_population_data_for_counties(purpose_df, app_name='dataexplorer'))
+    section2 = build_section2_tables(
+        export_df, export_years, loan_purposes, census_data=census_data,
+        historical_census_data=historical_census_data, hud_data=hud_data,
+        fixed_tract_income_shares=fixed_tract_income_shares, fixed_quartile_shares=fixed_quartile_shares,
+        quartiles_by_purpose=quartiles,
+        cost_exempt_years=sorted(int(y) for y in page_years))
+    return {
+        'years': export_years,
+        'page_years': sorted(int(y) for y in page_years),
+        'loan_purpose_over_time': purpose_over_time(export_df, export_years, 'total_originations'),
+        'loan_amount_purpose_over_time': purpose_over_time(export_df, export_years, 'total_loan_amount'),
+        'section2': {'years': export_years, 'by_purpose': section2},
+        'section4': {'hhi_by_year_purpose': hhi_by_year_and_purpose(export_df, export_years)},
+    }
 
 

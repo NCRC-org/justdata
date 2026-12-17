@@ -3,9 +3,12 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
+from justdata.shared.reporting import loan_counts as LC
 import numpy as np
 
 from justdata.apps.lendsight.report_builder.formatting import map_lender_type
+from justdata.apps.lendsight.report_builder.income_base import income_base
+from justdata.shared.utils.no_data import NO_DATA, fmt_pp_change, fmt_share
 
 def create_income_borrowers_table(df: pd.DataFrame, years: List[int], hud_data: Dict[str, Dict[str, float]] = None) -> pd.DataFrame:
     """
@@ -39,6 +42,10 @@ def create_income_borrowers_table(df: pd.DataFrame, years: List[int], hud_data: 
     yearly_data = []
     for year in sorted(years):
         year_df = df[df['year'] == year].copy()
+        if year_df.empty:
+            # No rows at all: the whole year is no data, an em dash, never 0
+            # (no-data decision, 2026-11-17).
+            continue
         
         # Aggregate by county
         county_totals = {}
@@ -46,6 +53,8 @@ def create_income_borrowers_table(df: pd.DataFrame, years: List[int], hud_data: 
             county_df = year_df[year_df['geoid5'] == geoid5]
             county_totals[geoid5] = {
                 'total': int(county_df['total_originations'].sum()),
+                # Shares divide by loans with reported income (2026-12-07).
+                'base': income_base(county_df),
                 'lmib': int(county_df['lmib_originations'].sum()),
                 'low': int(county_df['low_income_borrower_originations'].sum()),
                 'moderate': int(county_df['moderate_income_borrower_originations'].sum()),
@@ -55,6 +64,7 @@ def create_income_borrowers_table(df: pd.DataFrame, years: List[int], hud_data: 
         
         # Sum across all counties
         total = sum(ct['total'] for ct in county_totals.values())
+        base = sum(ct['base'] for ct in county_totals.values())
         lmib = sum(ct['lmib'] for ct in county_totals.values())
         low = sum(ct['low'] for ct in county_totals.values())
         moderate = sum(ct['moderate'] for ct in county_totals.values())
@@ -64,6 +74,7 @@ def create_income_borrowers_table(df: pd.DataFrame, years: List[int], hud_data: 
         yearly_data.append({
             'year': year,
             'total': total,
+            'base': base,
             'lmib': lmib,
             'low': low,
             'moderate': moderate,
@@ -138,6 +149,7 @@ def create_income_borrowers_table(df: pd.DataFrame, years: List[int], hud_data: 
         ('upper', 'Upper Income Borrowers', hud_upper_pct, False),
     ]
     
+    _cnt = {}
     # Calculate for each metric
     for metric_key, metric_label, hud_pct, is_calculated in metrics:
         result_data['Metric'].append(metric_label)
@@ -152,14 +164,15 @@ def create_income_borrowers_table(df: pd.DataFrame, years: List[int], hud_data: 
                     count = year_data['low'] + year_data['moderate']
                 else:
                     count = year_data[metric_key]
-                total = year_data['total']
-                # Show percentage of loans
-                pct = (count / total * 100) if total > 0 else 0.0
-                result_data[str(year)].append(f"{pct:.1f}%")
+                total = year_data['base']
+                # Share of loans with reported income (2026-12-07)
+                pct = (count / total * 100) if total > 0 else None
+                result_data[str(year)].append(fmt_share(pct))
                 metric_changes.append((count, pct))
+                _cnt.setdefault(metric_label, {})[year] = count
             else:
-                result_data[str(year)].append("0.0%")
-                metric_changes.append((0, 0.0))
+                result_data[str(year)].append(NO_DATA)
+                metric_changes.append((None, None))
         
         # Add Population Share column
         if hud_data and total_persons > 0:
@@ -172,17 +185,11 @@ def create_income_borrowers_table(df: pd.DataFrame, years: List[int], hud_data: 
         if len(years) >= 2 and len(metric_changes) >= 2:
             first_count, first_pct = metric_changes[0]
             last_count, last_pct = metric_changes[-1]
-            pct_change = last_pct - first_pct
-            if pct_change > 0:
-                change_str = f"+{pct_change:.1f}pp"
-            elif pct_change < 0:
-                change_str = f"{pct_change:.1f}pp"
-            else:
-                change_str = "0.0pp"
+            change_str = fmt_pp_change(first_pct, last_pct)
             result_data['Change'].append(change_str)
         else:
             if len(years) >= 2:
-                result_data['Change'].append("N/A")
+                result_data['Change'].append(NO_DATA)
     
     # Add "Total Loans" row as the first row (before all other metrics)
     total_loans_row = {'Metric': 'Total Loans'}
@@ -191,7 +198,7 @@ def create_income_borrowers_table(df: pd.DataFrame, years: List[int], hud_data: 
         if year_data:
             total_loans_row[str(year)] = f"{year_data['total']:,}"
         else:
-            total_loans_row[str(year)] = "0"
+            total_loans_row[str(year)] = NO_DATA
     
     # Add Population Share column for Total Loans (empty)
     if hud_data and total_persons > 0:
@@ -213,14 +220,16 @@ def create_income_borrowers_table(df: pd.DataFrame, years: List[int], hud_data: 
                 else:
                     total_loans_row['Change'] = "0.0%"
             else:
-                total_loans_row['Change'] = "N/A"
+                total_loans_row['Change'] = NO_DATA
         else:
-            total_loans_row['Change'] = "N/A"
+            total_loans_row['Change'] = NO_DATA
 
     # Insert Total Loans row at the beginning
     result = pd.DataFrame(result_data)
     total_loans_df = pd.DataFrame([total_loans_row])
     result = pd.concat([total_loans_df, result], ignore_index=True)
+    LC.attach(result, LC.rows(years, {y: next((d['total'] for d in yearly_data if d['year'] == y), None) for y in years}, list(_cnt.items()),
+                              base=('Loans with reported income', {y: next((d['base'] for d in yearly_data if d['year'] == y), None) for y in years})))
 
     return result
 

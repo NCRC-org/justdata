@@ -12,7 +12,6 @@ from justdata.apps.mergermeter.config import PROJECT_ID
 import pandas as pd
 import os
 from justdata.apps.mergermeter.sql_loader import load_sql
-from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 from justdata.shared.core.hmda_years import LATEST_HMDA_YEAR
 from justdata.shared.core.sod_years import SOD_LATEST_YEAR
 from justdata.apps.mergermeter.ct_sources import sod_region_source
@@ -302,7 +301,7 @@ def generate_assessment_areas_from_branches(
 
     Method 1: 'all_branches' - All CBSAs where the bank has branches
     Method 2: 'deposits' - CBSAs where bank has >=1% of its total branch deposits
-    Method 3: 'loans' - CBSAs where bank has >=1% of its total loan applications
+    Method 3: 'loans' - CBSAs where bank has >=1% of its total originated loans (HMDA action_taken = 1)
 
     For all methods, ONLY counties where the bank has branches are included
     (not all counties in the metro area).
@@ -393,17 +392,18 @@ def generate_assessment_areas_from_branches(
             return assessment_areas
             
         elif method == 'loans':
-            # Method 3: CBSAs with >=1% of bank's loan applications
-            print(f"  Method: CBSAs with >={min_share*100:.1f}% of bank's loan applications")
+            # Method 3: CBSAs with >=1% of bank's originated loans
+            print(f"  Method: CBSAs with >={min_share*100:.1f}% of bank's originated loans")
             
             # For loans method, we need LEI (HMDA uses LEI, not RSSD)
             if not lei:
                 print(f"  Error: LEI is required for 'loans' method. RSSD cannot be used to query HMDA data.")
                 return []
             
-            # Get loan data by CBSA
-            # HMDA has its own latest year; the SOD year can be newer than any loaded HMDA year.
-            query = load_sql("mergermeter_assessment_areas_from_branches.sql").format(PROJECT_ID=PROJECT_ID, lei=lei, year=min(year, LATEST_HMDA_YEAR))
+            # Get loan data by CBSA. HMDA has its own latest year; the SOD
+            # year can be newer than any loaded HMDA year.
+            query = load_sql("mergermeter_assessment_areas_from_branches.sql").format(
+                PROJECT_ID=PROJECT_ID, lei=lei, year=min(year, LATEST_HMDA_YEAR))
             
             results = execute_query(client, query)
             

@@ -1,0 +1,642 @@
+/* =========================================================
+   JustData Shell CSS
+   Header, off-canvas nav sidebar, footer, breadcrumb, auth
+   modal, member-request modals and banners. Tokens only --
+   see shared/web/static/css/tokens.css. Reusable component
+   classes (.btn, .card, .form-field, .alert, ...) live in
+   style.css, not here; this file is shell-specific layout
+   and the pieces that don't generalize.
+
+   See L5 "JustData -- Frontend buildout spec -- 2026-09-21"
+   Part C step 2.
+   ========================================================= */
+
+/* -----------------------------------------------------
+   Header
+   ----------------------------------------------------- */
+.shell-header {
+    background: var(--color-bg-dark);
+    color: var(--color-fg-on-dark);
+    position: sticky;
+    top: 0;
+    z-index: 998;
+    box-shadow: var(--sh-1);
+}
+
+.shell-header-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: var(--header-h);
+    padding: 0 var(--s-5);
+    max-width: var(--container-max);
+    margin: 0 auto;
+}
+
+.shell-header-left {
+    display: flex;
+    align-items: center;
+    gap: var(--s-4);
+    min-width: 0;
+}
+
+.shell-menu-toggle {
+    background: transparent;
+    border: none;
+    color: var(--color-fg-on-dark);
+    cursor: pointer;
+    padding: var(--s-2);
+    display: flex;
+    align-items: center;
+    border-radius: var(--r-sm);
+}
+
+.shell-menu-toggle:hover {
+    background: var(--color-overlay-hover);
+}
+
+.shell-brand {
+    display: flex;
+    align-items: center;
+    gap: var(--s-3);
+    text-decoration: none;
+    min-width: 0;
+}
+
+.shell-brand-logo {
+    height: 28px;
+    width: auto;
+}
+
+.shell-header-divider {
+    width: 1px;
+    height: 24px;
+    background: var(--color-overlay-border);
+    flex: 0 0 auto;
+}
+
+.shell-header-app {
+    font-family: var(--font-display);
+    font-weight: var(--fw-semibold);
+    font-size: var(--fs-h4);
+    letter-spacing: var(--ls-wide);
+    text-transform: uppercase;
+    color: var(--color-fg-on-dark);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+
+.shell-header-right {
+    display: flex;
+    align-items: center;
+    gap: var(--s-3);
+    flex: 0 0 auto;
+}
+
+.shell-header-ghost {
+    color: var(--color-fg-on-dark);
+}
+
+/* The server draws the signed-in or signed-out side with `hidden`; a class
+   display rule (.btn, .user-menu-container) must not override it */
+.shell-header [hidden] {
+    display: none;
+}
+
+/* -----------------------------------------------------
+   User menu
+   ----------------------------------------------------- */
+.user-menu-container {
+    position: relative;
+}
+
+.user-menu-toggle {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    background: transparent;
+    border: 1px solid var(--color-overlay-border);
+    border-radius: var(--r-md);
+    padding: var(--s-1) var(--s-3);
+    cursor: pointer;
+    color: var(--color-fg-on-dark);
+    transition: background var(--dur-fast) var(--ease);
+}
+
+.user-menu-toggle:hover {
+    background: var(--color-overlay-hover-subtle);
+}
+
+.user-menu-toggle.open .user-menu-arrow {
+    transform: rotate(180deg);
+}
+
+.user-menu-arrow {
+    transition: transform var(--dur-fast) var(--ease);
+}
+
+.user-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 2px solid var(--color-overlay-border-strong);
+}
+
+.user-details {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    line-height: var(--lh-tight);
+}
+
+.user-email {
+    font-size: var(--fs-caption);
+    font-weight: var(--fw-medium);
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.user-role {
+    font-size: 10px;
+    font-weight: var(--fw-semibold);
+    text-transform: uppercase;
+    letter-spacing: var(--ls-wide);
+    color: var(--ncrc-cyan-300);
+}
+
+.user-dropdown-menu {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    margin-top: var(--s-2);
+    background: var(--color-bg);
+    border-radius: var(--r-lg);
+    box-shadow: var(--sh-3);
+    min-width: 220px;
+    overflow: hidden;
+    z-index: 1001;
+}
+
+.user-dropdown-item {
+    display: flex;
+    align-items: center;
+    gap: var(--s-3);
+    padding: var(--s-3) var(--s-4);
+    color: var(--color-fg);
+    text-decoration: none;
+    font-size: var(--fs-body-sm);
+}
+
+.user-dropdown-item:hover {
+    background: var(--color-bg-muted);
+}
+
+.user-dropdown-item i {
+    width: 18px;
+    color: var(--color-fg-muted);
+}
+
+.user-dropdown-divider {
+    height: 1px;
+    background: var(--color-divider);
+    margin: var(--s-1) 0;
+}
+
+/* -----------------------------------------------------
+   Breadcrumb
+   ----------------------------------------------------- */
+.breadcrumb-bar {
+    padding: var(--s-3) var(--s-5);
+    background: var(--color-bg-muted);
+    border-bottom: 1px solid var(--color-border);
+    font-size: var(--fs-caption);
+}
+
+.breadcrumb-bar .breadcrumb {
+    list-style: none;
+    margin: 0 auto;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    max-width: var(--container-max);
+}
+
+.breadcrumb-bar .breadcrumb-item {
+    display: flex;
+    align-items: center;
+    color: var(--color-fg-muted);
+}
+
+.breadcrumb-bar .breadcrumb-item + .breadcrumb-item::before {
+    content: "\203A";
+    color: var(--color-fg-subtle);
+    margin: 0 var(--s-2);
+}
+
+.breadcrumb-bar .breadcrumb-item a {
+    color: var(--color-link);
+    text-decoration: none;
+}
+
+.breadcrumb-bar .breadcrumb-item a:hover {
+    text-decoration: underline;
+}
+
+.breadcrumb-bar .breadcrumb-item.active {
+    color: var(--color-fg);
+    font-weight: var(--fw-medium);
+}
+
+/* -----------------------------------------------------
+   Main content wrapper. Deliberately NOT named .container --
+   style.css already defines .container for the old report/
+   analysis page layout (flex-wrap + a slide-up entrance
+   animation starting at opacity: 0), which would make every
+   base_app.html page start invisible if reused here.
+   ----------------------------------------------------- */
+.shell-main {
+    max-width: var(--container-max);
+    margin: 0 auto;
+    padding: 0 var(--container-pad);
+    min-height: 50vh;
+}
+
+/* -----------------------------------------------------
+   Footer (four columns, registry-driven)
+   ----------------------------------------------------- */
+.shell-footer {
+    background: var(--color-bg-dark);
+    color: var(--color-fg-on-dark);
+    padding: var(--s-9) var(--container-pad) var(--s-6);
+    margin-top: var(--s-10);
+}
+
+.shell-footer-inner {
+    max-width: var(--container-max);
+    margin: 0 auto;
+}
+
+.shell-footer-grid {
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr 1.2fr;
+    gap: var(--s-7);
+    padding-bottom: var(--s-7);
+    border-bottom: 1px solid var(--color-overlay-border);
+}
+
+.shell-footer-heading {
+    font-family: var(--font-display);
+    font-size: var(--fs-eyebrow);
+    letter-spacing: var(--ls-wider);
+    text-transform: uppercase;
+    color: var(--color-fg-on-dark-muted);
+    margin: 0 0 var(--s-3);
+}
+
+.shell-footer-heading-spaced {
+    margin-top: var(--s-5);
+}
+
+.shell-footer-blurb {
+    font-size: var(--fs-body-sm);
+    line-height: var(--lh-normal);
+    color: var(--color-fg-on-dark-muted);
+    max-width: 36ch;
+    margin: 0 0 var(--s-4);
+}
+
+.shell-footer-logo {
+    height: 32px;
+    width: auto;
+}
+
+.shell-footer-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-2);
+    font-size: var(--fs-body-sm);
+}
+
+.shell-footer-list a {
+    color: var(--color-fg-on-dark);
+    text-decoration: none;
+}
+
+.shell-footer-list a:hover {
+    text-decoration: underline;
+}
+
+.shell-footer-bottom {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-2) var(--s-6);
+    padding-top: var(--s-5);
+    font-size: var(--fs-caption);
+    color: var(--color-fg-on-dark-muted);
+}
+
+.shell-footer-bottom p {
+    margin: 0;
+}
+
+@media (max-width: 900px) {
+    .shell-footer-grid {
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
+@media (max-width: 560px) {
+    .shell-footer-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* -----------------------------------------------------
+   Auth tabs (inside the sign-in modal)
+   ----------------------------------------------------- */
+.auth-tabs {
+    display: flex;
+    margin-bottom: var(--s-6);
+    border-bottom: 2px solid var(--color-border);
+}
+
+.auth-tab {
+    flex: 1;
+    padding: var(--s-3) var(--s-4);
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -2px;
+    font-family: var(--font-body);
+    font-size: var(--fs-body);
+    font-weight: var(--fw-medium);
+    color: var(--color-fg-muted);
+    cursor: pointer;
+}
+
+.auth-tab.is-active {
+    color: var(--color-bg-dark);
+    font-weight: var(--fw-semibold);
+    border-bottom-color: var(--color-bg-dark);
+}
+
+/* "Forgot password?" and "Back to sign in" (forgot-password.js) */
+.auth-link-button {
+    display: inline-block;
+    margin-top: var(--s-2);
+    padding: 0;
+    background: none;
+    border: none;
+    font-family: var(--font-body);
+    font-size: var(--fs-caption);
+    color: var(--color-fg-muted);
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+/* `hidden` must win over .alert and form display rules */
+#forgotPasswordForm[hidden],
+#forgotPasswordStatus[hidden] {
+    display: none;
+}
+
+#forgotPasswordForm .auth-link-button {
+    display: block;
+    margin: var(--s-4) auto 0;
+}
+
+/* -----------------------------------------------------
+   Modals (auth modal + member-request modals)
+   ----------------------------------------------------- */
+.shell-modal {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    background: var(--color-scrim);
+    align-items: center;
+    justify-content: center;
+}
+
+.shell-modal-overlay {
+    position: absolute;
+    inset: 0;
+}
+
+.shell-modal-content {
+    position: relative;
+    background: var(--color-bg);
+    border-radius: var(--r-lg);
+    padding: var(--s-8);
+    width: 100%;
+    max-width: 460px;
+    max-height: 90vh;
+    overflow-y: auto;
+    box-shadow: var(--sh-3);
+    margin: var(--s-5);
+}
+
+.shell-modal-close {
+    position: absolute;
+    top: var(--s-3);
+    right: var(--s-3);
+    background: none;
+    border: none;
+    color: var(--color-fg-muted);
+    cursor: pointer;
+    padding: var(--s-1);
+    display: flex;
+    border-radius: var(--r-sm);
+}
+
+.shell-modal-close:hover {
+    background: var(--color-bg-muted);
+    color: var(--color-fg);
+}
+
+.shell-modal-content h2 {
+    margin: 0 0 var(--s-2);
+    font-size: var(--fs-h3);
+}
+
+.shell-modal-content h3 {
+    font-size: var(--fs-body-lg);
+    margin: 0 0 var(--s-2);
+}
+
+.shell-modal-subtitle {
+    color: var(--color-fg-muted);
+    margin-bottom: var(--s-5);
+}
+
+.shell-modal-step {
+    text-align: center;
+}
+
+.shell-modal-step .form-field,
+.shell-modal-step form {
+    text-align: left;
+}
+
+.shell-modal-success-icon {
+    width: 48px;
+    height: 48px;
+    color: var(--color-success);
+    margin-bottom: var(--s-4);
+}
+
+.shell-modal-buttons {
+    display: flex;
+    gap: var(--s-3);
+    justify-content: center;
+    flex-wrap: wrap;
+    margin-top: var(--s-5);
+}
+
+.shell-modal-footnote {
+    margin-top: var(--s-5);
+    text-align: center;
+    color: var(--color-fg-subtle);
+    font-size: var(--fs-caption);
+}
+
+.shell-modal-divider {
+    display: flex;
+    align-items: center;
+    gap: var(--s-4);
+    margin: var(--s-6) 0;
+    color: var(--color-fg-subtle);
+    font-size: var(--fs-caption);
+}
+
+.shell-modal-divider::before,
+.shell-modal-divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--color-border);
+}
+
+.shell-modal-form-row {
+    display: flex;
+    gap: var(--s-3);
+}
+
+.shell-modal-form-row .form-field {
+    flex: 1;
+}
+
+.shell-modal-submit {
+    width: 100%;
+    justify-content: center;
+}
+
+.shell-google-btn {
+    gap: var(--s-3);
+}
+
+.required {
+    color: var(--color-danger);
+}
+
+/* -----------------------------------------------------
+   Banners (verification / pending / grace-period)
+   ----------------------------------------------------- */
+.shell-banner {
+    border-radius: var(--r-none);
+    align-items: center;
+    max-width: var(--container-max);
+    margin: 0 auto;
+}
+
+.shell-banner-text {
+    flex: 1;
+}
+
+.shell-banner-dismiss {
+    background: none;
+    border: none;
+    color: inherit;
+    cursor: pointer;
+    display: flex;
+    padding: var(--s-1);
+    opacity: 0.7;
+}
+
+.shell-banner-dismiss:hover {
+    opacity: 1;
+}
+
+/* -----------------------------------------------------
+   Icons
+   ----------------------------------------------------- */
+[data-lucide] {
+    width: 18px;
+    height: 18px;
+    stroke-width: 1.75;
+}
+
+.btn [data-lucide] {
+    width: 20px;
+    height: 20px;
+}
+
+.badge [data-lucide],
+.shell-banner-dismiss [data-lucide],
+.shell-modal-close [data-lucide] {
+    width: 16px;
+    height: 16px;
+}
+
+/* -----------------------------------------------------
+   Responsive
+   ----------------------------------------------------- */
+@media (max-width: 768px) {
+    .shell-header-inner {
+        padding: 0 var(--s-4);
+    }
+
+    .user-email,
+    .user-role {
+        display: none;
+    }
+}
+
+@media (max-width: 480px) {
+    .shell-header-divider,
+    .shell-header-app {
+        display: none;
+    }
+
+    .shell-modal-form-row {
+        flex-direction: column;
+        gap: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .shell-menu-toggle,
+    .user-menu-arrow {
+        transition: none;
+    }
+}
+
+/* "New to JustData? Request access first." line under the sign-in dialog tabs (request flow on) */
+.auth-help.auth-help--new {
+    margin: 0 0 var(--s-4);
+}
+
+/* "Trouble signing in?" line under the sign-in form (shown when the contact doors are on) */
+.auth-help {
+    margin: var(--s-3) 0 0;
+    font-size: var(--fs-body-sm);
+    text-align: center;
+}

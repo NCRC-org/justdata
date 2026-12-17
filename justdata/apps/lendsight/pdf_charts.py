@@ -6,6 +6,7 @@ Includes both full-size charts and compact mini-charts for inline use.
 """
 
 import os
+import textwrap
 from io import BytesIO
 
 import matplotlib
@@ -16,6 +17,8 @@ import matplotlib.font_manager as fm
 import numpy as np
 from reportlab.platypus import Image
 from reportlab.lib.units import inch
+
+from justdata.apps.lendsight.report_builder.formatting import abbreviate_long_lender_name
 
 # ---------------------------------------------------------------------------
 # Register Georgia fonts with matplotlib so charts use Georgia instead of
@@ -57,13 +60,19 @@ def _apply_base_style(ax, fig):
     ax.set_facecolor('white')
 
 
+# The two mini charts beside each other under Key Findings: each drawn at the
+# width it prints (half the page) and as tall, so nothing is squeezed.
+MINI_FIGSIZE = (3.5, 3.4)
+MINI_DPI = 300
+
+
 def _apply_mini_style(ax, fig):
     """Apply compact styling for mini charts."""
     ax.spines['top'].set_visible(False)
     ax.spines['right'].set_visible(False)
     ax.spines['left'].set_linewidth(0.4)
     ax.spines['bottom'].set_linewidth(0.4)
-    ax.tick_params(axis='both', labelsize=6, length=2, width=0.4)
+    ax.tick_params(axis='both', labelsize=7.5, length=2, width=0.4)
     fig.patch.set_facecolor('white')
     ax.set_facecolor('white')
 
@@ -89,8 +98,11 @@ def render_census_demographics_chart(census_data, counties=None):
     period_order = ['2010 Census', '2020 Census']
     target_counties = counties or list(census_data.keys())
 
+    from justdata.shared.utils.geo_data import place_label
+    by_label = {place_label(k): v for k, v in census_data.items()}
     for county_name in target_counties:
-        county_info = census_data.get(county_name, {})
+        # metadata holds display names ("Washington, DC"); census_data is keyed by the stored name
+        county_info = census_data.get(county_name) or by_label.get(place_label(county_name), {})
         time_periods = county_info.get('time_periods', {})
         for period_key, period_info in time_periods.items():
             label = period_info.get('year', period_key)
@@ -128,7 +140,9 @@ def render_census_demographics_chart(census_data, counties=None):
     if not race_labels:
         return None
 
-    fig, ax = plt.subplots(figsize=(7.2, 2.8), dpi=150)
+    # Drawn at the size it prints, never scaled (Codex, 2026-12-07); short
+    # enough to sit under the overview.
+    fig, ax = plt.subplots(figsize=(7.2, 1.9), dpi=MINI_DPI)
     _apply_base_style(ax, fig)
 
     x = np.arange(len(race_labels))
@@ -164,7 +178,7 @@ def render_census_demographics_chart(census_data, counties=None):
 
     plt.tight_layout()
     buf = BytesIO()
-    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight', facecolor='white', edgecolor='none')
+    fig.savefig(buf, format='png', dpi=MINI_DPI, bbox_inches='tight', facecolor='white', edgecolor='none')
     plt.close(fig)
     buf.seek(0)
     return buf
@@ -217,24 +231,25 @@ def render_trend_line_chart(data):
     paired = sorted(zip(years, values))
     years, values = zip(*paired)
 
-    fig, ax = plt.subplots(figsize=(3.3, 1.8), dpi=150)
+    # Drawn at the size the page prints it, at 300 dpi (Jay, 2026-12-07).
+    fig, ax = plt.subplots(figsize=MINI_FIGSIZE, dpi=MINI_DPI)
     _apply_mini_style(ax, fig)
 
-    ax.plot(years, values, color=BAR_COLOR, linewidth=2, marker='o', markersize=4, zorder=3)
+    ax.plot(years, values, color=BAR_COLOR, linewidth=2, marker='o', markersize=5, zorder=3)
     for yr, val in zip(years, values):
         label = f'{val / 1000:.1f}K' if val >= 1000 else str(int(val))
-        ax.text(yr, val + max(values) * 0.04, label, ha='center', fontsize=5.5, color='#333')
+        ax.text(yr, val + max(values) * 0.04, label, ha='center', fontsize=7.5, color='#333')
 
-    ax.set_title('Total Originations', fontsize=7, fontweight='bold', color=NAVY, pad=4)
+    ax.set_title('Total Originations', fontsize=9.5, fontweight='bold', color=NAVY, pad=6)
     ax.set_xticks(years)
-    ax.set_xticklabels([str(y) for y in years], fontsize=5.5)
+    ax.set_xticklabels([str(y) for y in years], fontsize=7.5)
     ax.set_ylim(0, max(values) * 1.2)
     ax.yaxis.set_visible(False)
     ax.grid(axis='y', alpha=0.2)
 
     plt.tight_layout()
     buf = BytesIO()
-    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight', facecolor='white', edgecolor='none')
+    fig.savefig(buf, format='png', dpi=MINI_DPI, bbox_inches='tight', facecolor='white', edgecolor='none')
     plt.close(fig)
     buf.seek(0)
     return buf
@@ -291,7 +306,7 @@ def render_gap_chart(data):
     if not plot_data:
         return None
 
-    fig, ax = plt.subplots(figsize=(3.3, 2.2), dpi=150)  # 20% taller
+    fig, ax = plt.subplots(figsize=MINI_FIGSIZE, dpi=MINI_DPI)
     _apply_mini_style(ax, fig)
 
     labels = [d[0] for d in plot_data]
@@ -303,26 +318,26 @@ def render_gap_chart(data):
         gap = lend - pop
         color = GREEN if gap >= 0 else RED
         ax.barh(i, lend, height=0.5, color=color, alpha=0.3, zorder=1)
-        ax.plot(pop, i, 'D', color=ORANGE, markersize=5, zorder=3,
+        ax.plot(pop, i, 'D', color=ORANGE, markersize=6, zorder=3,
                 label='Population Share' if i == 0 else '')
-        ax.plot(lend, i, 'o', color=color, markersize=5, zorder=3,
+        ax.plot(lend, i, 'o', color=color, markersize=6, zorder=3,
                 label='Lending Share' if i == 0 else '')
-        ax.text(max(lend, pop) + 1, i, f'{gap:+.1f}pp', fontsize=5,
+        ax.text(max(lend, pop) + 1, i, f'{gap:+.1f}pp', fontsize=7,
                 color=color, fontweight='bold', va='center')
 
     ax.set_yticks(y_pos)
-    ax.set_yticklabels(labels, fontsize=5.5)
-    ax.set_title(f'Lending vs. Population Share ({latest_year})', fontsize=7,
-                 fontweight='bold', color=NAVY, pad=4)
+    ax.set_yticklabels(labels, fontsize=7.5)
+    ax.set_title(f'Lending vs. Population Share ({latest_year})', fontsize=9.5,
+                 fontweight='bold', color=NAVY, pad=6)
     ax.xaxis.set_major_formatter(ticker.FormatStrFormatter('%.0f%%'))
-    ax.tick_params(axis='x', labelsize=5.5)
-    ax.legend(fontsize=5, loc='lower right', framealpha=0.9)
+    ax.tick_params(axis='x', labelsize=7)
+    ax.legend(fontsize=7, loc='upper center', bbox_to_anchor=(0.5, -0.1), ncol=2, frameon=False)
     ax.invert_yaxis()
     ax.grid(axis='x', alpha=0.2)
 
     plt.tight_layout()
     buf = BytesIO()
-    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight', facecolor='white', edgecolor='none')
+    fig.savefig(buf, format='png', dpi=MINI_DPI, bbox_inches='tight', facecolor='white', edgecolor='none')
     plt.close(fig)
     buf.seek(0)
     return buf
@@ -345,11 +360,14 @@ def render_lender_bars_chart(data, top_n=8):
     # Sort and take top N
     rows = sorted(rows, key=lambda x: float(x.get('Total Loans', 0) or 0), reverse=True)[:top_n]
 
-    names = [str(r.get('Lender Name', ''))[:25] for r in rows]
+    # Word abbreviations only (COMPANY -> CO), wrapped to two lines: never
+    # cut or drop words from a lender name.
+    names = [textwrap.fill(abbreviate_long_lender_name(str(r.get('Lender Name', '')), 25), 25)
+             for r in rows]
     totals = [float(r.get('Total Loans', 0) or 0) for r in rows]
     types = [str(r.get('Lender Type', '')) for r in rows]
 
-    type_colors = {'Bank': NAVY, 'Credit Union': TEAL}
+    type_colors = {'Bank': NAVY, 'Bank or Affiliate': NAVY, 'Credit Union': TEAL}
     colors = [type_colors.get(t, BAR_COLOR) for t in types]
 
     fig, ax = plt.subplots(figsize=(3.3, 2.0), dpi=150)
@@ -425,7 +443,7 @@ def render_income_share_chart(data):
         try:
             return float(str(row.get(col, 0)).replace('%', '').replace(',', ''))
         except (ValueError, TypeError):
-            return 0
+            return 0   # the em dash: drawn as an empty bar, labeled below
 
     labels = [first_year, last_year, 'Population']
     lmi_vals = [_pct(categories.get('LMI', {}), first_year),
@@ -447,6 +465,9 @@ def render_income_share_chart(data):
     lefts = [l + m for l, m in zip(lmi_vals, mid_vals)]
     ax.barh(y_pos, upper_vals, height=0.5, left=lefts, label='Upper', color=GREEN, alpha=0.6)
 
+    # A column whose year has no data is an empty bar; say so in its label.
+    labels = [f'{lab} (no data)' if (l + m + u) == 0 else lab
+              for lab, l, m, u in zip(labels, lmi_vals, mid_vals, upper_vals)]
     ax.set_yticks(y_pos)
     ax.set_yticklabels(labels, fontsize=6)
     ax.set_title('Income Distribution: Lending vs. Population', fontsize=7,
@@ -487,32 +508,39 @@ def render_hhi_chart(market_concentration_data):
     if all_loans_row is None:
         all_loans_row = market_concentration_data[0]
 
+    # A missing year stays on the axis as a gap with an em dash, never a zero
+    # bar (no-data decision, 2026-11-17).
     values = []
     for yr in year_cols:
-        v = all_loans_row.get(yr, 0)
+        v = all_loans_row.get(yr)
         try:
-            values.append(float(v) if v else 0)
+            values.append(None if v is None or v == '' else float(v))
         except (ValueError, TypeError):
-            values.append(0)
+            values.append(None)
+    present = [v for v in values if v is not None]
+    if not present:
+        return None
 
     fig, ax = plt.subplots(figsize=(5.0, 3.0), dpi=150)
     _apply_base_style(ax, fig)
 
     x = np.arange(len(year_cols))
-    ax.bar(x, values, color=BAR_COLOR, width=0.5, edgecolor='none')
+    ax.bar([i for i, v in enumerate(values) if v is not None], present, color=BAR_COLOR, width=0.5, edgecolor='none')
 
     # Threshold lines — always show both for context
-    max_val = max(values) if values else 500
+    max_val = max(present)
     y_max = max(max_val * 1.3, 2800)
     ax.axhline(y=1500, color=HHI_MODERATE_COLOR, linestyle='--', linewidth=1.0, alpha=0.7)
     ax.text(len(year_cols) - 0.5, 1530, 'Moderate (1,500)', fontsize=7, color=HHI_MODERATE_COLOR, ha='right')
     ax.axhline(y=2500, color=HHI_HIGH_COLOR, linestyle='--', linewidth=1.0, alpha=0.7)
-    ax.text(len(year_cols) - 0.5, 2530, 'Concentrated (2,500)', fontsize=7, color=HHI_HIGH_COLOR, ha='right')
+    ax.text(len(year_cols) - 0.5, 2530, 'High (2,500)', fontsize=7, color=HHI_HIGH_COLOR, ha='right')
 
     # Value labels on bars
     for i, v in enumerate(values):
-        if v > 0:
-            ax.text(i, v + max_val * 0.03, str(int(v)), ha='center', fontsize=8, fontweight='bold')
+        if v is None:
+            ax.text(i, max_val * 0.03, '\u2014', ha='center', fontsize=8, color='#666666')
+        elif v > 0:
+            ax.text(i, v + max_val * 0.03, f"{round(v):,}", ha="center", fontsize=8, fontweight="bold")
 
     ax.set_xticks(x)
     ax.set_xticklabels([str(yr) for yr in year_cols], fontsize=8)

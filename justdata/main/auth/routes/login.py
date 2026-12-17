@@ -9,6 +9,7 @@ Routes:
 - POST /email-verified      — Called after user verifies email; updates user type
 """
 
+import time
 from datetime import datetime
 from firebase_admin import auth as firebase_auth
 from flask import Blueprint, request, jsonify, session
@@ -31,10 +32,34 @@ from justdata.main.auth import (
     create_or_update_user_doc,
     determine_user_type,
     log_activity,
+    is_allowlisted_email,
+    ADMIN_EMAILS,
 )
+from justdata.main.auth.access_overlay import TESTER_STAMP, is_early_access_site
 from justdata.main.auth.session_keys import clear_app_session
+from justdata.main.auth.session_revocation import is_revoked
 
 login_bp = Blueprint("auth_login", __name__)
+
+
+def _refusal_response(admission, email):
+    """The 403 a refused testing-site sign-in gets, with the page the browser goes to."""
+    from justdata.main.access_grants.admission import PAGE_ENDED, PAGE_UNAVAILABLE
+    from justdata.main.access_grants.session_check import remember_ended
+    if admission.page == PAGE_ENDED:
+        remember_ended(session, admission.ended_on)
+        redirect = '/access-ended'
+        reason = PAGE_ENDED
+    else:
+        reason = 'unavailable' if admission.page == PAGE_UNAVAILABLE else 'not_listed'
+        staff = '&who=staff' if email.lower().endswith('@ncrc.org') else ''
+        redirect = f'/access-refused?reason={reason}{staff}'
+    return jsonify({
+        'error': 'Not on the early access list',
+        'code': 'tester_not_authorized',
+        'reason': reason,
+        'redirect': redirect,
+    }), 403
 
 
 @login_bp.route('/status', methods=['GET'])
@@ -88,6 +113,11 @@ def auth_login():
     decoded = verify_firebase_token(id_token)
     if not decoded:
         return jsonify({'error': 'Invalid or expired token'}), 401
+    # Issued before the user signed out of all devices (spec 14): the browser
+    # must sign in again. auth.js signs Firebase out on this code.
+    if is_revoked(decoded.get('uid'), decoded.get('iat')):
+        clear_session_user()
+        return jsonify({'error': 'Signed out on all devices', 'code': 'session_revoked'}), 401
 
     # Create or update user in Firestore
     uid = decoded.get('uid')
@@ -112,6 +142,40 @@ def auth_login():
         last_name=last_name
     )
 
+    user_type = firestore_user.get('userType', 'public_registered')
+
+    # A password account proves nothing about the address until it is
+    # verified (email_verified comes from the signed Firebase token). Until
+    # then it gets no session: on every deploy for an admin address, and on the testing site for anyone not staff,
+    # before the tester list is checked.
+    if auth_provider == 'password' and not email_verified and (
+            is_allowlisted_email(email) or is_early_access_site()):
+        clear_session_user()
+        print(f"[auth] email not verified uid={uid}")
+        return jsonify({
+            'error': 'Email not verified',
+            'code': 'email_not_verified',
+            'redirect': '/verify-email',
+        }), 403
+
+    # Testing site: every sign-in is admitted by an active access grant or by the HubSpot tester check, staff
+    # included; an ncrc.org address alone admits no one (spec 08 addendum, 2026-12-01). The role still comes
+    # from the verified domain and the lists. A refusal keeps the Firebase account and the user record, and
+    # opens no session. The two ADMIN_EMAILS accounts are admitted on a verified email only when the HubSpot
+    # check itself fails. The rule is access_grants.rules.decide.
+    tester_checked_at = None
+    admission = None
+    if is_early_access_site():
+        # Imported here: access_grants imports this package, so a top-level import would be circular.
+        from justdata.main.access_grants.admission import admit
+        admin_fallback = bool(email_verified) and email.lower() in {e.lower() for e in ADMIN_EMAILS}
+        admission = admit(uid, email, email_verified, firestore_user, user_type, admin_fallback=admin_fallback)
+        if not admission.admitted:
+            clear_session_user()
+            return _refusal_response(admission, email)
+        user_type = admission.user_type
+        tester_checked_at = int(time.time())
+
     # Store user in session
     user = {
         'uid': uid,
@@ -119,15 +183,21 @@ def auth_login():
         'name': display_name or email.split('@')[0],
         'picture': photo_url,
         'email_verified': email_verified,
-        'provider': auth_provider
+        'provider': auth_provider,
+        'signed_in_at': int(time.time()),
     }
+    if tester_checked_at:
+        # Testing site: this session passed the tester check (see TESTER_STAMP).
+        user[TESTER_STAMP] = tester_checked_at
+    if admission and admission.grant_ends:
+        # Opened by an access grant: the session stops when the grant does (access_grants/session_check.py).
+        from justdata.main.access_grants.session_keys import STAMP_CHECKED, STAMP_ENDS
+        user[STAMP_ENDS], user[STAMP_CHECKED] = admission.grant_ends, tester_checked_at
     # A new sign-in starts with no page state from whoever used this browser
     # before (BZ-022).
     clear_app_session()
     set_session_user(user)
 
-    # Get user type from Firestore document
-    user_type = firestore_user.get('userType', 'public_registered')
     set_user_type(user_type)
 
     # Log login activity
