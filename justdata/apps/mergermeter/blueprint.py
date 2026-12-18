@@ -667,6 +667,33 @@ def _saved_metadata(job_id):
     return metadata or {}
 
 
+# Bank search (web form and the external endpoint). Jay, 2026-12-18: a bank is found by its
+# current legal name, the name it files HMDA under (Umpqua Bank is "COLUMBIA BANK" in GLEIF
+# since 2024), its LEI or its RSSD. An exact LEI or RSSD comes first.
+BANK_SEARCH_MATCH = """
+            (UPPER(l.lei) = @id OR CAST(l.respondent_rssd AS STRING) = @id) AS id_match,
+            l.respondent_name AS hmda_name"""
+BANK_SEARCH_WHERE = """
+        WHERE LOWER(g.display_name) LIKE LOWER(@search_pattern)
+           OR LOWER(l.respondent_name) LIKE LOWER(@search_pattern)
+           OR UPPER(l.lei) = @id
+           OR CAST(l.respondent_rssd AS STRING) = @id
+        ORDER BY id_match DESC, assets DESC NULLS LAST"""
+
+
+def bank_search_params(bq_module, query: str, limit: int):
+    q = query.strip()
+    return [bq_module.ScalarQueryParameter('search_pattern', 'STRING', f'%{q}%'),
+            bq_module.ScalarQueryParameter('id', 'STRING', q.upper()),
+            bq_module.ScalarQueryParameter('limit', 'INT64', limit)]
+
+
+def hmda_name_if_different(row) -> str:
+    """The HMDA filing name when it is not just the legal name in other capitals."""
+    h = (row.hmda_name or '').strip()
+    return h if h and h.lower() != (row.name or '').strip().lower() else ''
+
+
 @mergermeter_bp.route('/api/search-banks', methods=['GET'])
 @require_access('mergermeter', 'full')
 def api_search_banks():
@@ -697,22 +724,18 @@ def api_search_banks():
             l.lei AS lei,
             CAST(l.respondent_rssd AS STRING) AS rssd,
             sb.sb_resid AS res_id,
-            SAFE_CAST(l.assets AS INT64) AS assets
+            SAFE_CAST(l.assets AS INT64) AS assets,""" + BANK_SEARCH_MATCH + """
         FROM `justdata-ncrc.shared.lender_names_gleif` g
         JOIN `justdata-ncrc.lendsight.lenders18` l ON g.lei = l.lei
         LEFT JOIN `justdata-ncrc.bizsight.sb_lenders` sb ON CAST(l.respondent_rssd AS STRING) = sb.sb_rssd
-        WHERE LOWER(g.display_name) LIKE LOWER(@search_pattern)
-        ORDER BY assets DESC NULLS LAST
+        """ + BANK_SEARCH_WHERE + """
         LIMIT @limit
         """
 
         # Execute query
         from google.cloud import bigquery
         job_config = bigquery.QueryJobConfig(
-            query_parameters=[
-                bigquery.ScalarQueryParameter('search_pattern', 'STRING', f'%{query}%'),
-                bigquery.ScalarQueryParameter('limit', 'INT64', limit)
-            ]
+            query_parameters=bank_search_params(bigquery, query, limit)
         )
 
         query_job = client.query(sql, job_config=job_config)
@@ -737,7 +760,8 @@ def api_search_banks():
                 'lei': row.lei or '',
                 'rssd': row.rssd or '',
                 'res_id': row.res_id or '',  # From bizsight.sb_lenders via RSSD lookup
-                'assets': row.assets
+                'assets': row.assets,
+                'hmda_name': hmda_name_if_different(row),
             })
 
         return jsonify({
@@ -808,21 +832,17 @@ def api_search_banks_ext():
             l.lei AS lei,
             CAST(l.respondent_rssd AS STRING) AS rssd,
             sb.sb_resid AS res_id,
-            SAFE_CAST(l.assets AS INT64) AS assets
+            SAFE_CAST(l.assets AS INT64) AS assets,""" + BANK_SEARCH_MATCH + """
         FROM `justdata-ncrc.shared.lender_names_gleif` g
         JOIN `justdata-ncrc.lendsight.lenders18` l ON g.lei = l.lei
         LEFT JOIN sb_latest sb
             ON SAFE_CAST(l.respondent_rssd AS INT64) = SAFE_CAST(sb.sb_rssd AS INT64)
             AND sb.rn = 1
-        WHERE LOWER(g.display_name) LIKE LOWER(@search_pattern)
-        ORDER BY assets DESC NULLS LAST
+        """ + BANK_SEARCH_WHERE + """
         LIMIT @limit
         """
 
-        job_config = bq_module.QueryJobConfig(query_parameters=[
-            bq_module.ScalarQueryParameter('search_pattern', 'STRING', f'%{query}%'),
-            bq_module.ScalarQueryParameter('limit', 'INT64', limit),
-        ])
+        job_config = bq_module.QueryJobConfig(query_parameters=bank_search_params(bq_module, query, limit))
 
         banks = []
         for row in client.query(sql, job_config=job_config).result():
@@ -839,6 +859,7 @@ def api_search_banks_ext():
                 'rssd': row.rssd or '',
                 'res_id': row.res_id or '',
                 'assets': row.assets,
+                'hmda_name': hmda_name_if_different(row),
             })
 
         return jsonify({"banks": banks, "count": len(banks)})

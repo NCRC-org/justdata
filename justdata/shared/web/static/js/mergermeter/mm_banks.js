@@ -1,6 +1,6 @@
 /**
  * MergerMeter bank pickers (acquirer and target). Same behaviour as the former
- * page: a name search against /api/search-banks (300 ms debounce, 15 results,
+ * page: a name, LEI or RSSD search against /api/search-banks (300 ms debounce, 15 results,
  * arrow keys and Enter to pick), then the selected bank's LEI, RSSD and Res ID
  * in editable fields, with "Change bank" to search again.
  *
@@ -71,6 +71,7 @@
           var meta = [b.location || 'Location not available', formatAssets(b.assets)].filter(Boolean).join(' · ');
           return '<li role="option" id="' + bank + 'Opt' + i + '" data-index="' + i + '"' + (i === 0 ? ' class="is-active"' : '') + '>' +
             '<span class="mm-opt-name">' + esc(b.name) + '</span>' +
+            (b.hmda_name ? '<span class="mm-opt-meta">HMDA name: ' + esc(b.hmda_name) + '</span>' : '') +
             '<span class="mm-opt-meta">' + esc(meta) + '</span>' +
             '<span class="mm-opt-ids">LEI ' + esc(b.lei || 'N/A') + ' · RSSD ' + esc(b.rssd || 'N/A') + ' · Res ID ' + esc(b.res_id || 'N/A') + '</span></li>';
         }).join(''));
