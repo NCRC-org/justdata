@@ -1172,6 +1172,17 @@ def run_lender_analysis(
             loan_purposes=query_filters.get('loan_purpose')
         )
 
+        # The minority share cutoffs behind the neighborhood demographics groups, for every area and year of
+        # the report's counties, for the Excel download. Never fails the report.
+        minority_cutoffs = []
+        try:
+            cutoff_rows, _ = pushdown.run_query(
+                client, pushdown.minority_cutoffs_sql(PROJECT_ID),
+                pushdown.minority_cutoff_params(export_years, target_county_geoids), label='minority cutoffs')
+            minority_cutoffs = pushdown.minority_cutoff_rows(cutoff_rows)
+        except Exception as e:
+            logger.warning(f"Minority cutoffs for the Excel download not read: {type(e).__name__}")
+
         # The Excel download's years: the same tables over the longer run, for the same
         # peers, all for the selected geography (no nationwide rows). A failure here
         # leaves the download on the page years.
@@ -1191,6 +1202,7 @@ def run_lender_analysis(
                     'loan_amount_purpose_over_time': excel.get('loan_amount_purpose_over_time') or [],
                     'section1_scope': {'loan_purpose': 'selected', 'loan_amounts': 'selected', 'all_metros': 'selected'},
                     'section2': excel.get('section2') or {},
+                    'minority_cutoffs': minority_cutoffs,
                 }
             except Exception as e:
                 logger.warning(f"Excel years tables failed: {e}", exc_info=True)

@@ -64,7 +64,8 @@ area_cutoffs AS (
   SELECT DISTINCT y, area,
     PERCENTILE_CONT(share, 0.25) OVER (PARTITION BY y, area) AS q25,
     PERCENTILE_CONT(share, 0.5) OVER (PARTITION BY y, area) AS q50,
-    PERCENTILE_CONT(share, 0.75) OVER (PARTITION BY y, area) AS q75
+    PERCENTILE_CONT(share, 0.75) OVER (PARTITION BY y, area) AS q75,
+    COUNT(*) OVER (PARTITION BY y, area) AS tracts
   FROM tract_areas
   WHERE area IS NOT NULL
 )"""
@@ -78,6 +79,87 @@ MINORITY_QUARTILE_SQL = """CASE
       ELSE 'high'
     END"""
 MINORITY_QUARTILES = ('low', 'moderate', 'middle', 'high')
+
+
+def minority_cutoffs_sql(project_id: str) -> str:
+    """The cutoffs themselves, for the Excel download (Jay, 2026-12-17: "this area is really white, so high
+    minority might mean 30%" is worth seeing). One row per area and year for every area with a populated tract
+    in the report's counties (@geoids, @years): the area code, populated tracts, the three cutoffs, and the
+    metro name, metro code and state from shared.cbsa_to_county to label it. Same CTEs as the grouping."""
+    return (f"WITH {quartile_ctes()},\n"
+            "report_areas AS (\n"
+            "  SELECT DISTINCT y, area FROM tract_areas\n"
+            "  WHERE (SUBSTR(geoid, 1, 5) IN UNNEST(@geoids) OR geoid IN UNNEST(@connecticut_tracts)) AND area IS NOT NULL\n"
+            "),\n"
+            # The label's metro is today's metro (shared.cbsa_to_county) that holds most of the area's tracts,
+            # ties by code, so the same report always gets the same label.
+            "area_metros AS (\n"
+            "  SELECT a.y, a.area, c.cbsa AS cbsa_name, c.cbsa_code, c.state, COUNT(*) AS n\n"
+            "  FROM tract_areas a JOIN report_areas r ON r.y = a.y AND r.area = a.area\n"
+            f"  LEFT JOIN `{project_id}.shared.cbsa_to_county` c ON c.geoid5 = SUBSTR(a.geoid, 1, 5)\n"
+            "  GROUP BY 1, 2, 3, 4, 5\n"
+            "),\n"
+            "area_names AS (\n"
+            "  SELECT y, area, ARRAY_AGG(STRUCT(cbsa_name, cbsa_code, state) ORDER BY n DESC, cbsa_code LIMIT 1)[OFFSET(0)].*\n"
+            "  FROM area_metros GROUP BY 1, 2\n"
+            ")\n"
+            "SELECT q.area, q.y AS year, q.tracts, q.q25, q.q50, q.q75, n.cbsa_name, n.cbsa_code, n.state\n"
+            "FROM area_cutoffs q\n"
+            "JOIN report_areas r ON r.y = q.y AND r.area = q.area\n"
+            "LEFT JOIN area_names n ON n.y = q.y AND n.area = q.area\n"
+            "ORDER BY q.area, q.y")
+
+
+def area_label(row: Dict[str, Any]) -> str:
+    """A readable name for an area. The area codes are that year's FFIEC codes; the only names on file are
+    today's metros (shared.cbsa_to_county). Where the codes match, the area is today's metro. Where they do
+    not, the area is a metropolitan division or a metro as it was drawn that year, so the label says only
+    which of today's metros its tracts lie in, not which kind of area it is."""
+    area = str(row.get('area') or '')
+    if area.endswith('-99999'):
+        return f"{row.get('state') or 'State ' + area[:2]} nonmetropolitan area"
+    name, code = row.get('cbsa_name'), str(row.get('cbsa_code') or '')
+    if not name:
+        return f'FFIEC area {area}'
+    return name if code == area else f'FFIEC area {area}, in today\'s {name} metro'
+
+
+def minority_cutoff_rows(rows: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The Excel sheet's rows, in the order of the query (area, then year)."""
+    out = []
+    for r in rows:
+        out.append({'Area': area_label(r), 'Area code': str(r.get('area') or ''), 'Year': int(r['year']),
+                    'Populated tracts': int(r.get('tracts') or 0),
+                    # Whole percents (Jay, 2026-12-17): the sheet shows what high minority looks like in an area.
+                    # The groups compare each tract with the exact cutoff, as the sheet says.
+                    '25th percentile minority share (%)': int(round(float(r['q25']))),
+                    '50th percentile minority share (%)': int(round(float(r['q50']))),
+                    '75th percentile minority share (%)': int(round(float(r['q75'])))})
+    return out
+
+
+def minority_cutoff_params(years: Iterable[int], geoids: Iterable[str]) -> list:
+    """@years, @geoids and @connecticut_tracts for minority_cutoffs_sql (it reads no loan purpose)."""
+    from google.cloud import bigquery as bq
+    counties, tracts = report_geoids_for_cutoffs(geoids)
+    return [bq.ArrayQueryParameter('years', 'INT64', [int(y) for y in years]),
+            bq.ArrayQueryParameter('geoids', 'STRING', counties),
+            bq.ArrayQueryParameter('connecticut_tracts', 'STRING', tracts)]
+
+
+def report_geoids_for_cutoffs(geoids: Iterable[str]) -> Tuple[List[str], List[str]]:
+    """(counties, Connecticut tracts). Outside Connecticut the report's counties are matched whole. A
+    Connecticut county is matched tract by tract instead: the census file codes its tracts by old county
+    before 2022 and by planning region after, and ct_geography.tracts_in gives the county's own tracts in
+    both codings, so no tract outside it is matched in either coding."""
+    from justdata.shared.utils import ct_geography
+    counties, tracts = set(), set()
+    for g in (str(g).zfill(5) for g in geoids):
+        if ct_geography.is_ct(g):
+            tracts |= {t for t in ct_geography.tracts_in(g) if t.isdigit() and len(t) == 11}
+        else:
+            counties.add(g)
+    return sorted(counties), sorted(tracts)
 
 
 def quartile_ctes() -> str:
