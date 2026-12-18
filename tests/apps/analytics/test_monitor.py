@@ -55,7 +55,7 @@ def _row(app, params, email="a@example.org", user_type="tester", hit=False, err=
             "error_message": err, "cache_key": key}
 
 
-def test_summary_counts_people_counties_cache_and_costs():
+def test_summary_counts_people_counties_and_cache():
     usage = [
         _row("lendsight", LS, hit=True, ms=1200, bq=0, ai=0),
         _row("bizsight", BZ, email="b@example.org", ts=T_MEASURED),
@@ -93,11 +93,7 @@ def test_summary_counts_people_counties_cache_and_costs():
     assert cache_rows["LendSight"]["by"] == "Admin"
     assert s["cache_stale"] == 1
 
-    costs = {c["app"]: c for c in s["costs"]}
-    assert costs["BizSight"]["built"] == 1 and costs["BizSight"]["total"] == "$0.30"
-    assert costs["LendSight"]["cached"] == 1
-    assert costs["BranchSight"]["total"] == "$0.13" and costs["BranchSight"]["per"] == "$0.13"
-    assert costs["All three"]["estimated"] == 0
+    assert "costs" not in s        # cost lives on the Pricing tab only
 
     health = {h["label"]: h for h in s["health"]}
     assert health["Refused sign-ins"]["value"] == "2" and health["Refused sign-ins"]["alert"]
@@ -279,26 +275,8 @@ def test_monitor_shows_the_stored_summary_collapsed_at_the_bottom(platform_app):
     body = _client(platform_app, "admin").get("/analytics/").get_data(as_text=True)
     cache = body[body.index('id="h-cache"'):]
     assert '<details class="tm-details">' in cache and 'tm-details" open' not in cache
-    assert body.index("What it costs") < body.index("Stored reports (the cache)")
+    assert "What it costs" not in body
     assert "search all" in body
-
-
-def test_requests_logged_before_costs_were_measured_are_not_summed():
-    usage = [
-        # The flat guesses the apps used to log, on a day before measurement.
-        _row("lendsight", LS, bq=2.0, ai=0.3, ts=T),
-        _row("lendsight", LS, bq=2.0, ai=0.3, ts=T, hit=True),
-        # The same placeholder pair is recognised even after the cutoff.
-        _row("bizsight", BZ, bq=2.0, ai=0.3, ts=T_MEASURED),
-        # A measured build.
-        _row("lendsight", LS, bq=0.011, ai=0.054, ts=T_MEASURED),
-    ]
-    s = summarize(usage, [], refusals=0, built_by={})
-    costs = {c["app"]: c for c in s["costs"]}
-    assert costs["LendSight"]["built"] == 2 and costs["LendSight"]["estimated"] == 1
-    assert costs["LendSight"]["bq"] == "$0.01" and costs["LendSight"]["per"] == "$0.07"
-    assert costs["BizSight"]["total"] == "—" and costs["BizSight"]["estimated"] == 1
-    assert costs["All three"]["estimated"] == 2
 
 
 def test_is_estimate():
@@ -314,21 +292,9 @@ def test_build_just_after_the_cost_deploy_counts_as_measured():
     assert monitor.is_estimate(_row("lendsight", LS, bq=2.0, ai=0.3, ts=just_after))
 
 
-def test_costs_show_a_dash_until_a_measured_build_exists():
-    usage = [
-        _row("lendsight", LS, bq=2.0, ai=0.3, ts=T),                      # old placeholder build
-        _row("lendsight", LS, bq=0, ai=0, ts=T_MEASURED, hit=True),       # a cache hit costs nothing
-    ]
-    s = summarize(usage, [], refusals=0, built_by={})
-    costs = {c["app"]: c for c in s["costs"]}
-    for app in ("LendSight", "BizSight", "BranchSight", "All three"):
-        assert (costs[app]["bq"], costs[app]["ai"], costs[app]["total"], costs[app]["per"]) == ("—",) * 4
-    assert costs["LendSight"]["estimated"] == 1 and costs["LendSight"]["cached"] == 1
+# ---- Simple view: 10 newest reports, collapsible, no cost ----
 
-
-# ---- Simple view: 10 newest reports, collapsible, cost first ----
-
-def test_page_shows_only_the_10_newest_reports_in_a_collapsible_with_cost_first(platform_app, monkeypatch):
+def test_page_shows_only_the_10_newest_reports_in_a_collapsible(platform_app, monkeypatch):
     from datetime import timedelta
     rows = [_row("lendsight", LS, email=f"user{i:02d}@example.org", ts=T_MEASURED + timedelta(minutes=i))
             for i in range(14)]
@@ -339,6 +305,69 @@ def test_page_shows_only_the_10_newest_reports_in_a_collapsible_with_cost_first(
     assert feed.count("@example.org") == 10
     assert "user13@example.org" in feed and "user04@example.org" in feed and "user03@example.org" not in feed
     assert "<details" in feed and "<summary>" in feed and "10 of 14 reports" in feed
-    assert body.index('id="h-cost"') < body.index('id="h-health"') < body.index('id="h-feed"')
+    assert 'id="h-cost"' not in body
+    assert body.index('id="h-health"') < body.index('id="h-feed"')
     # The CSV and the counts still cover every report.
     assert len(summarize(rows, [], 0, {})["feed"]) == 14
+
+
+# ---- Cost is on the Pricing tab only; tables stay short as volume grows (Jay, 2026-12-18) ----
+
+def _many_people_rows(n_people=14, n_counties=14):
+    from datetime import timedelta
+    rows = []
+    for i in range(n_people):
+        for k in range(i + 1):                       # person i has i + 1 reports, so most active is the last one
+            rows.append(_row("lendsight", LS, email=f"user{i:02d}@example.org", ts=T_MEASURED + timedelta(minutes=i * 20 + k)))
+    return rows
+
+
+def test_people_table_is_the_top_10_most_active_and_the_full_list_is_kept():
+    s = summarize(_many_people_rows(), [], 0, {})
+    assert len(s["people"]) == 14 and len(s["people_top"]) == monitor.TOP_LIMIT == 10
+    assert s["people_top"][0]["email"] == "user13@example.org"
+    assert [p["n"] for p in s["people_top"]] == sorted((p["n"] for p in s["people_top"]), reverse=True)
+    assert "user03@example.org" not in {p["email"] for p in s["people_top"]}
+
+
+def test_counties_table_is_the_top_10_most_requested():
+    usage = []
+    for i in range(13):
+        params = {"counties": f"{i:02d} county, virginia", "years": "2021,2025"}
+        usage += [_row("lendsight", params) for _ in range(13 - i)]
+    s = summarize(usage, [], 0, {})
+    assert len(s["counties"]) == 13 and len(s["counties_top"]) == 10
+    totals = [c["total"] for c in s["counties_top"]]
+    assert totals == sorted(totals, reverse=True)
+
+
+def test_page_has_no_cost_and_no_former_dashboard_text_and_links_the_full_downloads(platform_app, monkeypatch):
+    rows = _many_people_rows()
+    monkeypatch.setattr(monitor, "load_monitor", lambda since, groups, apps: summarize(rows, [], 0, {}))
+    body = _client(platform_app, "admin").get("/analytics/").get_data(as_text=True)
+    assert "former dashboard" not in body and "/analytics/legacy" not in body
+    for word in ("What it costs", "BigQuery", "Per new report", "$0."):
+        assert word not in body, word
+    people = body[body.index('id="h-people"'):body.index('id="h-counties"')]
+    assert people.count("@example.org") == 10
+    assert "The 10 most active of 14 people" in people and "/analytics/monitor-people.csv" in people
+    assert "/analytics/monitor-counties.csv" in body
+
+
+def test_people_and_counties_csv_have_everyone(platform_app, monkeypatch):
+    rows = _many_people_rows()
+    monkeypatch.setattr(monitor, "load_monitor", lambda since, groups, apps: summarize(rows, [], 0, {}))
+    c = _client(platform_app, "admin")
+    people = c.get("/analytics/monitor-people.csv")
+    assert people.mimetype == "text/csv"
+    text = people.get_data(as_text=True)
+    assert text.splitlines()[0].startswith("Email,Role,LendSight counties") and text.count("@example.org") == 14
+    counties = c.get("/analytics/monitor-counties.csv").get_data(as_text=True)
+    assert counties.splitlines()[0].startswith("County,FIPS,LendSight")
+    assert "cost" not in counties.lower() and "cost" not in text.lower()
+
+
+def test_the_new_downloads_need_the_same_access_as_the_page(platform_app):
+    for role in ("staff", "tester"):
+        for path in ("/analytics/monitor-people.csv", "/analytics/monitor-counties.csv"):
+            assert _client(platform_app, role).get(path).status_code in (302, 403), (role, path)

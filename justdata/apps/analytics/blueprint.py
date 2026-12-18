@@ -78,7 +78,7 @@ def _monitor_filters():
 @require_access('analytics', 'full')
 def dashboard():
     """Tester Monitor (Jay, 2026-12-01): who pulls which county in which Sight
-    app, and which reports are stored. The former dashboard is at /legacy."""
+    app, and which reports are stored. Cost is on the Pricing tab only."""
     from .monitor import APP_LABELS, ROLE_GROUPS, load_monitor
     since, groups, apps, app = _monitor_filters()
     error = None
@@ -981,3 +981,5 @@ def api_export():
 
 from .pricing_routes import register_pricing_routes  # noqa: E402  (the Pricing tab routes live in their own module)
 register_pricing_routes(analytics_bp, get_context)
+from .monitor_downloads import register_monitor_downloads  # noqa: E402  (full-list downloads, kept out of this file's size limit)
+register_monitor_downloads(analytics_bp, _monitor_filters)

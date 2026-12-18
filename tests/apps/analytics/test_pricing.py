@@ -451,3 +451,42 @@ def test_anthropic_usage_report_is_filtered_to_the_justdata_key_when_ids_are_set
 def test_anthropic_key_ids_come_from_a_comma_separated_setting():
     assert P.anthropic_key_ids(" apikey_A, apikey_B ,,") == ["apikey_A", "apikey_B"]
     assert P.anthropic_key_ids("") == []
+
+
+# ---------------------------------------------------------------- DataExplorer cost by report size
+# (moved here from the DataExplorer tab, 2026-12-18: Pricing is the only page that shows cost)
+
+def de_row(report, bq, geography_scope=None, counties=None, days_ago=1.0, **kw):
+    p = {"report": report}
+    if report == "lender":
+        p["geography_scope"] = geography_scope
+    else:
+        p["area_counties"] = counties or ["00001"]
+    return row(app="dataexplorer", bq=bq, ai=0.0, days_ago=days_ago, params=p, **kw)
+
+
+def test_dataexplorer_cost_by_size_groups_measured_original_runs():
+    rows = [de_row("lender", 0.10, "loan_cbsas"), de_row("lender", 0.30, "loan_cbsas"),
+            de_row("lender", 0.05, "custom"), de_row("area", 1.20, counties=["1", "2"]),
+            de_row("lender", 0.5, "all_cbsas", error="boom"),          # failed: left out
+            de_row("lender", 0.0, "all_cbsas", cache_hit=True)]         # cache hit: left out
+    sizes = {s["size"]: s for s in build(rows)["dataexplorer_sizes"]}
+    assert set(sizes) == {"Lender, metros with 1% of loans", "Lender, one metro", "Area, 2 to 5 counties"}
+    big = sizes["Lender, metros with 1% of loans"]
+    assert big["runs"] == 2 and big["avg_usd"] == pytest.approx(0.20) and big["max_usd"] == pytest.approx(0.30)
+    assert big["p95_usd"] == pytest.approx(0.29)
+    order = [s["size"] for s in build(rows)["dataexplorer_sizes"]]
+    assert order.index("Lender, one metro") < order.index("Lender, metros with 1% of loans") < order.index("Area, 2 to 5 counties")
+
+
+def test_no_size_table_without_dataexplorer_runs():
+    assert build([row()])["dataexplorer_sizes"] == []
+
+
+def test_area_size_tolerates_missing_or_odd_county_data_and_does_not_call_it_one_county():
+    odd = row(app="dataexplorer", bq=0.2, ai=0.0, params={"report": "area", "area_counties": "55079"})
+    missing = row(app="dataexplorer", bq=0.4, ai=0.0, params={"report": "area"})
+    empty = row(app="dataexplorer", bq=0.6, ai=0.0, params={"report": "area", "area_counties": []})
+    one = de_row("area", 0.1, counties=["55079"])
+    sizes = {s["size"]: s for s in build([odd, missing, empty, one])["dataexplorer_sizes"]}
+    assert sizes["Area, counties not recorded"]["runs"] == 3 and sizes["Area, 1 county"]["runs"] == 1

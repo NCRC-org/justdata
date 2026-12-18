@@ -146,6 +146,11 @@ def normalize_run(row: dict, env: str) -> Optional[dict]:
         area = ""
     ms = row.get("response_time_ms")
     user_type = str(row.get("user_type") or "")
+    size = ""
+    if str(row.get("app_name") or "").lower() == "dataexplorer" and params.get("report") in ("lender", "area"):
+        from justdata.apps.analytics.dataexplorer_usage import size_of
+        counties = params.get("area_counties")
+        size = size_of(params["report"], params, len(counties) if isinstance(counties, (list, tuple)) else 0)
     return {
         "timestamp": ts.astimezone(timezone.utc).isoformat(),
         "app": str(row.get("app_name") or "").lower(),
@@ -153,6 +158,7 @@ def normalize_run(row: dict, env: str) -> Optional[dict]:
         "area": area,
         "years": years_of(params),
         "user_group": group_of(user_type) or user_type,
+        "_size": size,
         "queries": int(_num(measured_info.get("queries"))),
         "tib_billed": round(tib, 6),
         "bq_usd": round(bq, 6),
@@ -280,6 +286,28 @@ def build_detail(runs: List[dict], ai_rows: List[dict], now: datetime) -> dict:
                    "avg_tib_per_run": round(tib / n, 6) if n else 0.0},
         }
     return detail
+
+
+def build_dataexplorer_sizes(runs: List[dict]) -> List[dict]:
+    """DataExplorer cost by report size (a lender's geography, or how many counties an area covers):
+    measured original runs only. This is the cost view that used to sit on the DataExplorer tab."""
+    from justdata.apps.analytics.dataexplorer_usage import SIZE_ORDER
+    pool = [r for r in runs if r["app"] == "dataexplorer" and r["measured"] and r.get("_size")]
+    out = []
+    for size in sorted({r["_size"] for r in pool},
+                       key=lambda s: SIZE_ORDER.index(s) if s in SIZE_ORDER else len(SIZE_ORDER)):
+        group = [r for r in pool if r["_size"] == size]
+        n = len(group)
+        costs = [r["total_usd"] for r in group]
+        out.append({
+            "size": size, "runs": n,
+            "avg_usd": round(sum(costs) / n, 6), "p95_usd": round(percentile(costs, 0.95), 6),
+            "max_usd": round(max(costs), 6), "total_usd": round(sum(costs), 6),
+            "avg_seconds": round(sum(r["seconds"] for r in group) / n, 1),
+            "avg_tib": round(sum(r["tib_billed"] for r in group) / n, 6),
+            "avg_queries": round(sum(r["queries"] for r in group) / n, 1),
+        })
+    return out
 
 
 def _row_day(row: dict) -> date:
@@ -582,6 +610,7 @@ def build_pricing(usage_rows: List[dict], ai_rows: List[dict], jobs: Optional[di
         "labels": LABELS,
         "summary": build_summary(originals, now),
         "detail": build_detail(originals, ai_rows, now),
+        "dataexplorer_sizes": build_dataexplorer_sizes(originals),
         "runs": [public(r) for r in newest[:500]],
         "top_runs": [public(r) for r in sorted(measured, key=lambda r: -r["total_usd"])[:10]],
         "assumptions": {
