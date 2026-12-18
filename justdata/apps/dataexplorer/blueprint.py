@@ -979,7 +979,32 @@ def peer_list_for_page(result):
         if page_years:
             peers = [p for p in peers if p.get('year') in page_years]
     total = len({str(p.get('lei')).upper() for p in peers}) if by_year else len(peers)
-    return {'rows': peers[:PEER_LIST_PAGE_LIMIT], 'total': total, 'by_year': by_year}
+    return {'rows': _fair_share(peers, PEER_LIST_PAGE_LIMIT), 'total': total, 'by_year': by_year}
+
+
+def _fair_share(peers, limit):
+    """At most ``limit`` rows, split evenly across the (purpose, year) groups, largest peers first in each
+    (the rows arrive sorted that way within a group). Cutting the whole list at ``limit`` let early years use
+    every slot, so a later year or purpose showed no peers although its tables used them (Codex, 2026-12-17)."""
+    groups = {}
+    for p in peers:
+        groups.setdefault((p.get('purpose'), p.get('year')), []).append(p)
+    if len(peers) <= limit or not groups:
+        return list(peers)
+    # Round robin: each group in turn gives its next largest peer, so a group with few peers leaves its
+    # unused places to the others and the list fills to the limit.
+    out, depth = [], 0
+    while len(out) < limit:
+        added = False
+        for rows in groups.values():
+            if depth < len(rows) and len(out) < limit:
+                out.append(rows[depth])
+                added = True
+        if not added:
+            break
+        depth += 1
+    keep = {id(p) for p in out}
+    return [p for rows in groups.values() for p in rows if id(p) in keep]
 
 
 def render_report_page(job_id, result):

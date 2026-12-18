@@ -13,7 +13,14 @@ import pytest
 
 from justdata.apps.dataexplorer import lender_report_builder as lrb
 from justdata.apps.dataexplorer.lender_analysis import pushdown
-from justdata.apps.dataexplorer.lender_analysis.peer_rows import PeerRowFolder, minority_band_value
+from justdata.apps.dataexplorer.lender_analysis.peer_rows import PeerRowFolder, minority_quartile_for
+
+# Cutoffs the tests use for every area in place of the census file's (BigQuery computes the real ones).
+TEST_CUTOFFS = {'q25': 20.0, 'q50': 50.0, 'q75': 80.0}
+
+
+def quartile_of(share):
+    return minority_quartile_for(share, TEST_CUTOFFS) if share is None or share == share and 0 <= share <= 100 else None
 from justdata.apps.lendsight.core import load_sql_template
 
 FILTERS = {'action_taken': ['1'], 'occupancy': ['1'], 'total_units': ['1', '2', '3', '4'],
@@ -31,25 +38,31 @@ def _sum_cols(template):
 
 # ---------- SQL builder ----------
 
-def test_band_case_has_the_same_edges_as_the_python_band():
-    """Read the thresholds out of the CASE and apply them to the edge values."""
-    arms = re.findall(r'>= (-?\d+) AND tract_minority_population_percent (<=|<) (\d+) THEN ([\d.]+)',
-                      pushdown.MINORITY_BAND_SQL)
-    assert [a[3] for a in arms] == ['10.0', '35.0', '65.0', '90.0']
-    assert [(a[0], a[1], a[2]) for a in arms] == [('0', '<', '20'), ('20', '<', '50'), ('50', '<', '80'), ('80', '<=', '100')]
+def test_quartile_case_has_the_same_rule_as_the_python_mirror():
+    """Ties go to the lower group, as in LendSight, in SQL and in the Python stand-in alike."""
+    arms = re.findall(r"WHEN a\.share <= q\.(q\d\d) THEN '(\w+)'", pushdown.MINORITY_QUARTILE_SQL)
+    assert arms == [('q25', 'low'), ('q50', 'moderate'), ('q75', 'middle')]
+    assert "ELSE 'high'" in pushdown.MINORITY_QUARTILE_SQL
+    cut = {'q25': 10.0, 'q50': 20.0, 'q75': 30.0}
+    assert [minority_quartile_for(v, cut) for v in (0, 10, 10.01, 20, 25, 30, 31, None)] == \
+        ['low', 'low', 'moderate', 'moderate', 'middle', 'middle', 'high', None]
+    assert minority_quartile_for(5, None) is None
 
-    def sql_band(v):
-        if v is None or math.isnan(v):
-            return None
-        for low, op, high, out in arms:
-            if v >= float(low) and (v <= float(high) if op == '<=' else v < float(high)):
-                return float(out)
-        return v  # ELSE: kept as it is
 
-    for v in [None, float('nan'), -1.0, 0.0, 19.99, 20.0, 49.99, 50.0, 79.99, 80.0, 99.9, 100.0, 100.01, 104.0]:
-        assert sql_band(v) == minority_band_value(v) or (sql_band(v) is None and minority_band_value(v) is None), v
-    assert 'ELSE tract_minority_population_percent' in pushdown.MINORITY_BAND_SQL
-
+def test_the_quartile_query_keeps_every_loan_and_uses_each_area_and_year():
+    """Codex's method review, 2026-12-17: LEFT JOINs so unmatched loans stay in every total, one census row per
+    year and tract so nothing is counted twice, the state nonmetro area for tracts outside a metro, the
+    loan's own year, and only populated tracts with a share from 0 to 100 in the cutoffs."""
+    sql = pushdown.subject_query(load_sql_template(), FILTERS)
+    assert sql.count('LEFT JOIN') == 2 and 'INNER JOIN' not in sql.upper().replace('LEFT JOIN', '')
+    assert 'GROUP BY y, geoid' in sql and 'IN UNNEST(@years)' in sql
+    assert "CONCAT(SUBSTR(geoid, 1, 2), '-99999')" in sql
+    assert 'PARTITION BY y, area' in sql and 'persons > 0' in sql and "NOT ENDS_WITH(geoid, '999999')" in sql
+    assert 'share BETWEEN 0 AND 100' in sql
+    for table in pushdown.CENSUS_YEAR_TABLES:
+        assert table in sql
+    assert 'a.y = CAST(tract_rows.year AS INT64)' in sql and "LPAD(CAST(tract_rows.tract_code AS STRING), 11, '0')" in sql
+    assert 'census' not in pushdown.all_metros_query(load_sql_template(), FILTERS)
 
 def test_trailing_order_by_is_stripped_only_at_the_end():
     sql = "SELECT a FROM t WHERE x = 1 GROUP BY 1\nORDER BY lender_name, county_state, year, tract_code, h.loan_purpose"
@@ -93,10 +106,10 @@ def test_sql_aggregation_columns_match_what_the_folder_sums(template):
     """The columns the SQL sums or averages are the ones PeerRowFolder sums or averages."""
     sums, avgs = _sum_cols(template)
     row = {c: 1 for c in pushdown.select_list_columns(template)}
-    row.update({'year': 2024, 'loan_purpose': '1', 'tract_minority_population_percent': 10.0})
+    row.update({'year': 2024, 'loan_purpose': '1', 'minority_quartile': 'low'})
     folder = PeerRowFolder()
     folder.add([row])
-    out = set(folder.rows()[0]) - {'year', 'loan_purpose', 'tract_minority_population_percent', 'total_originations'}
+    out = set(folder.rows()[0]) - {'year', 'loan_purpose', 'minority_quartile', 'total_originations'}
     assert out == set(sums) | set(avgs)
 
 
@@ -181,6 +194,7 @@ def _sel(select_list, tail='FROM t h\nWHERE h.county_state = @county'):
 
 BASE_LIST = """    h.activity_year as year,
     h.geoid5,
+    h.tract_code,
     h.tract_minority_population_percent,
     h.loan_purpose,
     COUNT(*) as total_originations,
@@ -309,7 +323,8 @@ def _raw_rows(seed, n):
         total = rng.randint(1, 40)
         row = {'lei': 'SUBJECT', 'lender_name': 'Subject Bank', 'year': rng.choice([2023, 2024, 2025]),
                'county_code': '00000', 'geoid5': rng.choice(GEOIDS), 'tract_code': f'{i:06d}',
-               'tract_minority_population_percent': rng.choice(PERCENTS),
+               'tract_minority_population_percent': (share := rng.choice(PERCENTS)),
+               'minority_quartile': quartile_of(share),
                'loan_purpose': rng.choice(['1', '31', '32', '2', '4']),
                'total_originations': total, 'total_loan_amount': rng.randint(10000, 900000)}
         for c in COUNT_COLUMNS:
@@ -324,10 +339,8 @@ def _raw_rows(seed, n):
 
 
 def sql_fold(rows, dims):
-    """What the wrapper query does: group by dims (with the minority band), sum counts, weight averages."""
+    """What the wrapper query does: group by dims (with the minority quartile), sum counts, weight averages."""
     df = pd.DataFrame(rows)
-    if 'tract_minority_population_percent' in dims:
-        df['tract_minority_population_percent'] = df['tract_minority_population_percent'].map(minority_band_value)
     sums = [c for c in df.columns if (c.endswith('_originations') and c != 'total_originations')
             or c.endswith('_count') or c in ('total_loan_amount', 'loans_with_demographic_data')]
     weight = {c: (c[len('avg_'):] + '_count' if c[len('avg_'):] + '_count' in df.columns else 'total_originations')
@@ -400,8 +413,8 @@ def _metros_folded(rows):
 def test_report_from_folded_rows_equals_report_from_raw_rows(fake_cbsa):
     subject, peers = _raw_rows(5, 1500), _peer_raw()
     raw = _report(subject, peers, subject)
-    folded = _report(sql_fold(subject, ['year', 'loan_purpose', 'tract_minority_population_percent']),
-                     sql_fold(peers, ['year', 'loan_purpose', 'tract_minority_population_percent']),
+    folded = _report(sql_fold(subject, ['year', 'loan_purpose', 'minority_quartile']),
+                     sql_fold(peers, ['year', 'loan_purpose', 'minority_quartile']),
                      _metros_folded(subject))
     _same(raw, folded)
     assert raw['top_metros'] and raw['section2']['by_purpose']['purchase']['loans_by_neighborhood_demographics']
@@ -412,8 +425,8 @@ def test_custom_geography_county_view_needs_county_on_the_subject_rows(fake_cbsa
     counties = [{'geoid5': g, 'name': f'County {g}'} for g in GEOIDS + ['99999']]
     raw = _report(subject, peers, subject, scope='custom', counties=counties)
     folded = _report(
-        sql_fold(subject, ['year', 'loan_purpose', 'geoid5', 'tract_minority_population_percent']),
-        sql_fold(peers, ['year', 'loan_purpose', 'tract_minority_population_percent']),
+        sql_fold(subject, ['year', 'loan_purpose', 'geoid5', 'minority_quartile']),
+        sql_fold(peers, ['year', 'loan_purpose', 'minority_quartile']),
         _metros_folded(subject), scope='custom', counties=counties)
     _same(raw, folded)
     assert raw['top_counties']['rows']
@@ -422,8 +435,8 @@ def test_custom_geography_county_view_needs_county_on_the_subject_rows(fake_cbsa
 def test_top_metros_fallback_uses_subject_rows_with_county(fake_cbsa):
     subject, peers = _raw_rows(9, 1200), _peer_raw()
     raw = _report(subject, peers, None)
-    folded = _report(sql_fold(subject, ['year', 'loan_purpose', 'geoid5', 'tract_minority_population_percent']),
-                     sql_fold(peers, ['year', 'loan_purpose', 'tract_minority_population_percent']), None)
+    folded = _report(sql_fold(subject, ['year', 'loan_purpose', 'geoid5', 'minority_quartile']),
+                     sql_fold(peers, ['year', 'loan_purpose', 'minority_quartile']), None)
     _same(raw, folded)
     assert raw['top_metros']
 
@@ -431,7 +444,7 @@ def test_top_metros_fallback_uses_subject_rows_with_county(fake_cbsa):
 def test_neighborhood_table_no_longer_needs_a_tract_code_column(fake_cbsa):
     subject, peers = _raw_rows(5, 800), _peer_raw()
     with_tract = _report(subject, peers, subject)
-    folded_subject = sql_fold(subject, ['year', 'loan_purpose', 'tract_minority_population_percent'])
+    folded_subject = sql_fold(subject, ['year', 'loan_purpose', 'minority_quartile'])
     assert 'tract_code' not in folded_subject[0]
     without = _report(folded_subject, peers, subject)
     assert without['section2']['by_purpose']['purchase']['loans_by_neighborhood_demographics']

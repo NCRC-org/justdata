@@ -6,8 +6,8 @@ more memory than the Cloud Run instance has: on 2026-12-07 the Navy FCU
 nationwide run was killed at the 4 GiB limit during the peer queries (about
 2.3 million rows for 23 peers).
 
-The Lender Report reads peer rows only by year, loan purpose and tract minority
-band. It adds up the counts and takes loan weighted averages. PeerRowFolder folds
+The Lender Report reads peer rows only by year, loan purpose and the tract's minority
+quartile. It adds up the counts and takes loan weighted averages. PeerRowFolder folds
 each batch into those groups as it arrives, so memory stays small and the report
 gets the same sums and the same weighted averages as it would from the raw rows.
 """
@@ -18,9 +18,9 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 # Columns the report never reads from peer rows. They are dropped.
 _DROPPED = {
     'lei', 'lender_name', 'lender_type', 'county_code', 'county_state', 'geoid5',
-    'tract_code', 'tract_to_msa_income_percentage',
+    'tract_code', 'tract_to_msa_income_percentage', 'tract_minority_population_percent',
 }
-_GROUP_COLUMNS = {'year', 'loan_purpose', 'tract_minority_population_percent'}
+_GROUP_COLUMNS = {'year', 'loan_purpose', 'minority_quartile'}
 _EXTRA_SUMMED = {'total_loan_amount', 'loans_with_demographic_data'}
 
 
@@ -74,30 +74,25 @@ def _count(value: Any):
     return int(number) if number.is_integer() else number
 
 
-def minority_band_value(percent: Any) -> Optional[float]:
-    """One value inside the band a tract's minority share falls in.
-
-    The report picks rows with these ranges: 0 to under 20, 20 to under 50,
-    50 to under 80, and 80 to 100. A stand-in value inside each range keeps every
-    range filter selecting the same rows. A share outside 0 to 100 sits in no
-    range, so it is kept as it is. A missing share stays missing.
-    """
-    value = _number(percent)
-    if value is None:
+def minority_quartile_for(share: Any, cutoffs: Optional[Dict[str, float]]) -> Optional[str]:
+    """The Python form of pushdown.MINORITY_QUARTILE_SQL: low at or below q25, moderate at or below q50,
+    middle at or below q75, else high. None when the share or the area's cutoffs are missing. The report
+    itself never calls this; BigQuery assigns the group. Tests use it to stand in for that step."""
+    value = _number(share)
+    if value is None or not cutoffs:
         return None
-    if 0.0 <= value < 20.0:
-        return 10.0
-    if 20.0 <= value < 50.0:
-        return 35.0
-    if 50.0 <= value < 80.0:
-        return 65.0
-    if 80.0 <= value <= 100.0:
-        return 90.0
-    return value
+    if value <= cutoffs['q25']:
+        return 'low'
+    if value <= cutoffs['q50']:
+        return 'moderate'
+    if value <= cutoffs['q75']:
+        return 'middle'
+    return 'high'
 
 
 class PeerRowFolder:
-    """Folds batches of tract level peer rows into year, purpose and band groups."""
+    """Folds batches of tract level peer rows into year, purpose and minority quartile groups. The rows carry
+    minority_quartile already (pushdown.py assigns it in BigQuery from each area's cutoffs)."""
 
     def __init__(self) -> None:
         self._groups: Dict[Tuple[Any, Any, Optional[float]], Dict[str, Any]] = {}
@@ -109,7 +104,7 @@ class PeerRowFolder:
             key = (
                 row.get('year'),
                 row.get('loan_purpose'),
-                minority_band_value(row.get('tract_minority_population_percent')),
+                row.get('minority_quartile'),
             )
             group = self._groups.get(key)
             if group is None:
@@ -136,14 +131,14 @@ class PeerRowFolder:
                     group['sums'][column] = group['sums'].get(column, 0) + _count(value)
 
     def rows(self) -> List[Dict[str, Any]]:
-        """The folded rows, one per year, loan purpose and minority band."""
+        """The folded rows, one per year, loan purpose and minority quartile."""
         folded = []
         for (year, purpose, band), group in self._groups.items():
             loans = group['loans']
             out: Dict[str, Any] = {
                 'year': year,
                 'loan_purpose': purpose,
-                'tract_minority_population_percent': band,
+                'minority_quartile': band,
                 'total_originations': loans,
             }
             for column, total in group['sums'].items():

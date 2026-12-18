@@ -68,7 +68,7 @@ def test_peer_year_present_still_compares():
 
 def test_neighborhood_demographics_blank_when_no_peers():
     subj = pd.DataFrame([{'year': 2024, 'total_originations': 50, 'mmct_originations': 20,
-                          'tract_minority_population_percent': 60.0, 'tract_code': '1'}])
+                          'minority_quartile': 'middle', 'tract_code': '1'}])
     peers = pd.DataFrame(columns=subj.columns)
     out = lrb.create_lender_neighborhood_demographics_comparison_table(subj, peers, [2024])
     shares = out[out['Metric'] != 'Total Loans']

@@ -2,7 +2,7 @@
 
 2026-12-07: the Navy FCU nationwide run was killed at the 4 GiB limit because the
 peer query returned millions of tract level rows. The folder collapses them to year,
-loan purpose and tract minority band groups. These tests check the report built from
+loan purpose and minority quartile groups. These tests check the report built from
 folded rows equals the report built from the raw rows.
 """
 import math
@@ -11,7 +11,8 @@ import random
 import pandas as pd
 
 from justdata.apps.dataexplorer import lender_report_builder as lrb
-from justdata.apps.dataexplorer.lender_analysis.peer_rows import PeerRowFolder, minority_band_value
+from justdata.apps.dataexplorer.lender_analysis.peer_rows import PeerRowFolder, minority_quartile_for
+from tests.apps.dataexplorer.test_pushdown import quartile_of
 
 COUNT_COLUMNS = [
     'hispanic_originations', 'black_originations', 'asian_originations', 'white_originations',
@@ -40,7 +41,8 @@ def _raw_rows(seed, n, lei_count=6):
             'county_state': 'X County, ST',
             'geoid5': f'{rng.randint(1, 9):05d}',
             'tract_code': f'{i:06d}',
-            'tract_minority_population_percent': rng.choice(PERCENTS),
+            'tract_minority_population_percent': (share := rng.choice(PERCENTS)),
+            'minority_quartile': quartile_of(share),
             'tract_to_msa_income_percentage': rng.choice([None, 40.0, 70.0, 100.0, 150.0]),
             'lender_name': 'Some Lender',
             'lender_type': 'Bank or Affiliate',
@@ -127,11 +129,11 @@ def test_folded_rows_keep_every_group_the_report_filters_on():
         assert sum(r[column] for r in rows) == sum(r[column] for r in raw)
 
 
-def test_minority_bands_match_the_report_ranges():
-    assert minority_band_value(None) is None and minority_band_value(float('nan')) is None
-    assert [minority_band_value(v) for v in (0.0, 19.99, 20.0, 49.99, 50.0, 79.99, 80.0, 100.0)] == \
-           [10.0, 10.0, 35.0, 35.0, 65.0, 65.0, 90.0, 90.0]
-    assert minority_band_value(104.0) == 104.0 and minority_band_value(-1.0) == -1.0
+def test_the_quartile_rule_puts_ties_in_the_lower_group():
+    cut = {'q25': 20.0, 'q50': 50.0, 'q75': 80.0}
+    assert minority_quartile_for(None, cut) is None and minority_quartile_for(float('nan'), cut) is None
+    assert [minority_quartile_for(v, cut) for v in (0.0, 20.0, 20.01, 50.0, 79.99, 80.0, 80.01, 100.0)] == \
+           ['low', 'low', 'moderate', 'moderate', 'middle', 'middle', 'high', 'high']
 
 
 def test_batches_in_any_split_give_the_same_groups():
@@ -141,7 +143,7 @@ def test_batches_in_any_split_give_the_same_groups():
     many = PeerRowFolder()
     for start in range(0, len(raw), 97):
         many.add(raw[start:start + 97])
-    key = lambda r: (str(r['year']), str(r['loan_purpose']), str(r['tract_minority_population_percent']))
+    key = lambda r: (str(r['year']), str(r['loan_purpose']), str(r['minority_quartile']))
     a, b = sorted(one.rows(), key=key), sorted(many.rows(), key=key)
     assert len(a) == len(b)
     for x, y in zip(a, b):

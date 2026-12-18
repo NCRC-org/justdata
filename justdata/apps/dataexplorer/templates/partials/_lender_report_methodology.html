@@ -83,7 +83,7 @@
         <p><strong>Custom option:</strong> On the setup page, "Choose your own peers" replaces the rule below with 1 to 50 lenders you pick. The report then says "Peers chosen by the user."</p>
         {% endif %}
         {% if not metadata.peers_chosen_by_user %}
-        <p><strong>Volume-Based Peer Selection:</strong> Peers are chosen separately for each loan purpose and each year, so a lender can have different peers for home purchase, refinance and home equity, and different peers from one year to the next. For each purpose and year, peers are the lenders whose number of loans (or applications, when the report counts applications) in that purpose and year, over the selected geography, is between 50% and 200% of the subject lender's. The selected geography is the one the report covers: the counties chosen, the metro or the lender's national footprint. If no lender falls in that range, the range widens to 25% to 400% and the 20 largest are kept. If there are still none, no peer comparison is shown for that purpose and year. The report states which rule it used for each purpose. When the comparison group is all lenders, banks, credit unions or mortgage companies, those lenders are the peers for every purpose, and the same is true of peers chosen by the user.</p>
+        <p><strong>Volume-Based Peer Selection:</strong> Peers are chosen separately for each loan purpose and each year, so a lender can have different peers for home purchase, refinance and home equity, and different peers from one year to the next. For each purpose and year, peers are the lenders whose number of loans (or applications, when the report counts applications) in that purpose and year, over the selected geography, is between 50% and 200% of the subject lender's. The selected geography is the one the report covers: the counties chosen, the metro or the lender's national footprint. If no lender falls in that range, the range widens to 25% to 400% and the 20 largest are kept; lenders tied at the 20th place are taken in order of their LEI, so the same report always has the same peers. If there are still none, no peer comparison is shown for that purpose and year. The report states which rule it used for each purpose. When the comparison group is all lenders, banks, credit unions or mortgage companies, those lenders are the peers for every purpose, and the same is true of peers chosen by the user.</p>
         <p><strong>Comparison Group:</strong> The analysis can be filtered by lender type (all lenders, banks, credit unions or mortgage companies). The type applies to the peers only. The subject lender is always kept in the analysis, whatever its own type.</p>
         <p><strong>Geographic Scope:</strong> Peer volume is calculated using the same geographic area selected for the subject lender analysis.</p>
         {% endif %}
@@ -125,25 +125,21 @@
         <ul>
             <li><strong>Majority Minority Census Tracts (MMCT):</strong> Census tracts where minority population ≥50%</li>
             <li><strong>Minority Population:</strong> Population that is not non-Hispanic White</li>
-            <li><strong>High Minority Census Tracts:</strong> Census tracts where minority population ≥80%</li>
-            <li><strong>Middle Minority Census Tracts:</strong> Census tracts where minority population is 50-80%</li>
-            <li><strong>Moderate Minority Census Tracts:</strong> Census tracts where minority population is 20-50%</li>
-            <li><strong>Low Minority Census Tracts:</strong> Census tracts where minority population <20%</li>
+            <li><strong>High Minority Census Tracts:</strong> Tracts above the 75th percentile of minority share in their own area</li>
+            <li><strong>Middle Minority Census Tracts:</strong> Tracts above the 50th percentile, up to the 75th, in their own area</li>
+            <li><strong>Moderate Minority Census Tracts:</strong> Tracts above the 25th percentile, up to the 50th, in their own area</li>
+            <li><strong>Low Minority Census Tracts:</strong> Tracts at or below the 25th percentile in their own area</li>
         </ul>
-        <p><strong>Note:</strong> Tracts are grouped by fixed minority-share thresholds: high 80% or more, middle 50% to under 80%, moderate 20% to under 50%, low under 20%.</p>
+        <p><strong>Note:</strong> Majority Minority overlaps the four groups. It is not a fifth group.</p>
             <h5>Calculations</h5>
 <h6 id="methods-minority-categories">Minority Population Categorization</h6>
         <p><strong>Minority Population Calculation:</strong> Minority population percentage is calculated as (total_persons - total_white) / total_persons × 100, where total_white is the non-Hispanic White population in the census tract.</p>
 
-        <p><strong>Categorization Method:</strong> Tracts are grouped by fixed minority-share thresholds: high 80% or more, middle 50% to under 80%, moderate 20% to under 50%, low under 20%. The same thresholds apply in every market.</p>
+        <p><strong>Categorization Method:</strong> Each loan's census tract is compared with the other tracts in its own area, so a lender's loans in different metros are each measured against their own metro. The area is the tract's FFIEC metropolitan area, or metropolitan division where a metro is divided, for that year. Tracts outside any metro use their state's nonmetropolitan area.</p>
 
-        <p><strong>Fixed Thresholds:</strong></p>
-        <ul>
-            <li>High Minority: ≥80%</li>
-            <li>Middle Minority: 50%-<80%</li>
-            <li>Moderate Minority: 20%-<50%</li>
-            <li>Low Minority: <20%</li>
-        </ul>
+        <p><strong>Cutoffs:</strong> The 25th, 50th and 75th percentiles of minority share across every populated tract in the area that year, whether or not it had loans. They come from the FFIEC census tract file for the loan's year, the same file HMDA uses. A tract exactly at a cutoff goes in the lower group, so a group can hold slightly more or less than a quarter of an area's tracts.</p>
+
+        <p><strong>Shares:</strong> Each share is of all the lender's loans, or all peer loans, for the year. A loan is in no group when its tract is not in the FFIEC census file for that year, or the file gives the tract no population, no minority share or no area (for example, tracts in Guam). That is usually under 1% of loans, so the four shares can add to slightly under 100%. Like every other row in this report, the peer share is pooled across the peers' loans wherever they lend, so part of a difference can come from where the lender and its peers lend.</p>
         </section>
 
         <section class="app-methods-topic" id="methods-race-ethnicity">
