@@ -241,3 +241,13 @@ def test_the_ai_result_says_when_dollars_were_not_judged():
     out = ca.ai_variance(api)
     assert out["dollars_judged"] is False and "organization-wide" in out["message"] and out["flags"] == []
     assert ca.ai_variance(admin())["dollars_judged"] is True
+
+
+def test_a_run_with_unfinished_queries_is_never_a_plain_match():
+    """Codex round 3: equal bytes with unsettled queries means the logged cost is a floor."""
+    row = usage("U-1", 5 * 1024 ** 3)
+    row["parameters"] = json.dumps({"measured": {"bytes_billed": 5 * 1024 ** 3, "queries": 3, "unsettled_queries": 1}})
+    out = ca.run_audit([row], [jobs("U-1", 5 * 1024 ** 3)], NOW)
+    a = out["by_app"]["dataexplorer"]
+    assert a["matched"] == 0 and a["unsettled"] == 1 and a["flag"] is True
+    assert out["worst"] == [] or out["worst"][0]["status"] == "unsettled"

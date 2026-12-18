@@ -142,6 +142,10 @@ def run_audit(usage_rows: Iterable[dict], job_rows: Iterable[dict], now: Optiona
             gap = billed - logged
             ok = abs(gap) <= max(tolerance * max(billed, logged), floor_bytes)
             status = "match" if ok else ("under_logged" if gap > 0 else "over_logged")
+            if status == "match" and int(_num((measured or {}).get("unsettled_queries"))) > 0:
+                # The bytes agree, but queries were still running when the run was logged, so the
+                # logged figure is a floor. Never report that as a plain match.
+                status = "unsettled"
         rows.append({
             "app": app, "timestamp": ts.isoformat(), "run": label, "status": status,
             "failed": bool(u.get("error_message")),
@@ -154,17 +158,19 @@ def run_audit(usage_rows: Iterable[dict], job_rows: Iterable[dict], now: Optiona
         })
     judged = [r for r in rows if r["status"] not in ("not_metered", "too_new", "no_queries")]
     by_app: Dict[str, dict] = {}
+
+    def entry(app):
+        return by_app.setdefault(app, {"runs": 0, "matched": 0, "under_logged": 0, "over_logged": 0,
+                                       "no_jobs_found": 0, "unsettled": 0, "no_queries": 0,
+                                       "logged_bytes": 0, "billed_bytes": 0, "failed_runs": 0})
     for r in rows:
         if r["status"] == "no_queries":      # a run with no labelled query at all: count it, never let it pass as a match
-            by_app.setdefault(r["app"], {"runs": 0, "matched": 0, "under_logged": 0, "over_logged": 0,
-                                         "no_jobs_found": 0, "logged_bytes": 0, "billed_bytes": 0,
-                                         "failed_runs": 0}).setdefault("no_queries", 0)
-            by_app[r["app"]]["no_queries"] += 1
+            entry(r["app"])["no_queries"] += 1
     for r in judged:
-        a = by_app.setdefault(r["app"], {"runs": 0, "matched": 0, "under_logged": 0, "over_logged": 0,
-                                         "no_jobs_found": 0, "logged_bytes": 0, "billed_bytes": 0,
-                                         "failed_runs": 0})
+        a = entry(r["app"])
         a["runs"] += 1
+        if r["unsettled_jobs"] > 0 and r["status"] != "unsettled":
+            a["unsettled"] += 1               # a gap run that also had unfinished queries: count both facts
         if r["status"] == "match":
             a["matched"] += 1
         else:
@@ -176,13 +182,14 @@ def run_audit(usage_rows: Iterable[dict], job_rows: Iterable[dict], now: Optiona
         a["match_share"] = round(a["matched"] / a["runs"], 4) if a["runs"] else None
         a["billed_to_logged"] = round(a["billed_bytes"] / a["logged_bytes"], 3) if a["logged_bytes"] else None
         a["gap_usd"] = round(usd(a["billed_bytes"] - a["logged_bytes"]), 4)
-        a.setdefault("no_queries", 0)
         all_runs = a["runs"] + a["no_queries"]
         a["no_queries_share"] = round(a["no_queries"] / all_runs, 4) if all_runs else None
         # Flagged when runs do not match, or when too many runs show no labelled query at all
         # (a thread that lost its label looks exactly like that).
+        a["unsettled_share"] = round(a["unsettled"] / a["runs"], 4) if a["runs"] else None
         a["flag"] = bool((a["match_share"] is not None and a["match_share"] < 0.95)
-                         or (a["no_queries_share"] or 0) > 0.05)
+                         or (a["no_queries_share"] or 0) > 0.05
+                         or (a["unsettled_share"] or 0) > 0.05)
     worst = sorted((r for r in judged if r["status"] != "match"), key=lambda r: -abs(r["gap_usd"]))[:25]
     return {
         "tolerance": tolerance, "settle_minutes": SETTLE_MINUTES,
