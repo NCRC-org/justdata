@@ -113,7 +113,7 @@
 
   // Column order for a plain table sheet. The server's JSON (and a stored report) hands the keys back in
   // alphabetical order, so the order is set here: name first, then the code, then the numbers; years oldest first.
-  var SHEET_ORDER = ['Metric', 'CBSA Name', 'CBSA Code', 'Peer Name', 'LEI', 'year', 'Year', 'All Loans', 'Home Purchase', 'Refinance', 'Home Equity', 'Originations', 'Applications'];
+  var SHEET_ORDER = ['Metric', 'CBSA Name', 'CBSA Code', 'Area', 'Area code', 'Peer Name', 'LEI', 'year', 'Year', 'Populated tracts', 'All Loans', 'Home Purchase', 'Refinance', 'Home Equity', 'Originations', 'Applications'];
   function headerOrder(keys) {
     function rank(k) {
       var i = SHEET_ORDER.indexOf(k);

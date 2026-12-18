@@ -116,3 +116,35 @@ def test_the_note_is_shown_under_table_4_only_and_escaped():
     assert 'A&amp;B &lt;x>: low up to about 8%' in out['demo'] and '<x>' not in out['demo']
     assert 'low up to about' not in out['income']
     assert 'low up to about' not in out['none'] and 'Table 4' in out['none']
+
+
+def test_the_note_leads_with_the_areas_where_the_lender_lends_most():
+    rows = [_cut('Los Angeles', '31084', 2900, (54, 83, 95)), _cut('Raleigh-Cary, NC', '39580', 298, (27, 36, 51))]
+    raw = [{'area': '31084', 'year': 2025, 'counties': ['06037']}, {'area': '39580', 'year': 2025, 'counties': ['37183', '37101']}]
+    loans = pushdown.loans_by_area(raw, [{'geoid5': '37183', 'year': 2025, 'total_originations': 400},
+                                          {'geoid5': '37101', 'year': 2025, 'total_originations': 50},
+                                          {'geoid5': '06037', 'year': 2025, 'total_originations': 3},
+                                          {'geoid5': '37183', 'year': 2024, 'total_originations': 999}], 2025)
+    assert loans == {'31084': 3, '39580': 450}
+    note = pushdown.minority_cutoff_note(rows, 2025, loans)
+    assert note.index('Raleigh-Cary, NC') < note.index('Los Angeles')
+
+
+def test_the_data_download_has_a_cutoffs_file():
+    import io, zipfile
+    import pandas as pd
+    from justdata.apps.dataexplorer import data_export as dx
+    frame = dx.cutoffs_frame({'minority_cutoffs': pushdown.minority_cutoff_rows(ROWS)})
+    assert list(frame.columns) == dx.CUTOFF_COLUMNS and len(frame) == 3
+    assert frame.iloc[0]['area_code'] == '39580' and int(frame.iloc[0]['p75_minority_share']) == 51
+    names = {r['file'] for r in dx.dictionary_rows('loans', 'lender')}
+    assert 'minority_cutoffs.csv / minority_cutoffs.dta' in names
+    assert dx.cutoffs_frame({}).empty      # reports stored before the cutoffs existed
+
+
+def test_the_excel_cutoffs_sheet_starts_with_the_area():
+    order = _node(r"""
+      var U = require('./de_units.js');
+      console.log(JSON.stringify(U.headerOrder(['Year', '25th percentile minority share (%)', 'Area', 'Area code', 'Populated tracts'])));
+    """)
+    assert order[:4] == ['Area', 'Area code', 'Year', 'Populated tracts']
