@@ -1076,11 +1076,17 @@ def run_lender_analysis(
             def run_group(group):
                 label = 'peers' if len(groups) == 1 else 'peers ' + '+'.join(group['purposes']) + ' ' + '/'.join(str(y) for y in group['years'])
                 with query_slots:
-                    rows, _ = pushdown.run_query(
-                        client, peer_sql,
-                        pushdown.query_params(years=group['years'], loan_purpose=loan_purpose_param(group['purposes']),
-                                              geoids=target_county_geoids, leis=group['leis']),
-                        label=label)
+                    if sheet_stop.is_set():   # another query of this report failed: start no more
+                        return []
+                    try:
+                        rows, _ = pushdown.run_query(
+                            client, peer_sql,
+                            pushdown.query_params(years=group['years'], loan_purpose=loan_purpose_param(group['purposes']),
+                                                  geoids=target_county_geoids, leis=group['leis']),
+                            label=label)
+                    except Exception:
+                        sheet_stop.set()   # the report fails: queued peer and Excel queries stop here
+                        raise
                 # The query reads every purpose and year of the group; keep only the cells
                 # these peers were chosen for.
                 return [r for r in rows if (PURPOSE_BY_CODE.get(str(r.get('loan_purpose'))), int(r['year'])) in group['cells']]

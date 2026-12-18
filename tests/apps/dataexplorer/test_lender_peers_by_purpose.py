@@ -174,7 +174,11 @@ def run(monkeypatch):
         def fake_run_query(client, sql, params, label='query', timeout=0):
             p = {x.name: getattr(x, 'values', getattr(x, 'value', None)) for x in params}
             seen['calls'].append((label, p))
-            if label == fail_label:
+            if label.startswith('peers'):
+                seen.setdefault('peer_started', []).append(time.monotonic())
+            if label == fail_label or (fail_label == 'first peer' and label.startswith('peers')):
+                if fail_label == 'first peer':
+                    time.sleep(0.3)   # long enough for the other peer query to be waiting for the slot
                 seen['failed_at'] = time.monotonic()
                 raise RuntimeError('query failed in this test')
             if label == 'peer selection volumes':
@@ -483,3 +487,15 @@ def test_a_failed_report_starts_no_more_excel_queries(run, monkeypatch):
     time.sleep(0.5)   # long enough for any queued sheet query to have started if it were going to
     late = [t for t in seen.get('sheet_started', []) if t > seen['failed_at']]
     assert late == [] and len(seen.get('sheet_started', [])) < 6
+
+
+def test_after_a_peer_query_fails_a_query_waiting_for_a_slot_does_not_start(run, monkeypatch):
+    """Two peer queries run at once but only one slot is free: the second waits for it. When the first fails, the
+    second takes the slot, sees the report has failed and does not run. (Python's pool already cancels queries
+    that have not started; this covers the ones already waiting for a slot.)"""
+    real = threading.BoundedSemaphore
+    monkeypatch.setattr(pbp, 'MAX_PEER_QUERIES', 2)
+    monkeypatch.setattr(threading, 'BoundedSemaphore', lambda n: real(1))
+    result, seen = run(fail_label='first peer', sheet_delay=0.0)
+    assert result['success'] is False
+    assert len(seen['peer_started']) == 1
