@@ -91,6 +91,11 @@ _BYTES_PER_TIB = 1024 ** 4
 # logged), so the meter cannot grow without bound.
 _ENTRY_TTL_SECONDS = 6 * 3600
 
+# Longest total wait, when a run is logged, for its BigQuery jobs that are still
+# running (a failed or killed run). Jobs still unfinished after this are counted
+# in unsettled_queries so the audit can see that the run's cost is a floor.
+SETTLE_SECONDS = 30
+
 
 class RunCostMeter:
     """Accumulates what one analysis run cost, keyed by its job id.
@@ -131,6 +136,14 @@ class RunCostMeter:
             entry["input_tokens"] += int(input_tokens or 0)
             entry["output_tokens"] += int(output_tokens or 0)
 
+    def mark_unsettled_work(self, job_id: Optional[str]) -> None:
+        """A worker of this run was still going when the run had to be logged, so queries it
+        has not submitted yet are missing from the cost. Counted in unsettled_queries."""
+        if not job_id:
+            return
+        with self._lock:
+            self._entry(job_id)["unsettled_work"] = self._entry(job_id).get("unsettled_work", 0) + 1
+
     def take(self, job_id: Optional[str]) -> Optional[Dict[str, float]]:
         """Remove and return {'bigquery', 'ai', 'total'} for a run, or None if
         nothing was metered for it."""
@@ -141,21 +154,39 @@ class RunCostMeter:
         if entry is None:
             return None
         billed = 0
+        unsettled = int(entry.get("unsettled_work", 0))
+        deadline = time.time() + SETTLE_SECONDS
         for job in entry["jobs"]:
             try:
                 value = job.total_bytes_billed
                 if value is None and not job.done():
+                    # A run that failed or was cut short can leave queries still
+                    # running. Their bytes are real spend, so wait for them to finish
+                    # instead of counting them as zero, but never past the total budget:
+                    # once it is spent, the rest are counted as unsettled without waiting.
+                    remaining = deadline - time.time()
+                    if remaining <= 0:
+                        unsettled += 1
+                        continue
+                    try:
+                        job.result(timeout=remaining)
+                    except Exception:
+                        pass
                     job.reload()
                     value = job.total_bytes_billed
+                if value is None:
+                    unsettled += 1      # still running or unreadable: its cost is unknown
                 billed += int(value or 0)
             except Exception:
                 # An unreadable job counts as unmetered, never as an error.
+                unsettled += 1
                 continue
         bq = billed / _BYTES_PER_TIB * BQ_USD_PER_TIB
         ai = entry["ai_usd"]
         return {"bigquery": round(bq, 6), "ai": round(ai, 6),
                 "total": round(bq + ai, 6), "bytes_billed": billed,
-                "queries": len(entry["jobs"]), "ai_calls": entry["ai_calls"],
+                "queries": len(entry["jobs"]), "unsettled_queries": unsettled,
+                "ai_calls": entry["ai_calls"],
                 "input_tokens": entry["input_tokens"],
                 "output_tokens": entry["output_tokens"]}
 
@@ -167,6 +198,11 @@ def take_run_cost(job_id: Optional[str]) -> Optional[Dict[str, float]]:
     return run_costs.take(job_id)
 
 
+def mark_unsettled_work() -> None:
+    """Note that a worker of the run in this thread was still going when the run was logged."""
+    run_costs.mark_unsettled_work(_job.get())
+
+
 def measured_params(params: Optional[dict], costs: Optional[dict]) -> dict:
     """params plus a "measured" entry (BigQuery bytes and queries, AI calls and
     tokens) for the usage row, so Analytics can show them per run. Returns
@@ -174,7 +210,8 @@ def measured_params(params: Optional[dict], costs: Optional[dict]) -> dict:
     params = dict(params or {})
     if costs:
         params["measured"] = {k: costs.get(k, 0) for k in
-                              ("bytes_billed", "queries", "ai_calls", "input_tokens", "output_tokens")}
+                              ("bytes_billed", "queries", "unsettled_queries", "ai_calls",
+                                      "input_tokens", "output_tokens")}
     return params
 
 

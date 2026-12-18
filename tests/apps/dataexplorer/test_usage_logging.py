@@ -48,8 +48,8 @@ def test_write_logs_the_runs_measured_cost(monkeypatch):
     kw = calls[0]
     assert seen == ["job-9"]
     assert kw["costs"] == cost
-    assert kw["params"]["measured"] == {"bytes_billed": 40_000_000_000, "queries": 61, "ai_calls": 0,
-                                        "input_tokens": 0, "output_tokens": 0}
+    assert kw["params"]["measured"] == {"bytes_billed": 40_000_000_000, "queries": 61, "unsettled_queries": 0,
+                                        "ai_calls": 0, "input_tokens": 0, "output_tokens": 0}
 
 
 def test_a_run_with_no_metered_queries_is_logged_as_not_measured(monkeypatch):
@@ -94,3 +94,20 @@ def test_each_worker_thread_labels_its_queries_with_the_job(monkeypatch):
     args, kwargs = logged[0]
     assert args[0] == 'area' and args[2].user_email == 'u1@example.org' and args[3] == rec['job_id']
     assert kwargs['error'] == 'boom detail'          # the real text is in the internal row only
+
+
+def test_row_carries_revision_outcome_and_custom_peer_count(monkeypatch):
+    calls = []
+    from justdata.shared.utils import analysis_cache, query_context
+    monkeypatch.setattr(analysis_cache, "log_usage", lambda **kw: calls.append(kw))
+    monkeypatch.setattr(usage, "_organization", lambda uid: None)
+    monkeypatch.setattr(query_context, "take_run_cost", lambda job_id: None)
+    payload = {"lender": {"name": "X", "lei": "L1"}, "custom_peers": ["A", "B", "C"], "years": [2023, 2024]}
+    usage._write("lender", payload, _caller(), "job-a", 0.0, None)
+    usage._write("lender", payload, _caller(), "job-b", 0.0, usage.NO_DATA)
+    usage._write("lender", payload, _caller(), "job-c", 0.0, "MemoryError")
+    ok, no_data, failed = (c["params"] for c in calls)
+    assert ok["report_revision"] == analysis_cache.REPORT_REVISIONS["dataexplorer"]
+    assert ok["custom_peer_count"] == 3 and ok["years"] == [2023, 2024]
+    assert (ok["outcome"], no_data["outcome"], failed["outcome"]) == ("ok", "no_data", "failed")
+    assert "A" not in str(ok)          # the peer LEIs themselves are not logged

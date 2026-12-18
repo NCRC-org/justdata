@@ -62,6 +62,12 @@ _BYTES_PER_TIB = 1024 ** 4
 ANTHROPIC_BASE = "https://api.anthropic.com"
 ANTHROPIC_VERSION = "2023-06-01"
 ANTHROPIC_KEY_ENV = "ANTHROPIC_ADMIN_KEY"          # secret name: anthropic-admin-key
+# Optional, comma separated: the API key id(s) of the JustData key ("justdata-app (testing and
+# production)", its own service account since 2026-12-12). When set, the usage report is filtered
+# to those keys, so tokens are compared for JustData alone. Anthropic's cost report cannot filter
+# by key (it groups only by workspace and description), so dollars stay organization-wide and are
+# not flagged. Find the id on the key's page in the Console or with the Admin API's List API Keys.
+ANTHROPIC_KEY_IDS_ENV = "ANTHROPIC_API_KEY_IDS"
 BILLING_TABLE_ENV = "BILLING_EXPORT_TABLE"
 
 # Prices matched to the cent against Anthropic's own cost report on 2026-12-12.
@@ -390,12 +396,20 @@ def closed_day_window(now: datetime, days: int = 30):
         datetime.combine(today, datetime.min.time()).strftime(fmt)
 
 
+def anthropic_key_ids(raw: Optional[str] = None) -> List[str]:
+    """The JustData API key ids to filter Anthropic's usage report to (env, comma separated)."""
+    raw = raw if raw is not None else os.environ.get(ANTHROPIC_KEY_IDS_ENV, "")
+    return [k.strip() for k in str(raw).split(",") if k.strip()]
+
+
 def anthropic_admin(logged_by_model: Dict[str, dict], now: datetime,
                     key: Optional[str] = None, http_get: Optional[Callable] = None,
-                    days: int = 30) -> dict:
+                    days: int = 30, key_ids: Optional[List[str]] = None) -> dict:
     """Compare logged tokens and dollars to Anthropic's usage and cost reports,
-    by model, for closed days only."""
+    by model, for closed days only. With key_ids, tokens are JustData's own key only;
+    the cost report cannot filter by key, so its dollars remain organization-wide."""
     key = key if key is not None else os.environ.get(ANTHROPIC_KEY_ENV)
+    key_ids = anthropic_key_ids() if key_ids is None else list(key_ids)
     if not key:
         return _not_connected(
             "No Anthropic Admin API key is connected. Set ANTHROPIC_ADMIN_KEY (Secret Manager secret "
@@ -407,7 +421,8 @@ def anthropic_admin(logged_by_model: Dict[str, dict], now: datetime,
     try:
         usage = _anthropic_pages("/v1/organizations/usage_report/messages", [
             ("starting_at", starting_at), ("ending_at", ending_at), ("bucket_width", "1d"),
-            ("group_by[]", "model"), ("limit", "31")], key, http_get)
+            ("group_by[]", "model"), ("limit", "31")] + [("api_key_ids[]", k) for k in key_ids],
+            key, http_get)
         cost = _anthropic_pages("/v1/organizations/cost_report", [
             ("starting_at", starting_at), ("ending_at", ending_at), ("bucket_width", "1d"),
             ("group_by[]", "description"), ("limit", "31")], key, http_get)
@@ -448,8 +463,12 @@ def anthropic_admin(logged_by_model: Dict[str, dict], now: datetime,
         tot["input_tokens"] += other["input"]
         tot["output_tokens"] += other["output"]
         tot["usd"] += other["usd"]
-    return {"status": "connected",
-            "message": "Anthropic's usage and cost reports for the same closed days, for the models JustData logged.",
+    message = "Anthropic's usage and cost reports for the same closed days, for the models JustData logged."
+    if key_ids:
+        message = ("Tokens are Anthropic's usage report for JustData's own API key. Dollars are Anthropic's cost "
+                   "report for the whole organization, which cannot be split by key, so they are shown but not judged.")
+    return {"status": "connected", "message": message,
+            "key_filtered": bool(key_ids), "usd_scope": "organization" if key_ids else "all_usage",
             "input_tokens": tot["input_tokens"], "output_tokens": tot["output_tokens"],
             "usd": round(tot["usd"], 4), "by_model": by_model}
 
@@ -522,9 +541,11 @@ def build_notes(runs: List[dict], recon: dict, logged_models: Iterable[str]) -> 
         notes.append("Anthropic is not connected, so logged AI cost is not checked against Anthropic's bill.")
     else:
         notes.append("Anthropic's cost report accepts whole closed days only, so the comparison stops at "
-                     "yesterday's midnight UTC. The key also carries CRA extraction work, which uses "
-                     "claude-sonnet-5, so a difference on that model is expected. A dedicated JustData "
-                     "API key would make the match exact by key.")
+                     "yesterday's midnight UTC. JustData has its own Anthropic key (the service account key "
+                     "\"justdata-app (testing and production)\"), but the other keys in the same organization "
+                     "(CRA extraction, the codebot VM and others) share the cost report, which cannot be split "
+                     "by key. Set ANTHROPIC_API_KEY_IDS to JustData's key id to compare tokens for that key "
+                     "alone; until it is set, a difference can come from another key's use of the same model.")
     if recon["bigquery"]["billing_export"]["status"] == "not_connected":
         notes.append("Google billing is not connected, so BigQuery cost is not checked against Google's bill.")
     return notes

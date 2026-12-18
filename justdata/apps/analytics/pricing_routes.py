@@ -47,3 +47,32 @@ def register_pricing_routes(bp, get_context):
             import traceback
             traceback.print_exc()
             return jsonify({'success': False, 'error': 'The pricing data could not be loaded.'}), 500
+
+    @bp.route('/api/pricing/audit')
+    @login_required
+    @require_access('analytics', 'full')
+    def api_pricing_audit():
+        """
+        The cost audit: each run's logged bytes against what BigQuery billed for the
+        jobs labelled with that run, BigQuery spend no app label claims, the budget
+        table, and Anthropic variance flags.
+
+        Query params:
+            env: all (default), production, staging or testing
+            days: 1 to 30 (default 14)
+            skip_cache: 1 to bypass the ten minute cache
+        """
+        try:
+            from .bq.queries.cost_audit import get_cost_audit
+            from .bq.queries.pricing import clean_env
+            env = clean_env(request.args.get('env', 'all'))
+            try:
+                days = int(request.args.get('days', '14'))
+            except ValueError:
+                days = 14
+            skip_cache = request.args.get('skip_cache', '').strip() in ('1', 'true')
+            return jsonify({'success': True, 'data': get_cost_audit(env=env, days=days, skip_cache=skip_cache)})
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            return jsonify({'success': False, 'error': 'The cost audit could not be loaded.'}), 500
