@@ -939,6 +939,20 @@ def run_lender_analysis(
         # Peer data sheet for Excel: each peer group over its own purposes only. These queries run at the
         # same time as the report's data queries below, not after them: for a nationwide lender they take
         # about half a minute (Navy Federal, 2026-12-17). The report waits for the slower of the two.
+        # One limit for the whole report: the Excel sheet's queries and the report's peer queries share
+        # pbp.MAX_PEER_QUERIES slots, so the two together never run more than that many at once. If the
+        # report fails, sheet_stop tells the sheet not to start any more queries.
+        import threading
+        query_slots = threading.BoundedSemaphore(pbp.MAX_PEER_QUERIES)
+        sheet_stop = threading.Event()
+
+        def sheet_rows(leis, years, filters):
+            with query_slots:
+                if sheet_stop.is_set():   # checked after waiting for a slot too: the report may have failed meanwhile
+                    return []
+                return _generate_peer_data_sheet_for_excel(subject_lei, leis, years, target_county_geoids,
+                                                           filters, PROJECT_ID, client)
+
         def build_peer_data_sheet():
             peer_data_sheet = []
             if per_purpose_peers:
@@ -950,17 +964,13 @@ def run_lender_analysis(
                                 for p in g['purposes']]
 
                 def run_sheet(group):
-                    rows = _generate_peer_data_sheet_for_excel(
-                        subject_lei, group['leis'], group['years'], target_county_geoids,
-                        dict(query_filters, loan_purpose=[group['purpose']]), PROJECT_ID, client)
+                    rows = sheet_rows(group['leis'], group['years'], dict(query_filters, loan_purpose=[group['purpose']]))
                     return [dict(r, **{'Loan Purpose': pbp.PURPOSE_LABELS[group['purpose']]}) for r in rows]
                 peer_data_sheet = pbp.fetch_peer_rows(sheet_groups, run_sheet)
             else:
                 sheet_groups = pbp.peer_groups(selection)
                 for group in sheet_groups:
-                    rows = _generate_peer_data_sheet_for_excel(
-                        subject_lei, group['leis'], export_years, target_county_geoids,
-                        dict(query_filters, loan_purpose=group['purposes']), PROJECT_ID, client)
+                    rows = sheet_rows(group['leis'], export_years, dict(query_filters, loan_purpose=group['purposes']))
                     if len(sheet_groups) > 1:
                         label = ', '.join(pbp.PURPOSE_LABELS[p] for p in group['purposes'])
                         rows = [dict(r, **{'Loan Purpose': label}) for r in rows]
@@ -1003,6 +1013,7 @@ def run_lender_analysis(
             total_loans = sum(int(row.get('total_originations') or 0) for row in all_metros_results)
             logger.info(f"All metros query returned {len(all_metros_results)} aggregated rows, total loans: {total_loans:,}")
         except Exception as e:
+            sheet_stop.set()
             return _query_failure(progress_tracker, 'all metros', e)
         # The Excel download keeps every year; the page reads the page years.
         all_metros_export = all_metros_results
@@ -1030,6 +1041,7 @@ def run_lender_analysis(
                                       geoids=target_county_geoids, subject_lei=subject_lei),
                 label='subject lender')
         except Exception as e:
+            sheet_stop.set()
             return _query_failure(progress_tracker, 'subject lender', e)
         subject_export = subject_results
         subject_results = rows_for_years(subject_export, validated_years)
@@ -1063,17 +1075,19 @@ def run_lender_analysis(
 
             def run_group(group):
                 label = 'peers' if len(groups) == 1 else 'peers ' + '+'.join(group['purposes']) + ' ' + '/'.join(str(y) for y in group['years'])
-                rows, _ = pushdown.run_query(
-                    client, peer_sql,
-                    pushdown.query_params(years=group['years'], loan_purpose=loan_purpose_param(group['purposes']),
-                                          geoids=target_county_geoids, leis=group['leis']),
-                    label=label)
+                with query_slots:
+                    rows, _ = pushdown.run_query(
+                        client, peer_sql,
+                        pushdown.query_params(years=group['years'], loan_purpose=loan_purpose_param(group['purposes']),
+                                              geoids=target_county_geoids, leis=group['leis']),
+                        label=label)
                 # The query reads every purpose and year of the group; keep only the cells
                 # these peers were chosen for.
                 return [r for r in rows if (PURPOSE_BY_CODE.get(str(r.get('loan_purpose'))), int(r['year'])) in group['cells']]
             try:
                 peer_export = pbp.fetch_peer_rows(groups, run_group)
             except Exception as e:
+                sheet_stop.set()
                 return _query_failure(progress_tracker, 'peer lender', e)
             peer_results = rows_for_years(peer_export, validated_years)
             logger.info(f"Found {len(peer_results)} aggregated groups for {len(peer_leis)} peer lenders")
@@ -1309,6 +1323,8 @@ def run_lender_analysis(
         return result_dict
         
     except Exception as e:
+        if 'sheet_stop' in locals():   # a failure after the Excel sheet started: start no more of its queries
+            sheet_stop.set()
         logger.error(f"Error in lender analysis: {e}", exc_info=True)
         if progress_tracker:
             progress_tracker.complete(success=False, error=str(e))

@@ -5,6 +5,8 @@ the default peers group. Fixed groups and custom lists are used as selected for 
 purpose. BigQuery is replaced by fakes, as in the other lender tests.
 """
 import copy
+import threading
+import time
 
 import pytest
 
@@ -142,7 +144,7 @@ def run(monkeypatch):
     import justdata.apps.dataexplorer.lender_background as lb
     seen = {'calls': [], 'metros': [], 'peer_sheets': []}
 
-    def go(wizard_extra=None, volumes=None, peer_total=None):
+    def go(wizard_extra=None, volumes=None, peer_total=None, fail_label=None, sheet_delay=0.0):
         volumes = VOLUMES if volumes is None else volumes
         peer_total = peer_total or {'purchase': 400, 'refinance': 700, 'equity': 900}
 
@@ -158,6 +160,8 @@ def run(monkeypatch):
         monkeypatch.setattr(core, 'lenders_for_names', lambda: [])
 
         def sheet(subject_lei, leis, years, geoids, filters, *a, **k):
+            seen.setdefault('sheet_started', []).append(time.monotonic())
+            time.sleep(sheet_delay)
             seen['peer_sheets'].append((list(leis), list(filters.get('loan_purpose') or [])))
             return [{'CBSA Code': '1', 'Peer Name': 'x'}]
         monkeypatch.setattr(core, '_generate_peer_data_sheet_for_excel', sheet)
@@ -170,6 +174,9 @@ def run(monkeypatch):
         def fake_run_query(client, sql, params, label='query', timeout=0):
             p = {x.name: getattr(x, 'values', getattr(x, 'value', None)) for x in params}
             seen['calls'].append((label, p))
+            if label == fail_label:
+                seen['failed_at'] = time.monotonic()
+                raise RuntimeError('query failed in this test')
             if label == 'peer selection volumes':
                 return _volume_rows(volumes), {}
             if label == 'all metros':
@@ -439,3 +446,40 @@ def test_the_widened_range_breaks_ties_by_lei_so_every_run_picks_the_same_20():
     chosen = set(picks.pop())
     assert {f'BIG{i:02d}' for i in range(15)} <= chosen and 'TINY' not in chosen
     assert {x for x in chosen if x.startswith('TIE')} == {f'TIE{i:02d}' for i in range(5)}
+
+
+def test_the_excel_sheet_and_the_peer_queries_share_one_limit(run, monkeypatch):
+    """Both sets of queries take their slots from one counter of pbp.MAX_PEER_QUERIES, so together they never
+    run more than that many at once (Codex, 2026-12-17)."""
+    made = []
+
+    class Counted:
+        def __init__(self, n):
+            self.limit, self.active, self.most, self.taken = n, 0, 0, 0
+            self.lock = threading.Lock()
+            made.append(self)
+
+        def __enter__(self):
+            with self.lock:
+                self.active += 1
+                self.taken += 1
+                self.most = max(self.most, self.active)
+
+        def __exit__(self, *exc):
+            with self.lock:
+                self.active -= 1
+    monkeypatch.setattr(threading, 'BoundedSemaphore', Counted)
+    result, seen = run(sheet_delay=0.01)
+    assert result['success'] is True and len(made) == 1
+    counter = made[0]
+    assert counter.limit == pbp.MAX_PEER_QUERIES
+    assert counter.taken == len(seen['peer_sheets']) + len(_peer_calls(seen)) > 0
+
+
+def test_a_failed_report_starts_no_more_excel_queries(run, monkeypatch):
+    monkeypatch.setattr(pbp, 'MAX_PEER_QUERIES', 1)
+    result, seen = run(fail_label='subject lender', sheet_delay=0.05)
+    assert result['success'] is False
+    time.sleep(0.5)   # long enough for any queued sheet query to have started if it were going to
+    late = [t for t in seen.get('sheet_started', []) if t > seen['failed_at']]
+    assert late == [] and len(seen.get('sheet_started', [])) < 6

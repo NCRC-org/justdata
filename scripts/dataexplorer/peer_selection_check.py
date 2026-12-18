@@ -12,7 +12,7 @@ For each lender, over the counties it lends in and the report's five years, this
   4. The report reads the chosen peers: the peer data query, run for each peer set, returns
      exactly those peers' loans, and the subject data query returns the subject's.
   5. Coverage: every lender has loans and peers, and at least one lender uses the widened range.
-  6. Time: how long the selection query and the data queries take for each lender size.
+  6. Time: how long the selection query, the data queries and the Excel peer sheet queries take for each lender size.
 
 Run from the repo root (SELECT queries only; jobs run in hdma1-242116, as the other QA scripts do):
     python scripts/dataexplorer/peer_selection_check.py            # four lenders, small to nationwide
@@ -32,6 +32,7 @@ from google.cloud import bigquery  # noqa: E402
 from justdata.apps.dataexplorer.config import PROJECT_ID  # noqa: E402
 from justdata.apps.dataexplorer.lender_analysis import peer_volumes, pushdown  # noqa: E402
 from justdata.apps.dataexplorer.lender_analysis import peers_by_purpose as pbp  # noqa: E402
+from justdata.apps.dataexplorer.lender_analysis.formatters import _generate_peer_data_sheet_for_excel  # noqa: E402
 from justdata.apps.dataexplorer.shared.filters import loan_purpose_param  # noqa: E402
 from justdata.apps.lendsight.core import load_sql_template  # noqa: E402
 
@@ -164,12 +165,21 @@ def check(client, lei, label):
 
     if not any(report.get((lei, p, y), 0) for p in PURPOSES for y in YEARS):
         problems.append('the subject has no loans in the report query, so nothing was tested')
+    # The Excel peer data sheet's queries, as the report runs them (up to MAX_PEER_QUERIES at once).
+    sheet_groups = [{'leis': g['leis'], 'purpose': p, 'years': sorted(y for (pp, y) in g['cells'] if pp == p)}
+                    for g in pbp.peer_cells(chosen, PURPOSES, YEARS) for p in g['purposes']]
+    t = time.time()
+    pbp.fetch_peer_rows(sheet_groups, lambda g: _generate_peer_data_sheet_for_excel(
+        lei, g['leis'], g['years'], geoids, dict(FILTERS, loan_purpose=[g['purpose']]), PROJECT_ID, client))
+    sheet_secs = time.time() - t
     peers = {x for p in PURPOSES for x in chosen[p]['leis']}
     if not peers:
         problems.append('no peers were chosen in any year or purpose, so nothing was tested')
     print(f'\n{label} ({lei}): {len(geoids)} counties, {len(volumes[PURPOSES[0]]) and len({x for p in PURPOSES for x in volumes[p]})} lenders there')
     print(f'  peers: {len(peers)} distinct across {cells} year-purpose cells; {widened} cells used the widened range')
-    print(f'  time: peer selection query {sel_secs:.1f}s; subject and peer data queries {data_secs:.1f}s (cache off)')
+    print(f'  time: peer selection query {sel_secs:.1f}s; subject and peer data queries {data_secs:.1f}s, one after '
+          f'another (cache off); Excel peer sheet {len(sheet_groups)} queries {sheet_secs:.1f}s, up to '
+          f'{pbp.MAX_PEER_QUERIES} at once (the report runs these alongside its own queries)')
     print('  ' + ('PASS' if not problems else 'FAIL'))
     for line in problems[:15]:
         print('   ', line)
