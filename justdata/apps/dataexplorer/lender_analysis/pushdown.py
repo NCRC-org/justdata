@@ -138,6 +138,27 @@ def minority_cutoff_rows(rows: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]
     return out
 
 
+PAGE_CUTOFF_AREAS = 3
+
+
+def minority_cutoff_note(rows: List[Dict[str, Any]], year: int) -> str:
+    """The sentence under the page's neighborhood demographics table: what the cutoffs are in the report's
+    areas in the latest year shown (Jay, 2026-12-17: "this area is really white, so high minority might mean
+    30%"). The largest areas by populated tracts come first; past PAGE_CUTOFF_AREAS the rest are in the Excel
+    download. rows are minority_cutoff_rows output. '' when there are none for that year."""
+    def pct(r, k):
+        return f"{r[k + ' percentile minority share (%)']}%"
+    rows = sorted((r for r in rows if r.get('Year') == year), key=lambda r: (-r['Populated tracts'], r['Area']))
+    if not rows:
+        return ''
+    parts = [f"{r['Area']}: low up to {pct(r, '25th')}, moderate up to {pct(r, '50th')}, "
+             f"middle up to {pct(r, '75th')}, high above {pct(r, '75th')}" for r in rows[:PAGE_CUTOFF_AREAS]]
+    more = len(rows) - PAGE_CUTOFF_AREAS
+    tail = (f" The {more} other area{'s' if more != 1 else ''} and the other years are in the Excel download."
+            if more > 0 else ' The other years are in the Excel download.')
+    return f"In {year}, by minority share of a tract's population: " + '; '.join(parts) + '.' + tail
+
+
 def minority_cutoff_params(years: Iterable[int], geoids: Iterable[str]) -> list:
     """@years, @geoids and @connecticut_tracts for minority_cutoffs_sql (it reads no loan purpose)."""
     from google.cloud import bigquery as bq

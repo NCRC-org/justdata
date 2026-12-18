@@ -1180,6 +1180,9 @@ def run_lender_analysis(
                 client, pushdown.minority_cutoffs_sql(PROJECT_ID),
                 pushdown.minority_cutoff_params(export_years, target_county_geoids), label='minority cutoffs')
             minority_cutoffs = pushdown.minority_cutoff_rows(cutoff_rows)
+            note = pushdown.minority_cutoff_note(minority_cutoffs, max(validated_years))
+            if note and isinstance(report_data.get('section2'), dict):
+                report_data['section2']['minority_cutoff_note'] = note   # shown under the page's Table 4
         except Exception as e:
             logger.warning(f"Minority cutoffs for the Excel download not read: {type(e).__name__}")
 

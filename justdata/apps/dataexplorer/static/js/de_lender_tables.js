@@ -95,7 +95,7 @@
 
   function isSmall(counts, y) { var n = (counts || {})[y]; return n !== null && n !== undefined && n < CAUTION_BASE; }
 
-  function tableHtml(spec, rows, idx, yearsAll, counts, raceText, incomeNote) {
+  function tableHtml(spec, rows, idx, yearsAll, counts, raceText, incomeNote, cutoffNote) {
     if (!rows || !rows.length) return '';
     var years = yearsOf(rows[0]);
     var notes = {};
@@ -156,6 +156,7 @@
                         : spec.key === 'loans_by_borrower_income'
                           ? 'Shares are of loans that reported an income above zero. Loans with income left blank or reported as zero or less are left out of these shares and stay in Total Loans. ' + (incomeNote ? incomeNote + ' ' : '')
                           : 'Shares are of all loans. ') + 'Differences are lender minus peers, in percentage points.') + defText + yr +
+      (cutoffNote && spec.key === 'loans_by_neighborhood_demographics' ? ' ' + esc(cutoffNote) : '') +   // the area's actual cutoffs (Jay, 2026-12-17)
       (hasTotal ? ' The peer Total Loans figure is the combined count for all peer lenders.' : '') +
       (noLender.length ? U.t(APPS, ' The lender had no loans in ' + esc(noLender.join(', ')) + ', so no comparison is shown for ' + (noLender.length > 1 ? 'those years.' : 'that year.')) : '') +
       (noPeers.length ? ' The peer group had no loans in ' + esc(noPeers.join(', ')) + ', so no comparison is shown for ' + (noPeers.length > 1 ? 'those years.' : 'that year.') : '') +
@@ -166,7 +167,7 @@
   function renderPurpose(section2, purpose, years) {
     var data = (section2 && section2.by_purpose && section2.by_purpose[purpose]) || {};
     var counts = lenderCounts(data.loans_by_race_ethnicity);
-    var html = TABLES.map(function (spec, i) { return tableHtml(spec, data[spec.key], i, years, counts, (data.race_disclosure || {}).text, data.income_exclusion_note); }).join('');
+    var html = TABLES.map(function (spec, i) { return tableHtml(spec, data[spec.key], i, years, counts, (data.race_disclosure || {}).text, data.income_exclusion_note, (section2 || {}).minority_cutoff_note); }).join('');
     document.getElementById('deSection2Tables').innerHTML = html || '<p class="app-empty">No comparison data is available for this loan purpose.</p>';
   }
 
