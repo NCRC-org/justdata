@@ -89,7 +89,7 @@ def minority_cutoffs_sql(project_id: str) -> str:
     return (f"WITH {quartile_ctes()},\n"
             "report_areas AS (\n"
             "  SELECT DISTINCT y, area FROM tract_areas\n"
-            "  WHERE SUBSTR(geoid, 1, 5) IN UNNEST(@geoids) AND area IS NOT NULL\n"
+            "  WHERE (SUBSTR(geoid, 1, 5) IN UNNEST(@geoids) OR geoid IN UNNEST(@connecticut_tracts)) AND area IS NOT NULL\n"
             "),\n"
             # The label's metro is today's metro (shared.cbsa_to_county) that holds most of the area's tracts,
             # ties by code, so the same report always gets the same label.
@@ -130,31 +130,36 @@ def minority_cutoff_rows(rows: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]
     for r in rows:
         out.append({'Area': area_label(r), 'Area code': str(r.get('area') or ''), 'Year': int(r['year']),
                     'Populated tracts': int(r.get('tracts') or 0),
-                    # The exact cutoffs the groups use, not rounded, so a tract's group can be read off the sheet.
-                    '25th percentile minority share (%)': round(float(r['q25']), 6),
-                    '50th percentile minority share (%)': round(float(r['q50']), 6),
-                    '75th percentile minority share (%)': round(float(r['q75']), 6)})
+                    # Whole percents (Jay, 2026-12-17): the sheet shows what high minority looks like in an area.
+                    # The groups compare each tract with the exact cutoff, as the sheet says.
+                    '25th percentile minority share (%)': int(round(float(r['q25']))),
+                    '50th percentile minority share (%)': int(round(float(r['q50']))),
+                    '75th percentile minority share (%)': int(round(float(r['q75'])))})
     return out
 
 
 def minority_cutoff_params(years: Iterable[int], geoids: Iterable[str]) -> list:
-    """@years and @geoids for minority_cutoffs_sql (it reads no loan purpose)."""
+    """@years, @geoids and @connecticut_tracts for minority_cutoffs_sql (it reads no loan purpose)."""
     from google.cloud import bigquery as bq
+    counties, tracts = report_geoids_for_cutoffs(geoids)
     return [bq.ArrayQueryParameter('years', 'INT64', [int(y) for y in years]),
-            bq.ArrayQueryParameter('geoids', 'STRING', report_geoids_for_cutoffs(geoids))]
+            bq.ArrayQueryParameter('geoids', 'STRING', counties),
+            bq.ArrayQueryParameter('connecticut_tracts', 'STRING', tracts)]
 
 
-def report_geoids_for_cutoffs(geoids: Iterable[str]) -> List[str]:
-    """The report's counties, plus, for a Connecticut county, the codes its tracts carry in the other coding:
-    the census file codes Connecticut tracts by old county before 2022 and by planning region after, so a
-    planning region also brings in the old counties its tracts lie in, and the other way round."""
+def report_geoids_for_cutoffs(geoids: Iterable[str]) -> Tuple[List[str], List[str]]:
+    """(counties, Connecticut tracts). Outside Connecticut the report's counties are matched whole. A
+    Connecticut county is matched tract by tract instead: the census file codes its tracts by old county
+    before 2022 and by planning region after, and ct_geography.tracts_in gives the county's own tracts in
+    both codings, so no tract outside it is matched in either coding."""
     from justdata.shared.utils import ct_geography
-    out = set()
+    counties, tracts = set(), set()
     for g in (str(g).zfill(5) for g in geoids):
-        out.add(g)
         if ct_geography.is_ct(g):
-            out |= {t[:5] for t in ct_geography.tracts_in(g) if t[:5].isdigit()}
-    return sorted(out)
+            tracts |= {t for t in ct_geography.tracts_in(g) if t.isdigit() and len(t) == 11}
+        else:
+            counties.add(g)
+    return sorted(counties), sorted(tracts)
 
 
 def quartile_ctes() -> str:

@@ -21,21 +21,26 @@ def test_each_area_is_labeled_and_its_cutoffs_rounded():
     assert [r['Area'] for r in out] == ['Raleigh-Cary, NC', "FFIEC area 35614, in today's New York-Newark-Jersey City, NY-NJ metro",
                                         'Connecticut nonmetropolitan area']
     assert out[0] == {'Area': 'Raleigh-Cary, NC', 'Area code': '39580', 'Year': 2025, 'Populated tracts': 298,
-                      '25th percentile minority share (%)': 27.04, '50th percentile minority share (%)': 35.96,
-                      '75th percentile minority share (%)': 51.21}   # exact, as the groups use them
+                      '25th percentile minority share (%)': 27, '50th percentile minority share (%)': 36,
+                      '75th percentile minority share (%)': 51}   # whole percents (Jay)
 
 
 def test_the_cutoffs_query_uses_the_same_cutoffs_as_the_groups():
     sql = pushdown.minority_cutoffs_sql('justdata-ncrc')
     assert pushdown.quartile_ctes() in sql            # the very CTEs that assign the groups
-    assert 'SUBSTR(geoid, 1, 5) IN UNNEST(@geoids)' in sql and '@years' in sql
+    assert 'SUBSTR(geoid, 1, 5) IN UNNEST(@geoids) OR geoid IN UNNEST(@connecticut_tracts)' in sql and '@years' in sql
     assert '@loan_purpose' not in sql
 
 
-def test_connecticut_counties_bring_in_their_other_coding_only():
-    geo = pushdown.report_geoids_for_cutoffs(['37183', '09110'])
-    assert geo == ['09003', '09013', '09110', '37183']
-    assert pushdown.report_geoids_for_cutoffs(['37183']) == ['37183']
+def test_connecticut_is_matched_tract_by_tract_in_both_codings():
+    from justdata.shared.utils import ct_geography as ct
+    counties, tracts = pushdown.report_geoids_for_cutoffs(['37183', '09110'])
+    assert counties == ['37183']                                   # no whole Connecticut county
+    assert set(tracts) == {t for t in ct.tracts_in('09110') if t.isdigit() and len(t) == 11}
+    assert {t[:5] for t in tracts} >= {'09110', '09003'}           # the region's tracts in both codings
+    old_counties, old_tracts = pushdown.report_geoids_for_cutoffs(['09003'])
+    assert old_counties == [] and {t[:5] for t in old_tracts} & {'09110', '09140', '09160'}   # an old county gains its regions
+    assert pushdown.report_geoids_for_cutoffs(['37183']) == (['37183'], [])
 
 
 def test_the_download_carries_the_cutoffs():
@@ -59,7 +64,8 @@ def test_the_excel_file_has_a_minority_cutoffs_sheet():
     sheets = {s['name']: s['text'] for s in _node(script)}
     assert 'S2-Minority Cutoffs' in sheets
     text = sheets['S2-Minority Cutoffs']
-    assert 'Raleigh-Cary, NC' in text and '51.21' in text and '75th percentile minority share' in text
+    assert 'Raleigh-Cary, NC' in text and '51' in text and '51.2' not in text and '75th percentile minority share' in text
+    assert 'nearest whole percent' in ' '.join(sheets.values())
     assert 'FFIEC area 35614' in text
 
 
