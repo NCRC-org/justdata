@@ -72,3 +72,47 @@ def test_the_excel_file_has_a_minority_cutoffs_sheet():
 def test_the_label_metro_is_chosen_the_same_way_every_time():
     sql = pushdown.minority_cutoffs_sql('justdata-ncrc')
     assert 'ORDER BY n DESC, cbsa_code LIMIT 1' in sql and 'ANY_VALUE(c.cbsa)' not in sql
+
+
+
+def _cut(area, code, tracts, q):
+    return {'Area': area, 'Area code': code, 'Year': 2025, 'Populated tracts': tracts,
+            '25th percentile minority share (%)': q[0], '50th percentile minority share (%)': q[1],
+            '75th percentile minority share (%)': q[2]}
+
+
+def test_the_page_note_gives_the_actual_cutoffs_largest_areas_first():
+    rows = [_cut('Richmond, VA', '40060', 330, (18, 35, 58)), _cut('Virginia nonmetropolitan area', '51-99999', 400, (8, 16, 30))]
+    note = pushdown.minority_cutoff_note(rows, 2025)
+    assert note.startswith("In 2025, by minority share of a tract's population: Virginia nonmetropolitan area: low up to about 8%")
+    assert 'Richmond, VA: low up to about 18%, moderate up to about 35%, middle up to about 58%, high above about 58%.' in note
+    assert note.endswith('The other years are in the Excel download.')
+    assert pushdown.minority_cutoff_note(rows, 2024) == ''
+
+
+def test_past_three_areas_the_note_points_to_the_excel_file():
+    rows = [_cut(f'Area {i}', str(i), 100 - i, (10, 20, 30)) for i in range(5)]
+    note = pushdown.minority_cutoff_note(rows, 2025)
+    assert note.count('low up to about') == 3 and 'Area 3' not in note
+    assert 'The 2 other areas and the other years are in the Excel download.' in note
+
+
+def test_the_note_is_shown_under_table_4_only_and_escaped():
+    """Renders the tables in node as the page does: the note sits in Table 4's caption, escaped, and in no other
+    table's; a report without a note (stored before, or the cutoffs query failed) renders as before."""
+    script = r"""
+      global.window = global; window.AppReport = {esc: function (x) { return String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }};
+      require('./de_lender_tables.js');
+      var T = window.DELenderTables;
+      var rows = [{Metric: 'Total Loans', '2025_Subject': '10', '2025_Peer': '90', '2025_Diff': '-'},
+                  {Metric: 'Low Minority (25th percentile or below in its area) (%)', '2025_Subject': '50.0%', '2025_Peer': '40.0%', '2025_Diff': '+10.0pp'}];
+      var note = "In 2025, by minority share of a tract's population: A&B <x>: low up to about 8%.";
+      console.log(JSON.stringify({
+        demo: T.tableHtml({key: 'loans_by_neighborhood_demographics', title: 'Loans by neighborhood demographics'}, rows, 3, [2025], {}, '', '', note),
+        income: T.tableHtml({key: 'loans_by_neighborhood_income', title: 'Loans by neighborhood income'}, rows, 2, [2025], {}, '', '', note),
+        none: T.tableHtml({key: 'loans_by_neighborhood_demographics', title: 'Loans by neighborhood demographics'}, rows, 3, [2025], {}, '', '')}));
+    """
+    out = _node(script)
+    assert 'A&amp;B &lt;x>: low up to about 8%' in out['demo'] and '<x>' not in out['demo']
+    assert 'low up to about' not in out['income']
+    assert 'low up to about' not in out['none'] and 'Table 4' in out['none']

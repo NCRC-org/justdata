@@ -149,8 +149,10 @@ RESULTS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_results'
 # DataExplorer 24: a Lender Report for one county of a metro names the county (2026-12-17).
 # DataExplorer 25: the Lender Report's neighborhood minority groups are each area's quartiles (the tract's
 # FFIEC MSA/MD or state nonmetro area, that year), no longer fixed 20, 50 and 80 percent cutoffs (2026-12-17).
+# DataExplorer 26: the Lender Report gives each area's minority share cutoffs under the neighborhood
+# demographics table and in a new Excel sheet (2026-12-17).
 REPORT_REVISIONS = {'bizsight': 39, 'lendsight': 40, 'branchsight': 28, 'mergermeter': 7,
-                    'dataexplorer': 25}
+                    'dataexplorer': 26}
 SECTIONS_TABLE = f'{PROJECT_ID}.{DATASET_ID}.analysis_result_sections'
 
 # analysis_results.status. A run whose tables are stored while its narratives
