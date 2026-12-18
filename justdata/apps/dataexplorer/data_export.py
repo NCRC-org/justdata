@@ -64,7 +64,8 @@ STRING_COLUMNS = {'geography_type', 'geography_id', 'geography_name', 'period', 
                   'name', 'type', 'purpose', 'chosen_by', 'file', 'variable', 'label', 'definition', 'units',
                   'allowed_values', 'area_name', 'area_code'}
 COUNT_COLUMNS = {'year', 'count', 'denominator', 'tested', 'significant', 'subject_count', 'subject_denominator',
-                 'peer_count', 'peer_denominator', 'loans'}
+                 'peer_count', 'peer_denominator', 'loans', 'populated_tracts', 'p25_minority_share',
+                 'p50_minority_share', 'p75_minority_share'}
 DECIMAL_PLACES = {'share': 6, 'value': 4, 'subject_value': 6, 'peer_value': 6, 'difference': 6}
 
 
@@ -739,8 +740,9 @@ def readme_text(b: _Build, years: List[int], files: List[str]) -> str:
                    'chosen, for every purpose and year. Only the volume rule picks peers one purpose and one year at a time. '
                    'It counts loans (applications, when the report counts applications) over the selected geography. '
                    'peers.csv lists the peers of each purpose and year.')
-        out.append('minority_cutoffs.csv gives, for every area and year, the minority share cutoffs that place each '
-                   'tract in the low, moderate, middle or high minority group of its own area.')
+        if 'minority_cutoffs.csv' in files:   # reports stored before 2026-12-17 have no cutoffs file
+            out.append('minority_cutoffs.csv gives, for every area and year, the minority share cutoffs that place each '
+                       'tract in the low, moderate, middle or high minority group of its own area.')
     out += ['', 'DEFINITIONS AND RULES',
             f'- Race and ethnicity: {unit} with no race and ethnicity data are left out of the race shares. The race '
             'denominator counts only the ' + unit + ' that have that data.',
@@ -800,6 +802,8 @@ def build_export(result: Dict[str, Any], report_data: Dict[str, Any], report_typ
 def build_zip(result: Dict[str, Any], report_data: Dict[str, Any], report_type: str) -> Tuple[bytes, str]:
     """(zip bytes, file name) for a stored report."""
     ex = build_export(result, report_data, report_type)
+    if report_type == 'lender' and ex['cutoffs'].empty:   # no cutoffs file, so the dictionary does not describe one
+        ex['dictionary'] = ex['dictionary'][~ex['dictionary']['file'].str.startswith('minority_cutoffs')]
     dictionary = ex['dictionary'].to_dict('records')
     files = [('data.csv', csv_bytes(ex['data'])),
              ('data.dta', stata_bytes(ex['data'], labels_from_dictionary(dictionary, 'data')))]
