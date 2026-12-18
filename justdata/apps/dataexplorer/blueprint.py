@@ -991,8 +991,20 @@ def _fair_share(peers, limit):
         groups.setdefault((p.get('purpose'), p.get('year')), []).append(p)
     if len(peers) <= limit or not groups:
         return list(peers)
-    per_group = max(1, limit // len(groups))
-    return [p for rows in groups.values() for p in rows[:per_group]]
+    # Round robin: each group in turn gives its next largest peer, so a group with few peers leaves its
+    # unused places to the others and the list fills to the limit.
+    out, depth = [], 0
+    while len(out) < limit:
+        added = False
+        for rows in groups.values():
+            if depth < len(rows) and len(out) < limit:
+                out.append(rows[depth])
+                added = True
+        if not added:
+            break
+        depth += 1
+    keep = {id(p) for p in out}
+    return [p for rows in groups.values() for p in rows if id(p) in keep]
 
 
 def render_report_page(job_id, result):

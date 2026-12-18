@@ -436,3 +436,16 @@ def test_the_page_peer_list_keeps_every_year_and_purpose_when_it_is_cut():
         mine = [r for r in kept if (r['purpose'], r['year']) == g]
         assert [r['loans'] for r in mine] == sorted((r['loans'] for r in mine), reverse=True)
         assert mine[0]['loans'] == 1000          # the largest peers of each group are the ones kept
+
+
+def test_a_small_group_leaves_its_unused_places_to_the_others():
+    from justdata.apps.dataexplorer import blueprint as bp
+    rows = [{'name': f'S{i}', 'lei': f'S{i}', 'loans': 10, 'chosen_by': 'rule', 'purpose': 'equity', 'year': 2025}
+            for i in range(3)]
+    rows += [{'name': f'B{i}', 'lei': f'B{i}', 'loans': 900 - i, 'chosen_by': 'rule', 'purpose': 'purchase', 'year': 2025}
+             for i in range(800)]
+    kept = bp.peer_list_for_page({'peer_list': rows, 'metadata': {'years': [2025]}})['rows']
+    assert len(kept) == bp.PEER_LIST_PAGE_LIMIT
+    assert sum(r['purpose'] == 'equity' for r in kept) == 3
+    big = [r['loans'] for r in kept if r['purpose'] == 'purchase']
+    assert big == sorted(big, reverse=True) and big[0] == 900
