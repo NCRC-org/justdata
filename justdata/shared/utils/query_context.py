@@ -91,6 +91,11 @@ _BYTES_PER_TIB = 1024 ** 4
 # logged), so the meter cannot grow without bound.
 _ENTRY_TTL_SECONDS = 6 * 3600
 
+# Longest total wait, when a run is logged, for its BigQuery jobs that are still
+# running (a failed or killed run). Jobs still unfinished after this are counted
+# in unsettled_queries so the audit can see that the run's cost is a floor.
+SETTLE_SECONDS = 30
+
 
 class RunCostMeter:
     """Accumulates what one analysis run cost, keyed by its job id.
@@ -141,21 +146,39 @@ class RunCostMeter:
         if entry is None:
             return None
         billed = 0
+        unsettled = 0
+        deadline = time.time() + SETTLE_SECONDS
         for job in entry["jobs"]:
             try:
                 value = job.total_bytes_billed
                 if value is None and not job.done():
+                    # A run that failed or was cut short can leave queries still
+                    # running. Their bytes are real spend, so wait for them to finish
+                    # instead of counting them as zero, but never past the total budget:
+                    # once it is spent, the rest are counted as unsettled without waiting.
+                    remaining = deadline - time.time()
+                    if remaining <= 0:
+                        unsettled += 1
+                        continue
+                    try:
+                        job.result(timeout=remaining)
+                    except Exception:
+                        pass
                     job.reload()
                     value = job.total_bytes_billed
+                if value is None:
+                    unsettled += 1      # still running or unreadable: its cost is unknown
                 billed += int(value or 0)
             except Exception:
                 # An unreadable job counts as unmetered, never as an error.
+                unsettled += 1
                 continue
         bq = billed / _BYTES_PER_TIB * BQ_USD_PER_TIB
         ai = entry["ai_usd"]
         return {"bigquery": round(bq, 6), "ai": round(ai, 6),
                 "total": round(bq + ai, 6), "bytes_billed": billed,
-                "queries": len(entry["jobs"]), "ai_calls": entry["ai_calls"],
+                "queries": len(entry["jobs"]), "unsettled_queries": unsettled,
+                "ai_calls": entry["ai_calls"],
                 "input_tokens": entry["input_tokens"],
                 "output_tokens": entry["output_tokens"]}
 
@@ -174,7 +197,8 @@ def measured_params(params: Optional[dict], costs: Optional[dict]) -> dict:
     params = dict(params or {})
     if costs:
         params["measured"] = {k: costs.get(k, 0) for k in
-                              ("bytes_billed", "queries", "ai_calls", "input_tokens", "output_tokens")}
+                              ("bytes_billed", "queries", "unsettled_queries", "ai_calls",
+                                      "input_tokens", "output_tokens")}
     return params
 
 

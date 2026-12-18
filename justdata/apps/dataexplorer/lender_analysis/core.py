@@ -978,8 +978,10 @@ def run_lender_analysis(
             return peer_data_sheet
 
         from concurrent.futures import ThreadPoolExecutor
+        from justdata.shared.utils.query_context import in_current_context
         sheet_pool = ThreadPoolExecutor(max_workers=1)
-        peer_data_sheet_job = sheet_pool.submit(build_peer_data_sheet)
+        # in_current_context: the sheet's queries are this run's cost, so they carry its labels and meter.
+        peer_data_sheet_job = sheet_pool.submit(in_current_context(build_peer_data_sheet))
         sheet_pool.shutdown(wait=False)
 
         for p in purposes:
@@ -1348,6 +1350,13 @@ def run_lender_analysis(
     except Exception as e:
         if 'sheet_stop' in locals():   # a failure after the Excel sheet started: start no more of its queries
             sheet_stop.set()
+        if 'peer_data_sheet_job' in locals():
+            # Let the sheet's queries that already started reach the run's cost meter before the
+            # failed run is logged; an unjoined worker would add its jobs after the cost was read.
+            try:
+                peer_data_sheet_job.result(timeout=30)
+            except Exception:
+                pass
         logger.error(f"Error in lender analysis: {e}", exc_info=True)
         if progress_tracker:
             progress_tracker.complete(success=False, error=str(e))

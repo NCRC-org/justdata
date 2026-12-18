@@ -43,6 +43,13 @@ def report_params(kind: str, payload: Dict[str, Any], organization: Optional[str
     payload = payload or {}
     params: Dict[str, Any] = {"report": kind, "organization": organization,
                               "filters": payload.get("filters") or {}}
+    # The report's code revision, so cost ranges can be tied to the code that produced them
+    # (a peer-logic or query change moves the cost; the cost audit refits on a new revision).
+    try:
+        from justdata.shared.utils.analysis_cache import REPORT_REVISIONS
+        params["report_revision"] = int(REPORT_REVISIONS["dataexplorer"])
+    except Exception:  # noqa: BLE001 - never block a usage row
+        pass
     if kind == "lender":
         lender = payload.get("lender") or {}
         params.update({
@@ -52,6 +59,13 @@ def report_params(kind: str, payload: Dict[str, Any], organization: Optional[str
             "cbsa": payload.get("custom_cbsa"),
             "comparison_group": payload.get("comparison_group"),
         })
+        peers = payload.get("custom_peers")
+        if isinstance(peers, (list, tuple)):
+            # Only the count: the LEIs are not needed to price the run, and the list can be 50 long.
+            params["custom_peer_count"] = len(peers)
+        years = payload.get("years")
+        if years:
+            params["years"] = years
     else:
         geo = payload.get("geography") or {}
         params.update({
@@ -80,6 +94,9 @@ def _write(kind, payload, caller, job_id, started_at, error, cache_hit=False) ->
         if costs:
             from justdata.shared.utils.query_context import measured_params
             params = measured_params(params, costs)
+        # Outcome for the cost audit: a failed or no-data run still spent money, and the
+        # averages leave it out, so the audit needs to tell the three apart.
+        params["outcome"] = "ok" if not error else ("no_data" if error == NO_DATA else "failed")
         log_usage(
             user_type=caller.user_type, app_name=APP,
             params=params, costs=costs,

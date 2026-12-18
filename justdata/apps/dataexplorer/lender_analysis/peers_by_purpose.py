@@ -7,6 +7,8 @@ refinance and home equity, and for each year. All lenders, banks, credit
 unions, mortgage companies and custom lists are used as selected, for every purpose.
 """
 from concurrent.futures import ThreadPoolExecutor
+
+from justdata.shared.utils.query_context import in_current_context
 from typing import Any, Dict, Iterable, List, Optional
 
 STATUS_OK = 'ok'
@@ -190,7 +192,8 @@ def fetch_peer_rows(groups: List[Dict[str, Any]], run_group) -> List[Dict[str, A
     if len(groups) == 1:
         return list(run_group(groups[0]))
     with ThreadPoolExecutor(max_workers=min(len(groups), MAX_PEER_QUERIES)) as pool:
-        results = list(pool.map(run_group, groups))
+        # Each peer group's queries belong to the report's run: keep its labels and cost meter.
+        results = list(pool.map(in_current_context(run_group), groups))
     return [row for rows in results for row in rows]
 
 

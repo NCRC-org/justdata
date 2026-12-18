@@ -254,7 +254,8 @@ def test_usage_row_carries_measured_detail():
     costs = {"bigquery": 0.1, "ai": 0.2, "total": 0.3, "bytes_billed": 5, "queries": 2,
              "ai_calls": 3, "input_tokens": 10, "output_tokens": 4}
     p = qc.measured_params({"a": 1}, costs)
-    assert p["measured"] == {"bytes_billed": 5, "queries": 2, "ai_calls": 3, "input_tokens": 10, "output_tokens": 4}
+    assert p["measured"] == {"bytes_billed": 5, "queries": 2, "unsettled_queries": 0, "ai_calls": 3,
+                             "input_tokens": 10, "output_tokens": 4}
     assert qc.measured_params({"a": 1}, None) == {"a": 1}
 
 

@@ -147,3 +147,82 @@ def test_run_cost_counts_the_queries_it_sent():
     for sql in ("select 1", "select 2", "select 3"):
         client.query(sql)
     assert qc.take_run_cost("job-q")["queries"] == 3
+
+
+# ---- failed or cut-short runs, and worker pools (cost audit) -----------------
+
+class SlowJob:
+    """A query still running when the run is logged; it finishes when result() is called."""
+    def __init__(self, billed):
+        self._billed = billed
+        self.total_bytes_billed = None
+        self._done = False
+
+    def done(self):
+        return self._done
+
+    def result(self, timeout=None):
+        self._done = True
+        self.total_bytes_billed = self._billed
+
+    def reload(self):
+        pass
+
+
+class StuckJob(SlowJob):
+    def result(self, timeout=None):
+        raise TimeoutError("still running")
+
+
+def test_a_run_logged_while_queries_are_still_running_waits_for_their_bytes():
+    qc.run_costs.add_bq_job("job-slow", SlowJob(TIB))
+    cost = qc.take_run_cost("job-slow")
+    assert cost["bytes_billed"] == TIB
+    assert cost["unsettled_queries"] == 0
+
+
+def test_a_query_that_never_finishes_is_counted_as_unsettled_not_hidden():
+    qc.run_costs.add_bq_job("job-stuck", StuckJob(TIB))
+    qc.run_costs.add_bq_job("job-stuck", FakeJob(TIB // 2))
+    cost = qc.take_run_cost("job-stuck")
+    assert cost["bytes_billed"] == TIB // 2
+    assert cost["queries"] == 2 and cost["unsettled_queries"] == 1
+
+
+def test_unsettled_queries_reach_the_usage_row():
+    row = qc.measured_params({}, {"bytes_billed": 1, "queries": 2, "unsettled_queries": 1,
+                                  "ai_calls": 0, "input_tokens": 0, "output_tokens": 0})
+    assert row["measured"]["unsettled_queries"] == 1
+
+
+def test_peer_group_pool_keeps_the_runs_labels_and_meter():
+    """DataExplorer's peer queries run in a pool; their jobs must carry the run's labels."""
+    from justdata.apps.dataexplorer.lender_analysis import peers_by_purpose as pbp
+    qc.set_query_context(app="dataexplorer", job_id="job-pool")
+    client = qc.instrument_client(FakeClient(billed=TIB // 4))
+
+    def run_group(group):
+        client.query("select 1")
+        return [{"group": group}]
+
+    rows = pbp.fetch_peer_rows([{"n": 1}, {"n": 2}, {"n": 3}], run_group)
+    assert len(rows) == 3
+    assert all(c.labels["app"] == "dataexplorer" and c.labels["job"] == "job-pool" for c in client.configs)
+    cost = qc.take_run_cost("job-pool")
+    assert cost["queries"] == 3 and cost["bytes_billed"] == 3 * (TIB // 4)
+
+
+def test_the_settle_wait_is_bounded_in_total_not_per_job(monkeypatch):
+    """Many unfinished jobs must not each get their own wait once the budget is spent."""
+    monkeypatch.setattr(qc, "SETTLE_SECONDS", 0)
+    waited = []
+
+    class Never(StuckJob):
+        def result(self, timeout=None):
+            waited.append(timeout)
+            raise TimeoutError
+
+    for _ in range(5):
+        qc.run_costs.add_bq_job("job-many", Never(TIB))
+    cost = qc.take_run_cost("job-many")
+    assert waited == [] and cost["unsettled_queries"] == 5

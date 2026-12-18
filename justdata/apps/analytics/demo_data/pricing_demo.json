@@ -10354,6 +10354,8 @@
       "admin_api": {
         "status": "connected",
         "message": "Anthropic's usage and cost reports for the same closed days, for the models JustData logged.",
+        "key_filtered": false,
+        "usd_scope": "all_usage",
         "input_tokens": 410000,
         "output_tokens": 98000,
         "usd": 6.12,
@@ -10394,6 +10396,6 @@
     "AI cost by model and narrative section comes from the per-call log. It does not record the environment, so it covers production and testing together. Duplicate rows written before December 12, 2026 are removed by counting distinct calls.",
     "BranchMapper logs one run for each county or bank a user loads on the map. MergerMeter's AI summary is added to its run when a user asks for it.",
     "BigQuery jobs in the last 30 days cost $52.00 at list price. $35.72 is tied to a report run. The rest (31%) is lookups, logging, analytics queries and runs before metering began.",
-    "Anthropic's cost report accepts whole closed days only, so the comparison stops at yesterday's midnight UTC. The key also carries CRA extraction work, which uses claude-sonnet-5, so a difference on that model is expected. A dedicated JustData API key would make the match exact by key."
+    "Anthropic's cost report accepts whole closed days only, so the comparison stops at yesterday's midnight UTC. JustData has its own Anthropic key (the service account key \"justdata-app (testing and production)\"), but the other keys in the same organization (CRA extraction, the codebot VM and others) share the cost report, which cannot be split by key. Set ANTHROPIC_API_KEY_IDS to JustData's key id to compare tokens for that key alone; until then a difference can come from another key's use of the same model."
   ]
 }

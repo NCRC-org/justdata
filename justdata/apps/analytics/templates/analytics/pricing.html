@@ -96,6 +96,12 @@
       <div id="pricing-recon-notes"></div>
     </section>
 
+    <section class="tm-section" aria-labelledby="h-pricing-audit">
+      <h2 id="h-pricing-audit" class="tm-h2">Cost audit</h2>
+      <p class="pricing-small">Run by run: the cost each report logged against what BigQuery billed for the same run, queries no report claims, AI against Anthropic, and each app against its per-run budget.</p>
+      <div id="pricing-audit" data-api="{{ url_for('analytics.dashboard') }}api/pricing/audit"></div>
+    </section>
+
     <section class="tm-section" aria-labelledby="h-pricing-how">
       <h2 id="h-pricing-how" class="tm-h2">How these numbers are calculated</h2>
       <div id="pricing-assumptions"></div>
@@ -107,4 +113,5 @@
 {% block extra_js %}
 <script src="{{ url_for('analytics.static', filename='js/pricing.js') }}"></script>
 <script src="{{ url_for('analytics.static', filename='js/pricing_page.js') }}"></script>
+<script src="{{ url_for('analytics.static', filename='js/pricing_audit.js') }}"></script>
 {% endblock %}

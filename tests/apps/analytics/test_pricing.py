@@ -434,3 +434,20 @@ def test_cost_summary_splits_by_env_and_passes_the_filter(monkeypatch):
     assert "production" in out["cost_by_env"]
     assert out["cost_by_app"]["DataExplorer"]["labeled_query_count"] >= 3
     assert costs._clean_env("x'; DROP") == "all"
+
+
+def test_anthropic_usage_report_is_filtered_to_the_justdata_key_when_ids_are_set():
+    logged = {"claude-opus-5-5": {"input_tokens": 1500, "output_tokens": 150, "usd": 0.0090}}
+    http = FakeHttp()
+    out = P.anthropic_admin(logged, NOW, key="k-test", http_get=http, key_ids=["apikey_A", "apikey_B"])
+    usage_q = [c[1] for c in http.calls if c[0].endswith("/usage_report/messages")][0]
+    assert usage_q["api_key_ids[]"] == ["apikey_A", "apikey_B"]
+    cost_q = [c[1] for c in http.calls if c[0].endswith("/cost_report")][0]
+    assert "api_key_ids[]" not in cost_q          # the cost report has no key filter
+    assert out["key_filtered"] is True and out["usd_scope"] == "organization"
+    assert "cannot be split by key" in out["message"]
+
+
+def test_anthropic_key_ids_come_from_a_comma_separated_setting():
+    assert P.anthropic_key_ids(" apikey_A, apikey_B ,,") == ["apikey_A", "apikey_B"]
+    assert P.anthropic_key_ids("") == []
