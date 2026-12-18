@@ -18,11 +18,11 @@ ROWS = [
 
 def test_each_area_is_labeled_and_its_cutoffs_rounded():
     out = pushdown.minority_cutoff_rows(ROWS)
-    assert [r['Area'] for r in out] == ['Raleigh-Cary, NC', 'Division 35614 of New York-Newark-Jersey City, NY-NJ',
+    assert [r['Area'] for r in out] == ['Raleigh-Cary, NC', "FFIEC area 35614, in today's New York-Newark-Jersey City, NY-NJ metro",
                                         'Connecticut nonmetropolitan area']
     assert out[0] == {'Area': 'Raleigh-Cary, NC', 'Area code': '39580', 'Year': 2025, 'Populated tracts': 298,
-                      '25th percentile minority share (%)': 27.0, '50th percentile minority share (%)': 36.0,
-                      '75th percentile minority share (%)': 51.2}
+                      '25th percentile minority share (%)': 27.04, '50th percentile minority share (%)': 35.96,
+                      '75th percentile minority share (%)': 51.21}   # exact, as the groups use them
 
 
 def test_the_cutoffs_query_uses_the_same_cutoffs_as_the_groups():
@@ -59,5 +59,10 @@ def test_the_excel_file_has_a_minority_cutoffs_sheet():
     sheets = {s['name']: s['text'] for s in _node(script)}
     assert 'S2-Minority Cutoffs' in sheets
     text = sheets['S2-Minority Cutoffs']
-    assert 'Raleigh-Cary, NC' in text and '51.2' in text and '75th percentile minority share' in text
-    assert 'Division 35614 of New York' in text
+    assert 'Raleigh-Cary, NC' in text and '51.21' in text and '75th percentile minority share' in text
+    assert 'FFIEC area 35614' in text
+
+
+def test_the_label_metro_is_chosen_the_same_way_every_time():
+    sql = pushdown.minority_cutoffs_sql('justdata-ncrc')
+    assert 'ORDER BY n DESC, cbsa_code LIMIT 1' in sql and 'ANY_VALUE(c.cbsa)' not in sql

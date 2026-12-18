@@ -91,12 +91,17 @@ def minority_cutoffs_sql(project_id: str) -> str:
             "  SELECT DISTINCT y, area FROM tract_areas\n"
             "  WHERE SUBSTR(geoid, 1, 5) IN UNNEST(@geoids) AND area IS NOT NULL\n"
             "),\n"
-            "area_names AS (\n"
-            "  SELECT a.y, a.area, ANY_VALUE(c.cbsa) AS cbsa_name, ANY_VALUE(c.cbsa_code) AS cbsa_code,\n"
-            "    ANY_VALUE(c.state) AS state\n"
+            # The label's metro is today's metro (shared.cbsa_to_county) that holds most of the area's tracts,
+            # ties by code, so the same report always gets the same label.
+            "area_metros AS (\n"
+            "  SELECT a.y, a.area, c.cbsa AS cbsa_name, c.cbsa_code, c.state, COUNT(*) AS n\n"
             "  FROM tract_areas a JOIN report_areas r ON r.y = a.y AND r.area = a.area\n"
             f"  LEFT JOIN `{project_id}.shared.cbsa_to_county` c ON c.geoid5 = SUBSTR(a.geoid, 1, 5)\n"
-            "  GROUP BY 1, 2\n"
+            "  GROUP BY 1, 2, 3, 4, 5\n"
+            "),\n"
+            "area_names AS (\n"
+            "  SELECT y, area, ARRAY_AGG(STRUCT(cbsa_name, cbsa_code, state) ORDER BY n DESC, cbsa_code LIMIT 1)[OFFSET(0)].*\n"
+            "  FROM area_metros GROUP BY 1, 2\n"
             ")\n"
             "SELECT q.area, q.y AS year, q.tracts, q.q25, q.q50, q.q75, n.cbsa_name, n.cbsa_code, n.state\n"
             "FROM area_cutoffs q\n"
@@ -106,14 +111,17 @@ def minority_cutoffs_sql(project_id: str) -> str:
 
 
 def area_label(row: Dict[str, Any]) -> str:
-    """A readable name for an area: the metro, a division of a metro, or a state's nonmetropolitan area."""
+    """A readable name for an area. The area codes are that year's FFIEC codes; the only names on file are
+    today's metros (shared.cbsa_to_county). Where the codes match, the area is today's metro. Where they do
+    not, the area is a metropolitan division or a metro as it was drawn that year, so the label says only
+    which of today's metros its tracts lie in, not which kind of area it is."""
     area = str(row.get('area') or '')
     if area.endswith('-99999'):
         return f"{row.get('state') or 'State ' + area[:2]} nonmetropolitan area"
     name, code = row.get('cbsa_name'), str(row.get('cbsa_code') or '')
     if not name:
-        return f'Metro area {area}'
-    return name if code == area else f'Division {area} of {name}'
+        return f'FFIEC area {area}'
+    return name if code == area else f'FFIEC area {area}, in today\'s {name} metro'
 
 
 def minority_cutoff_rows(rows: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -122,10 +130,18 @@ def minority_cutoff_rows(rows: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]
     for r in rows:
         out.append({'Area': area_label(r), 'Area code': str(r.get('area') or ''), 'Year': int(r['year']),
                     'Populated tracts': int(r.get('tracts') or 0),
-                    '25th percentile minority share (%)': round(float(r['q25']), 1),
-                    '50th percentile minority share (%)': round(float(r['q50']), 1),
-                    '75th percentile minority share (%)': round(float(r['q75']), 1)})
+                    # The exact cutoffs the groups use, not rounded, so a tract's group can be read off the sheet.
+                    '25th percentile minority share (%)': round(float(r['q25']), 6),
+                    '50th percentile minority share (%)': round(float(r['q50']), 6),
+                    '75th percentile minority share (%)': round(float(r['q75']), 6)})
     return out
+
+
+def minority_cutoff_params(years: Iterable[int], geoids: Iterable[str]) -> list:
+    """@years and @geoids for minority_cutoffs_sql (it reads no loan purpose)."""
+    from google.cloud import bigquery as bq
+    return [bq.ArrayQueryParameter('years', 'INT64', [int(y) for y in years]),
+            bq.ArrayQueryParameter('geoids', 'STRING', report_geoids_for_cutoffs(geoids))]
 
 
 def report_geoids_for_cutoffs(geoids: Iterable[str]) -> List[str]:

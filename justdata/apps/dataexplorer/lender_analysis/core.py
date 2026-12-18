@@ -1176,11 +1176,9 @@ def run_lender_analysis(
         # the report's counties, for the Excel download. Never fails the report.
         minority_cutoffs = []
         try:
-            cutoff_params = [p for p in pushdown.query_params(
-                years=export_years, loan_purpose='all', geoids=pushdown.report_geoids_for_cutoffs(target_county_geoids))
-                if p.name != 'loan_purpose']   # the cutoffs query reads @years and @geoids only
-            cutoff_rows, _ = pushdown.run_query(client, pushdown.minority_cutoffs_sql(PROJECT_ID), cutoff_params,
-                                                label='minority cutoffs')
+            cutoff_rows, _ = pushdown.run_query(
+                client, pushdown.minority_cutoffs_sql(PROJECT_ID),
+                pushdown.minority_cutoff_params(export_years, target_county_geoids), label='minority cutoffs')
             minority_cutoffs = pushdown.minority_cutoff_rows(cutoff_rows)
         except Exception as e:
             logger.warning(f"Minority cutoffs for the Excel download not read: {type(e).__name__}")
