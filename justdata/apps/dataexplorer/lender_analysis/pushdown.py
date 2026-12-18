@@ -151,8 +151,9 @@ def minority_cutoff_note(rows: List[Dict[str, Any]], year: int) -> str:
     rows = sorted((r for r in rows if r.get('Year') == year), key=lambda r: (-r['Populated tracts'], r['Area']))
     if not rows:
         return ''
-    parts = [f"{r['Area']}: low up to {pct(r, '25th')}, moderate up to {pct(r, '50th')}, "
-             f"middle up to {pct(r, '75th')}, high above {pct(r, '75th')}" for r in rows[:PAGE_CUTOFF_AREAS]]
+    # "about": the percents are rounded to whole numbers (Jay); the groups use the exact cutoffs.
+    parts = [f"{r['Area']}: low up to about {pct(r, '25th')}, moderate up to about {pct(r, '50th')}, "
+             f"middle up to about {pct(r, '75th')}, high above about {pct(r, '75th')}" for r in rows[:PAGE_CUTOFF_AREAS]]
     more = len(rows) - PAGE_CUTOFF_AREAS
     tail = (f" The {more} other area{'s' if more != 1 else ''} and the other years are in the Excel download."
             if more > 0 else ' The other years are in the Excel download.')
