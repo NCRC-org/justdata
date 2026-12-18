@@ -88,7 +88,7 @@ def select_peers_by_purpose(volumes: Dict[str, Dict[str, Dict[str, Any]]], subje
             if not band:
                 wide = sorted(((lei, vol) for lei, vol in others
                                if subject_volume * EXPANDED_MIN <= vol <= subject_volume * EXPANDED_MAX),
-                              key=lambda t: -t[1])[:EXPANDED_LIMIT]
+                              key=lambda t: (-t[1], str(t[0]).upper()))[:EXPANDED_LIMIT]   # ties by LEI, so every run picks the same 20
                 band = [lei for lei, _ in wide]
                 strategy = 'expanded' if band else 'none'
             entry.update(leis=band, strategy=strategy, method=peer_selection_text(strategy, min_pct, max_pct))

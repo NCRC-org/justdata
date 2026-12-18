@@ -27,10 +27,11 @@ def _node(script):
 
 def test_volume_query_keeps_subject_lender_with_a_parameter():
     src = CORE_PY.read_text(encoding='utf-8')
-    assert 'UPPER(h.lei) = UPPER(@subject_lei) OR {type_condition}' in src
+    volumes = (CORE_PY.parent / 'peer_volumes.py').read_text(encoding='utf-8')   # the query moved here, 2026-12-17
+    assert 'UPPER(h.lei) = UPPER(@subject_lei) OR {type_condition}' in volumes
     assert 'subject_lei=subject_lei' in src
     # the type condition no longer stands alone as an AND on every row
-    assert 'lender_type_filter = "AND LOWER' not in src
+    assert 'type_filter = "AND LOWER' not in volumes
 
 
 # ---- 2. Headline tiles on small samples --------------------------------------------------------

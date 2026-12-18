@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 DE = ROOT / "justdata/apps/dataexplorer"
-FILES = [DE / "lender_analysis/core.py", DE / "sql_templates/peer_data.sql",
+FILES = [DE / "lender_analysis/core.py", DE / "lender_analysis/peer_volumes.py", DE / "sql_templates/peer_data.sql",
          DE / "lender_analysis/pushdown.py", ROOT / "scripts/dataexplorer/lender_pushdown_parity.py"]
 OLD_RANGE = "BETWEEN '09001' AND '09015'"
 
@@ -47,8 +47,9 @@ def test_the_minority_quartile_join_uses_the_whole_tract_code_and_the_year():
 
 def test_each_lender_query_reads_geoid5():
     core = _text(DE / "lender_analysis/core.py")
+    volumes = _text(DE / "lender_analysis/peer_volumes.py")   # the peer volume query moved here, 2026-12-17
     for name in ("counties_query", "lender_loans_query", "hmda_county_state_query", "volume_query"):
-        sql = _sql_block(core, name)
+        sql = _sql_block(volumes if name == "volume_query" else core, name)
         assert "h.geoid5" in sql, name
         assert "county_code" not in sql, f"{name} derives the region from county_code"
         assert "census_tract" not in sql, f"{name} reads the tract"
