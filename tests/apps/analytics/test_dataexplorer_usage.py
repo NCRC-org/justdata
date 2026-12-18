@@ -159,68 +159,38 @@ def test_load_failure_shows_a_message(platform_app, monkeypatch):
     assert "could not be loaded" in body and "bq down" not in body
 
 
-# --- Cost of each report (Jay, 2026-12-07) ---
+# --- Cost is not shown here: the Pricing tab is the only page that shows it (Jay, 2026-12-18) ---
 
-def _measured(row, cost, seconds, bytes_billed=20_000_000_000, queries=40):
-    p = json.loads(row["parameters"])
-    p["measured"] = {"bytes_billed": bytes_billed, "queries": queries}
-    return {**row, "parameters": json.dumps(p), "total_cost_usd": cost, "response_time_ms": int(seconds * 1000)}
+def _timed(row, seconds):
+    return {**row, "response_time_ms": int(seconds * 1000)}
 
 
-def test_unmeasured_reports_are_not_shown_as_zero_dollars():
-    s = deu.summarize(ROWS)
-    assert s["costs"]["measured"] == 0 and s["costs"]["not_measured"] == 7
-    assert s["costs"]["total"] == "—" and s["costs"]["average"] == "—" and s["costs"]["by_size"] == []
-    assert {f["cost"] for f in s["feed"]} == {"Not measured"}
-    # The five summary cards are unchanged.
+def test_summary_has_no_cost_and_the_feed_shows_size_and_run_time():
+    rows = [_timed(ROWS[0], 45), ROWS[2]]
+    s = deu.summarize(rows)
+    assert "costs" not in s
+    first = next(f for f in s["feed"] if f["email"] == "a@fhc.org")
+    assert first["run_time"] == "45 s" and first["size"] == "Lender, metros with 1% of loans"
+    assert not ({"cost", "scanned", "queries"} & set(first))
+    assert "cost" not in s["orgs"][0] and "cost_reports" not in s["orgs"][0]
     assert [c["label"] for c in s["summary"]] == ["Reports", "People", "Organizations", "Lenders", "Places"]
 
 
-def test_costs_by_size_average_the_measured_reports():
-    rows = [
-        _measured(ROWS[0], 0.10, 40),                     # lender, metros with 1% of loans
-        _measured(ROWS[2], 0.30, 80),                     # lender, metros with 1% of loans
-        _measured(ROWS[1], 0.05, 20),                     # lender, one metro
-        _measured(ROWS[4], 1.20, 200, queries=90),        # area, 2 counties
-        ROWS[5], ROWS[6], ROWS[3],                        # not measured
-    ]
-    c = deu.summarize(rows)["costs"]
-    assert (c["measured"], c["not_measured"]) == (4, 3)
-    assert c["total"] == "$1.65" and c["average"] == "$0.41"
-    by = {s["label"]: s for s in c["by_size"]}
-    assert by["Lender, metros with 1% of loans"]["average"] == "$0.20"
-    assert by["Lender, metros with 1% of loans"]["highest"] == "$0.30"
-    assert by["Lender, metros with 1% of loans"]["average_time"] == "1 min 00 s"
-    assert by["Lender, one metro"]["reports"] == 1 and by["Area, 2 to 5 counties"]["average_queries"] == "90"
-    # Smallest report sizes come first.
-    labels = [s["label"] for s in c["by_size"]]
-    assert labels.index("Lender, one metro") < labels.index("Lender, metros with 1% of loans") < labels.index("Area, 2 to 5 counties")
-
-
-def test_feed_and_organizations_show_cost():
-    rows = [_measured(ROWS[0], 0.10, 45, bytes_billed=12_300_000_000), ROWS[2]]
-    s = deu.summarize(rows)
-    first = next(f for f in s["feed"] if f["email"] == "a@fhc.org")
-    assert first["cost"] == "$0.10" and first["run_time"] == "45 s" and first["scanned"] == "12.3 GB"
-    org = s["orgs"][0]
-    assert org["cost"] == "$0.10" and org["cost_reports"] == 1
-
-
-def test_sizes_and_formats():
+def test_sizes_and_run_time_formats():
     assert deu.size_of("area", {}, 1) == "Area, 1 county" and deu.size_of("area", {}, 11) == "Area, 11 or more counties"
     assert deu.size_of("lender", {"geography_scope": "all_cbsas"}) == "Lender, nationwide"
-    assert deu.money(0.004) == "$0.0040" and deu.money(0) == "$0.00" and deu.money(12.5) == "$12.50"
-    assert deu.run_time(125) == "2 min 05 s" and deu.scanned(5_000_000) == "5 MB"
+    assert deu.run_time(125) == "2 min 05 s" and deu.run_time(None) == "—"
+    assert not hasattr(deu, "money") and not hasattr(deu, "cost_summary")
 
 
-def test_page_shows_the_cost_section(platform_app, monkeypatch):
-    rows = [_measured(ROWS[0], 0.10, 45), _measured(ROWS[4], 1.20, 200), ROWS[3]]
+def test_page_shows_no_cost(platform_app, monkeypatch):
+    rows = [_timed(ROWS[0], 45), _timed(ROWS[4], 200), ROWS[3]]
     monkeypatch.setattr(deu, "load", lambda since, groups, org="": deu.summarize(rows, org))
     body = _client(platform_app, "admin").get("/analytics/dataexplorer").get_data(as_text=True)
-    assert "What reports cost" in body and "Average per report" in body
-    assert "$0.65" in body                                  # the average of the two measured reports
-    assert "Lender, metros with 1% of loans" in body and "Area, 2 to 5 counties" in body
-    assert "Not measured" in body                           # the third report was logged without a cost
+    for word in ("What reports cost", "Average per report", "Measured cost", "Not measured", 'id="h-cost"', "$0."):
+        assert word not in body, word
+    assert "Lender, metros with 1% of loans" in body and "45 s" in body
+    assert "former dashboard" not in body
 
 
 def _many_rows():
@@ -242,7 +212,7 @@ def test_recent_lists_are_capped_at_10_and_newest_first():
     assert len(s["lenders"]) == 13                                       # full ranking is untouched
 
 
-def test_page_collapsible_tables_and_cost_first(platform_app, monkeypatch):
+def test_page_collapsible_tables(platform_app, monkeypatch):
     monkeypatch.setattr(deu, "load", lambda since, groups, org="": deu.summarize(_many_rows(), org))
     body = _client(platform_app, "admin").get("/analytics/dataexplorer").get_data(as_text=True)
     feed = body[body.index('id="h-feed"'):body.index('id="h-lenders"')]
@@ -252,4 +222,4 @@ def test_page_collapsible_tables_and_cost_first(platform_app, monkeypatch):
     places = body[body.index('id="h-places"'):body.index('id="h-orgs"')]
     assert lenders.count("EXAMPLE BANK") == 10 and "<details" in lenders and "<summary>" in lenders
     assert places.count("Example Metro") == 10 and "<details" in places and "<summary>" in places
-    assert body.index('id="h-cost"') < body.index('id="h-summary"') < body.index('id="h-feed"')
+    assert body.index('id="h-summary"') < body.index('id="h-feed"')

@@ -13,6 +13,7 @@
       renderSummaryTable = P.renderSummaryTable,
       renderRunsNote = P.renderRunsNote,
       renderPerReport = P.renderPerReport,
+      renderDataExplorerSizes = P.renderDataExplorerSizes,
       renderTopRuns = P.renderTopRuns,
       renderReconBigQuery = P.renderReconBigQuery,
       renderReconAnthropic = P.renderReconAnthropic,
@@ -55,6 +56,7 @@
     setHtml('pricing-total-table', renderSummaryTable(d, 'total'));
     setHtml('pricing-runs-note', renderRunsNote(d));
     setHtml('pricing-per-report', renderPerReport(d));
+    setHtml('pricing-de-sizes', renderDataExplorerSizes(d));
     renderSelectors();
     renderAiPanels();
     setHtml('pricing-top-runs', renderTopRuns(d));

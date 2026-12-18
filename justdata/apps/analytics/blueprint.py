@@ -78,7 +78,7 @@ def _monitor_filters():
 @require_access('analytics', 'full')
 def dashboard():
     """Tester Monitor (Jay, 2026-12-01): who pulls which county in which Sight
-    app, and which reports are stored. The former dashboard is at /legacy."""
+    app, and which reports are stored. Cost is on the Pricing tab only."""
     from .monitor import APP_LABELS, ROLE_GROUPS, load_monitor
     since, groups, apps, app = _monitor_filters()
     error = None
@@ -110,6 +110,42 @@ def monitor_csv():
                          r['result'], r['load'], r['note']])
     return Response(out.getvalue(), mimetype='text/csv',
                     headers={'Content-Disposition': f'attachment; filename=tester_monitor_{since.isoformat()}.csv'})
+
+
+@analytics_bp.route('/monitor-people.csv')
+@login_required
+@require_access('analytics', 'full')
+def monitor_people_csv():
+    """Every person with a Sight app report, with the page's filters, as CSV."""
+    import csv as _csv
+    from .monitor import SIGHT_APPS, APP_LABELS, load_monitor
+    since, groups, apps, _ = _monitor_filters()
+    data = load_monitor(since, groups, apps)
+    out = io.StringIO()
+    writer = _csv.writer(out)
+    writer.writerow(['Email', 'Role'] + [f'{APP_LABELS[a]} counties' for a in SIGHT_APPS] + ['Reports', 'Last active'])
+    for p in data['people']:
+        writer.writerow([p['email'], p['role']] + [p[a] for a in SIGHT_APPS] + [p['n'], p['last_label']])
+    return Response(out.getvalue(), mimetype='text/csv',
+                    headers={'Content-Disposition': f'attachment; filename=people_{since.isoformat()}.csv'})
+
+
+@analytics_bp.route('/monitor-counties.csv')
+@login_required
+@require_access('analytics', 'full')
+def monitor_counties_csv():
+    """Every county with a Sight app report, with the page's filters, as CSV."""
+    import csv as _csv
+    from .monitor import SIGHT_APPS, APP_LABELS, load_monitor
+    since, groups, apps, _ = _monitor_filters()
+    data = load_monitor(since, groups, apps)
+    out = io.StringIO()
+    writer = _csv.writer(out)
+    writer.writerow(['County', 'FIPS'] + [APP_LABELS[a] for a in SIGHT_APPS] + ['Total', 'People', 'Who'])
+    for c in data['counties']:
+        writer.writerow([c['label'], c['fips']] + [c[a] for a in SIGHT_APPS] + [c['total'], c['people'], c['who']])
+    return Response(out.getvalue(), mimetype='text/csv',
+                    headers={'Content-Disposition': f'attachment; filename=counties_{since.isoformat()}.csv'})
 
 
 def _stored_filters():

@@ -45,3 +45,12 @@ def test_every_page_has_the_three_tabs_with_the_current_one_marked(app, path, cu
     assert tabs.count('aria-current="page"') == 1     # the site menu marks the page too
     marked = tabs.split('aria-current="page"')[1].split("</a>")[0]
     assert current in marked
+
+
+def test_tabs_are_in_the_agreed_order(app):
+    """Jay, 2026-12-18: Sight apps, DataExplorer, Pricing, Stored reports."""
+    import re
+    body = _admin(app).get("/analytics/").get_data(as_text=True)
+    tabs = body.split('aria-label="Analytics pages"')[1].split("</nav>")[0]
+    labels = [re.sub(r"<[^>]+>", "", t).strip() for t in re.findall(r"<a [^>]*class=\"tm-tab[^>]*>.*?</a>", tabs)]
+    assert labels == ["Sight apps", "DataExplorer", "Pricing", "Stored reports"]

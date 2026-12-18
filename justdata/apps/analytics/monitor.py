@@ -180,8 +180,7 @@ def user_types_for(groups: Iterable[str]) -> List[str]:
     return [role for g in groups if g in ROLE_GROUPS for role in ROLE_GROUPS[g]]
 
 
-def _money(v: float) -> str:
-    return f"${v:,.2f}"
+TOP_LIMIT = 10   # rows the people and counties tables show; the CSV downloads have all of them
 
 
 def _seconds(ms) -> str:
@@ -250,8 +249,7 @@ def summarize(usage: List[dict], cache: List[dict], refusals: int, built_by: Dic
     only the newest few rows. Without it the counts come from `cache` itself.
     """
     feed, people, counties = [], {}, {}
-    by_app = {a: {"built": 0, "cached": 0, "failed": 0, "bq": 0.0, "ai": 0.0, "ms": [],
-                  "measured_built": 0, "estimated": 0} for a in SIGHT_APPS}
+    by_app = {a: {"built": 0, "cached": 0, "failed": 0, "ms": []} for a in SIGHT_APPS}
     failures = []
     for row in usage:
         app = row.get("app_name")
@@ -272,14 +270,6 @@ def summarize(usage: List[dict], cache: List[dict], refusals: int, built_by: Dic
             stats["cached"] += 1
         else:
             stats["built"] += 1
-        if is_estimate(row):
-            if not hit and not failed:
-                stats["estimated"] += 1
-        else:
-            stats["bq"] += row.get("bigquery_cost_usd") or 0.0
-            stats["ai"] += row.get("ai_cost_usd") or 0.0
-            if not hit and not failed:
-                stats["measured_built"] += 1
         if row.get("response_time_ms") is not None and not failed:
             stats["ms"].append(row["response_time_ms"])
         feed.append({
@@ -307,8 +297,8 @@ def summarize(usage: List[dict], cache: List[dict], refusals: int, built_by: Dic
             c["counts"][app] += 1
             c["people"].add(email)
 
-    people_rows = sorted(people.values(), key=lambda p: p["last"] or datetime.min.replace(tzinfo=timezone.utc),
-                         reverse=True)
+    # Most active first, so the top rows are the ones worth reading when the list grows.
+    people_rows = sorted(people.values(), key=lambda p: (-p["n"], -(p["last"] or _EPOCH).timestamp()))
     for p in people_rows:
         p["last_label"] = _when(p["last"])
         for a in SIGHT_APPS:
@@ -324,30 +314,6 @@ def summarize(usage: List[dict], cache: List[dict], refusals: int, built_by: Dic
 
     cache_rows = [r for r in (cache_row(row, built_by) for row in cache) if r]
     stale = sum(r["stale"] for r in cache_rows)
-
-    costs = []
-    totals = {"built": 0, "cached": 0, "bq": 0.0, "ai": 0.0, "measured_built": 0, "estimated": 0}
-    for app in SIGHT_APPS:
-        s = by_app[app]
-        total = s["bq"] + s["ai"]
-        # Nothing is shown until a build with a measured cost exists: $0.00
-        # would read as "free" when it means "not measured yet".
-        has = s["measured_built"] > 0
-        costs.append({"app": APP_LABELS[app], "built": s["built"], "cached": s["cached"],
-                      "estimated": s["estimated"],
-                      "bq": _money(s["bq"]) if has else "—", "ai": _money(s["ai"]) if has else "—",
-                      "total": _money(total) if has else "—",
-                      "per": _money(total / s["measured_built"]) if has else "—"})
-        for k in ("built", "cached", "bq", "ai", "measured_built", "estimated"):
-            totals[k] += s[k]
-    t = totals["bq"] + totals["ai"]
-    has = totals["measured_built"] > 0
-    costs.append({"app": "All three", "built": totals["built"], "cached": totals["cached"],
-                  "estimated": totals["estimated"],
-                  "bq": _money(totals["bq"]) if has else "—", "ai": _money(totals["ai"]) if has else "—",
-                  "total": _money(t) if has else "—",
-                  "per": _money(t / totals["measured_built"]) if has else "—",
-                  "is_total": True})
 
     testers = {p["email"] for p in people_rows if p["role"] == GROUP_LABELS["testers"]}
     medians = [f"{APP_LABELS[a]} {_seconds(median(by_app[a]['ms']))}" for a in SIGHT_APPS if by_app[a]["ms"]]
@@ -371,7 +337,8 @@ def summarize(usage: List[dict], cache: List[dict], refusals: int, built_by: Dic
     # The page shows only the newest few reports; the CSV keeps the whole feed.
     recent = sorted(feed, key=lambda f: f["_ts"] or _EPOCH, reverse=True)[:RECENT_LIMIT]
     return {"health": health, "feed": feed, "recent": recent, "people": people_rows, "counties": county_rows,
-            "cache": cache_rows, "cache_stale": stale, "costs": costs,
+            "people_top": people_rows[:TOP_LIMIT], "counties_top": county_rows[:TOP_LIMIT],
+            "cache": cache_rows, "cache_stale": stale,
             "stored": stored or {"total": len(cache_rows), "stale": stale, "apps": [], "oldest": "", "newest": ""}}
 
 
@@ -390,7 +357,7 @@ def load_monitor(since: date, groups: Iterable[str], apps: Iterable[str]) -> dic
     values = {"since": since.isoformat(), "apps": list(apps), "types": user_types_for(groups)}
     usage_sql = f"""
         SELECT timestamp, user_email, user_type, app_name, TO_JSON_STRING(parameters_json) AS parameters,
-               cache_hit, response_time_ms, bigquery_cost_usd, ai_cost_usd, error_message, cache_key
+               cache_hit, response_time_ms, error_message, cache_key
         FROM `{ds}.usage_log`
         WHERE timestamp >= TIMESTAMP(@since, 'America/New_York')
           AND app_name IN UNNEST(@apps) AND user_type IN UNNEST(@types)

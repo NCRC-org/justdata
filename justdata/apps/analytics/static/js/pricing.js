@@ -242,6 +242,21 @@
       thead + '</thead><tbody>' + body + '</tbody></table>');
   }
 
+  /* ---------- 3b. DataExplorer cost by report size ---------- */
+  function renderDataExplorerSizes(data) {
+    var rows = data.dataexplorer_sizes || [];
+    if (!rows.length) return empty('No measured DataExplorer runs yet.');
+    var heads = ['Report size', 'Runs', 'Average $', '95th percentile $', 'Highest $', 'Total $', 'Average run time', 'Average TiB billed', 'Average queries'];
+    var thead = '<tr>' + heads.map(function (h, i) { return th(h, i ? 'num' : ''); }).join('') + '</tr>';
+    var body = rows.map(function (r) {
+      return '<tr><th scope="row">' + esc(r.size) + '</th>' + td(fmtInt(r.runs), 'num') + td(fmtUsd(r.avg_usd), 'num') +
+        td(fmtUsd(r.p95_usd), 'num') + td(fmtUsd(r.max_usd), 'num') + td(fmtUsd(r.total_usd), 'num') +
+        td(fmtSeconds(r.avg_seconds), 'num') + td(fmtTib(r.avg_tib), 'num') + td(fmtAvg(r.avg_queries), 'num') + '</tr>';
+    }).join('');
+    return wrap('DataExplorer cost by report size', '<table class="pricing-table"><caption class="pricing-sr">DataExplorer cost by report size, measured original runs</caption><thead>' +
+      thead + '</thead><tbody>' + body + '</tbody></table>');
+  }
+
   /* ---------- 4. AI by model and by narrative section ---------- */
   function detailFor(data, key) {
     var detail = data.detail || {};
@@ -471,7 +486,7 @@
   var api = {
     fmtUsd: fmtUsd, fmtPrice: fmtPrice, fmtInt: fmtInt, fmtTib: fmtTib, fmtSeconds: fmtSeconds, fmtWhen: fmtWhen,
     fmtGenerated: fmtGenerated, fmtPct: fmtPct, renderSummaryTable: renderSummaryTable, renderRunsNote: renderRunsNote,
-    renderPerReport: renderPerReport, renderModels: renderModels, renderReportTypes: renderReportTypes,
+    renderPerReport: renderPerReport, renderDataExplorerSizes: renderDataExplorerSizes, renderModels: renderModels, renderReportTypes: renderReportTypes,
     renderTopRuns: renderTopRuns, renderRuns: renderRuns, runsToggleText: runsToggleText,
     renderReconBigQuery: renderReconBigQuery, renderReconAnthropic: renderReconAnthropic, renderNotes: renderNotes,
     renderAssumptions: renderAssumptions, appKeys: appKeys, labelOf: labelOf, PREVIEW_ROWS: PREVIEW_ROWS,
