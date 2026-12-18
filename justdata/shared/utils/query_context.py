@@ -136,6 +136,14 @@ class RunCostMeter:
             entry["input_tokens"] += int(input_tokens or 0)
             entry["output_tokens"] += int(output_tokens or 0)
 
+    def mark_unsettled_work(self, job_id: Optional[str]) -> None:
+        """A worker of this run was still going when the run had to be logged, so queries it
+        has not submitted yet are missing from the cost. Counted in unsettled_queries."""
+        if not job_id:
+            return
+        with self._lock:
+            self._entry(job_id)["unsettled_work"] = self._entry(job_id).get("unsettled_work", 0) + 1
+
     def take(self, job_id: Optional[str]) -> Optional[Dict[str, float]]:
         """Remove and return {'bigquery', 'ai', 'total'} for a run, or None if
         nothing was metered for it."""
@@ -146,7 +154,7 @@ class RunCostMeter:
         if entry is None:
             return None
         billed = 0
-        unsettled = 0
+        unsettled = int(entry.get("unsettled_work", 0))
         deadline = time.time() + SETTLE_SECONDS
         for job in entry["jobs"]:
             try:
@@ -188,6 +196,11 @@ run_costs = RunCostMeter()
 
 def take_run_cost(job_id: Optional[str]) -> Optional[Dict[str, float]]:
     return run_costs.take(job_id)
+
+
+def mark_unsettled_work() -> None:
+    """Note that a worker of the run in this thread was still going when the run was logged."""
+    run_costs.mark_unsettled_work(_job.get())
 
 
 def measured_params(params: Optional[dict], costs: Optional[dict]) -> dict:

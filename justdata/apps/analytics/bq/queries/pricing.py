@@ -545,7 +545,7 @@ def build_notes(runs: List[dict], recon: dict, logged_models: Iterable[str]) -> 
                      "\"justdata-app (testing and production)\"), but the other keys in the same organization "
                      "(CRA extraction, the codebot VM and others) share the cost report, which cannot be split "
                      "by key. Set ANTHROPIC_API_KEY_IDS to JustData's key id to compare tokens for that key "
-                     "alone; until then a difference can come from another key's use of the same model.")
+                     "alone; until it is set, a difference can come from another key's use of the same model.")
     if recon["bigquery"]["billing_export"]["status"] == "not_connected":
         notes.append("Google billing is not connected, so BigQuery cost is not checked against Google's bill.")
     return notes

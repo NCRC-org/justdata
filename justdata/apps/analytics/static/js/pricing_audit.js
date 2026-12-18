@@ -32,11 +32,11 @@
   function renderRuns(r) {
     var apps = Object.keys(r.by_app || {}).sort();
     var html = '<h3 class="pricing-h3">BigQuery: logged against billed, run by run</h3>';
-    if (!apps.length) return html + '<p class="pricing-small">No runs old enough to check yet (' + esc(r.runs_not_yet_judged) + ' too new, ' + esc(r.unmetered_runs) + ' logged before metering).</p>';
-    html += table([['App'], ['Runs', 1], ['Matched', 1], ['Logged, not billed', 1], ['Billed, not logged', 1], ['Billed to logged', 1], ['Gap $', 1], ['Result', 1]],
+    if (!apps.length) return html + '<p class="pricing-small">No runs old enough to check yet (' + esc(r.runs_not_yet_judged) + ' too new, ' + esc(r.unmetered_runs) + ' logged before metering, ' + esc(r.runs_with_no_queries || 0) + ' with no labelled query).</p>';
+    html += table([['App'], ['Runs', 1], ['Matched', 1], ['Logged, not billed', 1], ['Billed, not logged', 1], ['No queries seen', 1], ['Billed to logged', 1], ['Gap $', 1], ['Result', 1]],
       apps.map(function (k) {
         var a = r.by_app[k];
-        return row([k, esc(a.runs), esc(a.matched) + ' (' + pct(a.match_share) + ')', esc(a.over_logged + a.no_jobs_found), esc(a.under_logged),
+        return row([k, esc(a.runs), esc(a.matched) + ' (' + pct(a.match_share) + ')', esc(a.over_logged + a.no_jobs_found), esc(a.under_logged), esc(a.no_queries || 0),
           a.billed_to_logged == null ? 'n/a' : esc(a.billed_to_logged) + 'x', usd(a.gap_usd),
           a.flag ? badge('warn', 'Metering gap') : badge('ok', 'Matches')]);
       }));
@@ -59,9 +59,13 @@
   function renderAi(a) {
     var html = '<h3 class="pricing-h3">AI: logged against Anthropic</h3>';
     if (a.status !== 'connected') return html + '<p>' + badge('off', 'Not checked') + '</p><p class="pricing-small">' + esc(a.message || '') + '</p>';
-    if (!(a.flags || []).length) return html + '<p>' + badge('ok', 'Within ' + pct(a.tolerance)) + ' for ' + esc(a.models_checked) + ' models.</p>';
+    var scope = a.dollars_judged === false
+      ? '<p>' + badge('warn', 'Dollars not judged') + '</p><p class="pricing-small">' + esc(a.message || '') + '</p>' : '';
+    if (!(a.flags || []).length) {
+      return html + '<p>' + badge('ok', (a.dollars_judged === false ? 'Tokens within ' : 'Within ') + pct(a.tolerance)) + ' for ' + esc(a.models_checked) + ' models.</p>' + scope;
+    }
     return html + '<p>' + badge('warn', 'Outside ' + pct(a.tolerance)) + '</p>' + table([['Model'], ['$ difference', 1], ['$ share', 1], ['Token share', 1]],
-      a.flags.map(function (f) { return row([f.model, usd(f.usd_difference), pct(f.usd_difference_share), pct(f.token_difference_share)]); }));
+      a.flags.map(function (f) { return row([f.model, usd(f.usd_difference), pct(f.usd_difference_share), pct(f.token_difference_share)]); })) + scope;
   }
   function renderBudget(b) {
     var apps = Object.keys(b || {});

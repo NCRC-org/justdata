@@ -1356,7 +1356,12 @@ def run_lender_analysis(
             try:
                 peer_data_sheet_job.result(timeout=30)
             except Exception:
-                pass
+                if not peer_data_sheet_job.done():
+                    # Still running: queries it has not submitted yet will be missing from this
+                    # run's cost. Say so on the row (unsettled_queries) instead of logging a
+                    # cost that looks complete.
+                    from justdata.shared.utils.query_context import mark_unsettled_work
+                    mark_unsettled_work()
         logger.error(f"Error in lender analysis: {e}", exc_info=True)
         if progress_tracker:
             progress_tracker.complete(success=False, error=str(e))

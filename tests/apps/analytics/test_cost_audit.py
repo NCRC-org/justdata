@@ -62,7 +62,7 @@ def test_zero_logged_and_no_jobs_is_its_own_finding_not_a_match():
     """A run with no labelled query at all may be a thread that lost its label."""
     out = ca.run_audit([usage("E-1", 0, queries=0)], [], NOW)
     assert out["runs_checked"] == 0 and out["runs_with_no_queries"] == 1
-    assert out["by_app"] == {}
+    assert out["by_app"]["dataexplorer"]["matched"] == 0 and out["by_app"]["dataexplorer"]["no_queries"] == 1
 
 
 def test_the_same_run_id_in_another_environment_is_not_matched():
@@ -219,3 +219,25 @@ def test_dollars_are_not_judged_when_tokens_are_filtered_to_one_key():
     assert ca.ai_variance(api)["flags"] == []
     api["by_model"][0]["anthropic_output_tokens"] = 900        # tokens still are
     assert ca.ai_variance(api)["flags"]
+
+
+def test_runs_with_no_labelled_query_are_shown_and_flag_the_app_when_many():
+    """Codex round 2: 'no queries' runs must not leave an app looking 100 percent matched."""
+    runs = [usage("N-%d" % i, 0, queries=0) for i in range(3)] + [usage("M-1", 1024 ** 3)]
+    out = ca.run_audit(runs, [jobs("M-1", 1024 ** 3)], NOW)
+    a = out["by_app"]["dataexplorer"]
+    assert a["no_queries"] == 3 and a["matched"] == 1 and a["no_queries_share"] == 0.75
+    assert a["flag"] is True and out["runs_with_no_queries"] == 3
+
+
+def test_an_app_with_only_no_query_runs_still_appears():
+    out = ca.run_audit([usage("O-1", 0, queries=0)], [], NOW)
+    assert out["by_app"]["dataexplorer"]["no_queries"] == 1 and out["by_app"]["dataexplorer"]["flag"] is True
+
+
+def test_the_ai_result_says_when_dollars_were_not_judged():
+    api = {"status": "connected", "usd_scope": "organization", "message": "Dollars are organization-wide.",
+           "by_model": [admin()["by_model"][0]]}
+    out = ca.ai_variance(api)
+    assert out["dollars_judged"] is False and "organization-wide" in out["message"] and out["flags"] == []
+    assert ca.ai_variance(admin())["dollars_judged"] is True

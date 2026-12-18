@@ -154,6 +154,12 @@ def run_audit(usage_rows: Iterable[dict], job_rows: Iterable[dict], now: Optiona
         })
     judged = [r for r in rows if r["status"] not in ("not_metered", "too_new", "no_queries")]
     by_app: Dict[str, dict] = {}
+    for r in rows:
+        if r["status"] == "no_queries":      # a run with no labelled query at all: count it, never let it pass as a match
+            by_app.setdefault(r["app"], {"runs": 0, "matched": 0, "under_logged": 0, "over_logged": 0,
+                                         "no_jobs_found": 0, "logged_bytes": 0, "billed_bytes": 0,
+                                         "failed_runs": 0}).setdefault("no_queries", 0)
+            by_app[r["app"]]["no_queries"] += 1
     for r in judged:
         a = by_app.setdefault(r["app"], {"runs": 0, "matched": 0, "under_logged": 0, "over_logged": 0,
                                          "no_jobs_found": 0, "logged_bytes": 0, "billed_bytes": 0,
@@ -170,7 +176,13 @@ def run_audit(usage_rows: Iterable[dict], job_rows: Iterable[dict], now: Optiona
         a["match_share"] = round(a["matched"] / a["runs"], 4) if a["runs"] else None
         a["billed_to_logged"] = round(a["billed_bytes"] / a["logged_bytes"], 3) if a["logged_bytes"] else None
         a["gap_usd"] = round(usd(a["billed_bytes"] - a["logged_bytes"]), 4)
-        a["flag"] = (a["match_share"] is not None and a["match_share"] < 0.95)
+        a.setdefault("no_queries", 0)
+        all_runs = a["runs"] + a["no_queries"]
+        a["no_queries_share"] = round(a["no_queries"] / all_runs, 4) if all_runs else None
+        # Flagged when runs do not match, or when too many runs show no labelled query at all
+        # (a thread that lost its label looks exactly like that).
+        a["flag"] = bool((a["match_share"] is not None and a["match_share"] < 0.95)
+                         or (a["no_queries_share"] or 0) > 0.05)
     worst = sorted((r for r in judged if r["status"] != "match"), key=lambda r: -abs(r["gap_usd"]))[:25]
     return {
         "tolerance": tolerance, "settle_minutes": SETTLE_MINUTES,
@@ -231,7 +243,9 @@ def ai_variance(admin_api: dict, tolerance: float = AI_TOLERANCE) -> dict:
         if (share is not None and abs(share) > tolerance) or token_share > tolerance:
             flags.append({"model": m["model"], "usd_difference": m["usd_difference"],
                           "usd_difference_share": share, "token_difference_share": round(token_share, 4)})
+    dollars_judged = admin_api.get("usd_scope") != "organization"
     return {"status": "connected", "tolerance": tolerance, "flags": flags, "window_days": 30,
+            "dollars_judged": dollars_judged, "message": admin_api.get("message"),
             "models_checked": len(admin_api.get("by_model", []))}
 
 

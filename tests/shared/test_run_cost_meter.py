@@ -226,3 +226,12 @@ def test_the_settle_wait_is_bounded_in_total_not_per_job(monkeypatch):
         qc.run_costs.add_bq_job("job-many", Never(TIB))
     cost = qc.take_run_cost("job-many")
     assert waited == [] and cost["unsettled_queries"] == 5
+
+
+def test_work_still_running_when_the_run_is_logged_is_marked_unsettled():
+    """A failing report whose worker has not finished says so on the row instead of looking complete."""
+    qc.set_query_context(app="dataexplorer", job_id="job-worker")
+    qc.run_costs.add_bq_job("job-worker", FakeJob(TIB // 2))
+    qc.mark_unsettled_work()
+    cost = qc.take_run_cost("job-worker")
+    assert cost["bytes_billed"] == TIB // 2 and cost["unsettled_queries"] == 1
