@@ -56,13 +56,16 @@ COMPARISON_COLUMNS = ['geography_type', 'geography_id', 'geography_name', 'year'
                       'subject_count', 'subject_denominator', 'peer_count', 'peer_denominator', 'tested',
                       'significant']
 PEER_COLUMNS = ['lei', 'name', 'type', 'loans', 'purpose', 'year', 'chosen_by']
+CUTOFF_COLUMNS = ['area_name', 'area_code', 'year', 'populated_tracts', 'p25_minority_share', 'p50_minority_share',
+                  'p75_minority_share']
 
 STRING_COLUMNS = {'geography_type', 'geography_id', 'geography_name', 'period', 'loan_purpose', 'role',
                   'lender_name', 'lei', 'lender_type', 'topic', 'category', 'category_label', 'measure', 'unit',
                   'name', 'type', 'purpose', 'chosen_by', 'file', 'variable', 'label', 'definition', 'units',
-                  'allowed_values'}
+                  'allowed_values', 'area_name', 'area_code'}
 COUNT_COLUMNS = {'year', 'count', 'denominator', 'tested', 'significant', 'subject_count', 'subject_denominator',
-                 'peer_count', 'peer_denominator', 'loans'}
+                 'peer_count', 'peer_denominator', 'loans', 'populated_tracts', 'p25_minority_share',
+                 'p50_minority_share', 'p75_minority_share'}
 DECIMAL_PLACES = {'share': 6, 'value': 4, 'subject_value': 6, 'peer_value': 6, 'difference': 6}
 
 
@@ -507,6 +510,19 @@ def peers_frame(result: Dict[str, Any]) -> pd.DataFrame:
     return _frame(rows, PEER_COLUMNS)
 
 
+def cutoffs_frame(report_data: Dict[str, Any]) -> pd.DataFrame:
+    """The minority share cutoffs behind the neighborhood demographics groups (Lender Reports), one row per
+    area and year, from the report's Excel data (lender_analysis/pushdown.minority_cutoff_rows)."""
+    rows = []
+    for r in _rows((report_data or {}).get('minority_cutoffs')):
+        rows.append({'area_name': r.get('Area'), 'area_code': r.get('Area code'), 'year': r.get('Year'),
+                     'populated_tracts': r.get('Populated tracts'),
+                     'p25_minority_share': r.get('25th percentile minority share (%)'),
+                     'p50_minority_share': r.get('50th percentile minority share (%)'),
+                     'p75_minority_share': r.get('75th percentile minority share (%)')})
+    return _frame(rows, CUTOFF_COLUMNS)
+
+
 def csv_bytes(df: pd.DataFrame) -> bytes:
     return df.to_csv(index=False, na_rep='', lineterminator='\n').encode('utf-8')
 
@@ -584,7 +600,23 @@ def dictionary_rows(word: str, report_type: str) -> List[Dict[str, str]]:
     if report_type == 'lender':
         out += [('comparisons.csv / comparisons.dta',) + r for r in comp]
         out += [('peers.csv / peers.dta',) + r for r in peers]
+        out += [('minority_cutoffs.csv / minority_cutoffs.dta',) + r for r in CUTOFF_DICTIONARY]
     return [dict(zip(['file', 'variable', 'label', 'definition', 'units', 'allowed_values'], r)) for r in out]
+
+
+CUTOFF_DICTIONARY = [
+    ('area_name', 'Area', 'FFIEC metropolitan area or division, or a state\'s nonmetropolitan area, for that year. Where '
+     'the FFIEC code is not one of today\'s metros, the name says which of today\'s metros its tracts lie in.', '', ''),
+    ('area_code', 'FFIEC area code', 'MSA/MD code, or the state FIPS code followed by -99999 for a nonmetropolitan area. Text.', '', ''),
+    ('year', 'Year', 'HMDA year. The cutoffs use that year\'s FFIEC census file.', 'year', ''),
+    ('populated_tracts', 'Populated tracts', 'Census tracts in the area with people, all counted whether or not they had loans.', 'tracts', ''),
+    ('p25_minority_share', '25th percentile minority share', 'Tracts at or below this share are low minority. '
+     'Rounded to a whole percent; the groups use the exact value.', 'percent', ''),
+    ('p50_minority_share', '50th percentile minority share', 'Tracts above the 25th percentile and at or below this '
+     'are moderate minority. Rounded to a whole percent.', 'percent', ''),
+    ('p75_minority_share', '75th percentile minority share', 'Tracts above the 50th percentile and at or below this '
+     'are middle minority; above it, high minority. Rounded to a whole percent.', 'percent', ''),
+]
 
 
 def labels_from_dictionary(rows: List[Dict[str, str]], file_prefix: str) -> Dict[str, str]:
@@ -708,6 +740,9 @@ def readme_text(b: _Build, years: List[int], files: List[str]) -> str:
                    'chosen, for every purpose and year. Only the volume rule picks peers one purpose and one year at a time. '
                    'It counts loans (applications, when the report counts applications) over the selected geography. '
                    'peers.csv lists the peers of each purpose and year.')
+        if 'minority_cutoffs.csv' in files:   # reports stored before 2026-12-17 have no cutoffs file
+            out.append('minority_cutoffs.csv gives, for every area and year, the minority share cutoffs that place each '
+                       'tract in the low, moderate, middle or high minority group of its own area.')
     out += ['', 'DEFINITIONS AND RULES',
             f'- Race and ethnicity: {unit} with no race and ethnicity data are left out of the race shares. The race '
             'denominator counts only the ' + unit + ' that have that data.',
@@ -758,6 +793,7 @@ def build_export(result: Dict[str, Any], report_data: Dict[str, Any], report_typ
     if report_type == 'lender':
         out['comparisons'] = _sort_comparisons(_frame(b.comparisons, COMPARISON_COLUMNS))
         out['peers'] = peers_frame(result)
+        out['cutoffs'] = cutoffs_frame(report_data)
     base = b.lender_name if report_type == 'lender' else (b.geo['geography_name'] or 'area')
     out['name'] = f"dataexplorer_{report_type}_{_slug(base)}_data_{datetime.now(timezone.utc).strftime('%Y%m%d')}"
     return out
@@ -766,6 +802,8 @@ def build_export(result: Dict[str, Any], report_data: Dict[str, Any], report_typ
 def build_zip(result: Dict[str, Any], report_data: Dict[str, Any], report_type: str) -> Tuple[bytes, str]:
     """(zip bytes, file name) for a stored report."""
     ex = build_export(result, report_data, report_type)
+    if report_type == 'lender' and ex['cutoffs'].empty:   # no cutoffs file, so the dictionary does not describe one
+        ex['dictionary'] = ex['dictionary'][~ex['dictionary']['file'].str.startswith('minority_cutoffs')]
     dictionary = ex['dictionary'].to_dict('records')
     files = [('data.csv', csv_bytes(ex['data'])),
              ('data.dta', stata_bytes(ex['data'], labels_from_dictionary(dictionary, 'data')))]
@@ -774,6 +812,9 @@ def build_zip(result: Dict[str, Any], report_data: Dict[str, Any], report_type: 
                   ('comparisons.dta', stata_bytes(ex['comparisons'], labels_from_dictionary(dictionary, 'comparisons'))),
                   ('peers.csv', csv_bytes(ex['peers'])),
                   ('peers.dta', stata_bytes(ex['peers'], labels_from_dictionary(dictionary, 'peers')))]
+        if not ex['cutoffs'].empty:   # reports stored before 2026-12-17 have no cutoffs
+            files += [('minority_cutoffs.csv', csv_bytes(ex['cutoffs'])),
+                      ('minority_cutoffs.dta', stata_bytes(ex['cutoffs'], labels_from_dictionary(dictionary, 'minority_cutoffs')))]
     files.append(('dictionary.csv', csv_bytes(ex['dictionary'])))
     readme = readme_text(ex['build'], ex['years'], [n for n, _ in files])
     files.append(('README.txt', readme.encode('utf-8')))

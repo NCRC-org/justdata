@@ -99,14 +99,20 @@ def minority_cutoffs_sql(project_id: str) -> str:
             f"  LEFT JOIN `{project_id}.shared.cbsa_to_county` c ON c.geoid5 = SUBSTR(a.geoid, 1, 5)\n"
             "  GROUP BY 1, 2, 3, 4, 5\n"
             "),\n"
+            "area_counties AS (\n"
+            "  SELECT a.y, a.area, ARRAY_AGG(DISTINCT SUBSTR(a.geoid, 1, 5)) AS counties\n"
+            "  FROM tract_areas a JOIN report_areas r ON r.y = a.y AND r.area = a.area\n"
+            "  GROUP BY 1, 2\n"
+            "),\n"
             "area_names AS (\n"
             "  SELECT y, area, ARRAY_AGG(STRUCT(cbsa_name, cbsa_code, state) ORDER BY n DESC, cbsa_code LIMIT 1)[OFFSET(0)].*\n"
             "  FROM area_metros GROUP BY 1, 2\n"
             ")\n"
-            "SELECT q.area, q.y AS year, q.tracts, q.q25, q.q50, q.q75, n.cbsa_name, n.cbsa_code, n.state\n"
+            "SELECT q.area, q.y AS year, q.tracts, q.q25, q.q50, q.q75, n.cbsa_name, n.cbsa_code, n.state, k.counties\n"
             "FROM area_cutoffs q\n"
             "JOIN report_areas r ON r.y = q.y AND r.area = q.area\n"
             "LEFT JOIN area_names n ON n.y = q.y AND n.area = q.area\n"
+            "LEFT JOIN area_counties k ON k.y = q.y AND k.area = q.area\n"
             "ORDER BY q.area, q.y")
 
 
@@ -141,14 +147,32 @@ def minority_cutoff_rows(rows: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]
 PAGE_CUTOFF_AREAS = 3
 
 
-def minority_cutoff_note(rows: List[Dict[str, Any]], year: int) -> str:
+def loans_by_area(cutoff_rows: Iterable[Dict[str, Any]], county_rows: Iterable[Dict[str, Any]], year: int) -> Dict[str, int]:
+    """{area code: the lender's loans there in year}, from the query's counties of each area and the lender's
+    loans by county (the all metros rows: geoid5, year, total_originations)."""
+    by_county: Dict[str, int] = {}
+    for r in county_rows or []:
+        if r.get('year') is not None and int(r['year']) == int(year):
+            g = str(r.get('geoid5') or '').zfill(5)
+            by_county[g] = by_county.get(g, 0) + int(r.get('total_originations') or 0)
+    out = {}
+    for r in cutoff_rows or []:
+        if int(r['year']) == int(year):
+            out[str(r['area'])] = sum(by_county.get(str(g), 0) for g in (r.get('counties') or []))
+    return out
+
+
+def minority_cutoff_note(rows: List[Dict[str, Any]], year: int, loans: Optional[Dict[str, int]] = None) -> str:
     """The sentence under the page's neighborhood demographics table: what the cutoffs are in the report's
     areas in the latest year shown (Jay, 2026-12-17: "this area is really white, so high minority might mean
-    30%"). The largest areas by populated tracts come first; past PAGE_CUTOFF_AREAS the rest are in the Excel
-    download. rows are minority_cutoff_rows output. '' when there are none for that year."""
+    30%"). The areas where the lender made the most loans come first (loans, from loans_by_area), then the
+    largest by populated tracts; past PAGE_CUTOFF_AREAS the rest are in the Excel download. rows are
+    minority_cutoff_rows output. '' when there are none for that year."""
+    loans = loans or {}
     def pct(r, k):
         return f"{r[k + ' percentile minority share (%)']}%"
-    rows = sorted((r for r in rows if r.get('Year') == year), key=lambda r: (-r['Populated tracts'], r['Area']))
+    rows = sorted((r for r in rows if r.get('Year') == year),
+                  key=lambda r: (-loans.get(r['Area code'], 0), -r['Populated tracts'], r['Area']))
     if not rows:
         return ''
     # "about": the percents are rounded to whole numbers (Jay); the groups use the exact cutoffs.

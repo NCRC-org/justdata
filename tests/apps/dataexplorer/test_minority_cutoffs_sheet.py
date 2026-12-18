@@ -116,3 +116,56 @@ def test_the_note_is_shown_under_table_4_only_and_escaped():
     assert 'A&amp;B &lt;x>: low up to about 8%' in out['demo'] and '<x>' not in out['demo']
     assert 'low up to about' not in out['income']
     assert 'low up to about' not in out['none'] and 'Table 4' in out['none']
+
+
+def test_the_note_leads_with_the_areas_where_the_lender_lends_most():
+    rows = [_cut('Los Angeles', '31084', 2900, (54, 83, 95)), _cut('Raleigh-Cary, NC', '39580', 298, (27, 36, 51))]
+    raw = [{'area': '31084', 'year': 2025, 'counties': ['06037']}, {'area': '39580', 'year': 2025, 'counties': ['37183', '37101']}]
+    loans = pushdown.loans_by_area(raw, [{'geoid5': '37183', 'year': 2025, 'total_originations': 400},
+                                          {'geoid5': '37101', 'year': 2025, 'total_originations': 50},
+                                          {'geoid5': '06037', 'year': 2025, 'total_originations': 3},
+                                          {'geoid5': '37183', 'year': 2024, 'total_originations': 999}], 2025)
+    assert loans == {'31084': 3, '39580': 450}
+    note = pushdown.minority_cutoff_note(rows, 2025, loans)
+    assert note.index('Raleigh-Cary, NC') < note.index('Los Angeles')
+
+
+def test_the_data_download_has_a_cutoffs_file():
+    import io, zipfile
+    import pandas as pd
+    from justdata.apps.dataexplorer import data_export as dx
+    frame = dx.cutoffs_frame({'minority_cutoffs': pushdown.minority_cutoff_rows(ROWS)})
+    assert list(frame.columns) == dx.CUTOFF_COLUMNS and len(frame) == 3
+    assert frame.iloc[0]['area_code'] == '39580' and int(frame.iloc[0]['p75_minority_share']) == 51
+    names = {r['file'] for r in dx.dictionary_rows('loans', 'lender')}
+    assert 'minority_cutoffs.csv / minority_cutoffs.dta' in names
+    assert dx.cutoffs_frame({}).empty      # reports stored before the cutoffs existed
+
+
+def test_the_excel_cutoffs_sheet_starts_with_the_area():
+    order = _node(r"""
+      var U = require('./de_units.js');
+      console.log(JSON.stringify(U.headerOrder(['Year', '25th percentile minority share (%)', 'Area', 'Area code', 'Populated tracts'])));
+    """)
+    assert order[:4] == ['Area', 'Area code', 'Year', 'Populated tracts']
+
+
+
+def test_the_cutoffs_files_keep_whole_numbers_and_read_back_in_stata():
+    import io
+    import pandas as pd
+    from justdata.apps.dataexplorer import data_export as dx
+    frame = dx.cutoffs_frame({'minority_cutoffs': pushdown.minority_cutoff_rows(ROWS)})
+    text = dx.csv_bytes(frame).decode('utf-8')
+    assert '\n"Raleigh-Cary, NC",39580,2025,298,27,36,51\n' in text and '.0' not in text
+    back = pd.read_stata(io.BytesIO(dx.stata_bytes(frame, {})))
+    assert str(back['populated_tracts'].dtype).startswith('int') and str(back['p75_minority_share'].dtype).startswith('int')
+    assert list(back['area_code']) == ['39580', '35614', '09-99999']
+
+
+def test_an_older_report_without_cutoffs_does_not_describe_the_file():
+    from justdata.apps.dataexplorer import data_export as dx
+    import inspect
+    src = inspect.getsource(dx.build_zip) + inspect.getsource(dx.readme_text)
+    assert "ex['dictionary']['file'].str.startswith('minority_cutoffs')" in src
+    assert "if 'minority_cutoffs.csv' in files" in src
