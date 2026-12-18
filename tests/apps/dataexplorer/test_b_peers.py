@@ -418,3 +418,21 @@ def test_page_peer_list_shows_the_page_years_and_counts_lenders_once():
     assert page['by_year'] and [r['year'] for r in page['rows']] == [2023, 2024] and page['total'] == 1
     old = peer_list_for_page({'peer_list': [{'lei': 'L1', 'name': 'A', 'loans': 1}], 'metadata': {'years': [2023]}})
     assert old['by_year'] is False and old['total'] == 1 and len(old['rows']) == 1
+
+
+def test_the_page_peer_list_keeps_every_year_and_purpose_when_it_is_cut():
+    """A long per-year list was cut at 500 rows from the top, so later years or purposes showed no peers
+    although their tables used them (Codex, 2026-12-17). Every (purpose, year) now keeps its share."""
+    from justdata.apps.dataexplorer import blueprint as bp
+    rows = [{'name': f'L{p}{y}{i}', 'lei': f'X{p}{y}{i}', 'loans': 1000 - i, 'chosen_by': 'rule',
+             'purpose': p, 'year': y}
+            for p in ('purchase', 'refinance', 'equity') for y in (2023, 2024, 2025) for i in range(300)]
+    page = bp.peer_list_for_page({'peer_list': rows, 'metadata': {'years': [2023, 2024, 2025]}})
+    kept = page['rows']
+    assert len(kept) <= bp.PEER_LIST_PAGE_LIMIT
+    groups = {(r['purpose'], r['year']) for r in kept}
+    assert len(groups) == 9
+    for g in groups:
+        mine = [r for r in kept if (r['purpose'], r['year']) == g]
+        assert [r['loans'] for r in mine] == sorted((r['loans'] for r in mine), reverse=True)
+        assert mine[0]['loans'] == 1000          # the largest peers of each group are the ones kept

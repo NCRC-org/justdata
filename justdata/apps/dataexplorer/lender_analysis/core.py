@@ -935,6 +935,43 @@ def run_lender_analysis(
         peer_selection_strategy = pbp.summary_strategy(selection, purposes)
         per_purpose_peers = comparison_group == 'peers' and not custom_peers
         peer_leis = list(dict.fromkeys(lei for p in purposes for lei in selection[p]['leis']))
+
+        # Peer data sheet for Excel: each peer group over its own purposes only. These queries run at the
+        # same time as the report's data queries below, not after them: for a nationwide lender they take
+        # about half a minute (Navy Federal, 2026-12-17). The report waits for the slower of the two.
+        def build_peer_data_sheet():
+            peer_data_sheet = []
+            if per_purpose_peers:
+                # Peers differ by year and purpose: one query per distinct peer set and purpose,
+                # over the years that set was chosen for.
+                sheet_groups = [{'leis': g['leis'], 'purpose': p,
+                                 'years': sorted(y for (pp, y) in g['cells'] if pp == p)}
+                                for g in pbp.peer_cells(selection, purposes, list(export_years))
+                                for p in g['purposes']]
+
+                def run_sheet(group):
+                    rows = _generate_peer_data_sheet_for_excel(
+                        subject_lei, group['leis'], group['years'], target_county_geoids,
+                        dict(query_filters, loan_purpose=[group['purpose']]), PROJECT_ID, client)
+                    return [dict(r, **{'Loan Purpose': pbp.PURPOSE_LABELS[group['purpose']]}) for r in rows]
+                peer_data_sheet = pbp.fetch_peer_rows(sheet_groups, run_sheet)
+            else:
+                sheet_groups = pbp.peer_groups(selection)
+                for group in sheet_groups:
+                    rows = _generate_peer_data_sheet_for_excel(
+                        subject_lei, group['leis'], export_years, target_county_geoids,
+                        dict(query_filters, loan_purpose=group['purposes']), PROJECT_ID, client)
+                    if len(sheet_groups) > 1:
+                        label = ', '.join(pbp.PURPOSE_LABELS[p] for p in group['purposes'])
+                        rows = [dict(r, **{'Loan Purpose': label}) for r in rows]
+                    peer_data_sheet.extend(rows)
+            return peer_data_sheet
+
+        from concurrent.futures import ThreadPoolExecutor
+        sheet_pool = ThreadPoolExecutor(max_workers=1)
+        peer_data_sheet_job = sheet_pool.submit(build_peer_data_sheet)
+        sheet_pool.shutdown(wait=False)
+
         for p in purposes:
             logger.info(f"Peers for {p}: {selection[p]['count']} in all ({selection[p]['strategy']}, {selection[p]['status']}); by year "
                         + ', '.join(f"{y}: {e['count']}" for y, e in sorted(selection[p]['by_year'].items())))
@@ -1228,32 +1265,7 @@ def run_lender_analysis(
             }
         }
         
-        # Peer data sheet for Excel: each peer group over its own purposes only.
-        peer_data_sheet = []
-        if per_purpose_peers:
-            # Peers differ by year and purpose: one query per distinct peer set and purpose,
-            # over the years that set was chosen for.
-            sheet_groups = [{'leis': g['leis'], 'purpose': p,
-                             'years': sorted(y for (pp, y) in g['cells'] if pp == p)}
-                            for g in pbp.peer_cells(selection, purposes, list(export_years))
-                            for p in g['purposes']]
-
-            def run_sheet(group):
-                rows = _generate_peer_data_sheet_for_excel(
-                    subject_lei, group['leis'], group['years'], target_county_geoids,
-                    dict(query_filters, loan_purpose=[group['purpose']]), PROJECT_ID, client)
-                return [dict(r, **{'Loan Purpose': pbp.PURPOSE_LABELS[group['purpose']]}) for r in rows]
-            peer_data_sheet = pbp.fetch_peer_rows(sheet_groups, run_sheet)
-        else:
-            sheet_groups = pbp.peer_groups(selection)
-            for group in sheet_groups:
-                rows = _generate_peer_data_sheet_for_excel(
-                    subject_lei, group['leis'], export_years, target_county_geoids,
-                    dict(query_filters, loan_purpose=group['purposes']), PROJECT_ID, client)
-                if len(sheet_groups) > 1:
-                    label = ', '.join(pbp.PURPOSE_LABELS[p] for p in group['purposes'])
-                    rows = [dict(r, **{'Loan Purpose': label}) for r in rows]
-                peer_data_sheet.extend(rows)
+        peer_data_sheet = peer_data_sheet_job.result()
 
         # All metros sheet: the selected geography's counties only.
         selected_geoids = {str(g).zfill(5) for g in target_county_geoids}

@@ -11,7 +11,8 @@ For each lender, over the counties it lends in and the report's five years, this
   3. Same each run: selecting twice, from rows in a different order, gives the same peers.
   4. The report reads the chosen peers: the peer data query, run for each peer set, returns
      exactly those peers' loans, and the subject data query returns the subject's.
-  5. Time: how long the selection query and the data queries take for each lender size.
+  5. Coverage: every lender has loans and peers, and at least one lender uses the widened range.
+  6. Time: how long the selection query and the data queries take for each lender size.
 
 Run from the repo root (SELECT queries only; jobs run in hdma1-242116, as the other QA scripts do):
     python scripts/dataexplorer/peer_selection_check.py            # four lenders, small to nationwide
@@ -47,6 +48,7 @@ DEFAULT_LEIS = {
     '254900Q6YS0NMCYAH669': 'Tompkins Community Bank (regional)',
     'N8T7HW55LK5D2ORCKP39': 'First National Bank of Pennsylvania (multi-state)',
     '5493003GQDUH26DNNH17': 'Navy Federal Credit Union (nationwide)',
+    '549300FGXN1K3HLB1R50': 'Rocket Mortgage (nationwide; refinance 2021 to 2023 uses the widened range)',
 }
 
 
@@ -96,6 +98,9 @@ def independent_peers(counts_by_lei, subject):
 def check(client, lei, label):
     problems = []
     geoids = counties_of(client, lei)
+    if not geoids:
+        print(f'\n{label} ({lei}): no loans in {YEARS}\n  FAIL')
+        return False, 0
     sel_sql = peer_volumes.peer_volume_sql(PROJECT_ID, FILTERS, 'peers', PURPOSES)
     params = pushdown.query_params(years=YEARS, loan_purpose=loan_purpose_param(PURPOSES), geoids=geoids, subject_lei=lei)
     vol_rows, sel_secs = run(client, sel_sql, params)
@@ -157,22 +162,30 @@ def check(client, lei, label):
             if got.get((p, y), 0) != report.get((lei, p, y), 0):
                 problems.append(f'subject data {p} {y}: {got.get((p, y), 0)} read, {report.get((lei, p, y), 0)} expected')
 
+    if not any(report.get((lei, p, y), 0) for p in PURPOSES for y in YEARS):
+        problems.append('the subject has no loans in the report query, so nothing was tested')
     peers = {x for p in PURPOSES for x in chosen[p]['leis']}
+    if not peers:
+        problems.append('no peers were chosen in any year or purpose, so nothing was tested')
     print(f'\n{label} ({lei}): {len(geoids)} counties, {len(volumes[PURPOSES[0]]) and len({x for p in PURPOSES for x in volumes[p]})} lenders there')
     print(f'  peers: {len(peers)} distinct across {cells} year-purpose cells; {widened} cells used the widened range')
     print(f'  time: peer selection query {sel_secs:.1f}s; subject and peer data queries {data_secs:.1f}s (cache off)')
     print('  ' + ('PASS' if not problems else 'FAIL'))
     for line in problems[:15]:
         print('   ', line)
-    return not problems
+    return not problems, widened
 
 
 def main(argv):
     client = bigquery.Client(project=JOB_PROJECT)
     leis = {lei: lei for lei in argv} if argv else DEFAULT_LEIS
-    ok = True
+    ok, widened_total = True, 0
     for lei, label in leis.items():
-        ok = check(client, lei, label) and ok
+        passed, widened = check(client, lei, label)
+        ok, widened_total = ok and passed, widened_total + widened
+    if not widened_total:
+        ok = False
+        print('\nFAIL: no lender used the widened 25% to 400% range, so that path was not tested on live data')
     print('\nALL CHECKS PASS' if ok else '\nSOME CHECKS FAILED')
     return 0 if ok else 1
 

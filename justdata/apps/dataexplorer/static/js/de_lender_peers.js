@@ -17,7 +17,7 @@
 
   /** The volume rule rewording shared by the Notes sheet and the page. */
   var VOLUME_RULE = 'Peers are chosen separately for each loan purpose and each year. For each purpose and year, peers are the lenders whose number of loans (or applications) in that purpose and year, ' +
-    'over the selected geography, is between 50% and 200% of the subject lender\u2019s. If no lender falls in that range, the range widens to 25% to 400% and the 20 largest are kept. ' +
+    'over the selected geography, is between 50% and 200% of the subject lender\u2019s. If no lender falls in that range, the range widens to 25% to 400% and the 20 largest are kept (lenders tied at the 20th place are taken in order of their LEI). ' +
     'If there are still none, no peer comparison is shown for that purpose and year.';
 
   /** True when peer rows carry a loan purpose (peers chosen by the volume rule). */
