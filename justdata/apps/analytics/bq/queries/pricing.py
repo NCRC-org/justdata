@@ -149,7 +149,8 @@ def normalize_run(row: dict, env: str) -> Optional[dict]:
     size = ""
     if str(row.get("app_name") or "").lower() == "dataexplorer" and params.get("report") in ("lender", "area"):
         from justdata.apps.analytics.dataexplorer_usage import size_of
-        size = size_of(params["report"], params, len(params.get("area_counties") or []))
+        counties = params.get("area_counties")
+        size = size_of(params["report"], params, len(counties) if isinstance(counties, (list, tuple)) else 0)
     return {
         "timestamp": ts.astimezone(timezone.utc).isoformat(),
         "app": str(row.get("app_name") or "").lower(),

@@ -179,6 +179,7 @@ def test_summary_has_no_cost_and_the_feed_shows_size_and_run_time():
 def test_sizes_and_run_time_formats():
     assert deu.size_of("area", {}, 1) == "Area, 1 county" and deu.size_of("area", {}, 11) == "Area, 11 or more counties"
     assert deu.size_of("lender", {"geography_scope": "all_cbsas"}) == "Lender, nationwide"
+    assert deu.size_of("area", {}, 0) == "Area, counties not recorded"     # unknown is not one county
     assert deu.run_time(125) == "2 min 05 s" and deu.run_time(None) == "—"
     assert not hasattr(deu, "money") and not hasattr(deu, "cost_summary")
 

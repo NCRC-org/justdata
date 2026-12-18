@@ -481,3 +481,12 @@ def test_dataexplorer_cost_by_size_groups_measured_original_runs():
 
 def test_no_size_table_without_dataexplorer_runs():
     assert build([row()])["dataexplorer_sizes"] == []
+
+
+def test_area_size_tolerates_missing_or_odd_county_data_and_does_not_call_it_one_county():
+    odd = row(app="dataexplorer", bq=0.2, ai=0.0, params={"report": "area", "area_counties": "55079"})
+    missing = row(app="dataexplorer", bq=0.4, ai=0.0, params={"report": "area"})
+    empty = row(app="dataexplorer", bq=0.6, ai=0.0, params={"report": "area", "area_counties": []})
+    one = de_row("area", 0.1, counties=["55079"])
+    sizes = {s["size"]: s for s in build([odd, missing, empty, one])["dataexplorer_sizes"]}
+    assert sizes["Area, counties not recorded"]["runs"] == 3 and sizes["Area, 1 county"]["runs"] == 1

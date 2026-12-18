@@ -109,14 +109,16 @@ _LENDER_SIZES = {"loan_cbsas": "Lender, metros with 1% of loans", "branch_cbsas"
                  "custom": "Lender, one metro", "all_cbsas": "Lender, nationwide"}
 SIZE_ORDER = ["Lender, one metro", "Lender, metros with 1% of loans", "Lender, branch metros",
               "Lender, nationwide", "Lender, other", "Area, 1 county", "Area, 2 to 5 counties",
-              "Area, 6 to 10 counties", "Area, 11 or more counties"]
+              "Area, 6 to 10 counties", "Area, 11 or more counties", "Area, counties not recorded"]
 
 
 def size_of(kind: str, params: dict, county_count: int = 0) -> str:
     """The size class of a report: the lender's geography, or the number of counties."""
     if kind == "lender":
         return _LENDER_SIZES.get(params.get("geography_scope") or "loan_cbsas", "Lender, other")
-    if county_count <= 1:
+    if county_count <= 0:
+        return "Area, counties not recorded"     # unknown is not the same as one county
+    if county_count == 1:
         return "Area, 1 county"
     if county_count <= 5:
         return "Area, 2 to 5 counties"
