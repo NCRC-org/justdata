@@ -11,7 +11,7 @@ including "/".
 import time
 import pytest
 
-from justdata.main.app import EXEMPT_PATHS
+from justdata.main.app import APP_HEALTH_PATHS, EXEMPT_PATHS
 from justdata.main.auth.access_overlay import (
     TESTER_APPS, TESTER_ROLES, TESTING_PUBLIC_PATHS, TESTING_REGISTERED_PATHS,
 )
@@ -53,7 +53,8 @@ def _gated_paths(app):
         p = rule.rule
         if "GET" not in rule.methods or "<" in p:
             continue
-        if any(p.startswith(e) for e in EXEMPT_PATHS):
+        # The uptime monitor's health pages are public by design (test_app_health_public.py).
+        if p in APP_HEALTH_PATHS or any(p.startswith(e) for e in EXEMPT_PATHS):
             continue
         paths.add(p)
     return sorted(paths)
