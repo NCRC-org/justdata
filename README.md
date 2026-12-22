@@ -222,7 +222,7 @@ longer used.
 
 ## Team
 
-- **Jad Edlebi** -- Lead Developer (jedlebi@ncrc.org)
+- **Jad Edlebi** -- Lead Developer until December 31, 2026 (removed as an owner as of that date)
 - **Jason Richardson** -- Project Lead (jrichardson@ncrc.org)
 
 ---

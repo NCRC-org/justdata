@@ -2,5 +2,6 @@
 # See: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
 
 # Default owner for all files in the repository
-# @jadedlebi must approve all pull requests
-* @jadedlebi
+# Jay (@geographerj) owns this repository.
+# Jad Edlebi removed as owner as of December 31, 2026, when employment ends.
+* @geographerj
