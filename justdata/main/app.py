@@ -18,6 +18,14 @@ import os
 # Paths that don't require privileged access
 EXEMPT_PATHS = [
     '/health',
+    # App health pages: the uptime monitor reads these without signing in.
+    # They return only status, app name and version.
+    '/lendsight/health',
+    '/bizsight/health',
+    '/branchsight/health',
+    '/dataexplorer/health',
+    '/mergermeter/health',
+    '/branchmapper/health',
     '/favicon.ico',
     '/static/',
     '/shared/',
