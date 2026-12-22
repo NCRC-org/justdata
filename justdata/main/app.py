@@ -27,6 +27,14 @@ EXEMPT_PATHS = [
     '/mergermeter/api/search-banks-ext',  # API key auth — used by codebot for entity resolution
 ]
 
+# App health pages: the uptime monitor reads these without signing in. Matched
+# exactly, so nothing beneath or beside them opens. They return only status,
+# app name and version.
+APP_HEALTH_PATHS = frozenset(
+    f'/{name}/health'
+    for name in ('lendsight', 'bizsight', 'branchsight', 'dataexplorer', 'mergermeter', 'branchmapper')
+)
+
 
 def create_app():
     """Create and configure the main Flask application."""
@@ -86,6 +94,9 @@ def create_app():
         to aggregate yesterday's analytics data. This runs at most
         once per day and doesn't affect the user's request.
         """
+        # Uptime checks arrive every few minutes. They are not visitors.
+        if request.path == '/health' or request.path in APP_HEALTH_PATHS:
+            return
         # Only check on HTML page requests (not API, static files, etc.)
         if request.endpoint and not request.path.startswith(('/api/', '/static/', '/favicon')):
             try:
@@ -104,6 +115,8 @@ def create_app():
         """
         # Skip check for exempt paths (static files, health check, auth routes)
         path = request.path
+        if path in APP_HEALTH_PATHS:
+            return None
         for exempt in EXEMPT_PATHS:
             if path.startswith(exempt):
                 return None
